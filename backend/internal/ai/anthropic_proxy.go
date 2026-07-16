@@ -1,0 +1,338 @@
+package ai
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"arcspace/backend/internal/mcp"
+)
+
+type anthropicRequest struct {
+	areq    *anthropicMsgReq
+	client  *http.Client
+	baseURL string
+	apiKey  string
+	model   string
+	msgs    []openaiMsg
+	tools   []openaiTool
+	mcpHost *mcp.MCPHost
+}
+
+func AnthropicHandler(mr *ModelRouter, store *mcp.ProviderStore, mcpHost *mcp.MCPHost) http.HandlerFunc {
+	client := &http.Client{Timeout: HTTPClientTimeout}
+
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+
+		var areq anthropicMsgReq
+		if err := json.NewDecoder(r.Body).Decode(&areq); err != nil {
+			http.Error(w, `{"error":"invalid request"}`, http.StatusBadRequest)
+			return
+		}
+
+		providerID, modelName := mr.Resolve(areq.Model)
+		prov := store.Get(providerID)
+		if prov == nil {
+			slog.Error("provider not found", "provider_id", providerID)
+			http.Error(w, fmt.Sprintf(`{"error":"provider %q not found"}`, providerID), http.StatusBadRequest)
+			return
+		}
+
+		baseURL := prov.BaseURL
+		if !strings.HasSuffix(baseURL, "/chat/completions") {
+			baseURL = strings.TrimRight(baseURL, "/") + "/chat/completions"
+		}
+
+		if areq.MaxTokens == 0 {
+			areq.MaxTokens = DefaultMaxTokens
+		}
+
+		msgs := mr.convertMessages(&areq)
+		if len(msgs) == 0 {
+			http.Error(w, `{"error":"no messages"}`, http.StatusBadRequest)
+			return
+		}
+
+		tools := convertTools(areq.Tools, mcpHost)
+
+		req := &anthropicRequest{
+			areq:    &areq,
+			client:  client,
+			baseURL: baseURL,
+			apiKey:  prov.APIKey,
+			model:   modelName,
+			msgs:    msgs,
+			tools:   tools,
+			mcpHost: mcpHost,
+		}
+
+		if areq.Stream {
+			handleAnthropicStream(w, r, req)
+		} else {
+			handleAnthropicNonStreaming(w, r, req)
+		}
+	}
+}
+
+func handleAnthropicStream(w http.ResponseWriter, r *http.Request, req *anthropicRequest) {
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, `{"error":"streaming not supported"}`, http.StatusInternalServerError)
+		return
+	}
+
+	oaiReq := map[string]interface{}{
+		"model":       req.model,
+		"messages":    req.msgs,
+		"temperature": req.areq.Temperature,
+		"max_tokens":  req.areq.MaxTokens,
+		"stream":      true,
+	}
+	if len(req.tools) > 0 {
+		oaiReq["tools"] = req.tools
+	}
+
+	raw, _ := json.Marshal(oaiReq)
+	apiReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost,
+		req.baseURL, bytes.NewReader(raw))
+	if err != nil {
+		http.Error(w, `{"error":"upstream request failed"}`, http.StatusBadGateway)
+		return
+	}
+	apiReq.Header.Set("Content-Type", "application/json")
+	apiReq.Header.Set("Authorization", "Bearer "+req.apiKey)
+
+	httpResp, err := req.client.Do(apiReq)
+	if err != nil {
+		http.Error(w, `{"error":"upstream unavailable"}`, http.StatusBadGateway)
+		return
+	}
+	defer httpResp.Body.Close()
+
+	fmt.Fprintf(w, "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_%x\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"model\":\"%s\"}}\n\n", time.Now().UnixNano(), req.model)
+	flusher.Flush()
+
+	fmt.Fprintf(w, "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n")
+	flusher.Flush()
+
+	decoder := json.NewDecoder(httpResp.Body)
+	var fullContent strings.Builder
+	for {
+		var streamLine struct {
+			Choices []struct {
+				Delta struct {
+					Content string `json:"content"`
+				} `json:"delta"`
+				FinishReason string `json:"finish_reason"`
+			} `json:"choices"`
+		}
+		if err := decoder.Decode(&streamLine); err != nil {
+			break
+		}
+		if len(streamLine.Choices) == 0 {
+			continue
+		}
+		delta := streamLine.Choices[0].Delta.Content
+		if delta != "" {
+			fullContent.WriteString(delta)
+			escaped := strings.ReplaceAll(delta, "\n", "\\n")
+			escaped = strings.ReplaceAll(escaped, "\r", "\\r")
+			fmt.Fprintf(w, "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"%s\"}}\n\n", escaped)
+			flusher.Flush()
+		}
+		if streamLine.Choices[0].FinishReason != "" {
+			break
+		}
+	}
+
+	fmt.Fprintf(w, "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":%d}}\n\n", len(fullContent.String()))
+	fmt.Fprintf(w, "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")
+	flusher.Flush()
+}
+
+func handleAnthropicNonStreaming(w http.ResponseWriter, r *http.Request, req *anthropicRequest) {
+	maxRounds := MaxToolCallRounds
+	totalInput := 0
+	totalOutput := 0
+	finalModel := req.model
+	msgs := req.msgs
+	tools := req.tools
+
+	for round := 0; round < maxRounds; round++ {
+		oaiReq := map[string]interface{}{
+			"model":       req.model,
+			"messages":    msgs,
+			"temperature": req.areq.Temperature,
+			"max_tokens":  req.areq.MaxTokens,
+		}
+		if len(tools) > 0 {
+			oaiReq["tools"] = tools
+		}
+
+		raw, _ := json.Marshal(oaiReq)
+		slog.Debug("anthropic proxy request", "provider", req.model, "model", req.model, "round", round, "tools", len(tools), "msgs", len(msgs))
+
+		apiReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost,
+			req.baseURL, bytes.NewReader(raw))
+		if err != nil {
+			http.Error(w, `{"error":"upstream request failed"}`, http.StatusBadGateway)
+			return
+		}
+		apiReq.Header.Set("Content-Type", "application/json")
+		apiReq.Header.Set("Authorization", "Bearer "+req.apiKey)
+
+		httpResp, err := req.client.Do(apiReq)
+		if err != nil {
+			http.Error(w, `{"error":"upstream unavailable"}`, http.StatusBadGateway)
+			return
+		}
+
+		body, err := io.ReadAll(httpResp.Body)
+		httpResp.Body.Close()
+		if err != nil {
+			http.Error(w, `{"error":"upstream read failed"}`, http.StatusBadGateway)
+			return
+		}
+
+		if httpResp.StatusCode != http.StatusOK {
+			slog.Error("anthropic proxy upstream error", "code", httpResp.StatusCode, "body", string(body))
+			http.Error(w, fmt.Sprintf(`{"error":"upstream error: %d"}`, httpResp.StatusCode), http.StatusBadGateway)
+			return
+		}
+
+		var oaiResp openaiChatResp
+		if err := json.Unmarshal(body, &oaiResp); err != nil {
+			slog.Error("anthropic proxy unmarshal", "error", err, "body", string(body))
+			http.Error(w, `{"error":"upstream parse failed"}`, http.StatusBadGateway)
+			return
+		}
+
+		totalInput += oaiResp.Usage.PromptTokens
+		totalOutput += oaiResp.Usage.CompletionTokens
+		if oaiResp.Model != "" {
+			finalModel = oaiResp.Model
+		}
+
+		if len(oaiResp.Choices) == 0 {
+			http.Error(w, `{"error":"no choices"}`, http.StatusBadGateway)
+			return
+		}
+
+		choice := oaiResp.Choices[0]
+		assistantMsg := openaiMsg{Role: "assistant", Content: choice.Message.Content}
+		if len(choice.Message.ToolCalls) > 0 {
+			assistantMsg.ToolCalls = choice.Message.ToolCalls
+		}
+		msgs = append(msgs, assistantMsg)
+
+		if len(choice.Message.ToolCalls) == 0 || round == maxRounds-1 {
+			content := choice.Message.Content
+			resp := anthropicMsgResp{
+				ID:         fmt.Sprintf("msg_%x", time.Now().UnixNano()),
+				Type:       "message",
+				Role:       "assistant",
+				Content:    []anthropicContentBlock{{Type: "text", Text: content}},
+				Model:      finalModel,
+				StopReason: "end_turn",
+				Usage: anthropicUsage{
+					InputTokens:  totalInput,
+					OutputTokens: totalOutput,
+				},
+			}
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(resp)
+			return
+		}
+
+		msgs = append(msgs, executeToolCalls(r.Context(), choice.Message.ToolCalls, req)...)
+	}
+}
+
+func executeToolCalls(ctx context.Context, toolCalls []openaiToolCall, req *anthropicRequest) []openaiMsg {
+	msgs := make([]openaiMsg, 0, len(toolCalls))
+	for _, tc := range toolCalls {
+		skillName, toolName := parseToolName(tc.Function.Name)
+		result, execErr := req.mcpHost.CallTool(ctx, skillName, toolName, json.RawMessage(tc.Function.Arguments))
+		resultText := ""
+		if execErr != nil {
+			resultText = fmt.Sprintf("Error: %s", execErr.Error())
+		} else if result != nil && len(result.Content) > 0 {
+			for _, c := range result.Content {
+				resultText += c.Text
+			}
+		}
+
+		msgs = append(msgs, openaiMsg{
+			Role:       "tool",
+			ToolCallID: tc.ID,
+			Content:    resultText,
+		})
+	}
+	return msgs
+}
+
+func AnthropicTokenCountHandler() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		var req struct {
+			Model    string         `json:"model"`
+			Messages []anthropicMsg `json:"messages"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, `{"error":"invalid request"}`, http.StatusBadRequest)
+			return
+		}
+		tokens := 0
+		for _, m := range req.Messages {
+			switch v := m.Content.(type) {
+			case string:
+				tokens += len(strings.Fields(v))
+			case []interface{}:
+				for _, block := range v {
+					if b, ok := block.(map[string]interface{}); ok {
+						if t, ok := b["text"].(string); ok {
+							tokens += len(strings.Fields(t))
+						}
+					}
+				}
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]int{"input_tokens": tokens})
+	}
+}
+
+func AnthropicModelsHandler() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"data": []map[string]interface{}{
+				{"id": "claude-sonnet-4-20250514", "object": "model"},
+				{"id": "claude-haiku-4-20250514", "object": "model"},
+				{"id": "claude-opus-4-20250514", "object": "model"},
+				{"id": "gpt-4o", "object": "model"},
+				{"id": "gpt-4o-mini", "object": "model"},
+			},
+		})
+	}
+}

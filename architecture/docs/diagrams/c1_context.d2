@@ -1,0 +1,69 @@
+direction: right
+
+user: "Системный Архитектор / BDM" {
+  shape: person
+  style.fill: "#f97316"
+  style.stroke: "#ea580c"
+  style.font-color: "#ffffff"
+}
+
+subgraph arcspace_boundary "Контур Приложения ArcSpace" {
+  style.fill: "#f8fafc"
+  style.stroke: "#cbd5e1"
+  style.stroke-width: 2
+
+  ui: "Frontend UI (Vite + React)" {
+    style.fill: "#1e3a8a"
+    style.stroke: "#172554"
+    style.font-color: "#ffffff"
+  }
+
+  api_server: "Backend API (Go / Port 8080)" {
+    style.fill: "#1e3a8a"
+    style.stroke: "#172554"
+    style.font-color: "#ffffff"
+  }
+
+  d2_cli: "D2 Compiler CLI (d2 --layout=elk)" {
+    style.fill: "#1e3a8a"
+    style.stroke: "#172554"
+    style.font-color: "#ffffff"
+  }
+}
+
+subgraph storage_boundary "Слой Хранения и Данных" {
+  style.fill: "#f1f5f9"
+  style.stroke: "#94a3b8"
+
+  supabase_db: "Supabase DB (PostgreSQL)" {
+    shape: cylinder
+    style.fill: "#047857"
+    style.stroke: "#064e3b"
+    style.font-color: "#ffffff"
+  }
+}
+
+subgraph ai_boundary "Изолированный ИИ-Контур (Air-Gapped)" {
+  style.fill: "#f0f9ff"
+  style.stroke: "#bae6fd"
+
+  local_llm: "Local LLM Inference (vLLM / LM Studio)" {
+    shape: cloud
+    style.fill: "#0ea5e9"
+    style.stroke: "#0284c7"
+    style.font-color: "#ffffff"
+  }
+}
+
+system_dolya: "Система \"Доля\" (Импорт смет)" {
+  style.fill: "#7c3aed"
+  style.stroke: "#5b21b6"
+  style.font-color: "#ffffff"
+}
+
+user -> ui: "HTTPS / UI Interaction"
+ui -> api_server: "REST API /api/*"
+api_server -> d2_cli: "exec d2 --layout=elk"
+api_server -> supabase_db: "TCP 5432 (Queries Normatives)"
+api_server -> local_llm: "OpenAI-compatible REST API"
+user -> system_dolya: "CSV Import"

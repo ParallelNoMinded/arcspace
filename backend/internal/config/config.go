@@ -1,0 +1,82 @@
+package config
+
+import (
+	"os"
+	"strconv"
+)
+
+type Config struct {
+	SupabaseURL     string
+	SupabaseKey     string
+	SupabaseAnonKey string
+	DatabaseURL     string
+
+	GitHubModelsToken string
+	GitHubModelsModel string
+
+	FCCModelDefault string
+	FCCModelOpus    string
+	FCCModelSonnet  string
+	FCCModelHaiku   string
+
+	GroqBaseURL string
+	GroqModel   string
+	GroqAPIKey  string
+
+	OpenRouterBaseURL string
+	OpenRouterModel   string
+	OpenRouterAPIKey  string
+
+	OllamaBaseURL string
+	OllamaModel   string
+
+	ServerPort string
+	CORSOrigin string
+}
+
+func Load() *Config {
+	return &Config{
+		SupabaseURL:     getEnv("SUPABASE_URL", ""),
+		SupabaseKey:     getEnv("SUPABASE_SERVICE_ROLE_KEY", ""),
+		SupabaseAnonKey: getEnv("SUPABASE_ANON_KEY", ""),
+		DatabaseURL:     getEnv("DATABASE_URL", ""),
+
+		GitHubModelsToken: getEnv("GITHUB_MODELS_TOKEN", ""),
+		GitHubModelsModel: getEnv("GITHUB_MODELS_MODEL", "gpt-4o"),
+
+		FCCModelDefault: getEnv("MODEL", "github_models/gpt-4o-mini"),
+		FCCModelOpus:    getEnv("MODEL_OPUS", "github_models/gpt-4o"),
+		FCCModelSonnet:  getEnv("MODEL_SONNET", "github_models/gpt-4o"),
+		FCCModelHaiku:   getEnv("MODEL_HAIKU", "github_models/gpt-4o-mini"),
+
+		GroqBaseURL: getEnv("GROQ_BASE_URL", "https://api.groq.com/openai/v1"),
+		GroqModel:   getEnv("GROQ_MODEL", "llama-3.1-8b-instant"),
+		GroqAPIKey:  getEnv("GROQ_API_KEY", ""),
+
+		OpenRouterBaseURL: getEnv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"),
+		OpenRouterModel:   getEnv("OPENROUTER_MODEL", "deepseek/deepseek-r1:free"),
+		OpenRouterAPIKey:  getEnv("OPENROUTER_API_KEY", ""),
+
+		OllamaBaseURL: getEnv("OLLAMA_BASE_URL", ""),
+		OllamaModel:   getEnv("OLLAMA_MODEL", "gemma4:26b"),
+
+		ServerPort: getEnv("SERVER_PORT", "8080"),
+		CORSOrigin: getEnv("CORS_ORIGIN", "*"),
+	}
+}
+
+func getEnv(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
+}
+
+func (c *Config) GetIntEnv(key string, fallback int) int {
+	if v := os.Getenv(key); v != "" {
+		if i, err := strconv.Atoi(v); err == nil {
+			return i
+		}
+	}
+	return fallback
+}

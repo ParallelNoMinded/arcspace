@@ -1,0 +1,57 @@
+import { createContext, useContext, type ReactNode } from "react";
+import type { SectionTab } from "../types";
+
+export interface UIState {
+  activeSection: SectionTab;
+  dashboardTab: "schema" | "wbs" | "bdd" | "risks";
+  requirementsInput: string;
+  isProductView: boolean;
+  showHelp: boolean;
+  isRegenerating: boolean;
+  isSlidesOpen: boolean;
+  currentSlideIdx: number;
+  bddRunning: boolean;
+  bddLog: string[];
+  copiedRecipe: boolean;
+  hasWorkingProvider: boolean;
+  activeProvider: string | null;
+  aiLoading: boolean;
+}
+
+export interface UIActions {
+  onSetActiveSection: (tab: SectionTab) => void;
+  onSetDashboardTab: (tab: "schema" | "wbs" | "bdd" | "risks") => void;
+  onToggleTheme: () => void;
+  onSetShowHelp: (v: boolean) => void;
+  onSetIsSlidesOpen: (v: boolean) => void;
+  onSetCurrentSlideIdx: (idx: number) => void;
+  onGoToLanding: () => void;
+  onSelectSlide: (idx: number) => void;
+  onPrevSlide: () => void;
+  onNextSlide: () => void;
+}
+
+const StateCtx = createContext<UIState | null>(null);
+const ActionsCtx = createContext<UIActions | null>(null);
+
+export function UIProvider({ state, actions, children }: { state: UIState; actions: UIActions; children: ReactNode }) {
+  return (
+    <StateCtx.Provider value={state}>
+      <ActionsCtx.Provider value={actions}>
+        {children}
+      </ActionsCtx.Provider>
+    </StateCtx.Provider>
+  );
+}
+
+export function useUIState(): UIState {
+  const ctx = useContext(StateCtx);
+  if (!ctx) throw new Error("useUIState must be used within UIProvider");
+  return ctx;
+}
+
+export function useUIActions(): UIActions {
+  const ctx = useContext(ActionsCtx);
+  if (!ctx) throw new Error("useUIActions must be used within UIProvider");
+  return ctx;
+}

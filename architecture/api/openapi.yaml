@@ -1,0 +1,346 @@
+openapi: 3.0.3
+info:
+  title: ArcSpace Architecture API
+  description: API для генерации архитектурных D2-диаграмм и WBS-смет из текста требований
+  version: 0.2.0
+servers:
+  - url: http://localhost:8080
+    description: Local development
+
+paths:
+  /api/health:
+    get:
+      summary: Health check
+      operationId: healthCheck
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+                  mode:
+                    type: string
+                    example: prod
+
+  /api/analyze:
+    post:
+      summary: Analyze requirements and generate architecture diagram with risk detection
+      operationId: analyzeRequirements
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - requirements
+              properties:
+                requirements:
+                  type: string
+                  description: Natural language requirements text
+                  example: Нужна распределенная RAG-структура с семантическим чанкингом и защитой эндпоинтов
+      responses:
+        '200':
+          description: Analysis result with D2 code, WBS, and risks
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  thoughts:
+                    type: array
+                    items:
+                      type: string
+                  d2Code:
+                    type: string
+                  analysisSummary:
+                    type: string
+                  presentationSlides:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        title:
+                          type: string
+                        points:
+                          type: array
+                          items:
+                            type: string
+                  risks:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RiskItem'
+                  unrecognizedTech:
+                    type: array
+                    items:
+                      type: string
+        '400':
+          description: Missing requirements
+        '503':
+          description: AI provider unavailable
+
+  /api/re-analyze:
+    post:
+      summary: Regenerate architecture diagram with resolved tech mappings
+      operationId: reAnalyze
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - requirements
+                - techMappings
+              properties:
+                requirements:
+                  type: string
+                techMappings:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/TechMappingItem'
+      responses:
+        '200':
+          description: Regenerated analysis result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalysisResponse'
+
+  /api/render-d2:
+    post:
+      summary: Render D2 code to SVG using ELK layout
+      operationId: renderD2
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - code
+              properties:
+                code:
+                  type: string
+                  description: Valid D2 source code
+      responses:
+        '200':
+          description: SVG rendered successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  svg:
+                    type: string
+                  error:
+                    type: string
+                    nullable: true
+
+  /api/normative-tasks:
+    get:
+      summary: List all normative tasks with recipes and BDD scenarios
+      operationId: listNormativeTasks
+      responses:
+        '200':
+          description: Array of normative tasks
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/NormTask'
+
+  /api/ai/status:
+    get:
+      summary: List AI providers and their health status
+      operationId: aiStatus
+      responses:
+        '200':
+          description: Array of provider statuses
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    name:
+                      type: string
+                    configured:
+                      type: boolean
+                    model:
+                      type: string
+                    lastError:
+                      type: string
+                      nullable: true
+                    models:
+                      type: array
+                      items:
+                        type: string
+
+  /api/openapi.yaml:
+    get:
+      summary: OpenAPI specification document
+      operationId: openapiSpec
+      responses:
+        '200':
+          description: OpenAPI YAML specification
+
+  /api/docs:
+    get:
+      summary: Interactive API documentation (Redoc)
+      operationId: apiDocs
+      responses:
+        '200':
+          description: HTML page with Redoc viewer
+
+  /api/normative-tasks/create:
+    post:
+      summary: Create a new normative task
+      operationId: createNormativeTask
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewNormTask'
+      responses:
+        '200':
+          description: Normative task created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+
+components:
+  schemas:
+    RiskItem:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        source:
+          type: string
+        status:
+          type: string
+          enum: [pending, resolved]
+        resolution:
+          type: string
+          enum: [norm, client_risk]
+        resolvedTo:
+          type: string
+
+    TechMappingItem:
+      type: object
+      required:
+        - tech
+        - action
+      properties:
+        tech:
+          type: string
+        action:
+          type: string
+          enum: [norm, client_risk]
+        newNorm:
+          $ref: '#/components/schemas/NewNormTask'
+
+    NewNormTask:
+      type: object
+      required:
+        - title
+      properties:
+        title:
+          type: string
+        category:
+          type: string
+        description:
+          type: string
+        recipe:
+          type: array
+          items:
+            type: string
+        dod:
+          type: array
+          items:
+            type: string
+        dor:
+          type: array
+          items:
+            type: string
+        bdd:
+          type: string
+        traditionalHours:
+          type: number
+          format: float
+        vibecodingHours:
+          type: number
+          format: float
+
+    NormTask:
+      type: object
+      properties:
+        id:
+          type: string
+          example: SEC-OP-01
+        title:
+          type: string
+        category:
+          type: string
+        description:
+          type: string
+        recipe:
+          type: array
+          items:
+            type: string
+        bdd:
+          type: string
+        traditionalHours:
+          type: number
+          format: float
+        vibecodingHours:
+          type: number
+          format: float
+
+    AnalysisResponse:
+      type: object
+      properties:
+        thoughts:
+          type: array
+          items:
+            type: string
+        d2Code:
+          type: string
+        analysisSummary:
+          type: string
+        presentationSlides:
+          type: array
+          items:
+            type: object
+            properties:
+              title:
+                type: string
+              points:
+                type: array
+                items:
+                  type: string
+        risks:
+          type: array
+          items:
+            $ref: '#/components/schemas/RiskItem'
+        unrecognizedTech:
+          type: array
+          items:
+            type: string
