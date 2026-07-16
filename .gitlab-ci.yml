@@ -35,6 +35,21 @@ test-backend:
     - cd backend && go test -v -count=1 ./...
 
 # ==============================================================================
+# Build frontend dist (for Docker build context)
+# ==============================================================================
+build-frontend:
+  stage: build
+  image: node:20-alpine
+  script:
+    - cd frontend && npm ci && npm run build
+  artifacts:
+    paths:
+      - frontend/dist/
+    expire_in: 1 hour
+  needs:
+    - lint-frontend
+
+# ==============================================================================
 # Build & push Docker image
 # ==============================================================================
 docker-build:
@@ -58,8 +73,8 @@ docker-build:
       fi
   needs:
     - lint-backend
-    - lint-frontend
     - test-backend
+    - build-frontend
 
 # ==============================================================================
 # Deploy (manual gate)
