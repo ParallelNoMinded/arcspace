@@ -11,6 +11,8 @@ stages:
 # ==============================================================================
 lint-backend:
   stage: lint
+  before_script:
+    - mkdir -p backend/cmd/server/dist
   script:
     - cd backend && go vet ./...
 
@@ -27,6 +29,8 @@ lint-frontend:
 # ==============================================================================
 test-backend:
   stage: test
+  before_script:
+    - mkdir -p backend/cmd/server/dist
   script:
     - cd backend && go test -v -count=1 ./...
 
