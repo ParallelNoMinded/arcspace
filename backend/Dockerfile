@@ -1,4 +1,12 @@
-# ===== Stage 1: Build backend + d2 CLI =====
+# ===== Stage 1: Build frontend =====
+FROM node:20-alpine AS frontend-builder
+WORKDIR /app
+COPY frontend/package*.json ./
+RUN npm ci
+COPY frontend/ ./
+RUN npm run build
+
+# ===== Stage 2: Build backend + d2 CLI =====
 FROM golang:1.25-alpine AS backend-builder
 WORKDIR /app
 
@@ -13,7 +21,7 @@ RUN tar xzf /tmp/d2.tar.gz -C /usr/local/bin --strip-components=2 d2-v0.7.1/bin/
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download
 COPY backend/ ./
-COPY frontend/dist/ ./cmd/server/dist/
+COPY --from=frontend-builder /app/dist ./cmd/server/dist/
 RUN CGO_ENABLED=0 go build -o /app/arcspace ./cmd/server
 
 # ===== Stage 3: Runtime =====
