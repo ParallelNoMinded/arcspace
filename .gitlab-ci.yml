@@ -20,8 +20,8 @@ lint-frontend:
   before_script:
     - cd frontend && npm ci
   script:
-    - cd frontend && npx tsc --noEmit
-    - cd frontend && (ls src/**/*.test.* 2>/dev/null && npx vitest run || echo "No tests, skipping vitest")
+    - npx tsc --noEmit
+    - (find src -name '*.test.*' -quit 2>/dev/null | grep -q . && npx vitest run || echo "No tests, skipping vitest")
 
 # ==============================================================================
 # Test
