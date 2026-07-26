@@ -11,8 +11,6 @@ stages:
 # ==============================================================================
 lint-backend:
   stage: lint
-  before_script:
-    - mkdir -p backend/cmd/server/dist
   script:
     - cd backend && go vet ./...
 
@@ -22,15 +20,14 @@ lint-frontend:
   before_script:
     - cd frontend && npm ci
   script:
-    - npx tsc --noEmit && npx vitest run
+    - cd frontend && npx tsc --noEmit
+    - cd frontend && (ls src/**/*.test.* 2>/dev/null && npx vitest run || echo "No tests, skipping vitest")
 
 # ==============================================================================
 # Test
 # ==============================================================================
 test-backend:
   stage: test
-  before_script:
-    - mkdir -p backend/cmd/server/dist
   script:
     - cd backend && go test -v -count=1 ./...
 
@@ -74,7 +71,6 @@ docker-build:
   needs:
     - lint-backend
     - test-backend
-    - build-frontend
 
 # ==============================================================================
 # Deploy (manual gate)

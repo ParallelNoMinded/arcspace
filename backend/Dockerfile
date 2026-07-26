@@ -21,9 +21,6 @@ RUN CGO_ENABLED=0 go build -o /app/arcspace ./cmd/server
 
 # ===== Stage 3: Runtime =====
 FROM alpine:3.20
-
-# ===== Stage 2: Runtime =====
-FROM alpine:3.20
 RUN apk add --no-cache ca-certificates tzdata openjdk17-jre graphviz
 
 COPY --from=backend-builder /app/arcspace /usr/local/bin/arcspace
