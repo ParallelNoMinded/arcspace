@@ -6,10 +6,10 @@ import (
 	"net/http"
 	"strings"
 
-	dbLib "arcspace/backend/internal/db"
+	"arcspace/backend/internal/db"
 )
 
-func AgentSessionHandler(client *dbLib.AgentClient) http.HandlerFunc {
+func AgentSessionHandler(client *db.AgentClient) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		path := strings.TrimPrefix(r.URL.Path, "/api/agent/sessions")
@@ -58,7 +58,7 @@ func AgentSessionHandler(client *dbLib.AgentClient) http.HandlerFunc {
 				json.NewEncoder(w).Encode(session)
 			} else {
 				sessionID := strings.TrimPrefix(path, "/")
-				var msg dbLib.AgentMessage
+				var msg db.AgentMessage
 				if err := json.NewDecoder(r.Body).Decode(&msg); err != nil {
 					JSONError(w, "invalid message", http.StatusBadRequest)
 					return

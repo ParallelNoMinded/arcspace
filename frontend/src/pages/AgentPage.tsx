@@ -1,8 +1,9 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { Bot, Send, RefreshCw, User, Trash2, ChevronDown, ChevronRight, Wrench, Cpu, FolderTree, ArrowLeft, Plus, History } from "lucide-react";
+import { Bot, Send, RefreshCw, User, Trash2, ChevronDown, ChevronRight, Wrench, Cpu, FolderTree, ArrowLeft, Plus, History, Link, Code, X } from "lucide-react";
 import { FileTree } from "../components/FileTree";
 import { FilePreview } from "../components/FilePreview";
 import { useAgentChat, type ChatMsg } from "../hooks/useAgentChat";
+import { createSkill, createMCPServer, deleteMCPServer, fetchMCPServers } from "../services/api";
 import { logger } from "../utils/logger";
 
 interface Props {
@@ -42,18 +43,29 @@ async function deleteSession(sessionId: string) {
 
 async function listSessions(): Promise<{ id: string; createdAt: string }[]> {
   const res = await fetch("/api/agent/sessions", { headers: { "Content-Type": "application/json" } });
-  return res.json();
+  const data = await res.json();
+  return Array.isArray(data) ? data : [];
 }
 
 export function AgentPage({ onGoToArchitecture }: Props) {
   const {
     msgs, setMsgs, input, setInput, busy, status,
-    providers, skills,
-    toggleProvider, send, bottomRef,
+    providers, skills, mcpServers, setMcpServers,
+    toggleProvider, toggleSkill, send, bottomRef,
   } = useAgentChat();
 
   const [showProviders, setShowProviders] = useState(false);
   const [showSkills, setShowSkills] = useState(false);
+  const [showMCPSection, setShowMCPSection] = useState(false);
+  const [showAddSkill, setShowAddSkill] = useState(false);
+  const [showAddMCP, setShowAddMCP] = useState(false);
+  const [addSkillName, setAddSkillName] = useState("");
+  const [addSkillBody, setAddSkillBody] = useState("");
+  const [mcpTab, setMcpTab] = useState<"url" | "config">("url");
+  const [mcpName, setMcpName] = useState("");
+  const [mcpUrl, setMcpUrl] = useState("");
+  const [mcpCommand, setMcpCommand] = useState("");
+  const [mcpArgs, setMcpArgs] = useState("");
   const [showFileTree, setShowFileTree] = useState(true);
   const [previewFile, setPreviewFile] = useState<{ path: string; content: string } | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -353,29 +365,237 @@ export function AgentPage({ onGoToArchitecture }: Props) {
           )}
         </div>
 
-        <button
-          onClick={() => setShowSkills(!showSkills)}
-          className="flex items-center gap-2 w-full px-4 py-1.5 text-[9px] font-mono text-muted hover:text-primary transition-colors"
-        >
-          {showSkills ? <ChevronDown className="w-2.5 h-2.5" /> : <ChevronRight className="w-2.5 h-2.5" />}
-          <Wrench className="w-2.5 h-2.5" />
-          Skills ({skills.length})
-        </button>
-        {showSkills && (
-          <div className="px-6 pb-2 space-y-1">
-            {skills.map((s) => (
-              <div key={s.name} className="py-0.5">
-                <div className="text-[10px] font-mono text-secondary">{s.name}</div>
-                {s.tools.map((t) => (
-                  <div key={t.name} className="ml-3 text-[8px] font-mono text-muted">
-                    └ {t.name}
+        <div className="border-b border-panel bg-panel/30">
+          <button
+            onClick={() => setShowSkills(!showSkills)}
+            className="flex items-center gap-2 w-full px-4 py-1.5 text-[9px] font-mono text-muted hover:text-primary transition-colors"
+          >
+            {showSkills ? <ChevronDown className="w-2.5 h-2.5" /> : <ChevronRight className="w-2.5 h-2.5" />}
+            <Wrench className="w-2.5 h-2.5" />
+            Skills ({skills.length})
+            <button
+              onClick={(e) => { e.stopPropagation(); setShowAddSkill(true); }}
+              className="ml-auto px-1.5 py-0.5 text-[8px] font-mono text-cyan-400 hover:text-white border border-cyan-800/40 rounded transition-colors"
+            >
+              + Add
+            </button>
+          </button>
+          {showSkills && (
+            <div className="px-6 pb-2 space-y-1">
+              {skills.length === 0 && (
+                <div className="text-[9px] font-mono text-muted py-1">No skills loaded</div>
+              )}
+              {skills.map((s) => (
+                <label key={s.name} className="flex items-center gap-2 py-0.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={s.enabled}
+                    onChange={(e) => toggleSkill(s.name, e.target.checked)}
+                    className="w-2.5 h-2.5 accent-cyan-600"
+                  />
+                  <div className="flex-1 min-w-0">
+                    <div className="text-[10px] font-mono text-secondary">{s.name}</div>
+                    {s.tools.map((t) => (
+                      <div key={t.name} className="ml-3 text-[8px] font-mono text-muted">
+                        └ {t.name}
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
-            ))}
-          </div>
-        )}
+                </label>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="border-b border-panel bg-panel/30">
+          <button
+            onClick={() => setShowMCPSection(!showMCPSection)}
+            className="flex items-center gap-2 w-full px-4 py-1.5 text-[9px] font-mono text-muted hover:text-primary transition-colors"
+          >
+            {showMCPSection ? <ChevronDown className="w-2.5 h-2.5" /> : <ChevronRight className="w-2.5 h-2.5" />}
+            <Link className="w-2.5 h-2.5" />
+            MCP Servers ({mcpServers.length})
+            <button
+              onClick={(e) => { e.stopPropagation(); setShowAddMCP(true); }}
+              className="ml-auto px-1.5 py-0.5 text-[8px] font-mono text-cyan-400 hover:text-white border border-cyan-800/40 rounded transition-colors"
+            >
+              + Add
+            </button>
+          </button>
+          {showMCPSection && (
+            <div className="px-6 pb-2 space-y-1">
+              {mcpServers.length === 0 && (
+                <div className="text-[9px] font-mono text-muted py-1">No MCP servers configured</div>
+              )}
+              {mcpServers.map((s) => (
+                <div key={s.name} className="flex items-center gap-2 py-0.5">
+                  <span className="text-[10px] font-mono text-secondary">{s.name}</span>
+                  <span className="text-[8px] font-mono text-muted ml-auto truncate max-w-[200px]">
+                    {s.url ? s.url : (s.config?.command || "")}
+                  </span>
+                  <button
+                    onClick={async () => {
+                      await deleteMCPServer(s.name);
+                      setMcpServers((prev) => prev.filter((x) => x.name !== s.name));
+                    }}
+                    className="text-muted hover:text-red-400 transition-colors shrink-0"
+                  >
+                    <X className="w-2.5 h-2.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
+
+      {/* Add Skill modal */}
+      {showAddSkill && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60">
+          <div className="bg-elevated border border-panel rounded-xl w-[500px] max-h-[80vh] flex flex-col shadow-2xl">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-panel">
+              <span className="text-[11px] font-mono text-primary font-semibold">Add Skill</span>
+              <button onClick={() => setShowAddSkill(false)} className="text-muted hover:text-primary">
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="p-4 space-y-3 overflow-y-auto">
+              <input
+                value={addSkillName}
+                onChange={(e) => setAddSkillName(e.target.value)}
+                placeholder="Skill name (e.g. my-custom-skill)"
+                className="w-full bg-panel border border-panel rounded px-3 py-2 text-[10px] font-mono text-primary placeholder-muted outline-none focus:border-cyan-800/60"
+              />
+              <textarea
+                value={addSkillBody}
+                onChange={(e) => setAddSkillBody(e.target.value)}
+                placeholder="Paste SKILL.md content here..."
+                rows={14}
+                className="w-full bg-panel border border-panel rounded px-3 py-2 text-[10px] font-mono text-primary placeholder-muted outline-none focus:border-cyan-800/60 resize-none"
+              />
+            </div>
+            <div className="flex justify-end gap-2 px-4 py-3 border-t border-panel">
+              <button
+                onClick={() => setShowAddSkill(false)}
+                className="px-3 py-1.5 text-[10px] font-mono text-muted hover:text-primary border border-panel rounded transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={async () => {
+                  try {
+                    await createSkill(addSkillName, addSkillBody);
+                    setShowAddSkill(false);
+                    setAddSkillName("");
+                    setAddSkillBody("");
+                    location.reload();
+                  } catch (e) {
+                    logger.error("Failed to create skill", e);
+                  }
+                }}
+                className="px-3 py-1.5 text-[10px] font-mono text-cyan-400 bg-cyan-950 border border-cyan-800/60 rounded hover:bg-cyan-900 transition-colors"
+              >
+                Create
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Add MCP modal */}
+      {showAddMCP && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60">
+          <div className="bg-elevated border border-panel rounded-xl w-[500px] max-h-[80vh] flex flex-col shadow-2xl">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-panel">
+              <span className="text-[11px] font-mono text-primary font-semibold">Add MCP Server</span>
+              <button onClick={() => setShowAddMCP(false)} className="text-muted hover:text-primary">
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="flex border-b border-panel">
+              <button
+                onClick={() => setMcpTab("url")}
+                className={`flex-1 px-3 py-2 text-[10px] font-mono text-center transition-colors ${
+                  mcpTab === "url" ? "text-cyan-400 border-b border-cyan-800" : "text-muted hover:text-primary"
+                }`}
+              >
+                <Link className="w-3 h-3 inline mr-1" /> By URL
+              </button>
+              <button
+                onClick={() => setMcpTab("config")}
+                className={`flex-1 px-3 py-2 text-[10px] font-mono text-center transition-colors ${
+                  mcpTab === "config" ? "text-cyan-400 border-b border-cyan-800" : "text-muted hover:text-primary"
+                }`}
+              >
+                <Code className="w-3 h-3 inline mr-1" /> Config
+              </button>
+            </div>
+            <div className="p-4 space-y-3 overflow-y-auto">
+              <input
+                value={mcpName}
+                onChange={(e) => setMcpName(e.target.value)}
+                placeholder="Server name"
+                className="w-full bg-panel border border-panel rounded px-3 py-2 text-[10px] font-mono text-primary placeholder-muted outline-none focus:border-cyan-800/60"
+              />
+              {mcpTab === "url" ? (
+                <input
+                  value={mcpUrl}
+                  onChange={(e) => setMcpUrl(e.target.value)}
+                  placeholder="MCP SSE URL (e.g. https://mcp.example.com/sse)"
+                  className="w-full bg-panel border border-panel rounded px-3 py-2 text-[10px] font-mono text-primary placeholder-muted outline-none focus:border-cyan-800/60"
+                />
+              ) : (
+                <div className="space-y-2">
+                  <input
+                    value={mcpCommand}
+                    onChange={(e) => setMcpCommand(e.target.value)}
+                    placeholder="Command (e.g. npx)"
+                    className="w-full bg-panel border border-panel rounded px-3 py-2 text-[10px] font-mono text-primary placeholder-muted outline-none focus:border-cyan-800/60"
+                  />
+                  <input
+                    value={mcpArgs}
+                    onChange={(e) => setMcpArgs(e.target.value)}
+                    placeholder="Args (comma-separated, e.g. -y, @modelcontextprotocol/server-filesystem, /path)"
+                    className="w-full bg-panel border border-panel rounded px-3 py-2 text-[10px] font-mono text-primary placeholder-muted outline-none focus:border-cyan-800/60"
+                  />
+                </div>
+              )}
+            </div>
+            <div className="flex justify-end gap-2 px-4 py-3 border-t border-panel">
+              <button
+                onClick={() => setShowAddMCP(false)}
+                className="px-3 py-1.5 text-[10px] font-mono text-muted hover:text-primary border border-panel rounded transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={async () => {
+                  try {
+                    if (mcpTab === "url") {
+                      await createMCPServer({ name: mcpName, url: mcpUrl });
+                    } else {
+                      const args = mcpArgs ? mcpArgs.split(",").map((a) => a.trim()).filter(Boolean) : [];
+                      await createMCPServer({ name: mcpName, config: { command: mcpCommand, args, env: {} } });
+                    }
+                    setShowAddMCP(false);
+                    setMcpName("");
+                    setMcpUrl("");
+                    setMcpCommand("");
+                    setMcpArgs("");
+                    const list = await fetchMCPServers();
+                    setMcpServers(list);
+                  } catch (e) {
+                    logger.error("Failed to add MCP server", e);
+                  }
+                }}
+                className="px-3 py-1.5 text-[10px] font-mono text-cyan-400 bg-cyan-950 border border-cyan-800/60 rounded hover:bg-cyan-900 transition-colors"
+              >
+                Add
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

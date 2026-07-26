@@ -1,0 +1,578 @@
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import type { WBSFlatData, WBSPhase, WBSEpic, WBSStory, WBSTask } from "../../types";
+import type { ProjectListItem } from "../../services/api";
+import { listProjects } from "../../services/api";
+import * as wbsFlatApi from "../../services/wbsFlatApi";
+import { buildTree } from "../../domain/tree-builder";
+import { calculateSummary } from "../../domain/calculations";
+import { DndContext, DragOverlay, closestCenter, PointerSensor, KeyboardSensor, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
+import { SortableContext, verticalListSortingStrategy, arrayMove, sortableKeyboardCoordinates } from "@dnd-kit/sortable";
+import { PhaseRow } from "./PhaseRow";
+import { EpicRow } from "./EpicRow";
+import { StoryRow } from "./StoryRow";
+import { TaskRow } from "./TaskRow";
+import { PhaseDialog } from "./PhaseDialog";
+import { EpicDialog } from "./EpicDialog";
+import { StoryDialog } from "./StoryDialog";
+import { TaskDialog } from "./TaskDialog";
+import { Save, RefreshCw, Upload, Plus, Layers, FolderKanban, ListChecks, ChevronDown, Download } from "lucide-react";
+
+type EntityType = "phases" | "epics" | "stories" | "tasks";
+
+interface WBSTreeEditorProps {
+  projectId: string;
+}
+
+export function WBSTreeEditor({ projectId }: WBSTreeEditorProps) {
+  const [data, setData] = useState<WBSFlatData>({ phases: [], epics: [], stories: [], tasks: [] });
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [pushing, setPushing] = useState(false);
+  const [generating, setGenerating] = useState(false);
+  const [projects, setProjects] = useState<ProjectListItem[]>([]);
+  const [showProjectDropdown, setShowProjectDropdown] = useState(false);
+  const [loadingProjects, setLoadingProjects] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [activeId, setActiveId] = useState<string | null>(null);
+
+  type DialogState = { type: "phase"; initial?: Partial<WBSPhase> } | { type: "epic"; parentId: string; initial?: Partial<WBSEpic> } | { type: "story"; parentId: string; initial?: Partial<WBSStory> } | { type: "task"; parentId: string; initial?: Partial<WBSTask> } | null;
+  const [dialog, setDialog] = useState<DialogState>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const d = await wbsFlatApi.getWBSFlat(projectId);
+      setData(d);
+      const allIds = new Set<string>();
+      d.phases.forEach(p => allIds.add(p.id));
+      d.epics.forEach(e => allIds.add(e.id));
+      d.stories.forEach(s => allIds.add(s.id));
+      setExpanded(allIds);
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [projectId]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const tree = useMemo(() => buildTree(data), [data]);
+  const summary = useMemo(() => calculateSummary(data), [data]);
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+  );
+
+  const save = useCallback(async () => {
+    setSaving(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      await wbsFlatApi.putWBSFlat(projectId, data);
+      setSuccess("Сохранено");
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setSaving(false);
+    }
+  }, [projectId, data]);
+
+  const loadFromProject = useCallback(async (sourceProjectId: string) => {
+    setSyncing(true);
+    setError(null);
+    setShowProjectDropdown(false);
+    try {
+      const d = await wbsFlatApi.getWBSFlat(sourceProjectId);
+      setData(d);
+      const allIds = new Set<string>();
+      d.phases.forEach(p => allIds.add(p.id));
+      d.epics.forEach(e => allIds.add(e.id));
+      d.stories.forEach(s => allIds.add(s.id));
+      setExpanded(allIds);
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setSyncing(false);
+    }
+  }, []);
+
+  const syncFromAnalysis = useCallback(async () => {
+    setSyncing(true);
+    setError(null);
+    setShowProjectDropdown(false);
+    try {
+      const d = await wbsFlatApi.syncWBSFromAnalysis(projectId);
+      setData(d);
+      const allIds = new Set<string>();
+      d.phases.forEach(p => allIds.add(p.id));
+      d.epics.forEach(e => allIds.add(e.id));
+      d.stories.forEach(s => allIds.add(s.id));
+      setExpanded(allIds);
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setSyncing(false);
+    }
+  }, [projectId]);
+
+  const openProjectDropdown = useCallback(async () => {
+    if (showProjectDropdown) {
+      setShowProjectDropdown(false);
+      return;
+    }
+    setLoadingProjects(true);
+    try {
+      const list = await listProjects();
+      setProjects(list);
+      setShowProjectDropdown(true);
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setLoadingProjects(false);
+    }
+  }, [showProjectDropdown]);
+
+  const dropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!showProjectDropdown) return;
+    const handler = (e: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+        setShowProjectDropdown(false);
+      }
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [showProjectDropdown]);
+
+  const exportCSV = useCallback(() => {
+    const rows: string[][] = [];
+    rows.push(["Ref Code", "Architecture Requirement", "Category", "Description", "Traditional Hours", "Vibecoding Hours", "Recipe Steps"]);
+    for (const t of data.tasks) {
+      const story = data.stories.find(s => s.id === t.storyId);
+      const epic = data.epics.find(e => e.id === story?.epicId);
+      const ref = t.id;
+      const name = t.name || "";
+      const category = epic?.name || story?.name || "";
+      const desc = t.description || story?.description || "";
+      const tradHours = String(t.estimatedHours ?? 0);
+      const vibeHours = String(Math.round((t.estimatedHours ?? 0) * 0.4));
+      rows.push([ref, name, category, desc, tradHours, vibeHours, ""]);
+    }
+    const bom = "\uFEFF";
+    const csv = bom + rows.map(r => r.map(c => `"${c.replace(/"/g, '""')}"`).join(";")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "wbs.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  }, [data]);
+
+  const push = useCallback(async () => {
+    setPushing(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const r = await wbsFlatApi.pushWBSToEstimator(projectId);
+      if (r.status === "pushed") {
+        setSuccess(`Отправлено в Долю (ID: ${r.estimatorProjectId})`);
+      } else if (r.status === "partial") {
+        setError(`Частично: ${r.error} (ID: ${r.estimatorProjectId})`);
+      } else {
+        setError(`Ошибка Доли: ${r.error || "неизвестно"}`);
+      }
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setPushing(false);
+    }
+  }, [projectId]);
+
+  const generateTasks = useCallback(async () => {
+    setGenerating(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const d = await wbsFlatApi.generateTasks(projectId);
+      setData(d);
+      setSuccess(`Сгенерировано ${d.tasks.length} задач`);
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setGenerating(false);
+    }
+  }, [projectId]);
+
+  function toggleExpand(id: string) {
+    setExpanded(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }
+
+  function expandAll() {
+    const allIds = new Set<string>();
+    data.phases.forEach(p => allIds.add(p.id));
+    data.epics.forEach(e => allIds.add(e.id));
+    data.stories.forEach(s => allIds.add(s.id));
+    setExpanded(allIds);
+  }
+
+  function collapseAll() {
+    setExpanded(new Set());
+  }
+
+  function handleDragStart(event: DragStartEvent) {
+    setActiveId(String(event.active.id));
+  }
+
+  function handleDragEnd(event: DragEndEvent) {
+    setActiveId(null);
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+
+    const sortable = active.data.current?.sortable;
+    if (!sortable) return;
+
+    const items: string[] = sortable.items;
+    const activeIdStr = String(active.id);
+    const overIdStr = String(over.id);
+
+    if (!items.includes(overIdStr)) return;
+
+    const oldIdx = items.indexOf(activeIdStr);
+    const newIdx = items.indexOf(overIdStr);
+    if (oldIdx === -1 || newIdx === -1) return;
+
+    const reordered = arrayMove(items, oldIdx, newIdx);
+
+    const firstId = reordered[0];
+    let type: EntityType | null = null;
+    if (data.phases.some(p => p.id === firstId)) type = "phases";
+    else if (data.epics.some(e => e.id === firstId)) type = "epics";
+    else if (data.stories.some(s => s.id === firstId)) type = "stories";
+    else if (data.tasks.some(t => t.id === firstId)) type = "tasks";
+    if (!type) return;
+
+    setData(prev => {
+      const arr = [...prev[type]];
+      const newArr = reordered.map((id, idx) => {
+        const item = arr.find(i => i.id === id)!;
+        return { ...item, orderIndex: idx };
+      });
+      return { ...prev, [type]: newArr };
+    });
+  }
+
+  function handleDragCancel() {
+    setActiveId(null);
+  }
+
+  // --- CRUD ---
+
+  function addEntity(type: EntityType, parentId?: string) {
+    if (type === "phases") setDialog({ type: "phase" });
+    else if (type === "epics" && parentId) setDialog({ type: "epic", parentId });
+    else if (type === "stories" && parentId) setDialog({ type: "story", parentId });
+    else if (type === "tasks" && parentId) setDialog({ type: "task", parentId });
+  }
+
+  function saveEntity(values: any) {
+    const id = values.id || crypto.randomUUID();
+    const entity = { ...values, id };
+
+    setData(prev => {
+      switch (dialog?.type) {
+        case "phase": {
+          const item: WBSPhase = { id, projectId, name: entity.name, orderIndex: prev.phases.length, description: entity.description, startDate: entity.startDate, endDate: entity.endDate };
+          return { ...prev, phases: [...prev.phases, item] };
+        }
+        case "epic": {
+          const item: WBSEpic = { id, phaseId: dialog.parentId, name: entity.name, orderIndex: prev.epics.length, description: entity.description, businessValue: entity.businessValue };
+          const newEpics = [...prev.epics, item];
+          setExpanded(ex => { const n = new Set(ex); n.add(dialog.parentId); return n; });
+          return { ...prev, epics: newEpics };
+        }
+        case "story": {
+          const item: WBSStory = { id, epicId: dialog.parentId, name: entity.name, orderIndex: prev.stories.length, description: entity.description, acceptanceCriteria: entity.acceptanceCriteria, constraints: entity.constraints, complexityLabel: entity.complexityLabel };
+          const newStories = [...prev.stories, item];
+          setExpanded(ex => { const n = new Set(ex); n.add(dialog.parentId); return n; });
+          return { ...prev, stories: newStories };
+        }
+        case "task": {
+          const item: WBSTask = { id, storyId: dialog.parentId, name: entity.name, estimatedHours: entity.estimatedHours ?? 0, orderIndex: prev.tasks.length, description: entity.description, roleId: entity.roleId, roleName: entity.roleName, dailyHours: entity.dailyHours, customRate: entity.customRate, riskMultiplier: entity.riskMultiplier, acceptanceCriteria: entity.acceptanceCriteria, constraints: entity.constraints, startDate: entity.startDate, endDate: entity.endDate };
+          const newTasks = [...prev.tasks, item];
+          setExpanded(ex => { const n = new Set(ex); n.add(dialog.parentId); return n; });
+          return { ...prev, tasks: newTasks };
+        }
+        default:
+          return prev;
+      }
+    });
+
+    setDialog(null);
+  }
+
+  function editEntity(type: EntityType, id: string) {
+    const item = data[type].find(i => i.id === id);
+    if (!item) return;
+    if (type === "phases") setDialog({ type: "phase", initial: item as WBSPhase });
+    else if (type === "epics") setDialog({ type: "epic", parentId: (item as WBSEpic).phaseId, initial: item as WBSEpic });
+    else if (type === "stories") setDialog({ type: "story", parentId: (item as WBSStory).epicId, initial: item as WBSStory });
+    else if (type === "tasks") setDialog({ type: "task", parentId: (item as WBSTask).storyId, initial: item as WBSTask });
+  }
+
+  function updateEntity(values: any) {
+    const { id } = values;
+    if (!id) return;
+
+    setData(prev => {
+      switch (dialog?.type) {
+        case "phase": {
+          return { ...prev, phases: prev.phases.map(p => p.id === id ? { ...p, ...values } : p) };
+        }
+        case "epic": {
+          return { ...prev, epics: prev.epics.map(e => e.id === id ? { ...e, ...values } : e) };
+        }
+        case "story": {
+          return { ...prev, stories: prev.stories.map(s => s.id === id ? { ...s, ...values } : s) };
+        }
+        case "task": {
+          return { ...prev, tasks: prev.tasks.map(t => t.id === id ? { ...t, ...values } : t) };
+        }
+        default:
+          return prev;
+      }
+    });
+
+    setDialog(null);
+  }
+
+  function deleteEntity(type: EntityType, id: string) {
+    setData(prev => {
+      switch (type) {
+        case "phases": {
+          const epicIds = prev.epics.filter(e => e.phaseId === id).map(e => e.id);
+          const storyIds = prev.stories.filter(s => epicIds.includes(s.epicId)).map(s => s.id);
+          return {
+            phases: prev.phases.filter(p => p.id !== id).map((p, i) => ({ ...p, orderIndex: i })),
+            epics: prev.epics.filter(e => e.phaseId !== id),
+            stories: prev.stories.filter(s => !epicIds.includes(s.epicId)),
+            tasks: prev.tasks.filter(t => !storyIds.includes(t.storyId)),
+          };
+        }
+        case "epics": {
+          const storyIds = prev.stories.filter(s => s.epicId === id).map(s => s.id);
+          return {
+            ...prev,
+            epics: prev.epics.filter(e => e.id !== id).map((e, i) => ({ ...e, orderIndex: i })),
+            stories: prev.stories.filter(s => s.epicId !== id),
+            tasks: prev.tasks.filter(t => !storyIds.includes(t.storyId)),
+          };
+        }
+        case "stories": {
+          return {
+            ...prev,
+            stories: prev.stories.filter(s => s.id !== id).map((s, i) => ({ ...s, orderIndex: i })),
+            tasks: prev.tasks.filter(t => t.storyId !== id),
+          };
+        }
+        case "tasks": {
+          return {
+            ...prev,
+            tasks: prev.tasks.filter(t => t.id !== id).map((t, i) => ({ ...t, orderIndex: i })),
+          };
+        }
+        default:
+          return prev;
+      }
+    });
+  }
+
+  const activeEntity = useMemo(() => {
+    if (!activeId) return null;
+    for (const arr of [data.phases, data.epics, data.stories, data.tasks]) {
+      const found = arr.find(i => i.id === activeId);
+      if (found) return found;
+    }
+    return null;
+  }, [activeId, data]);
+
+  if (loading) {
+    return <div className="flex items-center justify-center h-full">
+      <div className="flex items-center gap-2 text-muted">
+        <RefreshCw className="w-4 h-4 animate-spin" />
+        <span className="text-[11px] font-mono">Загрузка WBS...</span>
+      </div>
+    </div>;
+  }
+
+  return (
+    <div className="flex flex-col h-full">
+      {/* Header */}
+      <div className="flex items-center gap-3 px-4 py-2.5 border-b border-panel bg-panel/40">
+        <FolderKanban className="w-4 h-4 text-cyan-400" />
+        <span className="text-[10px] font-mono text-secondary uppercase tracking-wider">Структура / WBS</span>
+
+        <div className="flex items-center gap-2 text-[9px] font-mono text-muted">
+          <span>{summary.phaseCount} фаз</span>
+          <span className="text-subtle">·</span>
+          <span>{summary.epicCount} эпиков</span>
+          <span className="text-subtle">·</span>
+          <span>{summary.storyCount} историй</span>
+          <span className="text-subtle">·</span>
+          <span>{summary.taskCount} задач</span>
+        </div>
+
+        <div className="flex items-center gap-2 text-[9px] font-mono border-l border-panel pl-3">
+          <span className="text-muted">Всего часов:</span>
+          <span className="text-primary font-semibold">{summary.totalHours}</span>
+          <span className="text-muted">Базовая стоимость:</span>
+          <span className="text-emerald-400 font-semibold">{summary.totalCost.toLocaleString("ru-RU")} ₽</span>
+        </div>
+
+        <div className="flex-1" />
+
+        <button onClick={() => addEntity("phases")} className="px-2.5 py-1.5 text-[9px] font-mono rounded bg-accent/10 text-accent hover:bg-accent/20 border border-accent/20 transition-colors flex items-center gap-1">
+          <Plus className="w-3 h-3" /> Фазу
+        </button>
+        <div className="relative" ref={dropdownRef}>
+          <button onClick={openProjectDropdown} disabled={syncing} className="px-2.5 py-1.5 text-[9px] font-mono rounded bg-amber-900/20 text-amber-400 hover:bg-amber-900/30 border border-amber-800/30 transition-colors flex items-center gap-1 disabled:opacity-50">
+            <RefreshCw className={`w-3 h-3 ${syncing ? "animate-spin" : ""}`} />
+            {syncing ? "..." : "Извлечь"}
+            <ChevronDown className="w-2.5 h-2.5" />
+          </button>
+          {showProjectDropdown && (
+            <div className="absolute top-full left-0 mt-1 w-72 max-h-64 overflow-y-auto bg-panel border border-border rounded-lg shadow-xl z-50 py-1">
+              <button onClick={syncFromAnalysis} className="w-full px-3 py-2 text-[10px] font-mono text-amber-400 hover:bg-amber-900/20 text-left flex items-center gap-2 border-b border-border/50">
+                <RefreshCw className="w-3 h-3" />
+                Извлечь из анализа
+              </button>
+              {projects.length === 0 && !loadingProjects && (
+                <div className="px-3 py-2 text-[9px] font-mono text-muted">Нет сохранённых проектов</div>
+              )}
+              {loadingProjects && (
+                <div className="px-3 py-2 text-[9px] font-mono text-muted">Загрузка...</div>
+              )}
+              {projects.map(p => (
+                <button key={p.id} onClick={() => loadFromProject(p.id)} className="w-full px-3 py-2 text-[10px] font-mono text-secondary hover:bg-panel-hover text-left truncate border-b border-border/20 last:border-0">
+                  {p.author}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        <button onClick={generateTasks} disabled={generating} className="px-2.5 py-1.5 text-[9px] font-mono rounded bg-violet-900/20 text-violet-400 hover:bg-violet-900/30 border border-violet-800/30 transition-colors flex items-center gap-1 disabled:opacity-50">
+          <ListChecks className={`w-3 h-3 ${generating ? "animate-pulse" : ""}`} />
+          {generating ? "..." : "Перегенерировать задачи"}
+        </button>
+        <button onClick={exportCSV} className="px-2.5 py-1.5 text-[9px] font-mono rounded bg-sky-900/20 text-sky-400 hover:bg-sky-900/30 border border-sky-800/30 transition-colors flex items-center gap-1">
+          <Download className="w-3 h-3" />
+          Скачать CSV
+        </button>
+        <button onClick={push} disabled={pushing} className="px-2.5 py-1.5 text-[9px] font-mono rounded bg-emerald-900/20 text-emerald-400 hover:bg-emerald-900/30 border border-emerald-800/30 transition-colors flex items-center gap-1 disabled:opacity-50">
+          <Upload className={`w-3 h-3 ${pushing ? "animate-bounce" : ""}`} />
+          {pushing ? "..." : "В Долю"}
+        </button>
+        <button onClick={save} disabled={saving} className="px-3 py-1.5 text-[9px] font-mono rounded bg-cyan-950/40 text-cyan-300 hover:bg-cyan-900/60 border border-cyan-800/40 transition-colors flex items-center gap-1 disabled:opacity-50">
+          <Save className="w-3 h-3" />
+          {saving ? "..." : "Сохранить в базу"}
+        </button>
+      </div>
+
+      {/* Expand/Collapse bar */}
+      <div className="flex items-center gap-2 px-4 py-1 border-b border-panel/40 bg-panel/20">
+        <button onClick={expandAll} className="text-[8px] font-mono text-muted hover:text-primary transition-colors">Развернуть всё</button>
+        <span className="text-[8px] text-subtle">·</span>
+        <button onClick={collapseAll} className="text-[8px] font-mono text-muted hover:text-primary transition-colors">Свернуть всё</button>
+      </div>
+
+      {/* Messages */}
+      {error && (
+        <div className="mx-4 mt-2 px-3 py-1.5 text-[10px] font-mono text-red-400 bg-red-950/30 border border-red-900/40 rounded">{error}</div>
+      )}
+      {success && (
+        <div className="mx-4 mt-2 px-3 py-1.5 text-[10px] font-mono text-emerald-400 bg-emerald-950/30 border border-emerald-900/40 rounded">{success}</div>
+      )}
+
+      {/* Tree */}
+      <div className="flex-1 overflow-y-auto">
+        {tree.length === 0 ? (
+          <div className="p-8 text-center text-[10px] font-mono text-muted">
+            <Layers className="w-8 h-8 mx-auto mb-2 opacity-40" />
+            <p>Нет элементов WBS</p>
+            <p className="mt-1">Нажмите «Из анализа» для генерации или «Фазу» для создания вручную</p>
+          </div>
+        ) : (
+          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={handleDragStart} onDragEnd={handleDragEnd} onDragCancel={handleDragCancel}>
+            <SortableContext items={tree.map(p => p.id)} strategy={verticalListSortingStrategy}>
+              {tree.map(phase => (
+                <PhaseRow key={phase.id} phase={phase} expanded={expanded.has(phase.id)} onToggle={() => toggleExpand(phase.id)} onAddEpic={() => addEntity("epics", phase.id)} onEdit={() => editEntity("phases", phase.id)} onDelete={() => deleteEntity("phases", phase.id)}>
+                  <SortableContext items={phase.epics.map(e => e.id)} strategy={verticalListSortingStrategy}>
+                    {phase.epics.map(epic => (
+                      <EpicRow key={epic.id} epic={epic} expanded={expanded.has(epic.id)} onToggle={() => toggleExpand(epic.id)} onAddStory={() => addEntity("stories", epic.id)} onEdit={() => editEntity("epics", epic.id)} onDelete={() => deleteEntity("epics", epic.id)}>
+                        <SortableContext items={epic.stories.map(s => s.id)} strategy={verticalListSortingStrategy}>
+                          {epic.stories.map(story => (
+                            <StoryRow key={story.id} story={story} expanded={expanded.has(story.id)} onToggle={() => toggleExpand(story.id)} onAddTask={() => addEntity("tasks", story.id)} onEdit={() => editEntity("stories", story.id)} onDelete={() => deleteEntity("stories", story.id)}>
+                              <SortableContext items={story.tasks.map(t => t.id)} strategy={verticalListSortingStrategy}>
+                                {story.tasks.map(task => (
+                                  <TaskRow key={task.id} task={task} onEdit={() => editEntity("tasks", task.id)} onDelete={() => deleteEntity("tasks", task.id)} />
+                                ))}
+                              </SortableContext>
+                            </StoryRow>
+                          ))}
+                        </SortableContext>
+                      </EpicRow>
+                    ))}
+                  </SortableContext>
+                </PhaseRow>
+              ))}
+            </SortableContext>
+            <DragOverlay>
+              {activeEntity ? (
+                <div className="bg-panel border border-accent/30 rounded px-3 py-1.5 shadow-lg flex items-center gap-2">
+                  <span className="text-[10px] font-mono text-primary">{activeEntity.name || "..."}</span>
+                </div>
+              ) : null}
+            </DragOverlay>
+          </DndContext>
+        )}
+      </div>
+
+      {/* Dialogs */}
+      <PhaseDialog
+        open={dialog?.type === "phase"}
+        initial={dialog?.type === "phase" ? dialog.initial : undefined}
+        onSave={vals => { const d = dialog; if (d?.type === "phase") { d.initial?.id ? updateEntity({ id: d.initial.id, ...vals }) : saveEntity(vals); } }}
+        onClose={() => setDialog(null)}
+      />
+      <EpicDialog
+        open={dialog?.type === "epic"}
+        initial={dialog?.type === "epic" ? dialog.initial : undefined}
+        onSave={vals => { const d = dialog; if (d?.type === "epic") { d.initial?.id ? updateEntity({ id: d.initial.id, ...vals }) : saveEntity(vals); } }}
+        onClose={() => setDialog(null)}
+      />
+      <StoryDialog
+        open={dialog?.type === "story"}
+        initial={dialog?.type === "story" ? dialog.initial : undefined}
+        onSave={vals => { const d = dialog; if (d?.type === "story") { d.initial?.id ? updateEntity({ id: d.initial.id, ...vals }) : saveEntity(vals); } }}
+        onClose={() => setDialog(null)}
+      />
+      <TaskDialog
+        open={dialog?.type === "task"}
+        initial={dialog?.type === "task" ? dialog.initial : undefined}
+        onSave={vals => { const d = dialog; if (d?.type === "task") { d.initial?.id ? updateEntity({ id: d.initial.id, ...vals }) : saveEntity(vals); } }}
+        onClose={() => setDialog(null)}
+      />
+    </div>
+  );
+}

@@ -1,30 +1,23 @@
 import { createContext, useContext, type ReactNode } from "react";
-import type { ParsedEdge } from "../utils/d2Parser";
-import type { PositionedNode } from "../utils/layout";
 import type { C4Tab, C4Diagram, Slide } from "../types";
 
 export interface DiagramState {
   activeC4Tab: C4Tab;
   diagrams: Partial<Record<C4Tab, C4Diagram>>;
-  d2Code: string;
+  pumlCode: string;
   analysisSummary: string;
   presentationSlides: Slide[];
   backendSvg: string;
   generatingTabs: Set<string>;
-  layoutNodes: PositionedNode[];
-  nodesLookup: Record<string, PositionedNode>;
-  parsedGraphEdges: ParsedEdge[];
-  draggingNodeId: string | null;
-  svgContainerRef: React.RefObject<SVGSVGElement | null>;
+  isRendering: boolean;
 }
 
 export interface DiagramActions {
   onSetActiveC4Tab: (tab: C4Tab) => void;
   onSetBackendSvg: (v: string) => void;
-  onSetD2Code: (code: string) => void;
-  onNodeMouseDown: (nodeId: string, e: React.MouseEvent<SVGGElement>, node: { x: number; y: number }) => void;
-  onSVGMouseMove: (e: React.MouseEvent<SVGSVGElement>) => void;
-  onSVGMouseUpOrLeave: () => void;
+  onSetPumlCode: (code: string) => void;
+  onSetDiagram: (tab: C4Tab, diagram: C4Diagram) => void;
+  onRegenerateTab?: (tab: C4Tab) => void;
 }
 
 const StateCtx = createContext<DiagramState | null>(null);

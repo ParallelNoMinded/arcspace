@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -101,9 +102,34 @@ func (r *Router) CompleteWithFallback(ctx context.Context, req CompletionRequest
 
 	var lastErr error
 	for _, entry := range providersCopy {
-		pCtx, cancel := context.WithTimeout(ctx, time.Duration(TimeoutPerProvider)*time.Second)
-		resp, err := entry.p.Complete(pCtx, req)
-		cancel()
+		if r.skipProvider[entry.name] {
+			slog.Debug("ai provider skipped", "provider", entry.name)
+			continue
+		}
+
+		// Retry on rate limit / resource exhaustion (503, 429)
+		const maxRetries = 3
+		const retryDelay = 15 * time.Second
+		var resp *CompletionResponse
+		var err error
+		for attempt := 0; attempt < maxRetries; attempt++ {
+			pCtx, cancel := context.WithTimeout(ctx, time.Duration(TimeoutPerProvider)*time.Second)
+			resp, err = entry.p.Complete(pCtx, req)
+			cancel()
+			if err == nil {
+				break
+			}
+			errStr := err.Error()
+			if !strings.Contains(errStr, "503") && !strings.Contains(errStr, "504") && !strings.Contains(errStr, "429") && !strings.Contains(errStr, "ResourceExhausted") {
+				break
+			}
+			slog.Warn("ai provider retry", "provider", entry.name, "attempt", attempt+1, "error", err)
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(retryDelay):
+			}
+		}
 		if err == nil {
 			slog.Info("ai provider success", "provider", entry.name)
 			return resp, nil

@@ -1,23 +1,28 @@
 import { useMemo } from "react";
-import { ParsedNode, ParsedEdge, customParseD2, flattenTree } from "../utils/d2Parser";
-import { getLayoutCoordList } from "../utils/layout";
 import { NormItem, C4Tab, C4Diagram } from "../types";
+
+function extractNormIdsFromPlantUML(code: string): string[] {
+  const ids = new Set<string>();
+  const re = /(?:Container|Component|System|ContainerDb|ContainerQueue|Person|System_Ext)\(\w+,\s*"([^"]*)",\s*"([^"]*)"(?:\s*,\s*"([^"]*)")?\)/g;
+  let m;
+  while ((m = re.exec(code)) !== null) {
+    const tech = m[3] || m[2];
+    if (/^(SEC|RAG)-OP-\d+/.test(tech)) ids.add(tech);
+  }
+  return Array.from(ids);
+}
 
 export interface UseDerivedDataParams {
   activeC4Tab: C4Tab;
   diagrams: Partial<Record<C4Tab, C4Diagram>>;
-  d2Code: string;
-  nodePositions: Record<string, { x: number; y: number }>;
+  pumlCode: string;
   allNorms: NormItem[];
   matchedTasks: NormItem[];
   selectedNormId: string;
 }
 
 export interface UseDerivedDataResult {
-  currentD2Code: string;
-  parsedGraph: { nodes: ParsedNode[]; edges: ParsedEdge[] };
-  layoutNodes: (ParsedNode & { x: number; y: number })[];
-  nodesLookup: Record<string, ParsedNode & { x: number; y: number }>;
+  currentPumlCode: string;
   recognizedNorms: NormItem[];
   activeSelectedNorm: NormItem;
   totalTraditional: number;
@@ -27,37 +32,24 @@ export interface UseDerivedDataResult {
 }
 
 export function useDerivedData({
-  activeC4Tab, diagrams, d2Code, nodePositions, allNorms, matchedTasks, selectedNormId,
+  activeC4Tab, diagrams, pumlCode, allNorms, matchedTasks, selectedNormId,
 }: UseDerivedDataParams): UseDerivedDataResult {
-  const currentD2Code = useMemo(() => {
-    if (activeC4Tab === "c1" && diagrams.c1) return diagrams.c1.d2Code;
-    if (activeC4Tab === "c2" && diagrams.c2) return diagrams.c2.d2Code;
-    return diagrams[activeC4Tab]?.d2Code || d2Code;
-  }, [activeC4Tab, diagrams, d2Code]);
-
-  const parsedGraph = useMemo(() => customParseD2(currentD2Code), [currentD2Code]);
-
-  const layoutNodes = useMemo(
-    () => getLayoutCoordList(flattenTree(parsedGraph.nodes), parsedGraph.edges, nodePositions),
-    [parsedGraph, nodePositions],
-  );
-
-  const nodesLookup = useMemo(() => {
-    return layoutNodes.reduce((acc, n) => {
-      acc[n.id] = n;
-      return acc;
-    }, {} as Record<string, ParsedNode & { x: number; y: number }>);
-  }, [layoutNodes]);
+  const currentPumlCode = useMemo(() => {
+    if (activeC4Tab === "c1") return diagrams.c1?.pumlCode || pumlCode;
+    if (activeC4Tab === "c2") return diagrams.c2?.pumlCode || pumlCode;
+    const d = diagrams[activeC4Tab];
+    if (!d) return "";
+    if (activeC4Tab === "api" && d.openapiSpec) return d.openapiSpec;
+    return d.pumlCode || "";
+  }, [activeC4Tab, diagrams, pumlCode]);
 
   const recognizedNorms = useMemo(() => {
     if (matchedTasks.length > 0) return matchedTasks;
-    const ids = layoutNodes
-      .map(n => n.technology)
-      .filter((tech): tech is string => !!tech && typeof tech === "string" && tech !== "RISK" && tech !== "risk");
+    const ids = extractNormIdsFromPlantUML(currentPumlCode);
     const uniqueIds = Array.from(new Set(ids));
     const matches = allNorms.filter(norm => uniqueIds.includes(norm.id));
     return matches.length === 0 ? allNorms.slice(0, 6) : matches;
-  }, [matchedTasks, layoutNodes, allNorms]);
+  }, [matchedTasks, currentPumlCode, allNorms]);
 
   const activeSelectedNorm = useMemo(() => {
     const allPool = matchedTasks.length > 0 ? matchedTasks : allNorms;
@@ -89,8 +81,7 @@ export function useDerivedData({
     : "0";
 
   return {
-    currentD2Code, parsedGraph, layoutNodes, nodesLookup,
-    recognizedNorms, activeSelectedNorm, totalTraditional, totalVibecoding,
+    currentPumlCode, recognizedNorms, activeSelectedNorm, totalTraditional, totalVibecoding,
     savingsPercent, speedMultiplier,
   };
 }

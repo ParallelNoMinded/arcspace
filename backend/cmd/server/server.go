@@ -12,13 +12,13 @@ import (
 
 	"arcspace/backend/internal/ai"
 	"arcspace/backend/internal/config"
-	dbLib "arcspace/backend/internal/db"
+	"arcspace/backend/internal/db"
 	"arcspace/backend/internal/mcp"
 )
 
 type Server struct {
 	cfg        *config.Config
-	dbConn     *dbLib.Client
+	dbConn     *db.Client
 	router     *ai.Router
 	queue      *ai.RequestQueue
 	mcpHost    *mcp.MCPHost
@@ -33,7 +33,7 @@ func NewServer() (*Server, error) {
 	cfg := config.Load()
 	ctx := context.Background()
 
-	dbConn, err := dbLib.NewClient(ctx)
+	dbConn, err := db.NewClient(ctx)
 	if err != nil {
 		slog.Warn("supabase offline", "error", err)
 	} else {
@@ -41,7 +41,7 @@ func NewServer() (*Server, error) {
 	}
 
 	if dbConn != nil {
-		if vaultCreds, fetchErr := dbLib.FetchAICredentials(dbConn.Pool); fetchErr == nil {
+		if vaultCreds, fetchErr := db.FetchAICredentials(dbConn.Pool); fetchErr == nil {
 			if vaultCreds.GroqAPIKey != "" {
 				os.Setenv("GROQ_API_KEY", vaultCreds.GroqAPIKey)
 			}
@@ -58,6 +58,9 @@ func NewServer() (*Server, error) {
 	if _, err := os.Stat(skillsDir); os.IsNotExist(err) {
 		skillsDir = "../skills"
 	}
+	if _, err := os.Stat(skillsDir); os.IsNotExist(err) {
+		skillsDir = "/skills"
+	}
 
 	providers := mcp.LoadProviders(skillsDir)
 	router := ai.NewRouter(providers)
@@ -73,7 +76,7 @@ func NewServer() (*Server, error) {
 		slog.Info("skills loaded", "count", len(skillStore.Skills))
 	}
 
-	mcpHost := registerBuiltinTools(skillStore)
+	mcpHost := registerBuiltinTools(skillStore, dbConn)
 	if err := mcpHost.StartAll(ctx); err != nil {
 		slog.Warn("mcp host start", "error", err)
 	}
@@ -112,8 +115,8 @@ func (s *Server) Start() {
 	s.httpSrv = &http.Server{
 		Addr:         ":" + s.cfg.ServerPort,
 		Handler:      mux,
-		ReadTimeout:  60 * time.Second,
-		WriteTimeout: 120 * time.Second,
+		ReadTimeout:  0,
+		WriteTimeout: 1800 * time.Second,
 	}
 
 	go func() {
@@ -170,7 +173,7 @@ func startBackgroundHealthChecks(ctx context.Context, router *ai.Router) {
 	}
 }
 
-func registerBuiltinTools(skillStore *mcp.SkillStore) *mcp.MCPHost {
+func registerBuiltinTools(skillStore *mcp.SkillStore, dbConn *db.Client) *mcp.MCPHost {
 	mcpHost := mcp.NewMCPHost(skillStore)
 	mcpHost.RegisterBuiltin("builtin", mcp.BuiltinTool{
 		Tool: mcp.Tool{
@@ -215,5 +218,6 @@ func registerBuiltinTools(skillStore *mcp.SkillStore) *mcp.MCPHost {
 		},
 		Fn: builtinListDir,
 	})
+	registerProjectBuiltins(mcpHost, dbConn)
 	return mcpHost
 }

@@ -1,13 +1,42 @@
 package api
 
-import dbLib "arcspace/backend/internal/db"
+import (
+	"encoding/json"
+	"fmt"
 
-type HealthResp struct{ Status, Mode string }
+	"arcspace/backend/internal/db"
+)
+
+type FlexStrings []string
+
+func (fs *FlexStrings) UnmarshalJSON(data []byte) error {
+	var arr []string
+	if err := json.Unmarshal(data, &arr); err == nil {
+		*fs = arr
+		return nil
+	}
+	var s string
+	if err := json.Unmarshal(data, &s); err == nil {
+		*fs = []string{s}
+		return nil
+	}
+	return fmt.Errorf("FlexStrings: cannot unmarshal %s", string(data))
+}
+
+type HealthResp struct {
+	Status string `json:"status"`
+	Mode   string `json:"mode"`
+	DB     string `json:"db,omitempty"`
+}
 type RenderReq struct{ Code string }
-type RenderResp struct{ SVG, Error string }
+type RenderResp struct {
+	SVG   string `json:"svg"`
+	Error string `json:"error"`
+}
 
 type AnalyzeReq struct {
 	Requirements string `json:"requirements"`
+	ProjectID    string `json:"projectId,omitempty"`
 	Stream       bool   `json:"stream,omitempty"`
 }
 
@@ -21,14 +50,11 @@ type DiagramReq struct {
 	Context      string `json:"context,omitempty"`
 }
 
-// --- C4 Diagram ---
-
 type C4Diagram struct {
-	D2Code  string `json:"d2Code"`
-	Summary string `json:"summary"`
+	PumlCode      string `json:"pumlCode"`
+	OpenAPISpec string `json:"openapiSpec,omitempty"`
+	Summary     string `json:"summary"`
 }
-
-// --- Risk ---
 
 type RiskItem struct {
 	ID          string `json:"id"`
@@ -40,71 +66,139 @@ type RiskItem struct {
 	ResolvedTo  string `json:"resolvedTo,omitempty"`
 }
 
-// --- Slide ---
-
 type Slide struct {
 	Title  string   `json:"title"`
 	Points []string `json:"points"`
 }
 
-// --- Epics & Stories ---
+// --- AI Pipeline Types ---
 
-type EpicItem struct {
+type AIGeneratedEpic struct {
 	ID                 string   `json:"id"`
-	Title              string   `json:"title"`
-	Description        string   `json:"description"`
-	AcceptanceCriteria []string `json:"acceptanceCriteria"`
-	Priority           string   `json:"priority"`
+	Name               string   `json:"name"`
+	Objective          string   `json:"objective"`
+	OrderIndex         int      `json:"orderIndex"`
+	BusinessValue      int      `json:"businessValue"`
+	Assumptions        string     `json:"assumptions,omitempty"`
+	AcceptanceCriteria FlexStrings `json:"acceptanceCriteria"`
+	Priority           string     `json:"priority"`
 }
 
-type StoryItem struct {
-	ID          string   `json:"id"`
-	EpicID      string   `json:"epicId"`
-	Role        string   `json:"role"`
-	Goal        string   `json:"goal"`
-	Benefit     string   `json:"benefit"`
-	TechMapping []string `json:"techMapping"`
+type AIGeneratedStory struct {
+	ID                 string   `json:"id"`
+	EpicID             string   `json:"epicId"`
+	Role               string   `json:"role"`
+	Goal               string   `json:"goal"`
+	Benefit            string   `json:"benefit"`
+	OrderIndex         int      `json:"orderIndex"`
+	AcceptanceCriteria FlexStrings `json:"acceptanceCriteria,omitempty"`
+	ComplexityLabel    string      `json:"complexityLabel,omitempty"`
+	TechMapping        []string    `json:"techMapping"`
+	Constraints        string   `json:"constraints,omitempty"`
 }
 
-type TaskItem struct {
-	Title      string   `json:"title"`
-	Category   string   `json:"category"`
-	Difficulty string   `json:"difficulty"`
-	BaseHours  int      `json:"baseHours"`
-	Normative  string   `json:"normative,omitempty"`
-	StoryID    string   `json:"storyId,omitempty"`
-	EpicID     string   `json:"epicId,omitempty"`
-	DOR        []string `json:"dor"`
-	DOD        []string `json:"dod"`
+type AIGeneratedTask struct {
+	ID             string   `json:"id"`
+	StoryID        string   `json:"storyId,omitempty"`
+	EpicID         string   `json:"epicId"`
+	Name           string   `json:"name"`
+	EstimatedHours float64  `json:"estimatedHours"`
+	RiskMultiplier float64  `json:"riskMultiplier,omitempty"`
+	DailyHours     float64  `json:"dailyHours,omitempty"`
+	CustomRate     *float64 `json:"customRate,omitempty"`
+	OrderIndex     int      `json:"orderIndex"`
 }
-
-// --- Analysis Response ---
 
 type AnalysisResponse struct {
 	Thoughts           []string         `json:"thoughts"`
-	D2Code             string           `json:"d2Code"`
+	PumlCode             string           `json:"pumlCode"`
 	AnalysisSummary    string           `json:"analysisSummary"`
 	PresentationSlides []Slide          `json:"presentationSlides"`
 	Risks              []RiskItem       `json:"risks"`
 	UnrecognizedTech   []string         `json:"unrecognizedTech"`
-	MatchedTasks       []dbLib.NormTask `json:"matchedTasks,omitempty"`
+	MatchedTasks       []db.NormTask `json:"matchedTasks,omitempty"`
 	RecipeSteps        []string         `json:"recipeSteps,omitempty"`
 	BDDScenario        string           `json:"bddScenario,omitempty"`
 
-	// C4 диаграммы
 	C1Context    *C4Diagram `json:"c1Context,omitempty"`
 	C2Containers *C4Diagram `json:"c2Containers,omitempty"`
 
-	// Декомпозиция
-	Epics       []EpicItem  `json:"epics,omitempty"`
-	UserStories []StoryItem `json:"userStories,omitempty"`
-	Tasks       []TaskItem  `json:"tasks,omitempty"`
+	Epics       []AIGeneratedEpic  `json:"epics,omitempty"`
+	UserStories []AIGeneratedStory `json:"userStories,omitempty"`
+	Tasks       []AIGeneratedTask  `json:"tasks,omitempty"`
+
+	WBSPhases []WBSPhase `json:"wbsPhases,omitempty"`
+	WBSEpics  []WBSEpic  `json:"wbsEpics,omitempty"`
+	WBSStories []WBSStory `json:"wbsStories,omitempty"`
+	WBSTasks  []WBSTask  `json:"wbsTasks,omitempty"`
+
+	EstimatorProjectID string            `json:"estimatorProjectId,omitempty"`
+	EstimatorMapping   *EstimatorMapping `json:"estimatorMapping,omitempty"`
+
+	OpenAPISpec string `json:"openapiSpec,omitempty"`
 }
 
-// --- Tech Mapping ---
+type EstimatorMapping struct {
+	ProjectID string            `json:"projectId"`
+	Phases    map[string]string `json:"phases"`
+	Epics     map[string]string `json:"epics"`
+	Stories   map[string]string `json:"stories"`
+	Tasks     map[string]string `json:"tasks"`
+}
+
+// --- Flat WBS Types (stored in saved_projects.result.wbs*) ---
+
+type WBSPhase struct {
+	ID          string `json:"id"`
+	ProjectID   string `json:"projectId"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	StartDate   string `json:"startDate,omitempty"`
+	EndDate     string `json:"endDate,omitempty"`
+	OrderIndex  int    `json:"orderIndex"`
+}
+
+type WBSEpic struct {
+	ID            string `json:"id"`
+	PhaseID       string `json:"phaseId"`
+	Name          string `json:"name"`
+	Description   string `json:"description,omitempty"`
+	BusinessValue string `json:"businessValue,omitempty"`
+	OrderIndex    int    `json:"orderIndex"`
+}
+
+type WBSStory struct {
+	ID                 string `json:"id"`
+	EpicID             string `json:"epicId"`
+	Name               string `json:"name"`
+	Description        string `json:"description,omitempty"`
+	AcceptanceCriteria string `json:"acceptanceCriteria,omitempty"`
+	Constraints        string `json:"constraints,omitempty"`
+	ComplexityLabel    string `json:"complexityLabel,omitempty"`
+	OrderIndex         int    `json:"orderIndex"`
+}
+
+type WBSTask struct {
+	ID                 string   `json:"id"`
+	StoryID            string   `json:"storyId"`
+	Name               string   `json:"name"`
+	Description        string   `json:"description,omitempty"`
+	EstimatedHours     float64  `json:"estimatedHours"`
+	RoleID             string   `json:"roleId,omitempty"`
+	RoleName           string   `json:"roleName,omitempty"`
+	DailyHours         *float64 `json:"dailyHours,omitempty"`
+	CustomRate         *float64 `json:"customRate,omitempty"`
+	RiskMultiplier     *float64 `json:"riskMultiplier,omitempty"`
+	AcceptanceCriteria string   `json:"acceptanceCriteria,omitempty"`
+	Constraints        string   `json:"constraints,omitempty"`
+	StartDate          string   `json:"startDate,omitempty"`
+	EndDate            string   `json:"endDate,omitempty"`
+	PredecessorTaskID  string   `json:"predecessorTaskId,omitempty"`
+	OrderIndex         int      `json:"orderIndex"`
+}
 
 type TechMappingItem struct {
 	Tech    string         `json:"tech"`
 	Action  string         `json:"action"`
-	NewNorm *dbLib.NormTask `json:"newNorm,omitempty"`
+	NewNorm *db.NormTask `json:"newNorm,omitempty"`
 }

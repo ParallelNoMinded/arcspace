@@ -18,7 +18,7 @@ export function Footer({
         </div>
         <span className="text-muted">|</span>
         <span className="uppercase">
-          WBS Mappings: {recognizedNorms.length} Active
+          Norms Applied: {recognizedNorms.length} Active
         </span>
       </div>
 

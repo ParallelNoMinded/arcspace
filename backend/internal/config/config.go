@@ -30,8 +30,10 @@ type Config struct {
 	OllamaBaseURL string
 	OllamaModel   string
 
-	ServerPort string
-	CORSOrigin string
+	ServerPort        string
+	CORSOrigin        string
+	EstimatorBaseURL  string
+	EstimatorAPIKey   string
 }
 
 func Load() *Config {
@@ -44,10 +46,10 @@ func Load() *Config {
 		GitHubModelsToken: getEnv("GITHUB_MODELS_TOKEN", ""),
 		GitHubModelsModel: getEnv("GITHUB_MODELS_MODEL", "gpt-4o"),
 
-		FCCModelDefault: getEnv("MODEL", "github_models/gpt-4o-mini"),
-		FCCModelOpus:    getEnv("MODEL_OPUS", "github_models/gpt-4o"),
-		FCCModelSonnet:  getEnv("MODEL_SONNET", "github_models/gpt-4o"),
-		FCCModelHaiku:   getEnv("MODEL_HAIKU", "github_models/gpt-4o-mini"),
+		FCCModelDefault: getEnv("MODEL", "nvidia/z-ai/glm-5.2"),
+		FCCModelOpus:    getEnv("MODEL_OPUS", "nvidia/z-ai/glm-5.2"),
+		FCCModelSonnet:  getEnv("MODEL_SONNET", "nvidia/z-ai/glm-5.2"),
+		FCCModelHaiku:   getEnv("MODEL_HAIKU", "nvidia/z-ai/glm-5.2"),
 
 		GroqBaseURL: getEnv("GROQ_BASE_URL", "https://api.groq.com/openai/v1"),
 		GroqModel:   getEnv("GROQ_MODEL", "llama-3.1-8b-instant"),
@@ -60,8 +62,10 @@ func Load() *Config {
 		OllamaBaseURL: getEnv("OLLAMA_BASE_URL", ""),
 		OllamaModel:   getEnv("OLLAMA_MODEL", "gemma4:26b"),
 
-		ServerPort: getEnv("SERVER_PORT", "8080"),
-		CORSOrigin: getEnv("CORS_ORIGIN", "*"),
+		ServerPort:       getEnv("SERVER_PORT", "8080"),
+		CORSOrigin:       getEnv("CORS_ORIGIN", "*"),
+		EstimatorBaseURL: getEnv("ESTIMATOR_BASE_URL", "http://localhost:3000"),
+		EstimatorAPIKey:  getEnv("ESTIMATOR_API_KEY", ""),
 	}
 }
 

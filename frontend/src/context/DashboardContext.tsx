@@ -4,6 +4,7 @@ import type { SectionTab } from "../types";
 export interface UIState {
   activeSection: SectionTab;
   dashboardTab: "schema" | "wbs" | "bdd" | "risks";
+  projectId: string;
   requirementsInput: string;
   isProductView: boolean;
   showHelp: boolean;
@@ -16,6 +17,7 @@ export interface UIState {
   hasWorkingProvider: boolean;
   activeProvider: string | null;
   aiLoading: boolean;
+  renderError: string | null;
 }
 
 export interface UIActions {
@@ -29,6 +31,7 @@ export interface UIActions {
   onSelectSlide: (idx: number) => void;
   onPrevSlide: () => void;
   onNextSlide: () => void;
+  onOpenFriction: () => void;
 }
 
 const StateCtx = createContext<UIState | null>(null);

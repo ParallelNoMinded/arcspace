@@ -56,6 +56,9 @@ func (c *AgentClient) ListSessions(ctx context.Context, limit, offset int) ([]Ag
 		}
 		sessions = append(sessions, s)
 	}
+	if sessions == nil {
+		sessions = []AgentSession{}
+	}
 	return sessions, nil
 }
 

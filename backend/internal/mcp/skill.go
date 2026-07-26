@@ -56,7 +56,7 @@ func LoadSkills(skillsDir string) (*SkillStore, error) {
 			continue
 		}
 		skillDir := filepath.Join(skillsDir, entry.Name())
-		skill, err := loadSkill(skillDir)
+		skill, err := LoadSkill(skillDir)
 		if err != nil {
 			slog.Warn("skill load skipped", "name", entry.Name(), "error", err)
 			continue
@@ -68,7 +68,7 @@ func LoadSkills(skillsDir string) (*SkillStore, error) {
 	return store, nil
 }
 
-func loadSkill(dir string) (*Skill, error) {
+func LoadSkill(dir string) (*Skill, error) {
 	skill := &Skill{
 		Name:    filepath.Base(dir),
 		Dir:     dir,

@@ -1,5 +1,117 @@
 # Changelog
 
+## [0.8.0] — 2026-07-19
+
+### Added
+- **GPU Calculator**: полный калькулятор инференса — модели, GPU, расчёт с sizing.
+- **Per-model defaults**: `default_rps`, `default_latency`, `default_context_len` в `gpu_models`. Если глобальные поля расчёта не заданы — берутся из модели.
+- **HF Import**: `GET /api/gpu-calc/hf-import?url=...` — импорт модели с HuggingFace по URL.
+- **EdgeEditModal**: двойной клик на ребре → модалка редактирования label, type, direction. Персистентность через hash.
+- **Straight arrows**: кнопка ── в тулбаре — заменяет кривые Безье (`C`) на прямые линии (`L`). Оригинал хранится в `data-orig-d`.
+- **Edge-drag**: при перетаскивании узла ребро тянется за ним (mousedown/mousemove на node, path follow).
+- **Auto-migrations**: `db.RunMigrations()` на старте — идемпотентное выполнение 005+007 SQL.
+- **SizingResult sync**: snake_case JSON, поле `NumGPUs`, quant=4 по умолчанию.
+- **HF Import — raw config.json**: два HTTP-запроса (`/api/models` для safetensors + `raw/config.json` для архитектуры), merge-style text_config для MoE, поддержка `head_dim`.
+
+### Removed
+- **D2 полностью удалён**: удалены `d2Parser.ts`, `d2Transform.ts`, `layout.ts`, SVGEdges, SVGNodes, SVGContainers, svg-utils, useDragDrop. ~1400 строк.
+- **SeedDefaults() больше не вызывается**: seed-данные вставлены в миграции (`ON CONFLICT DO NOTHING`).
+
+### Changed
+- **Весь рендер схем — backend PlantUML SVG**: useDerivedData только PlantUML regex, useAnalyze — inline PlantUML regex.
+- **App.tsx**: onSetDiagram — синхронизация редактора с диаграммой. DashboardPage onCodeChange по tab.
+- **C3+ всегда PlantUML**: apiInstructions() с полным YAML-примером.
+- **SVGCanvas**: переписан под minimal props (без D2-типов).
+- **useDerivedData**, **DiagramContext** — упрощены (без D2).
+- **quant по умолчанию 4** — если не указан в запросе.
+- **ADR-008**: HF Import — raw config.json.
+
+### New Files
+- `frontend/src/components/EdgeEditModal.tsx` — модалка редактирования ребра.
+- `backend/internal/gpucalc/hfimport.go` — HuggingFace import handler.
+- `backend/migrations/005_gpu_calc.sql` — таблицы gpu_models, gpu_hardware + seed.
+- `backend/migrations/007_gpu_calc_defaults.sql` — per-model defaults.
+
+### Fixed
+- MoE-модели (Qwen3) не импортировались — `text_config` nesting не парсился API.
+- `config` с HuggingFace API не содержит всех архитектурных полей — переключено на raw config.json.
+
+## [0.7.1] — 2026-07-19
+
+### Fixed
+- **WBS генерировал только эпики**: объединённый промпт Epics+Stories не давал модель `glm-5.2` генерировать стори. Откат к раздельным вызовам: Phase 1 — Epics (с C1 и Other), Phase 2 — C2 + Stories параллельно. Phase 3 — Tasks.
+- **Не генерировались риски/слайды**: `ValidateAIResponse` (ожидал C4) для `PTOther` — заменён на `parseArrayResponse` для каждого поля отдельно.
+- **Валидация длины резала на 30000** хардкодом: `handlers_analysis_analyze.go:23` — исправлено на `MaxRequirementsLength` (100000).
+
+### Changed
+- **MaxRequirementsLength**: 30000 → 100000.
+- **Retry удалён**: `callAIWithRetry` убран.
+- **ADR-007**: актуализирован под текущее состояние.
+
+## [0.7.0] — 2026-07-17
+
+### Added
+- **Интерактивное редактирование WBS**: ✏ редактирование, ✕ удаление, ➕ добавление эпиков/стори/задач через модальные окна. Каскадное удаление (эпик → стори + задачи, стори → задачи).
+- **ModalEditEpic** / **ModalEditStory** / **ModalEditTask** — три модалки с полными формами для всех полей (включая DoR/DoD списки, tech mapping, acceptance criteria).
+- **TaskItem.id** — уникальный ID для каждой задачи (TASK-NNN / TASK-timestamp), стабильная идентификация при CRUD.
+- **9 mutation функций** в `useAnalyze`: updateEpic/deleteEpic/addEpic, updateStory/deleteStory/addStory, updateTask/deleteTask/addTask.
+- **Confirm delete modal** — подтверждение удаления с каскадным предупреждением.
+- **Mandatory epics**: Дизайн (EPIC-DESIGN), Инфраструктура (EPIC-INFRA), Тестирование (EPIC-QA) — автоматически препендятся к проектным эпикам. AI генерирует только 2-5 проектных.
+- **≥5 задач на стори**: промпт задач усилен — минимум 5 задач на каждую user story, категорийный баланс (Backend/Frontend/DevOps/Data/Security).
+- **Флаг `isNew`**: задачи без совпадения в каталоге нормативов помечаются `isNew: true` → на фронте бейдж `NEW`.
+- **Enterprise Friction Matrix**: 6 доменов (A-F), 21 параметр, расчет I_corp с relevance по категориям (Backend/Frontend/DevOps/Data/Security/Integration).
+- **FrictionPage** (`/friction`): отдельная страница настройки матрицы — коллапсируемые секции, radio-кнопки для вариантов, relevance слайдеры, live preview I_corp.
+- **WBS enrich pipeline**: cross-reference задач с normative_tasks в БД, application I_corp к часам задач.
+- **ADR-005**: WBS enhancement — mandatory epics, min 5 tasks, norm cross-ref, friction matrix.
+
+### Changed
+- `prompt_types.go`: `buildEpicsPrompt` — AI генерирует только проектные эпики. `buildTasksPrompt` — ≥5 задач на стори, normId вместо свободного normative.
+- `types.go`: `TaskItem.NormID` + `TaskItem.IsNew`; `MandatoryEpics` константа.
+- `handlers_analysis_analyze.go`: препенд MandatoryEpics → result.Epics; вызов `crossReferenceTasksWithNorms`; вызов `applyIcorpToTasks`.
+- `DashboardPage.tsx`: кнопка "⚙ Friction" в таб-баре.
+- `WBSTreeView.tsx`: бейдж `NEW` для `task.isNew`.
+- `opencode.json`: skills.allow обновлён.
+
+### New Files
+- `backend/internal/friction/friction_matrix.go` — модель данных + расчет I_corp.
+- `backend/internal/friction/friction_config.go` — загрузка/сохранение из PostgreSQL.
+- `backend/internal/api/handlers_wbs_enrich.go` — cross-reference + I_corp application.
+- `backend/internal/api/handlers_friction.go` — GET/PUT /api/friction-config.
+- `backend/migrations/004_friction_config.sql` — таблица friction_config.
+- `frontend/src/pages/FrictionPage.tsx` — форма настройки матрицы.
+
+## [0.6.2] — 2026-07-17
+
+### Added
+- `.opencode/skills/project-rules/SKILL.md` — persistent rules: mandatory CHANGELOG updates + ADR creation before task completion.
+- `docs/adr/README.md` — ADR index table with links to all records.
+- ADR-004: OpenCode persistent rules — meta-ADR documenting the skill-based rule system.
+- `opencode.json`: added `project-rules/**` and `decision-log/**` to skills.allow.
+
+## [0.6.1] — 2026-07-16
+
+### Fixed
+- **C4-генерация полностью сломана**: `C4PromptForType` собирал промпт без инструкции вернуть JSON. AI отвечал сырым D2-кодом, `parseC4Response` не мог распарсить → падение на `DefaultAnalysis()` (= заглушка). Добавлен `baseJSONInstruction` в конец промпта: AI теперь возвращает `{"d2Code": "...", "summary": "..."}`.
+- **Buttons too small**: увеличены padding и font-size во всех кнопках (Header, Landing, DashboardPage, SVGCanvas) — `px-3 py-1.5 text-[10px]` → `px-4 py-2 text-xs` и т.д.
+- **Light theme accent**: голубой `#0891b2` заменён на темно-синий `#1d4ed8` (blue-700).
+- **Spinner на главной**: увеличен (w-16 → w-20), добавлен `animate-glow-pulse` — пульсирующее свечение по краям.
+
+### Added
+- `d2Parser.ts`: парсинг `|md` блоков с C4-синтаксисом (extraction label из `## Header`, technology из `[Container: Tech]`, props из `| { shape: c4-person }`).
+- `d2Transform.ts`: экспорт `getD2Shape()` / `getC4CssClass()` для C4-форм.
+- `index.css`: CSS-переменные `--c4-*` и классы для c4-person, c4-container, c4-database и т.д.
+- `handlers_analysis_enrich.go`: `techTagRe` расширен на `[Container: Tech]` / `[Component: Tech]`; добавлена `injectNormativeAnnotations()`.
+- ADR-002: C4 prompt JSON output instruction.
+
+### Changed
+- `prompt_types.go.BuildPrompt`: C4-диаграммы диспатчатся через `C4PromptForType()` вместо устаревших `buildC*Prompt()`.
+- `handlers_analysis_analyze.go` + `handlers_analysis_reanalyze.go`: вызов `injectNormativeAnnotations()` после enrich.
+- `prompts_c4.go` переписан: `C4ArchitectSystemPrompt` содержал инструкции для ВСЕХ типов C4 (2d-2e). AI смешивал C1, C2, C3 в один монолитный C2. Убран type-specific код из общего промпта, перемещён в `c1Instructions()`, `c2Instructions()`, `c3Instructions()`, `deployInstructions()`, `sequenceInstructions()`, `erInstructions()`, `apiInstructions()`. Каждая инструкция начинается с `CRITICAL: You MUST generate {TYPE}, NOT {other types}`.
+- Кнопки: `--bg-elevated` в светлой теме → `#1e40af` (dark blue), `--accent` → `#1e3a8a`. Все `bg-elevated`/`bg-accent` кнопки получают белый текст на тёмно-синем фоне.
+- Спиннер на главной увеличен x2: w-20 → w-40, w-14 → w-28, w-5 → w-10.
+- ADR-003: разделение C4-промптов — type-specific контент вынесен из общего system prompt.
+- CSS-переменные светлой темы: `--svg-node-stroke`, `--svg-container-*` переведены на blue-300 `#93c5fd`.
+
 ## [0.6.0] — 2026-07-16
 
 ### Fixed

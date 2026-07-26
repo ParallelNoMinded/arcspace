@@ -36,8 +36,8 @@ func TestModelRouter_Resolve_NoSlash(t *testing.T) {
 	mr := NewModelRouter("gpt-4o-mini", "", "", "")
 
 	prov, model := mr.Resolve("claude-sonnet-4-20250514")
-	if prov != "github_models" {
-		t.Errorf("expected github_models, got %s", prov)
+	if prov != "nvidia" {
+		t.Errorf("expected nvidia, got %s", prov)
 	}
 	if model != "gpt-4o-mini" {
 		t.Errorf("expected gpt-4o-mini, got %s", model)

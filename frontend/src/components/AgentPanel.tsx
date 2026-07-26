@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { Bot, Send, RefreshCw, User, Trash2, ChevronDown, ChevronRight, Wrench, Cpu } from "lucide-react";
-import { useAgentChat, AGENT_MODELS } from "../hooks/useAgentChat";
+import { useAgentChat } from "../hooks/useAgentChat";
 
 export function AgentPanel() {
   const {
     msgs, input, setInput, busy, status,
-    selectedModel, setSelectedModel,
+    models, selectedModel, setSelectedModel,
     providers, skills,
     toggleProvider, send, clearChat, bottomRef,
   } = useAgentChat();
@@ -30,8 +30,8 @@ export function AgentPanel() {
           onChange={(e) => setSelectedModel(e.target.value)}
           className="ml-2 bg-elevated border border-panel rounded px-2 py-0.5 text-[9px] font-mono text-primary outline-none focus:border-cyan-800/60"
         >
-          {AGENT_MODELS.map((m) => (
-            <option key={m} value={m}>{m}</option>
+          {models.map((m) => (
+            <option key={m.id} value={m.id}>{m.id}</option>
           ))}
         </select>
 

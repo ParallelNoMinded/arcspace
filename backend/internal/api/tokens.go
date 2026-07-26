@@ -6,7 +6,7 @@ import (
 )
 
 const (
-	MaxContextTokens  = 16000
+	MaxContextTokens  = 128000
 	MaxResponseTokens = 12000
 	MinResponseTokens = 4000
 )
@@ -48,31 +48,44 @@ func SplitPrompt(prompt string, chunks int) []string {
 	if chunks <= 1 {
 		return []string{prompt}
 	}
-	// Делим по словам (пробелам)
-	words := strings.Fields(prompt)
-	if len(words) == 0 {
-		return []string{prompt}
-	}
-	chunkSize := (len(words) + chunks - 1) / chunks
-	parts := make([]string, 0, chunks)
-	for i := 0; i < len(words); i += chunkSize {
-		end := i + chunkSize
-		if end > len(words) {
-			end = len(words)
+	// Делим по секциям (## ), чтобы не ломать структуру промпта
+	sections := strings.Split(prompt, "\n## ")
+	if len(sections) <= 1 {
+		// Fallback: нет секций — режем по словам
+		words := strings.Fields(prompt)
+		if len(words) == 0 {
+			return []string{prompt}
 		}
-		part := strings.Join(words[i:end], " ")
-		if i > 0 {
-			// Добавляем перекрытие с предыдущей частью (20% контекста)
-			overlapStart := i - chunkSize/5
-			if overlapStart < 0 {
-				overlapStart = 0
+		chunkSize := (len(words) + chunks - 1) / chunks
+		parts := make([]string, 0, chunks)
+		for i := 0; i < len(words); i += chunkSize {
+			end := i + chunkSize
+			if end > len(words) {
+				end = len(words)
 			}
-			overlap := strings.Join(words[overlapStart:i], " ")
-			part = overlap + "\n[ПРОДОЛЖЕНИЕ]\n" + part
+			parts = append(parts, strings.Join(words[i:end], " "))
 		}
-		parts = append(parts, part)
+		return parts
+	}
+	// Восстанавливаем "## " для всех секций, кроме первой
+	for i := 1; i < len(sections); i++ {
+		sections[i] = "## " + sections[i]
+	}
+	chunkSize := (len(sections) + chunks - 1) / chunks
+	parts := make([]string, 0, chunks)
+	for i := 0; i < len(sections); i += chunkSize {
+		end := i + chunkSize
+		if end > len(sections) {
+			end = len(sections)
+		}
+		parts = append(parts, strings.Join(sections[i:end], "\n"))
 	}
 	return parts
+}
+
+// PlanForPrompt returns a simple TokenPlan without chunking analysis.
+func PlanForPrompt(typ string) TokenPlan {
+	return TokenPlan{MaxTokens: 8000, Chunks: 1}
 }
 
 // StitchResults склеивает результаты чанкированного ответа.

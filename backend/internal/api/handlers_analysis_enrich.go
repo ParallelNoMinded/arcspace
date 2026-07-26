@@ -3,15 +3,23 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"regexp"
+	"strings"
 
-	dbLib "arcspace/backend/internal/db"
+	"arcspace/backend/internal/db"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-var techTagRe = regexp.MustCompile(`technology:\s*["']([A-Za-z0-9_-]+)["']`)
+// techTagRe matches technology tags in PlantUML C4 code:
+//   - /' technology: "TAG" '/  (PlantUML comment)
+//   - [Container: Technology], [Component: Technology] (C4 markdown in label)
+var techTagRe = regexp.MustCompile(`(?:technology:\s*["']([A-Za-z0-9_-]+)["']|\[(?:Container|Component):\s*([A-Za-z0-9_/-]+)\s*\])`)
+
+// normCommentRe matches existing normative comments to avoid double-annotation.
+var normCommentRe = regexp.MustCompile(`# norm: \S+`)
 
 const enrichQuery = `
 	SELECT nt.id, nt.title, c.name AS category,
@@ -50,11 +58,11 @@ const enrichQuery = `
 `
 
 func enrichWithMatchedTasks(ctx context.Context, pool *pgxpool.Pool, analysis *AnalysisResponse) {
-	if analysis.D2Code == "" {
+	if analysis.PumlCode == "" {
 		return
 	}
 
-	matches := techTagRe.FindAllStringSubmatch(analysis.D2Code, -1)
+	matches := techTagRe.FindAllStringSubmatch(analysis.PumlCode, -1)
 	if len(matches) == 0 {
 		return
 	}
@@ -62,11 +70,16 @@ func enrichWithMatchedTasks(ctx context.Context, pool *pgxpool.Pool, analysis *A
 	seen := make(map[string]bool)
 	var techIDs []string
 	for _, m := range matches {
+		// Match is either in group 1 (technology: "X") or group 2 ([Container: X])
 		id := m[1]
-		if !seen[id] && id != "RISK" {
-			seen[id] = true
-			techIDs = append(techIDs, id)
+		if id == "" {
+			id = m[2]
 		}
+		if id == "" || id == "RISK" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		techIDs = append(techIDs, id)
 	}
 
 	if len(techIDs) == 0 {
@@ -82,7 +95,7 @@ func enrichWithMatchedTasks(ctx context.Context, pool *pgxpool.Pool, analysis *A
 
 	foundIDs := make(map[string]bool)
 	for rows.Next() {
-		var t dbLib.NormTask
+		var t db.NormTask
 		var scalingCoeffsJSON []byte
 		if err := rows.Scan(
 			&t.ID, &t.Title, &t.Category, &t.DifficultyLevel,
@@ -105,9 +118,45 @@ func enrichWithMatchedTasks(ctx context.Context, pool *pgxpool.Pool, analysis *A
 		foundIDs[t.ID] = true
 	}
 
+	// Unmatched → unrecognized tech + risks
 	for _, id := range techIDs {
 		if !foundIDs[id] {
 			analysis.UnrecognizedTech = append(analysis.UnrecognizedTech, id)
+			analysis.Risks = append(analysis.Risks, RiskItem{
+				ID:          fmt.Sprintf("RISK-NORM-%s", id),
+				Title:       id,
+				Description: fmt.Sprintf("Компонент %s не найден в каталоге нормативов — оценка трудозатрат невозможна, компонент ни разу не реализован в этом стеке.", id),
+				Source:      "обогащение нормативов",
+				Status:      "pending",
+			})
 		}
 	}
+}
+
+// injectNormativeAnnotations appends PlantUML C4 comments with normative metadata
+// next to matched technology tags in the diagram code.
+func injectNormativeAnnotations(pumlCode string, matchedTasks []db.NormTask) string {
+	if pumlCode == "" || len(matchedTasks) == 0 {
+		return pumlCode
+	}
+
+	annotations := make(map[string]string)
+	for _, t := range matchedTasks {
+		hours := int(t.BaseHours)
+		dodCount := len(t.DODItems)
+		annotations[t.ID] = fmt.Sprintf(" /' norm: %s (%dh, %d DOD) '/", t.ID, hours, dodCount)
+	}
+
+	lines := strings.Split(pumlCode, "\n")
+	for i, line := range lines {
+		for id, anno := range annotations {
+			if strings.Contains(line, fmt.Sprintf(`technology: "%s"`, id)) {
+				lines[i] = line + " " + anno
+				delete(annotations, id)
+				break
+			}
+		}
+	}
+
+	return strings.Join(lines, "\n")
 }

@@ -2,13 +2,48 @@ package db
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+// RetryOnce выполняет fn, и при ошибке соединения повторяет один раз.
+func RetryOnce(ctx context.Context, pool *pgxpool.Pool, fn func(context.Context) error) error {
+	err := fn(ctx)
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	if !isConnError(err) {
+		return err
+	}
+	slog.Warn("db retry after connection error", "error", err)
+	// ждём короткую паузу перед повторной попыткой
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(500 * time.Millisecond):
+	}
+	return fn(ctx)
+}
+
+func isConnError(err error) bool {
+	s := err.Error()
+	return strings.Contains(s, "EOF") ||
+		strings.Contains(s, "broken pipe") ||
+		strings.Contains(s, "connection") ||
+		strings.Contains(s, "closed pool") ||
+		strings.Contains(s, "no connection") ||
+		strings.Contains(s, "reset by peer") ||
+		strings.Contains(s, "unexpected EOF") ||
+		strings.Contains(s, "conn closed") ||
+		strings.Contains(s, "closed connection")
+}
 
 type Client struct {
 	Pool *pgxpool.Pool
@@ -36,9 +71,10 @@ func NewClient(ctx context.Context) (*Client, error) {
 	}
 
 	poolConfig.MaxConns = 10
-	poolConfig.MinConns = 0
-	poolConfig.MaxConnIdleTime = 0
-	poolConfig.MaxConnLifetime = 30 * time.Minute
+	poolConfig.MinConns = 2
+	poolConfig.MaxConnIdleTime = 4 * time.Minute
+	poolConfig.MaxConnLifetime = 10 * time.Minute
+	poolConfig.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
 
 	pool, err := pgxpool.NewWithConfig(ctx, poolConfig)
 	if err != nil {
@@ -50,6 +86,13 @@ func NewClient(ctx context.Context) (*Client, error) {
 		return nil, fmt.Errorf("failed to ping database: %w", err)
 	}
 
+	if err := RetryOnce(ctx, pool, func(ictx context.Context) error {
+		return RunMigrations(ictx, pool)
+	}); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("migrations failed: %w", err)
+	}
+
 	return &Client{Pool: pool, DSN: dsn}, nil
 }
 
@@ -58,3 +101,158 @@ func (c *Client) Close() {
 		c.Pool.Close()
 	}
 }
+
+func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
+	run := func(label, sql string) error {
+		// Skip if already applied.
+		var name string
+		if err := pool.QueryRow(ctx, `SELECT name FROM _migrations WHERE name=$1`, label).Scan(&name); err == nil {
+			return nil
+		}
+
+		slog.Info("migration", "name", label)
+		var lastErr error
+		for attempt := 0; attempt < 2; attempt++ {
+			ictx, cancel := context.WithTimeout(ctx, 120*time.Second)
+			_, err := pool.Exec(ictx, sql)
+			cancel()
+			if err == nil {
+				pool.Exec(ctx, `INSERT INTO _migrations (name) VALUES ($1) ON CONFLICT DO NOTHING`, label)
+				return nil
+			}
+			if isConnError(err) || errors.Is(err, context.DeadlineExceeded) {
+				lastErr = err
+				slog.Warn("migration retry", "name", label, "error", err)
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-time.After(500 * time.Millisecond):
+				}
+				continue
+			}
+			return fmt.Errorf("migration %s: %w", label, err)
+		}
+		return fmt.Errorf("migration %s (after retry): %w", label, lastErr)
+	}
+
+	if err := run("_migrations table",
+		`CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ DEFAULT NOW())`,
+	); err != nil {
+		return fmt.Errorf("migration bootstrap: %w", err)
+	}
+
+	migrations := []struct{ label, sql string }{
+		{"002_task_extras", taskExtrasSQL},
+		{"004_agent_sessions", agentSessionsSQL},
+		{"004_friction_config", frictionConfigSQL},
+		{"005_gpu_calc", gpuCalcSQL},
+		{"007_gpu_calc_defaults", gpuCalcDefaultsSQL},
+		{"010_saved_projects", savedProjectsSQL},
+	}
+
+	for _, m := range migrations {
+		if err := run(m.label, m.sql); err != nil {
+			return fmt.Errorf("migration %s: %w", m.label, err)
+		}
+	}
+
+	slog.Info("migrations complete")
+	return nil
+}
+
+const taskExtrasSQL = `
+CREATE TABLE IF NOT EXISTS task_dod_items (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    task_id UUID NOT NULL REFERENCES normative_tasks(id) ON DELETE CASCADE,
+    item_number INT NOT NULL,
+    description TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_task_dod_items_task_id ON task_dod_items(task_id);
+CREATE TABLE IF NOT EXISTS task_dor_items (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    task_id UUID NOT NULL REFERENCES normative_tasks(id) ON DELETE CASCADE,
+    item_number INT NOT NULL,
+    description TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_task_dor_items_task_id ON task_dor_items(task_id);
+`
+
+const agentSessionsSQL = `
+CREATE TABLE IF NOT EXISTS agent_sessions (
+    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    created_at  TIMESTAMPTZ DEFAULT now(),
+    updated_at  TIMESTAMPTZ DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS agent_messages (
+    id           BIGSERIAL PRIMARY KEY,
+    session_id   UUID NOT NULL REFERENCES agent_sessions(id) ON DELETE CASCADE,
+    role         TEXT NOT NULL CHECK (role IN ('user', 'assistant', 'tool')),
+    content      TEXT NOT NULL DEFAULT '',
+    tool_calls   JSONB,
+    tool_result  TEXT,
+    model        TEXT NOT NULL DEFAULT '',
+    tokens_in    INT NOT NULL DEFAULT 0,
+    tokens_out   INT NOT NULL DEFAULT 0,
+    created_at   TIMESTAMPTZ DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_agent_messages_session_id ON agent_messages(session_id);
+CREATE INDEX IF NOT EXISTS idx_agent_messages_created_at ON agent_messages(created_at);
+CREATE INDEX IF NOT EXISTS idx_agent_sessions_updated_at ON agent_sessions(updated_at);
+`
+
+const frictionConfigSQL = `
+CREATE TABLE IF NOT EXISTS friction_config (
+    id BIGSERIAL PRIMARY KEY,
+    config_json JSONB NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+INSERT INTO friction_config (config_json, updated_at)
+VALUES ('{}'::jsonb, NOW())
+ON CONFLICT DO NOTHING;
+`
+
+const gpuCalcSQL = `
+CREATE TABLE IF NOT EXISTS gpu_models (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name TEXT UNIQUE NOT NULL,
+    params BIGINT NOT NULL,
+    layers INTEGER NOT NULL,
+    kv_heads INTEGER NOT NULL,
+    head_dim INTEGER NOT NULL,
+    url TEXT NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS gpu_hardware (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name TEXT UNIQUE NOT NULL,
+    vram_gb REAL NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+INSERT INTO gpu_models (name, params, layers, kv_heads, head_dim, url) VALUES
+    ('qwen2.5-32b', 32500000000, 64, 8, 128, 'Qwen/Qwen2.5-32B'),
+    ('llama3-8b',    8000000000, 32, 8, 128, 'meta-llama/Llama-3-8B'),
+    ('mistral-7b',   7200000000, 32, 8, 128, 'mistralai/Mistral-7B-v0.1')
+ON CONFLICT (name) DO NOTHING;
+INSERT INTO gpu_hardware (name, vram_gb) VALUES
+    ('1x RTX 3090/4090 (24GB)', 24.0),
+    ('1x A6000 / L40S (48GB)', 48.0),
+    ('1x A100/H100 (80GB)',    80.0)
+ON CONFLICT (name) DO NOTHING;
+`
+
+const gpuCalcDefaultsSQL = `
+ALTER TABLE gpu_models ADD COLUMN IF NOT EXISTS default_rps REAL DEFAULT 10;
+ALTER TABLE gpu_models ADD COLUMN IF NOT EXISTS default_latency REAL DEFAULT 0.5;
+ALTER TABLE gpu_models ADD COLUMN IF NOT EXISTS default_context_len INTEGER DEFAULT 8192;
+`
+
+const savedProjectsSQL = `
+CREATE TABLE IF NOT EXISTS saved_projects (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    author TEXT NOT NULL DEFAULT '',
+    requirements TEXT NOT NULL DEFAULT '',
+    result JSONB NOT NULL DEFAULT '{}',
+    created_at TIMESTAMPTZ DEFAULT now(),
+    updated_at TIMESTAMPTZ DEFAULT now()
+);
+`

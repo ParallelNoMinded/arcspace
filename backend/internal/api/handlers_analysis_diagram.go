@@ -53,6 +53,10 @@ func DiagramHandler(router *ai.Router, queue *ai.RequestQueue) http.HandlerFunc 
 
 		d := parseC4Response(resp.Content)
 		if d == nil {
+			slog.Error("diagram parse failed",
+				"type", diagramType,
+				"resp_preview", truncate(resp.Content, 400),
+			)
 			JSONError(w, "failed to parse AI response", http.StatusInternalServerError)
 			return
 		}

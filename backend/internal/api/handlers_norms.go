@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	dbLib "arcspace/backend/internal/db"
+	"arcspace/backend/internal/db"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -118,8 +118,8 @@ func fetchRESTDORItems(ctx context.Context, client *http.Client, url, apiKey str
 	return m
 }
 
-func fetchRESTScalingItems(ctx context.Context, client *http.Client, url, apiKey string) map[string][]dbLib.ScalingCoefficient {
-	m := make(map[string][]dbLib.ScalingCoefficient)
+func fetchRESTScalingItems(ctx context.Context, client *http.Client, url, apiKey string) map[string][]db.ScalingCoefficient {
+	m := make(map[string][]db.ScalingCoefficient)
 	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
 		slog.Warn("create scaling request error", "error", err)
@@ -146,7 +146,7 @@ func fetchRESTScalingItems(ctx context.Context, client *http.Client, url, apiKey
 		return m
 	}
 	for _, item := range items {
-		m[item.TaskID] = append(m[item.TaskID], dbLib.ScalingCoefficient{
+		m[item.TaskID] = append(m[item.TaskID], db.ScalingCoefficient{
 			TaskID:      item.TaskID,
 			Multiplier:  item.Multiplier,
 			Description: item.Description,
@@ -211,7 +211,7 @@ func NormativeTasksHandler() http.HandlerFunc {
 			return
 		}
 
-		tasks := make([]dbLib.NormTask, len(restTasks))
+		tasks := make([]db.NormTask, len(restTasks))
 		taskIDs := make([]string, len(restTasks))
 		for i, rt := range restTasks {
 			var cat, dl string
@@ -222,7 +222,7 @@ func NormativeTasksHandler() http.HandlerFunc {
 				dl = rt.DifficultyLevels.Name
 			}
 
-			tasks[i] = dbLib.NormTask{
+			tasks[i] = db.NormTask{
 				ID:                  rt.ID,
 				Title:               rt.Title,
 				Category:            cat,
@@ -237,7 +237,7 @@ func NormativeTasksHandler() http.HandlerFunc {
 				SheetName:           rt.SheetName,
 				DODItems:            []string{},
 				DORItems:            []string{},
-				ScalingCoefficients: []dbLib.ScalingCoefficient{},
+				ScalingCoefficients: []db.ScalingCoefficient{},
 			}
 			taskIDs[i] = rt.ID
 		}
@@ -246,7 +246,7 @@ func NormativeTasksHandler() http.HandlerFunc {
 			var (
 				dodMap     map[string][]string
 				dorMap     map[string][]string
-				scalingMap map[string][]dbLib.ScalingCoefficient
+				scalingMap map[string][]db.ScalingCoefficient
 				wg         sync.WaitGroup
 			)
 
@@ -288,14 +288,14 @@ func NormativeTasksHandler() http.HandlerFunc {
 	}
 }
 
-func CreateNormativeTaskHandler(dbConn *dbLib.Client) http.HandlerFunc {
+func CreateNormativeTaskHandler(dbConn *db.Client) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if dbConn == nil {
 			JSONError(w, "supabase not connected", http.StatusServiceUnavailable)
 			return
 		}
 
-		var req dbLib.NormTask
+		var req db.NormTask
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			JSONError(w, "invalid request", http.StatusBadRequest)
 			return

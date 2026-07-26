@@ -1,8 +1,9 @@
 import { createContext, useContext, type ReactNode } from "react";
-import type { NormItem, TechMapping, RiskItem, EpicItem, StoryItem, TaskItem } from "../types";
+import type { NormItem, TechMapping, RiskItem } from "../types";
 
 export interface NormsState {
   recognizedNorms: NormItem[];
+  allNorms: NormItem[];
   isDbLoading: boolean;
   selectedNormId: string;
   activeSelectedNorm: NormItem;
@@ -12,9 +13,6 @@ export interface NormsState {
   speedMultiplier: string;
   risks: RiskItem[];
   unrecognizedTech: string[];
-  epics: EpicItem[];
-  stories: StoryItem[];
-  tasks: TaskItem[];
 }
 
 export interface NormsActions {

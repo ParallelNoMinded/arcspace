@@ -57,6 +57,10 @@ func AnthropicHandler(mr *ModelRouter, store *mcp.ProviderStore, mcpHost *mcp.MC
 			areq.MaxTokens = DefaultMaxTokens
 		}
 
+		if areq.System == nil {
+			areq.System = injectSystemPrompt(mcpHost)
+		}
+
 		msgs := mr.convertMessages(&areq)
 		if len(msgs) == 0 {
 			http.Error(w, `{"error":"no messages"}`, http.StatusBadRequest)
@@ -94,9 +98,11 @@ func handleAnthropicStream(w http.ResponseWriter, r *http.Request, req *anthropi
 		return
 	}
 
+	msgs := truncateMessages(req.msgs, req.tools, MaxContextBytes)
+
 	oaiReq := map[string]interface{}{
 		"model":       req.model,
-		"messages":    req.msgs,
+		"messages":    msgs,
 		"temperature": req.areq.Temperature,
 		"max_tokens":  req.areq.MaxTokens,
 		"stream":      true,
@@ -172,6 +178,9 @@ func handleAnthropicNonStreaming(w http.ResponseWriter, r *http.Request, req *an
 	tools := req.tools
 
 	for round := 0; round < maxRounds; round++ {
+		// Truncate oldest messages if the request exceeds the upstream size limit
+		msgs = truncateMessages(msgs, tools, MaxContextBytes)
+
 		oaiReq := map[string]interface{}{
 			"model":       req.model,
 			"messages":    msgs,
@@ -183,7 +192,7 @@ func handleAnthropicNonStreaming(w http.ResponseWriter, r *http.Request, req *an
 		}
 
 		raw, _ := json.Marshal(oaiReq)
-		slog.Debug("anthropic proxy request", "provider", req.model, "model", req.model, "round", round, "tools", len(tools), "msgs", len(msgs))
+		slog.Debug("anthropic proxy request", "provider", req.model, "model", req.model, "round", round, "tools", len(tools), "msgs", len(msgs), "bytes", len(raw))
 
 		apiReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost,
 			req.baseURL, bytes.NewReader(raw))
@@ -318,21 +327,94 @@ func AnthropicTokenCountHandler() http.HandlerFunc {
 	}
 }
 
-func AnthropicModelsHandler() http.HandlerFunc {
+func AnthropicModelsHandler(store *mcp.ProviderStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
+		var data []map[string]interface{}
+		for _, p := range store.List() {
+			if !p.Enabled {
+				continue
+			}
+			data = append(data, map[string]interface{}{
+				"id":     p.Name + "/" + p.Model,
+				"object": "model",
+			})
+		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]interface{}{
-			"data": []map[string]interface{}{
-				{"id": "claude-sonnet-4-20250514", "object": "model"},
-				{"id": "claude-haiku-4-20250514", "object": "model"},
-				{"id": "claude-opus-4-20250514", "object": "model"},
-				{"id": "gpt-4o", "object": "model"},
-				{"id": "gpt-4o-mini", "object": "model"},
-			},
-		})
+		json.NewEncoder(w).Encode(map[string]interface{}{"data": data})
 	}
+}
+
+func injectSystemPrompt(mcpHost *mcp.MCPHost) json.RawMessage {
+	prompt := `You are an AI assistant in ArcSpace — an architecture design platform for creating C4 diagrams, analyzing project architectures, and estimating costs using normative catalogs. The user can save projects, run architecture analysis, view GPU calculator results, and browse normative tasks.
+
+You have access to tools that can list and read projects, browse files, and query the normative catalog. Use them when relevant. Be concise and focus on the user's architecture tasks.`
+
+	raw, _ := json.Marshal(prompt)
+	return raw
+}
+
+const MaxContextBytes = 350_000
+
+func truncateMessages(msgs []openaiMsg, tools []openaiTool, maxBytes int) []openaiMsg {
+	size := estimateRequestBytes(msgs, tools)
+	if size <= maxBytes {
+		return msgs
+	}
+
+	var system []openaiMsg
+	var history []openaiMsg
+	for _, m := range msgs {
+		if m.Role == "system" {
+			system = append(system, m)
+		} else {
+			history = append(history, m)
+		}
+	}
+
+	sysSize := 0
+	for _, m := range system {
+		sysSize += len(m.Content) + 100
+	}
+	remaining := maxBytes - sysSize
+	if remaining <= 0 {
+		return system
+	}
+
+	var kept []openaiMsg
+	keptSize := 0
+	for i := len(history) - 1; i >= 0; i-- {
+		size := len(history[i].Content) + 100
+		if history[i].Role == "assistant" && len(history[i].ToolCalls) > 0 {
+			size += 300
+		}
+		if keptSize+size > remaining {
+			continue
+		}
+		kept = append(kept, history[i])
+		keptSize += size
+	}
+
+	for i, j := 0, len(kept)-1; i < j; i, j = i+1, j-1 {
+		kept[i], kept[j] = kept[j], kept[i]
+	}
+
+	return append(system, kept...)
+}
+
+func estimateRequestBytes(msgs []openaiMsg, tools []openaiTool) int {
+	total := 0
+	for _, m := range msgs {
+		total += len(m.Content) + 100
+		if m.Role == "assistant" && len(m.ToolCalls) > 0 {
+			total += 300 * len(m.ToolCalls)
+		}
+	}
+	for _, t := range tools {
+		total += len(t.Function.Name) + len(t.Function.Description) + len(t.Function.Parameters) + 100
+	}
+	return total
 }

@@ -20,7 +20,7 @@ func TestConfig_Load_Defaults(t *testing.T) {
 	if cfg.GroqBaseURL != "https://api.groq.com/openai/v1" {
 		t.Errorf("expected default GroqBaseURL, got '%s'", cfg.GroqBaseURL)
 	}
-	if cfg.FCCModelDefault != "github_models/gpt-4o-mini" {
+	if cfg.FCCModelDefault != "nvidia/z-ai/glm-5.2" {
 		t.Errorf("expected default FCCModelDefault, got '%s'", cfg.FCCModelDefault)
 	}
 }

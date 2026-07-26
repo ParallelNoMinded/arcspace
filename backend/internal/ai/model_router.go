@@ -25,5 +25,5 @@ func (mr *ModelRouter) Resolve(anthropicModel string) (providerID, modelName str
 	if idx := strings.Index(ref, "/"); idx > 0 {
 		return ref[:idx], ref[idx+1:]
 	}
-	return "github_models", ref
+	return "nvidia", ref
 }

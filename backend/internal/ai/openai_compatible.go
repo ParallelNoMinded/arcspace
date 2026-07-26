@@ -40,14 +40,15 @@ func (p *OpenAICompatibleProvider) Complete(ctx context.Context, req CompletionR
 		return nil, fmt.Errorf("openai-compatible provider not configured")
 	}
 
-	msgs := make([]openai.ChatCompletionMessage, len(req.Messages))
-	for i, m := range req.Messages {
-		msgs[i] = openai.ChatCompletionMessage{Role: m.Role, Content: m.Content}
+	msgs := truncateCompletionMessages(req.Messages, MaxContextBytes)
+	openaiMsgs := make([]openai.ChatCompletionMessage, len(msgs))
+	for i, m := range msgs {
+		openaiMsgs[i] = openai.ChatCompletionMessage{Role: m.Role, Content: m.Content}
 	}
 
 	resp, err := p.client.CreateChatCompletion(ctx, openai.ChatCompletionRequest{
 		Model:       p.model,
-		Messages:    msgs,
+		Messages:    openaiMsgs,
 		Temperature: req.Temperature,
 		MaxTokens:   req.MaxTokens,
 	})
@@ -75,14 +76,15 @@ func (p *OpenAICompatibleProvider) CompleteStream(ctx context.Context, req Compl
 		return nil, fmt.Errorf("openai-compatible provider not configured")
 	}
 
-	msgs := make([]openai.ChatCompletionMessage, len(req.Messages))
-	for i, m := range req.Messages {
-		msgs[i] = openai.ChatCompletionMessage{Role: m.Role, Content: m.Content}
+	msgs := truncateCompletionMessages(req.Messages, MaxContextBytes)
+	openaiMsgs := make([]openai.ChatCompletionMessage, len(msgs))
+	for i, m := range msgs {
+		openaiMsgs[i] = openai.ChatCompletionMessage{Role: m.Role, Content: m.Content}
 	}
 
 	stream, err := p.client.CreateChatCompletionStream(ctx, openai.ChatCompletionRequest{
 		Model:       p.model,
-		Messages:    msgs,
+		Messages:    openaiMsgs,
 		Temperature: req.Temperature,
 		MaxTokens:   req.MaxTokens,
 	})
@@ -117,4 +119,50 @@ func (p *OpenAICompatibleProvider) CompleteStream(ctx context.Context, req Compl
 	}()
 
 	return ch, nil
+}
+
+func truncateCompletionMessages(msgs []Message, maxBytes int) []Message {
+	total := 0
+	for _, m := range msgs {
+		total += len(m.Content) + 100
+	}
+	if total <= maxBytes {
+		return msgs
+	}
+
+	var system []Message
+	var history []Message
+	for _, m := range msgs {
+		if m.Role == "system" {
+			system = append(system, m)
+		} else {
+			history = append(history, m)
+		}
+	}
+
+	sysSize := 0
+	for _, m := range system {
+		sysSize += len(m.Content) + 100
+	}
+	remaining := maxBytes - sysSize
+	if remaining <= 0 {
+		return system
+	}
+
+	var kept []Message
+	keptSize := 0
+	for i := len(history) - 1; i >= 0; i-- {
+		size := len(history[i].Content) + 100
+		if keptSize+size > remaining {
+			continue
+		}
+		kept = append(kept, history[i])
+		keptSize += size
+	}
+
+	for i, j := 0, len(kept)-1; i < j; i, j = i+1, j-1 {
+		kept[i], kept[j] = kept[j], kept[i]
+	}
+
+	return append(system, kept...)
 }

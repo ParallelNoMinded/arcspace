@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"strconv"
+	"sync/atomic"
 	"time"
 )
 
@@ -17,11 +18,12 @@ var (
 type RequestQueue struct {
 	sem      chan struct{}
 	timeout  time.Duration
+	rejected atomic.Int64
 }
 
 func NewRequestQueueFromEnv() *RequestQueue {
-	concurrency := getEnvInt("AI_QUEUE_CONCURRENCY", 2)
-	timeoutSec := getEnvInt("AI_QUEUE_TIMEOUT", 30)
+	concurrency := getEnvInt("AI_QUEUE_CONCURRENCY", 8)
+	timeoutSec := getEnvInt("AI_QUEUE_TIMEOUT", 2)
 	return &RequestQueue{
 		sem:     make(chan struct{}, concurrency),
 		timeout: time.Duration(timeoutSec) * time.Second,
@@ -38,22 +40,50 @@ func NewRequestQueue(maxConcurrency int, queueTimeout time.Duration) *RequestQue
 func (q *RequestQueue) Acquire(ctx context.Context) error {
 	select {
 	case q.sem <- struct{}{}:
+		q.logDepth()
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	default:
+		q.logDepth()
+	}
+
+	select {
+	case q.sem <- struct{}{}:
+		q.logDepth()
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-time.After(q.timeout):
-		slog.Warn("request queue wait timed out", "timeout", q.timeout)
-		return ErrQueueTimeout
+		slog.Warn("request queue full, rejected", "busy", cap(q.sem), "cap", cap(q.sem), "timeout", q.timeout)
+		q.rejected.Add(1)
+		return ErrQueueFull
 	}
 }
 
 func (q *RequestQueue) Release() {
 	<-q.sem
+	q.logDepth()
+}
+
+func (q *RequestQueue) logDepth() {
+	depth := len(q.sem)
+	slog.Debug("queue depth", "busy", depth, "cap", cap(q.sem))
 }
 
 // Cap возвращает максимальное количество одновременных запросов.
 func (q *RequestQueue) Cap() int {
 	return cap(q.sem)
+}
+
+// Rejected возвращает количество отклонённых запросов (HTTP 429).
+func (q *RequestQueue) Rejected() int64 {
+	return q.rejected.Load()
+}
+
+// IsFull возвращает true, если все слоты заняты.
+func (q *RequestQueue) IsFull() bool {
+	return len(q.sem) >= cap(q.sem)
 }
 
 // CompleteWithQueue wraps CompleteWithFallback with queue acquire/release.

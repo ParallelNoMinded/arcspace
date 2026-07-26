@@ -1,11 +1,13 @@
 package api
 
 import (
+	"context"
 	"embed"
 	"encoding/json"
 	"net/http"
 
 	"arcspace/backend/internal/ai"
+	"arcspace/backend/internal/db"
 )
 
 func CORS(origin string, h http.HandlerFunc) http.HandlerFunc {
@@ -35,8 +37,31 @@ func JSONError(w http.ResponseWriter, msg string, code int) {
 	json.NewEncoder(w).Encode(map[string]string{"error": msg})
 }
 
-func HealthHandler() http.HandlerFunc {
-	return JSONHandler(HealthResp{Status: "ok", Mode: "prod"})
+func HealthHandler(dbConn *db.Client) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		resp := HealthResp{Status: "ok", Mode: "prod"}
+		if dbConn != nil && dbConn.Pool != nil {
+			ctx, cancel := context.WithTimeout(r.Context(), healthCheckTimeout)
+			defer cancel()
+			err := dbConn.Pool.Ping(ctx)
+			if err != nil {
+				// retry once — PgBouncer may have killed idle conn
+				ctx2, cancel2 := context.WithTimeout(r.Context(), healthCheckTimeout)
+				defer cancel2()
+				err = dbConn.Pool.Ping(ctx2)
+			}
+			if err != nil {
+				resp.Status = "degraded"
+				resp.DB = "unreachable"
+			} else {
+				resp.DB = "ok"
+			}
+		} else {
+			resp.DB = "disconnected"
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(resp)
+	}
 }
 
 func AIStatusHandler(router *ai.Router) http.HandlerFunc {

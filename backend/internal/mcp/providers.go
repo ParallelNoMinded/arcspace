@@ -69,7 +69,7 @@ func (ps *ProviderStore) mergeBuiltIn() {
 		{
 			Name:    "nvidia",
 			BaseURL: strings.TrimSuffix(getEnvDefault("NVIDIA_BASE_URL", "https://integrate.api.nvidia.com/v1"), ","),
-			Model:   getEnvDefault("NVIDIA_MODEL", "z-ai/glm-5.2"),
+			Model:   getEnvDefault("NVIDIA_MODEL", "meta/llama-3.1-8b-instruct"),
 			APIKey:  os.Getenv("NVIDIA_API_KEY"),
 			Enabled: os.Getenv("NVIDIA_API_KEY") != "",
 			BuiltIn: true,
@@ -103,7 +103,15 @@ func (ps *ProviderStore) mergeBuiltIn() {
 			BaseURL: getEnvDefault("GROQ_BASE_URL", "https://api.groq.com/openai/v1"),
 			Model:   getEnvDefault("GROQ_MODEL", "qwen/qwen3.6-27b"),
 			APIKey:  os.Getenv("GROQ_API_KEY"),
-			Enabled: false, // disabled by default (403 in RU)
+			Enabled: os.Getenv("GROQ_API_KEY") != "",
+			BuiltIn: true,
+		},
+		{
+			Name:    "claude",
+			BaseURL: getEnvDefault("ANTHROPIC_BASE_URL", "https://api.anthropic.com/v1"),
+			Model:   getEnvDefault("ANTHROPIC_MODEL", "claude-sonnet-4-20250514"),
+			APIKey:  os.Getenv("ANTHROPIC_API_KEY"),
+			Enabled: os.Getenv("ANTHROPIC_API_KEY") != "",
 			BuiltIn: true,
 		},
 	}
@@ -119,6 +127,37 @@ func (ps *ProviderStore) mergeBuiltIn() {
 		}
 		if !found {
 			ps.Providers = append(ps.Providers, bp)
+		}
+	}
+
+	// Custom providers from env: CUSTOM_PROVIDER_{1..5}_NAME, _BASE_URL, _MODEL, _API_KEY
+	for i := 1; i <= 5; i++ {
+		prefix := fmt.Sprintf("CUSTOM_PROVIDER_%d_", i)
+		name := os.Getenv(prefix + "NAME")
+		if name == "" {
+			continue
+		}
+		baseURL := os.Getenv(prefix + "BASE_URL")
+		if baseURL == "" {
+			continue
+		}
+		cp := AIProvider{
+			Name:    name,
+			BaseURL: baseURL,
+			Model:   getEnvDefault(prefix+"MODEL", "gpt-4o"),
+			APIKey:  os.Getenv(prefix + "API_KEY"),
+			Enabled: true,
+			BuiltIn: false,
+		}
+		found := false
+		for _, p := range ps.Providers {
+			if p.Name == cp.Name {
+				found = true
+				break
+			}
+		}
+		if !found {
+			ps.Providers = append(ps.Providers, cp)
 		}
 	}
 }

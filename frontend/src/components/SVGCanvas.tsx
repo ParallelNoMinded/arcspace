@@ -1,113 +1,300 @@
-import React, { useState, useEffect, useCallback } from "react";
-import { HelpCircle, X, ZoomIn, ZoomOut, Download, RefreshCw } from "lucide-react";
-import { ParsedEdge } from "../utils/d2Parser";
-import { PositionedNode } from "../utils/layout";
-import { NormItem } from "../types";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { HelpCircle, X, ZoomIn, ZoomOut, Download, RefreshCw, LoaderCircle } from "lucide-react";
+import { C4Tab } from "../types";
 import { RegenerateModal } from "./RegenerateModal";
+import { NodeEditModal } from "./NodeEditModal";
+import { EdgeEditModal } from "./EdgeEditModal";
 import { sanitizeSvg } from "../utils/sanitize";
-import { SVGContainers } from "./svg/SVGContainers";
-import { SVGEdges } from "./svg/SVGEdges";
-import { SVGNodes } from "./svg/SVGNodes";
 
 interface SVGCanvasProps {
-  layoutNodes: (PositionedNode & { technology?: string; shape?: string })[];
-  nodesLookup: { [id: string]: PositionedNode };
-  parsedGraphEdges: ParsedEdge[];
-  isProductView: boolean;
-  draggingNodeId: string | null;
-  selectedNormId: string;
-  activeSelectedNorm: NormItem;
-  showHelp: boolean;
-  svgContainerRef: React.RefObject<SVGSVGElement | null>;
-  onNodeMouseDown: (nodeId: string, e: React.MouseEvent<SVGGElement>, node: { x: number; y: number }) => void;
-  onSVGMouseMove: (e: React.MouseEvent<SVGSVGElement>) => void;
-  onSVGMouseUpOrLeave: () => void;
-  onSelectNode: (technology: string) => void;
-  onToggleHelp: () => void;
-  onCloseHelp: () => void;
   backendSvg: string;
+  renderError?: string | null;
   onRegenerateFeedback?: (feedback: string) => void;
+  onRegenerateTab?: (tab: C4Tab) => void;
+  activeC4Tab?: C4Tab;
   isRegenerating?: boolean;
+  isRendering?: boolean;
 }
 
 export function SVGCanvas({
-  layoutNodes,
-  nodesLookup,
-  parsedGraphEdges,
-  isProductView,
-  draggingNodeId,
-  selectedNormId,
-  activeSelectedNorm,
-  showHelp,
-  svgContainerRef,
-  onNodeMouseDown,
-  onSVGMouseMove,
-  onSVGMouseUpOrLeave,
-  onSelectNode,
-  onToggleHelp,
-  onCloseHelp,
   backendSvg,
+  renderError,
   onRegenerateFeedback,
+  onRegenerateTab,
+  activeC4Tab,
   isRegenerating = false,
+  isRendering = false,
 }: SVGCanvasProps) {
   const [zoom, setZoom] = useState(1);
-  const [useBackendSvg, setUseBackendSvg] = useState(false);
+  const [showHelp, setShowHelp] = useState(false);
   const [showRegenerate, setShowRegenerate] = useState(false);
+  const [straightEdges, setStraightEdges] = useState(false);
+  const [nodeEdits, setNodeEdits] = useState<Record<string, { label: string; technology: string }>>({});
+  const [editingNode, setEditingNode] = useState<{ id: string; label: string; technology: string } | null>(null);
+  const [edgeEdits, setEdgeEdits] = useState<Record<string, string>>({});
+  const [editingEdge, setEditingEdge] = useState<{ id: string; label: string } | null>(null);
+  const backendContainerRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    setUseBackendSvg(!!backendSvg && backendSvg.trim().length > 0);
-  }, [backendSvg]);
+  const hasSvg = !!backendSvg && backendSvg.trim().length > 0;
 
   const handleWheel = useCallback((e: WheelEvent) => {
-    e.preventDefault();
-    setZoom((z) => Math.max(0.3, Math.min(3, z + e.deltaY * 0.002)));
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      setZoom((z) => Math.max(0.3, Math.min(3, z + e.deltaY * 0.002)));
+    }
   }, []);
 
   useEffect(() => {
-    const el = svgContainerRef.current;
+    const el = backendContainerRef.current;
     if (!el) return;
     el.addEventListener("wheel", handleWheel, { passive: false });
     return () => el.removeEventListener("wheel", handleWheel);
-  }, [svgContainerRef, handleWheel]);
+  }, [handleWheel]);
 
-  const nodesWithPos = layoutNodes.filter((n) => n.x !== undefined && n.y !== undefined);
-  let vbMinX = 0, vbMinY = 0, vbW = 800, vbH = 360;
-  if (nodesWithPos.length > 0) {
-    const allX = nodesWithPos.map((n) => n.x);
-    const allY = nodesWithPos.map((n) => n.y);
-    const childrenPadding = layoutNodes
-      .filter((n) => n.children && n.children.length > 0)
-      .flatMap((n) => (n.children || []).map((c) => [c.x ?? 0, c.y ?? 0] as const))
-      .flat();
-    if (childrenPadding.length > 0) {
-      for (let i = 0; i < childrenPadding.length; i += 2) {
-        allX.push(childrenPadding[i]);
-        allY.push(childrenPadding[i + 1]);
+  // Node drag with edge following (backend SVG DOM)
+  useEffect(() => {
+    if (!hasSvg) return;
+    if (activeC4Tab === "sequence") return; // Disable drag for sequence diagrams
+    const container = document.getElementById('svg_backend_container');
+    if (!container) return;
+
+    interface EdgeItem {
+      el: Element; attr: string;
+      x1: number; y1: number; x2: number; y2: number;
+      connStart: boolean; connEnd: boolean;
+    }
+
+    let drag: { id: string; origTx: number; origTy: number; startX: number; startY: number; edges: EdgeItem[] } | null = null;
+
+    const inRect = (px: number, py: number, r: DOMRect, m: number) =>
+      px >= r.left - m && px <= r.right + m && py >= r.top - m && py <= r.bottom + m;
+
+    const collectEdges = (nodeG: Element): EdgeItem[] => {
+      let bbox: DOMRect;
+      try { bbox = (nodeG as SVGGraphicsElement).getBBox(); } catch { return []; }
+      const margin = 12;
+      const elms = container.querySelectorAll('path, polyline, line');
+      const result: EdgeItem[] = [];
+      for (const el of elms) {
+        if (el.closest('g[id]')) continue;
+        const tag = el.tagName.toLowerCase();
+        let x1 = 0, y1 = 0, x2 = 0, y2 = 0, attr = '';
+        if (tag === 'path') {
+          attr = el.getAttribute('d') || '';
+          const m = /^M\s+([-\d.eE+]+)[,\s]+([-\d.eE+]+)/.exec(attr);
+          if (!m) continue;
+          x1 = parseFloat(m[1]); y1 = parseFloat(m[2]);
+          const parts = attr.trim().split(/\s+/);
+          const last = parts[parts.length - 1];
+          const sl = parts[parts.length - 2];
+          if (last && sl && !isNaN(parseFloat(sl)) && !isNaN(parseFloat(last))) {
+            x2 = parseFloat(sl); y2 = parseFloat(last);
+          } else continue;
+        } else if (tag === 'polyline') {
+          attr = el.getAttribute('points') || '';
+          const pts = attr.trim().split(/\s+/);
+          if (pts.length < 2) continue;
+          const f = pts[0].split(','); x1 = parseFloat(f[0]); y1 = parseFloat(f[1]);
+          const l = pts[pts.length - 1].split(','); x2 = parseFloat(l[0]); y2 = parseFloat(l[1]);
+        } else if (tag === 'line') {
+          attr = '';
+          x1 = parseFloat(el.getAttribute('x1') || '0'); y1 = parseFloat(el.getAttribute('y1') || '0');
+          x2 = parseFloat(el.getAttribute('x2') || '0'); y2 = parseFloat(el.getAttribute('y2') || '0');
+        } else continue;
+        const sIn = inRect(x1, y1, bbox, margin);
+        const eIn = inRect(x2, y2, bbox, margin);
+        if (sIn && eIn) continue;
+        if (sIn || eIn) {
+          result.push({ el, attr, x1, y1, x2, y2, connStart: sIn, connEnd: eIn });
+        }
+      }
+      return result;
+    };
+
+    const rewritePath = (d: string, x1: number, y1: number, x2: number, y2: number): string =>
+      d.replace(/^M\s+[-\d.eE+]+[,\s]+[-\d.eE+]+/, `M ${x1.toFixed(1)} ${y1.toFixed(1)}`)
+       .replace(/([-\d.eE+]+)[,\s]+([-\d.eE+]+)\s*$/, `${x2.toFixed(1)} ${y2.toFixed(1)}`);
+
+    const rewritePoints = (pts: string, x1: number, y1: number, x2: number, y2: number): string => {
+      const arr = pts.trim().split(/\s+/);
+      arr[0] = `${x1.toFixed(1)},${y1.toFixed(1)}`;
+      arr[arr.length - 1] = `${x2.toFixed(1)},${y2.toFixed(1)}`;
+      return arr.join(' ');
+    };
+
+    const onMouseDown = (e: MouseEvent) => {
+      const g = (e.target as Element).closest('g[id]');
+      if (!g) return;
+      const hasShape = g.querySelector('rect, ellipse, polygon, path');
+      if (!hasShape) return;
+      const id = g.getAttribute('id') || '';
+      const txMatch = g.getAttribute('transform')?.match(/translate\(([^,]+),([^)]+)\)/);
+      const origTx = txMatch ? parseFloat(txMatch[1]) : 0;
+      const origTy = txMatch ? parseFloat(txMatch[2]) : 0;
+      const edges = collectEdges(g);
+      drag = { id, origTx, origTy, startX: e.clientX - origTx, startY: e.clientY - origTy, edges };
+      g.setAttribute('cursor', 'grabbing');
+    };
+
+    const onMouseMove = (e: MouseEvent) => {
+      if (!drag) return;
+      const g = container.querySelector(`g[id="${drag.id}"]`);
+      if (!g) return;
+      const dx = e.clientX - drag.startX - drag.origTx;
+      const dy = e.clientY - drag.startY - drag.origTy;
+      g.setAttribute('transform', `translate(${drag.origTx + dx}, ${drag.origTy + dy})`);
+      for (const edge of drag.edges) {
+        const el = edge.el;
+        const tag = el.tagName.toLowerCase();
+        let nx1 = edge.x1, ny1 = edge.y1, nx2 = edge.x2, ny2 = edge.y2;
+        if (edge.connStart) { nx1 += dx; ny1 += dy; }
+        if (edge.connEnd) { nx2 += dx; ny2 += dy; }
+        if (tag === 'path') {
+          el.setAttribute('d', rewritePath(edge.attr, nx1, ny1, nx2, ny2));
+        } else if (tag === 'polyline') {
+          el.setAttribute('points', rewritePoints(edge.attr, nx1, ny1, nx2, ny2));
+        } else if (tag === 'line') {
+          el.setAttribute('x1', String(nx1)); el.setAttribute('y1', String(ny1));
+          el.setAttribute('x2', String(nx2)); el.setAttribute('y2', String(ny2));
+        }
+      }
+    };
+
+    const onMouseUp = () => { drag = null; };
+
+    container.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+    return () => {
+      container.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+    };
+  }, [hasSvg, activeC4Tab]);
+
+  // Double-click to edit node label
+  useEffect(() => {
+    if (!hasSvg) return;
+    if (activeC4Tab === "sequence") return;
+    const container = document.getElementById('svg_backend_container');
+    if (!container) return;
+
+    const onDblClick = (e: MouseEvent) => {
+      const g = (e.target as Element).closest('g[id]');
+      if (!g) return;
+      const hasShape = g.querySelector('rect, ellipse, polygon, path');
+      if (!hasShape) return;
+      const id = g.getAttribute('id') || '';
+      const textEl = g.querySelector('text');
+      const currentLabel = textEl?.textContent || id;
+      const edit = nodeEdits[id];
+      setEditingNode({ id, label: edit?.label || currentLabel, technology: edit?.technology || '' });
+    };
+    container.addEventListener('dblclick', onDblClick);
+    return () => container.removeEventListener('dblclick', onDblClick);
+  }, [hasSvg, nodeEdits, activeC4Tab]);
+
+  // Apply label edits to DOM
+  useEffect(() => {
+    if (!hasSvg) return;
+    for (const [id, edit] of Object.entries(nodeEdits)) {
+      const g = document.querySelector(`#svg_backend_container g[id="${id}"]`);
+      if (!g) continue;
+      const textEl = g.querySelector('text');
+      if (textEl && edit.label) {
+        const existing = textEl.textContent || '';
+        if (existing !== edit.label) {
+          textEl.textContent = edit.label;
+        }
       }
     }
-    vbMinX = Math.min(...allX) - 120;
-    vbMinY = Math.min(...allY) - 80;
-    const vbMaxX = Math.max(...allX) + 120;
-    const vbMaxY = Math.max(...allY) + 80;
-    vbW = Math.max(vbMaxX - vbMinX, 400);
-    vbH = Math.max(vbMaxY - vbMinY, 300);
-  }
-  const cx = vbMinX + vbW / 2;
-  const cy = vbMinY + vbH / 2;
-  const inv = 1 / zoom;
-  const viewBox = `${cx - (vbW * inv) / 2} ${cy - (vbH * inv) / 2} ${vbW * inv} ${vbH * inv}`;
+  }, [hasSvg, nodeEdits, backendSvg]);
+
+  // Double-click edge to edit label
+  useEffect(() => {
+    if (!hasSvg) return;
+    if (activeC4Tab === "sequence") return;
+    const container = document.getElementById('svg_backend_container');
+    if (!container) return;
+
+    const onEdgeDblClick = (e: MouseEvent) => {
+      const el = (e.target as Element).closest('path[d], polyline, line');
+      if (!el) return;
+      const g = el.closest('g');
+      if (!g || g.closest('g[id]')) return;
+      const textEl = g.querySelector('text');
+      const currentLabel = textEl?.textContent || '';
+      const d = el.getAttribute('d');
+      const pts = el.getAttribute('points');
+      const x1 = el.getAttribute('x1');
+      const y1 = el.getAttribute('y1');
+      const edgeId = d || pts || (x1 && y1 ? x1 + y1 : '') || '';
+      const hash = edgeId.length > 32 ? edgeId.slice(0, 32) : edgeId;
+      setEditingEdge({ id: hash, label: edgeEdits[hash] || currentLabel });
+    };
+    container.addEventListener('dblclick', onEdgeDblClick);
+    return () => container.removeEventListener('dblclick', onEdgeDblClick);
+  }, [hasSvg, edgeEdits, activeC4Tab]);
+
+  // Apply edge label edits to DOM on re-render
+  useEffect(() => {
+    if (!hasSvg) return;
+    const container = document.getElementById('svg_backend_container');
+    if (!container) return;
+    for (const [hash, label] of Object.entries(edgeEdits)) {
+      const paths = container.querySelectorAll('path, polyline, line');
+      for (const p of paths) {
+        if (p.closest('g[id]')) continue;
+        const d = p.getAttribute('d');
+        const pts = p.getAttribute('points');
+        const x1 = p.getAttribute('x1');
+        const y1 = p.getAttribute('y1');
+        const ph = (d || pts || (x1 && y1 ? x1 + y1 : '') || '').slice(0, 32);
+        if (ph !== hash) continue;
+        const g = p.closest('g');
+        if (!g) continue;
+        const textEl = g.querySelector('text');
+        if (textEl) textEl.textContent = label;
+        break;
+      }
+    }
+  }, [hasSvg, edgeEdits, backendSvg]);
+
+  // Straight edges toggle
+  useEffect(() => {
+    if (!hasSvg) return;
+    const container = document.getElementById('svg_backend_container');
+    if (!container) return;
+    const paths = container.querySelectorAll('g:not([id]) > path[d]');
+    for (const p of paths) {
+      const orig = p.getAttribute('data-orig-d');
+      if (straightEdges) {
+        if (!orig) p.setAttribute('data-orig-d', p.getAttribute('d') || '');
+        const d = p.getAttribute('data-orig-d') || p.getAttribute('d') || '';
+        p.setAttribute('d', d.replace(/C\s+[-\d.eE+]+[,\s]+[-\d.eE+]+[,\s]+[-\d.eE+]+[,\s]+[-\d.eE+]+[,\s]+[-\d.eE+]+[,\s]+[-\d.eE+]+/g, 'L'));
+      } else {
+        const orig = p.getAttribute('data-orig-d');
+        if (orig) p.setAttribute('d', orig);
+      }
+    }
+  }, [hasSvg, straightEdges]);
 
   const exportSvg = useCallback(() => {
-    let svgEl: Element | null = null;
-    if (useBackendSvg) {
-      const container = document.getElementById('svg_backend_container');
-      svgEl = container ? container.querySelector('svg') : null;
-    } else {
-      svgEl = document.getElementById('svg_canvas');
-    }
+    const container = document.getElementById('svg_backend_container');
+    const svgEl = container ? container.querySelector('svg') : null;
     if (!svgEl) return;
-    const svgData = new XMLSerializer().serializeToString(svgEl);
-    const blob = new Blob([svgData], { type: 'image/svg+xml;charset=utf-8' });
+    const clone = svgEl.cloneNode(true) as Element;
+    if (!clone.hasAttribute('xmlns')) clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    const vb = clone.getAttribute('viewBox');
+    let w = 800, h = 600;
+    if (vb) {
+      const parts = vb.split(/\s+/).map(Number);
+      if (parts.length === 4) { w = parts[2]; h = parts[3]; }
+    }
+    clone.setAttribute('width', `${w}px`);
+    clone.setAttribute('height', `${h}px`);
+    const data = new XMLSerializer().serializeToString(clone);
+    const blob = new Blob([data], { type: 'image/svg+xml;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -119,26 +306,34 @@ export function SVGCanvas({
   }, []);
 
   const exportPng = useCallback(async () => {
-    let svgEl: Element | null = null;
-    if (useBackendSvg) {
-      const container = document.getElementById('svg_backend_container');
-      svgEl = container ? container.querySelector('svg') : null;
-    } else {
-      svgEl = document.getElementById('svg_canvas');
-    }
+    const container = document.getElementById('svg_backend_container');
+    const svgEl = container ? container.querySelector('svg') : null;
     if (!svgEl) return;
-    const svgData = new XMLSerializer().serializeToString(svgEl);
+    const clone = svgEl.cloneNode(true) as Element;
+    if (!clone.hasAttribute('xmlns')) clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    const vb = clone.getAttribute('viewBox');
+    let w = 800, h = 600;
+    if (vb) {
+      const parts = vb.split(/\s+/).map(Number);
+      if (parts.length === 4) { w = parts[2]; h = parts[3]; }
+    }
+    clone.setAttribute('width', `${w}px`);
+    clone.setAttribute('height', `${h}px`);
+    const data = new XMLSerializer().serializeToString(clone);
     const img = new Image();
-    const blob = new Blob([svgData], { type: 'image/svg+xml;charset=utf-8' });
+    const blob = new Blob([data], { type: 'image/svg+xml;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     img.src = url;
     try {
       await img.decode();
+      const imgW = img.naturalWidth || w;
+      const imgH = img.naturalHeight || h;
+      const scale = 2;
       const canvas = document.createElement('canvas');
-      canvas.width = img.naturalWidth * 2;
-      canvas.height = img.naturalHeight * 2;
+      canvas.width = imgW * scale;
+      canvas.height = imgH * scale;
       const ctx = canvas.getContext('2d')!;
-      ctx.scale(2, 2);
+      ctx.scale(scale, scale);
       ctx.drawImage(img, 0, 0);
       canvas.toBlob((b) => {
         if (!b) return;
@@ -156,7 +351,17 @@ export function SVGCanvas({
       exportSvg();
     }
     URL.revokeObjectURL(url);
-    }, [exportSvg, useBackendSvg]);
+  }, [exportSvg]);
+
+  const handleNodeSave = useCallback((id: string, label: string, technology: string) => {
+    setNodeEdits(prev => ({ ...prev, [id]: { label, technology } }));
+    setEditingNode(null);
+  }, []);
+
+  const handleEdgeSave = useCallback((id: string, label: string) => {
+    setEdgeEdits(prev => ({ ...prev, [id]: label }));
+    setEditingEdge(null);
+  }, []);
 
   return (
     <div className="flex-1 flex flex-col relative bg-[var(--svg-global-bg)] min-h-[300px]">
@@ -184,6 +389,13 @@ export function SVGCanvas({
             </button>
           </div>
           <button
+            onClick={() => setStraightEdges(s => !s)}
+            className={`text-[10px] font-mono transition-colors px-2 py-1 border rounded ${straightEdges ? "text-accent border-accent" : "text-muted border-subtle hover:text-primary"}`}
+            title={straightEdges ? "Прямые линии (вкл)" : "Прямые линии (выкл)"}
+          >
+            ──
+          </button>
+          <button
             onClick={exportSvg}
             title="Экспорт SVG"
             className="text-muted hover:text-accent p-0.5 transition-colors"
@@ -193,104 +405,69 @@ export function SVGCanvas({
           <button
             onClick={exportPng}
             title="Экспорт PNG"
-            className="text-[9px] text-muted hover:text-accent font-mono transition-colors px-1.5 py-0.5 border border-subtle rounded"
-          >
-            PNG
-          </button>
-          {onRegenerateFeedback && (
-            <button
-              onClick={() => setShowRegenerate(true)}
-              title="Перегенерировать схему"
-              className="text-[9px] text-muted hover:text-accent font-mono transition-colors px-1.5 py-0.5 border border-subtle rounded flex items-center gap-1"
-            >
-              <RefreshCw className="w-2.5 h-2.5" />
-              Regen
-            </button>
-          )}
+             className="text-[10px] text-muted hover:text-accent font-mono transition-colors px-2 py-1 border border-subtle rounded"
+           >
+             PNG
+           </button>
+            {((activeC4Tab && activeC4Tab !== "c1" && activeC4Tab !== "c2" && onRegenerateTab) || onRegenerateFeedback) && (
+              <button
+                onClick={() => {
+                  if (activeC4Tab && activeC4Tab !== "c1" && activeC4Tab !== "c2" && onRegenerateTab) {
+                    onRegenerateTab(activeC4Tab);
+                  } else {
+                    setShowRegenerate(true);
+                  }
+                }}
+                title="Перегенерировать схему"
+                className="text-[10px] text-muted hover:text-accent font-mono transition-colors px-2 py-1 border border-subtle rounded flex items-center gap-1"
+             >
+               <RefreshCw className="w-2.5 h-2.5" />
+               Regen
+             </button>
+           )}
           <button
-            onClick={onToggleHelp}
+            onClick={() => setShowHelp(s => !s)}
             className="text-[10px] text-muted hover:text-primary flex items-center gap-1 font-mono transition-colors"
           >
             <HelpCircle className="w-3 h-3" /> Справка
           </button>
           <div className="w-2 h-2 rounded-full bg-green-400 animate-pulse"></div>
           <span className="text-[9px] font-mono text-muted uppercase">
-            {useBackendSvg ? "Backend ELK-Engine" : "Client Parser (Fallback)"}
+            PlantUML Engine
           </span>
         </div>
       </div>
 
-      <div className="flex-1 relative flex items-center justify-center p-3 overflow-hidden">
-        {useBackendSvg ? (
+      <div className="flex-1 relative flex items-start justify-center p-3 overflow-auto">
+        {isRendering ? (
+          <div className="text-center z-10 py-10 max-w-lg mx-auto">
+            <LoaderCircle className="w-8 h-8 animate-spin text-accent mx-auto mb-3" />
+            <p className="text-xs text-secondary">Рендеринг PlantUML...</p>
+          </div>
+        ) : hasSvg ? (
           <div
             id="svg_backend_container"
-            className="w-full h-full min-h-[500px] overflow-auto select-none transition-all duration-300 rounded-lg bg-[var(--bg-canvas)] shadow-inner"
-            dangerouslySetInnerHTML={{ __html: sanitizeSvg(backendSvg) }}
-          />
-        ) : layoutNodes.length === 0 ? (
-          <div className="text-center z-10 py-10">
-            <p className="text-xs text-secondary">
-              Нет распознанных узлов. Напишите спецификацию в D2-редакторе.
-            </p>
+            ref={backendContainerRef}
+            className="w-full h-full min-h-[500px] overflow-auto select-none rounded-lg bg-[var(--bg-canvas)] shadow-inner"
+          >
+            <div
+              style={{
+                width: `${zoom * 100}%`,
+                height: `${zoom * 100}%`,
+              }}
+              dangerouslySetInnerHTML={{ __html: sanitizeSvg(backendSvg) }}
+            />
+          </div>
+        ) : renderError ? (
+          <div className="text-center z-10 py-10 max-w-lg mx-auto">
+            <p className="text-[11px] font-mono text-red-400 mb-2">Ошибка рендеринга:</p>
+            <pre className="text-[10px] font-mono text-red-300/80 bg-red-950/30 border border-red-900/40 rounded p-3 text-left whitespace-pre-wrap break-all leading-relaxed">{renderError}</pre>
+            <p className="text-[10px] font-mono text-muted mt-3">Проверьте синтаксис PlantUML в редакторе слева</p>
           </div>
         ) : (
-          <svg
-            ref={svgContainerRef}
-            id="svg_canvas"
-            viewBox={viewBox}
-            width={vbW}
-            height={vbH}
-            className="w-full h-full min-h-[500px] select-none transition-all duration-300 rounded-lg bg-[var(--bg-canvas)]"
-            onMouseMove={onSVGMouseMove}
-            onMouseUp={onSVGMouseUpOrLeave}
-            onMouseLeave={onSVGMouseUpOrLeave}
-          >
-            <defs>
-              <marker
-                id="arrow-dark"
-                viewBox="0 0 10 10"
-                refX="22"
-                refY="5"
-                markerWidth="6"
-                markerHeight="6"
-                orient="auto-start-reverse"
-              >
-                <path d="M 0 1 L 10 5 L 0 9 z" fill="#0ea5e9" />
-              </marker>
-              <marker
-                id="arrow-light"
-                viewBox="0 0 10 10"
-                refX="22"
-                refY="5"
-                markerWidth="6"
-                markerHeight="6"
-                orient="auto-start-reverse"
-              >
-                <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569" />
-              </marker>
-            </defs>
-
-            <SVGEdges
-              parsedGraphEdges={parsedGraphEdges}
-              nodesLookup={nodesLookup}
-              isProductView={isProductView}
-              activeSelectedNorm={activeSelectedNorm}
-            />
-
-            <SVGContainers
-              layoutNodes={layoutNodes}
-              isProductView={isProductView}
-            />
-
-            <SVGNodes
-              layoutNodes={layoutNodes}
-              selectedNormId={selectedNormId}
-              draggingNodeId={draggingNodeId}
-              isProductView={isProductView}
-              onNodeMouseDown={onNodeMouseDown}
-              onSelectNode={onSelectNode}
-            />
-          </svg>
+          <div className="text-center z-10 py-10 max-w-lg mx-auto">
+            <p className="text-xs text-secondary">Ожидание рендеринга PlantUML C4...</p>
+          </div>
         )}
       </div>
 
@@ -298,25 +475,41 @@ export function SVGCanvas({
         <div className="absolute inset-x-0 bottom-0 bg-[var(--svg-help-bg)] border-t border-panel p-4 z-20 font-mono text-xs text-secondary">
           <div className="flex justify-between items-center mb-2">
             <span className="text-cyan-400 font-bold">
-              Справка по синтаксису D2:
+              Справка по синтаксису PlantUML C4:
             </span>
-            <button onClick={onCloseHelp} className="hover:text-white">
+            <button onClick={() => setShowHelp(false)} className="hover:text-white">
               <X className="w-4 h-4" />
             </button>
           </div>
           <p className="mb-2 leading-relaxed">
             Вы можете добавлять узлы и связи. Чтобы система рассчитала WBS-проект
-            для узла, добавьте свойство{" "}
-            <code className="text-teal-400">technology: "ID"</code>.
+            для узла, добавьте технологию в комментарий{" "}
+            <code className="text-teal-400">/' technology: "ID" '/</code>.
           </p>
           <pre className="p-2 bg-[var(--svg-help-bg)] rounded border border-panel text-[10px] leading-relaxed">
-{`db_node: Хранилище PostgreSQL {
-  shape: cylinder
-  technology: "SEC-OP-08"
+{`Container(pg, "PostgreSQL", "PostgreSQL 16", "Хранилище данных") { 
+  /' technology: "SEC-OP-08" '/
 }`}
           </pre>
         </div>
       )}
+
+      <NodeEditModal
+        open={editingNode !== null}
+        nodeId={editingNode?.id || ''}
+        initialLabel={editingNode?.label || ''}
+        initialTechnology={editingNode?.technology || ''}
+        onClose={() => setEditingNode(null)}
+        onSave={handleNodeSave}
+      />
+
+      <EdgeEditModal
+        open={editingEdge !== null}
+        edgeId={editingEdge?.id || ''}
+        initialLabel={editingEdge?.label || ''}
+        onClose={() => setEditingEdge(null)}
+        onSave={handleEdgeSave}
+      />
 
       <RegenerateModal
         open={showRegenerate}

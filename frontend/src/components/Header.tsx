@@ -1,4 +1,4 @@
-import { Download, Sparkles, Cpu, AlertCircle, Layers, TestTube, Bot, Sun, Moon } from "lucide-react";
+import { Sparkles, Cpu, AlertCircle, Layers, TestTube, Bot, Sun, Moon, FileText } from "lucide-react";
 import { NormItem, SectionTab } from "../types";
 import { useTheme } from "../context/ThemeContext";
 
@@ -6,7 +6,6 @@ interface HeaderProps {
   recognizedNorms: NormItem[];
   isProductView: boolean;
   activeSection: SectionTab;
-  onExportCsv: () => void;
   onOpenSlides: () => void;
   onGoToLanding: () => void;
   onSetActiveSection: (tab: SectionTab) => void;
@@ -20,7 +19,6 @@ interface HeaderProps {
 export function Header({
   recognizedNorms,
   activeSection,
-  onExportCsv,
   onOpenSlides,
   onGoToLanding,
   onSetActiveSection,
@@ -53,36 +51,47 @@ export function Header({
         <div className="ml-6 flex items-center gap-1">
           <button
             onClick={() => onSetActiveSection("architecture")}
-            className={`px-3 py-1.5 text-[10px] font-mono rounded flex items-center gap-1.5 transition-colors ${
-              activeSection === "architecture"
-                ? "accent-bg text-accent border border-accent/30"
-                : "text-secondary hover:text-primary border border-transparent"
-            }`}
-          >
-            <Layers className="w-3 h-3" />
-            Архитектура
-          </button>
-          <button
-            onClick={() => onSetActiveSection("agents")}
-            className={`px-3 py-1.5 text-[10px] font-mono rounded flex items-center gap-1.5 transition-colors ${
-              activeSection === "agents"
-                ? "bg-purple-950/30 text-purple-300 border border-purple-800/30"
-                : "text-secondary hover:text-primary border border-transparent"
-            }`}
-          >
-            <Bot className="w-3 h-3" />
-            Агенты
-          </button>
-          <button
-            onClick={() => onSetActiveSection("tests")}
-            className={`px-3 py-1.5 text-[10px] font-mono rounded flex items-center gap-1.5 transition-colors ${
-              activeSection === "tests"
-                ? "bg-emerald-950/30 text-emerald-300 border border-emerald-800/30"
-                : "text-secondary hover:text-primary border border-transparent"
-            }`}
-          >
-            <TestTube className="w-3 h-3" />
+              className={`px-4 py-2 text-xs font-mono rounded flex items-center gap-1.5 transition-colors ${
+               activeSection === "architecture"
+                 ? "accent-bg text-accent border border-accent/30"
+                 : "text-secondary hover:text-primary border border-transparent"
+             }`}
+           >
+             <Layers className="w-3.5 h-3.5" />
+             Архитектура
+           </button>
+           <button
+             onClick={() => onSetActiveSection("agents")}
+             className={`px-4 py-2 text-xs font-mono rounded flex items-center gap-1.5 transition-colors ${
+               activeSection === "agents"
+                 ? "bg-purple-950/30 text-purple-300 border border-purple-800/30"
+                 : "text-secondary hover:text-primary border border-transparent"
+             }`}
+           >
+             <Bot className="w-3.5 h-3.5" />
+             Агенты
+           </button>
+           <button
+             onClick={() => onSetActiveSection("tests")}
+             className={`px-4 py-2 text-xs font-mono rounded flex items-center gap-1.5 transition-colors ${
+               activeSection === "tests"
+                 ? "bg-emerald-950/30 text-emerald-300 border border-emerald-800/30"
+                 : "text-secondary hover:text-primary border border-transparent"
+             }`}
+           >
+      <TestTube className="w-3.5 h-3.5" />
             Тесты
+          </button>
+          <button
+            onClick={() => onSetActiveSection("norms")}
+            className={`px-4 py-2 text-xs font-mono rounded flex items-center gap-1.5 transition-colors ${
+              activeSection === "norms"
+                ? "bg-amber-950/30 text-amber-300 border border-amber-800/30"
+                : "text-secondary hover:text-primary border border-transparent"
+            }`}
+          >
+            <FileText className="w-3.5 h-3.5" />
+            Нормативы
           </button>
         </div>
       </div>
@@ -125,7 +134,7 @@ export function Header({
         <button
           id="toggle_theme_btn"
           onClick={toggleTheme}
-          className="px-2.5 py-1.5 text-xs rounded-lg border font-medium flex items-center gap-2 transition-all cursor-pointer bg-elevated border-panel text-primary hover:bg-elevated/80"
+          className="px-4 py-2 text-sm rounded-lg border font-medium flex items-center gap-2 transition-all cursor-pointer bg-elevated border-panel text-primary hover:bg-elevated/80"
           title={theme === "dark" ? "Светлая тема" : "Тёмная тема"}
         >
           {theme === "dark" ? <Sun className="w-3.5 h-3.5 text-amber-400" /> : <Moon className="w-3.5 h-3.5 text-accent" />}
@@ -133,19 +142,9 @@ export function Header({
         </button>
 
         <button
-          id="export_wbs_csv_btn"
-          onClick={onExportCsv}
-          className="px-3 py-1.5 text-xs bg-elevated border border-panel rounded-lg text-primary hover:border-muted hover:text-heading transition-all cursor-pointer flex items-center gap-1.5"
-          title="Экспортировать WBS-ведомость в CSV для импорта в системы смет"
-        >
-          <Download className="w-3.5 h-3.5" />
-          <span>в Долю (CSV)</span>
-        </button>
-
-        <button
           id="open_presentation_btn"
           onClick={onOpenSlides}
-          className="px-3.5 py-1.5 text-xs bg-accent text-white font-medium rounded-lg shadow-lg hover:opacity-80 transition-all border border-accent/30 cursor-pointer flex items-center gap-1"
+          className="px-5 py-2 text-sm bg-accent text-white font-medium rounded-lg shadow-lg hover:opacity-80 transition-all border border-accent/30 cursor-pointer flex items-center gap-1"
         >
           <Sparkles className="w-3.5 h-3.5" />
           <span>Защита (Слайды)</span>
