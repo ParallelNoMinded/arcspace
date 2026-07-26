@@ -57,7 +57,7 @@ func (q *RequestQueue) Acquire(ctx context.Context) error {
 	case <-time.After(q.timeout):
 		slog.Warn("request queue full, rejected", "busy", cap(q.sem), "cap", cap(q.sem), "timeout", q.timeout)
 		q.rejected.Add(1)
-		return ErrQueueFull
+		return ErrQueueTimeout
 	}
 }
 
