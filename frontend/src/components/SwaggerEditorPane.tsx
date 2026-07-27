@@ -17,7 +17,7 @@ body { background: #0d1117; color: #e6edf3; }
 .Pane2 .CodeMirror-cursor { border-color: #06b6d4; }
 .Pane2 .CodeMirror-gutters { background: #161b22; border-right: 1px solid #30363d; }
 .Pane2 .editor-wrapper { background: #0d1117; }
-.Pane1 { background: #161b22; }
+.Pane1 { background: #161b22; overflow-y: auto; }
 .Pane1 .response-col_description { color: #e6edf3; }
 .Pane1 .opblock-tag { color: #58a6ff; }
 .Pane1 .opblock-summary-description { color: #8b949e; }
