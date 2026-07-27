@@ -1,0 +1,176 @@
+package gpucalc
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+type Repo struct {
+	pool *pgxpool.Pool
+}
+
+func NewRepo(pool *pgxpool.Pool) *Repo {
+	return &Repo{pool: pool}
+}
+
+func (r *Repo) ListModels(ctx context.Context) ([]LLMModel, error) {
+	rows, err := r.pool.Query(ctx, `SELECT id, name, params, layers, kv_heads, head_dim, url,
+		default_rps, default_latency, default_context_len FROM gpu_models ORDER BY name`)
+	if err != nil {
+		return nil, fmt.Errorf("list models: %w", err)
+	}
+	defer rows.Close()
+
+	var models []LLMModel
+	for rows.Next() {
+		var m LLMModel
+		if err := rows.Scan(&m.ID, &m.Name, &m.Params, &m.Layers, &m.KVHeads, &m.HeadDim, &m.URL,
+			&m.DefaultRPS, &m.DefaultLatency, &m.DefaultCtxLen); err != nil {
+			return nil, fmt.Errorf("scan model: %w", err)
+		}
+		models = append(models, m)
+	}
+	return models, rows.Err()
+}
+
+func (r *Repo) GetModel(ctx context.Context, id string) (*LLMModel, error) {
+	row := r.pool.QueryRow(ctx, `SELECT id, name, params, layers, kv_heads, head_dim, url,
+		default_rps, default_latency, default_context_len FROM gpu_models WHERE id = $1`, id)
+	var m LLMModel
+	if err := row.Scan(&m.ID, &m.Name, &m.Params, &m.Layers, &m.KVHeads, &m.HeadDim, &m.URL,
+		&m.DefaultRPS, &m.DefaultLatency, &m.DefaultCtxLen); err != nil {
+		return nil, fmt.Errorf("get model %s: %w", id, err)
+	}
+	return &m, nil
+}
+
+func (r *Repo) CreateModel(ctx context.Context, input ModelInput) (*LLMModel, error) {
+	row := r.pool.QueryRow(ctx,
+		`INSERT INTO gpu_models (name, params, layers, kv_heads, head_dim, url, default_rps, default_latency, default_context_len)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+		 RETURNING id, name, params, layers, kv_heads, head_dim, url, default_rps, default_latency, default_context_len`,
+		input.Name, input.Params, input.Layers, input.KVHeads, input.HeadDim, input.URL,
+		input.DefaultRPS, input.DefaultLatency, input.DefaultCtxLen,
+	)
+	var m LLMModel
+	if err := row.Scan(&m.ID, &m.Name, &m.Params, &m.Layers, &m.KVHeads, &m.HeadDim, &m.URL,
+		&m.DefaultRPS, &m.DefaultLatency, &m.DefaultCtxLen); err != nil {
+		return nil, fmt.Errorf("create model: %w", err)
+	}
+	return &m, nil
+}
+
+func (r *Repo) UpdateModel(ctx context.Context, id string, input ModelInput) (*LLMModel, error) {
+	row := r.pool.QueryRow(ctx,
+		`UPDATE gpu_models SET name=$1, params=$2, layers=$3, kv_heads=$4, head_dim=$5, url=$6,
+		 default_rps=$7, default_latency=$8, default_context_len=$9 WHERE id=$10
+		 RETURNING id, name, params, layers, kv_heads, head_dim, url, default_rps, default_latency, default_context_len`,
+		input.Name, input.Params, input.Layers, input.KVHeads, input.HeadDim, input.URL,
+		input.DefaultRPS, input.DefaultLatency, input.DefaultCtxLen, id,
+	)
+	var m LLMModel
+	if err := row.Scan(&m.ID, &m.Name, &m.Params, &m.Layers, &m.KVHeads, &m.HeadDim, &m.URL,
+		&m.DefaultRPS, &m.DefaultLatency, &m.DefaultCtxLen); err != nil {
+		return nil, fmt.Errorf("update model %s: %w", id, err)
+	}
+	return &m, nil
+}
+
+func (r *Repo) DeleteModel(ctx context.Context, id string) error {
+	tag, err := r.pool.Exec(ctx, "DELETE FROM gpu_models WHERE id = $1", id)
+	if err != nil {
+		return fmt.Errorf("delete model %s: %w", id, err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("model %s not found", id)
+	}
+	return nil
+}
+
+func (r *Repo) ListGPUs(ctx context.Context) ([]GpuHardware, error) {
+	rows, err := r.pool.Query(ctx, "SELECT id, name, vram_gb FROM gpu_hardware ORDER BY vram_gb")
+	if err != nil {
+		return nil, fmt.Errorf("list gpus: %w", err)
+	}
+	defer rows.Close()
+
+	var gpus []GpuHardware
+	for rows.Next() {
+		var g GpuHardware
+		if err := rows.Scan(&g.ID, &g.Name, &g.VRAMGB); err != nil {
+			return nil, fmt.Errorf("scan gpu: %w", err)
+		}
+		gpus = append(gpus, g)
+	}
+	return gpus, rows.Err()
+}
+
+func (r *Repo) CreateGPU(ctx context.Context, input GpuInput) (*GpuHardware, error) {
+	row := r.pool.QueryRow(ctx,
+		"INSERT INTO gpu_hardware (name, vram_gb) VALUES ($1,$2) RETURNING id, name, vram_gb",
+		input.Name, input.VRAMGB,
+	)
+	var g GpuHardware
+	if err := row.Scan(&g.ID, &g.Name, &g.VRAMGB); err != nil {
+		return nil, fmt.Errorf("create gpu: %w", err)
+	}
+	return &g, nil
+}
+
+func (r *Repo) UpdateGPU(ctx context.Context, id string, input GpuInput) (*GpuHardware, error) {
+	row := r.pool.QueryRow(ctx,
+		"UPDATE gpu_hardware SET name=$1, vram_gb=$2 WHERE id=$3 RETURNING id, name, vram_gb",
+		input.Name, input.VRAMGB, id,
+	)
+	var g GpuHardware
+	if err := row.Scan(&g.ID, &g.Name, &g.VRAMGB); err != nil {
+		return nil, fmt.Errorf("update gpu %s: %w", id, err)
+	}
+	return &g, nil
+}
+
+func (r *Repo) DeleteGPU(ctx context.Context, id string) error {
+	tag, err := r.pool.Exec(ctx, "DELETE FROM gpu_hardware WHERE id = $1", id)
+	if err != nil {
+		return fmt.Errorf("delete gpu %s: %w", id, err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("gpu %s not found", id)
+	}
+	return nil
+}
+
+func (r *Repo) SeedDefaults(ctx context.Context) error {
+	var count int
+	if err := r.pool.QueryRow(ctx, "SELECT COUNT(*) FROM gpu_models").Scan(&count); err != nil {
+		return fmt.Errorf("check models count: %w", err)
+	}
+	if count > 0 {
+		return nil
+	}
+
+	models := []ModelInput{
+		{Name: "qwen2.5-32b", Params: 32500000000, Layers: 64, KVHeads: 8, HeadDim: 128, URL: "Qwen/Qwen2.5-32B"},
+		{Name: "llama3-8b", Params: 8000000000, Layers: 32, KVHeads: 8, HeadDim: 128, URL: "meta-llama/Llama-3-8B"},
+		{Name: "mistral-7b", Params: 7200000000, Layers: 32, KVHeads: 8, HeadDim: 128, URL: "mistralai/Mistral-7B-v0.1"},
+	}
+	for _, m := range models {
+		if _, err := r.CreateModel(ctx, m); err != nil {
+			return fmt.Errorf("seed model %s: %w", m.Name, err)
+		}
+	}
+
+	gpus := []GpuInput{
+		{Name: "1x RTX 3090/4090 (24GB)", VRAMGB: 24},
+		{Name: "1x A6000 / L40S (48GB)", VRAMGB: 48},
+		{Name: "1x A100/H100 (80GB)", VRAMGB: 80},
+	}
+	for _, g := range gpus {
+		if _, err := r.CreateGPU(ctx, g); err != nil {
+			return fmt.Errorf("seed gpu %s: %w", g.Name, err)
+		}
+	}
+	return nil
+}

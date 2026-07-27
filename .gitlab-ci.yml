@@ -1,0 +1,88 @@
+image: golang:1.25-alpine
+
+stages:
+  - lint
+  - test
+  - build
+  - deploy
+
+# ==============================================================================
+# Lint
+# ==============================================================================
+lint-backend:
+  stage: lint
+  script:
+    - cd backend && go vet ./...
+
+lint-frontend:
+  stage: lint
+  image: node:20-alpine
+  before_script:
+    - cd frontend && npm ci
+  script:
+    - npx tsc --noEmit
+    - (find src -name '*.test.*' -quit 2>/dev/null | grep -q . && npx vitest run || echo "No tests, skipping vitest")
+
+# ==============================================================================
+# Test
+# ==============================================================================
+test-backend:
+  stage: test
+  script:
+    - cd backend && go test -v -count=1 ./...
+
+# ==============================================================================
+# Build frontend dist (for Docker build context)
+# ==============================================================================
+build-frontend:
+  stage: build
+  image: node:20-alpine
+  script:
+    - cd frontend && npm ci && npm run build
+  artifacts:
+    paths:
+      - frontend/dist/
+    expire_in: 1 hour
+  needs:
+    - lint-frontend
+
+# ==============================================================================
+# Build & push Docker image
+# ==============================================================================
+docker-build:
+  stage: build
+  image: docker:27.5.1
+  services: []
+  variables:
+    DOCKER_HOST: unix:///var/run/docker.sock
+    HARBOR_REGISTRY: harbor.raftds.com/arcspace
+    HARBOR_IMAGE: harbor.raftds.com/arcspace/arcspace
+  before_script:
+    - apk add --no-cache curl
+    - echo "$HARBOR_PASSWORD" | docker login -u "$HARBOR_USER" --password-stdin "$HARBOR_REGISTRY"
+  script:
+    - docker build -t $HARBOR_IMAGE:$CI_COMMIT_SHORT_SHA -t $HARBOR_IMAGE:latest --file backend/Dockerfile .
+    - docker push $HARBOR_IMAGE:$CI_COMMIT_SHORT_SHA
+    - |
+      if [ "$CI_COMMIT_BRANCH" = "main" ]; then
+        docker push $HARBOR_IMAGE:latest
+      fi
+  needs:
+    - lint-backend
+    - test-backend
+
+# ==============================================================================
+# Deploy (manual gate)
+# ==============================================================================
+deploy-k8s:
+  stage: deploy
+  image: bitnami/kubectl:latest
+  variables:
+    HARBOR_IMAGE: harbor.raftds.com/arcspace/arcspace
+  script:
+    - kubectl set image deployment/arcspace arcspace=$HARBOR_IMAGE:$CI_COMMIT_SHORT_SHA -n arcspace
+  only:
+    - main
+  when: manual
+  needs:
+    - docker-build

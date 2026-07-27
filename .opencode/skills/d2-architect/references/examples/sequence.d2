@@ -1,0 +1,23 @@
+# Sequence — Sequence Diagram (time-based flow)
+direction: right
+
+# Participants
+user: "User" { shape: person }
+frontend: "Frontend App" { shape: rectangle }
+gw: "API Gateway" { shape: oval }
+svc: "Order Service" { shape: rectangle }
+db: "PostgreSQL" { shape: cylinder }
+queue: "Kafka" { shape: queue }
+
+# Messages (top to bottom = time)
+user -> frontend: "Place Order"
+frontend -> gw: "POST /api/orders"
+gw -> svc: "gRPC CreateOrder"
+svc -> db: "BEGIN transaction"
+svc -> db: "INSERT orders"
+svc -> db: "INSERT line_items"
+svc -> db: "COMMIT"
+svc -> queue: "OrderCreated event"
+svc -> gw: "OrderResponse { id, status }"
+gw -> frontend: "HTTP 201 { order_id, status }"
+frontend -> user: "Order Confirmed"

@@ -1,0 +1,76 @@
+direction: right
+
+subgraph arcspace_internal "ArcSpace Backend (Go)" {
+  style.fill: "#f8fafc"
+  style.stroke: "#cbd5e1"
+
+  ai_router: "AI Router" {
+    style.fill: "#1e3a8a"
+    style.font-color: "#ffffff"
+  }
+
+  d2_render: "D2 Renderer" {
+    style.fill: "#1e3a8a"
+    style.font-color: "#ffffff"
+  }
+
+  norm_handler: "Normatives Handler" {
+    style.fill: "#1e3a8a"
+    style.font-color: "#ffffff"
+  }
+
+  csv_gen: "CSV Generator" {
+    style.fill: "#1e3a8a"
+    style.font-color: "#ffffff"
+  }
+}
+
+subgraph providers "AI Providers" {
+  style.fill: "#f0f9ff"
+  style.stroke: "#bae6fd"
+
+  gemini: "Google Gemini" {
+    style.fill: "#0ea5e9"
+    style.font-color: "#ffffff"
+  }
+
+  openai: "OpenAI / OpenRouter" {
+    style.fill: "#0ea5e9"
+    style.font-color: "#ffffff"
+  }
+
+  vllm: "vLLM (Local)" {
+    style.fill: "#0ea5e9"
+    style.font-color: "#ffffff"
+  }
+}
+
+subgraph data_stores "Data Stores" {
+  style.fill: "#f1f5f9"
+  style.stroke: "#94a3b8"
+
+  supabase: "Supabase PostgreSQL" {
+    shape: cylinder
+    style.fill: "#047857"
+    style.font-color: "#ffffff"
+  }
+
+  norms_cache: "In-Memory Fallback" {
+    shape: cylinder
+    style.fill: "#047857"
+    style.font-color: "#ffffff"
+  }
+}
+
+ai_router -> gemini: "env: GOOGLE_GENERATIVE_AI_API_KEY"
+ai_router -> openai: "env: AI_API_KEY"
+ai_router -> vllm: "env: AI_BASE_URL"
+ai_router -> d2_render: "d2Code"
+d2_render -> d2_cli: "d2 --layout=elk" {
+  style.stroke-dash: 3
+}
+norm_handler -> supabase: "SELECT normative_tasks"
+norm_handler -> norms_cache: "Fallback (29 tasks)"
+csv_gen -> user_browser: "CSV file download" {
+  style.stroke-dash: 3
+}

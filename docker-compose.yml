@@ -1,0 +1,62 @@
+services:
+  arcspace:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      - SERVER_PORT=8080
+      - CORS_ORIGIN=*
+      # GitHub Models (основной провайдер)
+      - GITHUB_MODELS_TOKEN=${GITHUB_MODELS_TOKEN:-}
+      - GITHUB_MODELS_MODEL=${GITHUB_MODELS_MODEL:-gpt-4o}
+      # FCC model routing (для Anthropic-совместимого /v1/messages)
+      - MODEL=${MODEL:-github_models/gpt-4o}
+      - MODEL_OPUS=${MODEL_OPUS:-github_models/gpt-4o}
+      - MODEL_SONNET=${MODEL_SONNET:-github_models/gpt-4o}
+      - MODEL_HAIKU=${MODEL_HAIKU:-github_models/gpt-4o}
+      # Groq (fallback)
+      - GROQ_API_KEY=${GROQ_API_KEY:-}
+      - GROQ_BASE_URL=${GROQ_BASE_URL:-https://api.groq.com/openai/v1}
+      - GROQ_MODEL=${GROQ_MODEL:-llama-3.1-8b-instant}
+      # OpenRouter (fallback)
+      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
+      - OPENROUTER_BASE_URL=${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}
+      - OPENROUTER_MODEL=${OPENROUTER_MODEL:-openai/gpt-4o-mini}
+      # Ollama (локальный, fallback)
+      - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-}
+      - OLLAMA_MODEL=${OLLAMA_MODEL:-gemma4:26b}
+      # NVIDIA (primary)
+      - NVIDIA_BASE_URL=${NVIDIA_BASE_URL:-https://integrate.api.nvidia.com/v1}
+      - NVIDIA_MODEL=${NVIDIA_MODEL:-meta/llama-3.1-8b-instruct}
+      - NVIDIA_API_KEY=${NVIDIA_API_KEY:-}
+      # DeepSeek (fallback)
+      - DEEPSEEK_BASE_URL=${DEEPSEEK_BASE_URL:-}
+      - DEEPSEEK_MODEL=${DEEPSEEK_MODEL:-}
+      - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}
+      # Google Gemini (fallback)
+      - GOOGLE_GENERATIVE_AI_API_KEY=${GOOGLE_GENERATIVE_AI_API_KEY:-}
+      - GOOGLE_MODEL=${GOOGLE_MODEL:-}
+      # Anthropic Claude (fallback)
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - ANTHROPIC_MODEL=${ANTHROPIC_MODEL:-}
+      # Supabase (для Vault и каталога нормативов)
+      - SUPABASE_URL=${SUPABASE_URL:-}
+      - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY:-}
+      - DATABASE_URL=${DATABASE_URL:-}
+      # Доля Estimator (project-estimator)
+      # Используйте заголовок: Authorization: Bearer
+      - ESTIMATOR_BASE_URL=${ESTIMATOR_BASE_URL:-https://dolya.raftds.com/}
+      - ESTIMATOR_API_KEY=${ESTIMATOR_API_KEY:-}
+    env_file:
+      - .env
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+

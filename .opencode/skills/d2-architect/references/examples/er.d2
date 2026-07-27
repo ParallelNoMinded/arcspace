@@ -1,0 +1,69 @@
+# ER — Entity Relationship Diagram
+direction: right
+
+# ── Users ──
+user: "user" {
+  shape: sql_table
+  id: BIGSERIAL PK
+  email: VARCHAR(255) UNIQUE NOT NULL
+  password_hash: VARCHAR(255) NOT NULL
+  role: VARCHAR(50) NOT NULL
+  created_at: TIMESTAMP DEFAULT NOW()
+  updated_at: TIMESTAMP
+}
+
+profile: "profile" {
+  shape: sql_table
+  id: BIGSERIAL PK
+  user_id: BIGINT FK -> user.id
+  full_name: VARCHAR(255)
+  avatar_url: TEXT
+  phone: VARCHAR(20)
+}
+
+# ── Orders ──
+order: "order" {
+  shape: sql_table
+  id: BIGSERIAL PK
+  user_id: BIGINT FK -> user.id
+  status: VARCHAR(50) NOT NULL
+  total: DECIMAL(10,2) NOT NULL
+  shipping_address: TEXT
+  created_at: TIMESTAMP DEFAULT NOW()
+}
+
+line_item: "line_item" {
+  shape: sql_table
+  id: BIGSERIAL PK
+  order_id: BIGINT FK -> order.id
+  product_id: BIGINT FK -> product.id
+  quantity: INTEGER NOT NULL
+  unit_price: DECIMAL(10,2) NOT NULL
+}
+
+# ── Products ──
+product: "product" {
+  shape: sql_table
+  id: BIGSERIAL PK
+  name: VARCHAR(255) NOT NULL
+  description: TEXT
+  price: DECIMAL(10,2) NOT NULL
+  stock: INTEGER DEFAULT 0
+  category_id: BIGINT FK -> category.id
+  created_at: TIMESTAMP DEFAULT NOW()
+}
+
+category: "category" {
+  shape: sql_table
+  id: BIGSERIAL PK
+  name: VARCHAR(255) NOT NULL
+  parent_id: BIGINT FK -> category.id
+}
+
+# Relationships
+user -> profile: "1:1"
+user -> order: "1:N"
+order -> line_item: "1:N"
+product -> line_item: "1:N"
+category -> product: "1:N"
+category -> category: "1:N (self-ref)"

@@ -1,0 +1,32 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: arcspace-config
+  namespace: arcspace
+data:
+  SERVER_PORT: "8080"
+  CORS_ORIGIN: "*"
+
+  # Model routing
+  MODEL: "github_models/gpt-4o-mini"
+  MODEL_OPUS: "github_models/gpt-4o"
+  MODEL_SONNET: "github_models/gpt-4o"
+  MODEL_HAIKU: "github_models/gpt-4o-mini"
+  GITHUB_MODELS_MODEL: "gpt-4o-mini"
+
+  # Provider base URLs
+  GROQ_BASE_URL: "https://api.groq.com/openai/v1"
+  GROQ_MODEL: "qwen/qwen3.6-27b"
+  OPENROUTER_BASE_URL: "https://openrouter.ai/api/v1"
+  OPENROUTER_MODEL: "openrouter/free"
+  NVIDIA_BASE_URL: "https://integrate.api.nvidia.com/v1"
+  NVIDIA_MODEL: "qwen-3.5-397b-a17b"
+  DEEPSEEK_BASE_URL: "https://api.deepseek.com"
+  DEEPSEEK_MODEL: "deepseek-reasoner"
+  OLLAMA_BASE_URL: "http://ollama:11434"
+  OLLAMA_MODEL: "gemma4:latest"
+  GOOGLE_MODEL: "gemini-2.5-flash"
+  ANTHROPIC_MODEL: "claude-sonnet-4-20250514"
+
+  # Supabase
+  SUPABASE_URL: "https://your-project.supabase.co/rest/v1/"

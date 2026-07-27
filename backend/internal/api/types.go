@@ -1,0 +1,208 @@
+package api
+
+import (
+	"encoding/json"
+	"fmt"
+
+	"arcspace/backend/internal/db"
+)
+
+type FlexStrings []string
+
+func (fs *FlexStrings) UnmarshalJSON(data []byte) error {
+	var arr []string
+	if err := json.Unmarshal(data, &arr); err == nil {
+		*fs = arr
+		return nil
+	}
+	var s string
+	if err := json.Unmarshal(data, &s); err == nil {
+		*fs = []string{s}
+		return nil
+	}
+	return fmt.Errorf("FlexStrings: cannot unmarshal %s", string(data))
+}
+
+type HealthResp struct {
+	Status string `json:"status"`
+	Mode   string `json:"mode"`
+	DB     string `json:"db,omitempty"`
+}
+type RenderReq struct{ Code string }
+type RenderResp struct {
+	SVG   string `json:"svg"`
+	Error string `json:"error"`
+}
+
+type AnalyzeReq struct {
+	Requirements string `json:"requirements"`
+	ProjectID    string `json:"projectId,omitempty"`
+	Stream       bool   `json:"stream,omitempty"`
+}
+
+type ReAnalyzeReq struct {
+	Requirements string            `json:"requirements"`
+	TechMappings []TechMappingItem `json:"techMappings"`
+}
+
+type DiagramReq struct {
+	Requirements string `json:"requirements"`
+	Context      string `json:"context,omitempty"`
+}
+
+type C4Diagram struct {
+	PumlCode      string `json:"pumlCode"`
+	OpenAPISpec string `json:"openapiSpec,omitempty"`
+	Summary     string `json:"summary"`
+}
+
+type RiskItem struct {
+	ID          string `json:"id"`
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	Source      string `json:"source"`
+	Status      string `json:"status"`
+	Resolution  string `json:"resolution,omitempty"`
+	ResolvedTo  string `json:"resolvedTo,omitempty"`
+}
+
+type Slide struct {
+	Title  string   `json:"title"`
+	Points []string `json:"points"`
+}
+
+// --- AI Pipeline Types ---
+
+type AIGeneratedEpic struct {
+	ID                 string   `json:"id"`
+	Name               string   `json:"name"`
+	Objective          string   `json:"objective"`
+	OrderIndex         int      `json:"orderIndex"`
+	BusinessValue      int      `json:"businessValue"`
+	Assumptions        string     `json:"assumptions,omitempty"`
+	AcceptanceCriteria FlexStrings `json:"acceptanceCriteria"`
+	Priority           string     `json:"priority"`
+}
+
+type AIGeneratedStory struct {
+	ID                 string   `json:"id"`
+	EpicID             string   `json:"epicId"`
+	Role               string   `json:"role"`
+	Goal               string   `json:"goal"`
+	Benefit            string   `json:"benefit"`
+	OrderIndex         int      `json:"orderIndex"`
+	AcceptanceCriteria FlexStrings `json:"acceptanceCriteria,omitempty"`
+	ComplexityLabel    string      `json:"complexityLabel,omitempty"`
+	TechMapping        []string    `json:"techMapping"`
+	Constraints        string   `json:"constraints,omitempty"`
+}
+
+type AIGeneratedTask struct {
+	ID                 string   `json:"id"`
+	StoryID            string   `json:"storyId,omitempty"`
+	EpicID             string   `json:"epicId"`
+	Name               string   `json:"name"`
+	Description        string   `json:"description,omitempty"`
+	EstimatedHours     float64  `json:"estimatedHours"`
+	RoleName           string   `json:"roleName,omitempty"`
+	RiskMultiplier     float64  `json:"riskMultiplier,omitempty"`
+	DailyHours         float64  `json:"dailyHours,omitempty"`
+	CustomRate         *float64 `json:"customRate,omitempty"`
+	AcceptanceCriteria string   `json:"acceptanceCriteria,omitempty"`
+	Constraints        string   `json:"constraints,omitempty"`
+	OrderIndex         int      `json:"orderIndex"`
+}
+
+type AnalysisResponse struct {
+	Thoughts           []string         `json:"thoughts"`
+	PumlCode             string           `json:"pumlCode"`
+	AnalysisSummary    string           `json:"analysisSummary"`
+	PresentationSlides []Slide          `json:"presentationSlides"`
+	Risks              []RiskItem       `json:"risks"`
+	UnrecognizedTech   []string         `json:"unrecognizedTech"`
+	MatchedTasks       []db.NormTask `json:"matchedTasks,omitempty"`
+	RecipeSteps        []string         `json:"recipeSteps,omitempty"`
+	BDDScenario        string           `json:"bddScenario,omitempty"`
+
+	C1Context    *C4Diagram `json:"c1Context,omitempty"`
+	C2Containers *C4Diagram `json:"c2Containers,omitempty"`
+
+	Epics       []AIGeneratedEpic  `json:"epics,omitempty"`
+	UserStories []AIGeneratedStory `json:"userStories,omitempty"`
+	Tasks       []AIGeneratedTask  `json:"tasks,omitempty"`
+
+	WBSPhases []WBSPhase `json:"wbsPhases,omitempty"`
+	WBSEpics  []WBSEpic  `json:"wbsEpics,omitempty"`
+	WBSStories []WBSStory `json:"wbsStories,omitempty"`
+	WBSTasks  []WBSTask  `json:"wbsTasks,omitempty"`
+
+	EstimatorProjectID string            `json:"estimatorProjectId,omitempty"`
+	EstimatorMapping   *EstimatorMapping `json:"estimatorMapping,omitempty"`
+
+	OpenAPISpec string `json:"openapiSpec,omitempty"`
+}
+
+type EstimatorMapping struct {
+	ProjectID string            `json:"projectId"`
+	Phases    map[string]string `json:"phases"`
+	Epics     map[string]string `json:"epics"`
+	Stories   map[string]string `json:"stories"`
+	Tasks     map[string]string `json:"tasks"`
+}
+
+// --- Flat WBS Types (stored in saved_projects.result.wbs*) ---
+
+type WBSPhase struct {
+	ID          string `json:"id"`
+	ProjectID   string `json:"projectId"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	StartDate   string `json:"startDate,omitempty"`
+	EndDate     string `json:"endDate,omitempty"`
+	OrderIndex  int    `json:"orderIndex"`
+}
+
+type WBSEpic struct {
+	ID            string `json:"id"`
+	PhaseID       string `json:"phaseId"`
+	Name          string `json:"name"`
+	Description   string `json:"description,omitempty"`
+	BusinessValue string `json:"businessValue,omitempty"`
+	OrderIndex    int    `json:"orderIndex"`
+}
+
+type WBSStory struct {
+	ID                 string `json:"id"`
+	EpicID             string `json:"epicId"`
+	Name               string `json:"name"`
+	Description        string `json:"description,omitempty"`
+	AcceptanceCriteria string `json:"acceptanceCriteria,omitempty"`
+	Constraints        string `json:"constraints,omitempty"`
+	ComplexityLabel    string `json:"complexityLabel,omitempty"`
+	OrderIndex         int    `json:"orderIndex"`
+}
+
+type WBSTask struct {
+	ID                 string   `json:"id"`
+	StoryID            string   `json:"storyId"`
+	Name               string   `json:"name"`
+	Description        string   `json:"description,omitempty"`
+	EstimatedHours     float64  `json:"estimatedHours"`
+	RoleID             string   `json:"roleId,omitempty"`
+	RoleName           string   `json:"roleName,omitempty"`
+	DailyHours         *float64 `json:"dailyHours,omitempty"`
+	CustomRate         *float64 `json:"customRate,omitempty"`
+	RiskMultiplier     *float64 `json:"riskMultiplier,omitempty"`
+	AcceptanceCriteria string   `json:"acceptanceCriteria,omitempty"`
+	Constraints        string   `json:"constraints,omitempty"`
+	StartDate          string   `json:"startDate,omitempty"`
+	EndDate            string   `json:"endDate,omitempty"`
+	PredecessorTaskID  string   `json:"predecessorTaskId,omitempty"`
+	OrderIndex         int      `json:"orderIndex"`
+}
+
+type TechMappingItem struct {
+	Tech    string         `json:"tech"`
+	Action  string         `json:"action"`
+	NewNorm *db.NormTask `json:"newNorm,omitempty"`
+}

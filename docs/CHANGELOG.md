@@ -1,0 +1,241 @@
+# Changelog
+
+## [0.8.0] — 2026-07-19
+
+### Added
+- **GPU Calculator**: полный калькулятор инференса — модели, GPU, расчёт с sizing.
+- **Per-model defaults**: `default_rps`, `default_latency`, `default_context_len` в `gpu_models`. Если глобальные поля расчёта не заданы — берутся из модели.
+- **HF Import**: `GET /api/gpu-calc/hf-import?url=...` — импорт модели с HuggingFace по URL.
+- **EdgeEditModal**: двойной клик на ребре → модалка редактирования label, type, direction. Персистентность через hash.
+- **Straight arrows**: кнопка ── в тулбаре — заменяет кривые Безье (`C`) на прямые линии (`L`). Оригинал хранится в `data-orig-d`.
+- **Edge-drag**: при перетаскивании узла ребро тянется за ним (mousedown/mousemove на node, path follow).
+- **Auto-migrations**: `db.RunMigrations()` на старте — идемпотентное выполнение 005+007 SQL.
+- **SizingResult sync**: snake_case JSON, поле `NumGPUs`, quant=4 по умолчанию.
+- **HF Import — raw config.json**: два HTTP-запроса (`/api/models` для safetensors + `raw/config.json` для архитектуры), merge-style text_config для MoE, поддержка `head_dim`.
+
+### Removed
+- **D2 полностью удалён**: удалены `d2Parser.ts`, `d2Transform.ts`, `layout.ts`, SVGEdges, SVGNodes, SVGContainers, svg-utils, useDragDrop. ~1400 строк.
+- **SeedDefaults() больше не вызывается**: seed-данные вставлены в миграции (`ON CONFLICT DO NOTHING`).
+
+### Changed
+- **Весь рендер схем — backend PlantUML SVG**: useDerivedData только PlantUML regex, useAnalyze — inline PlantUML regex.
+- **App.tsx**: onSetDiagram — синхронизация редактора с диаграммой. DashboardPage onCodeChange по tab.
+- **C3+ всегда PlantUML**: apiInstructions() с полным YAML-примером.
+- **SVGCanvas**: переписан под minimal props (без D2-типов).
+- **useDerivedData**, **DiagramContext** — упрощены (без D2).
+- **quant по умолчанию 4** — если не указан в запросе.
+- **ADR-008**: HF Import — raw config.json.
+
+### New Files
+- `frontend/src/components/EdgeEditModal.tsx` — модалка редактирования ребра.
+- `backend/internal/gpucalc/hfimport.go` — HuggingFace import handler.
+- `backend/migrations/005_gpu_calc.sql` — таблицы gpu_models, gpu_hardware + seed.
+- `backend/migrations/007_gpu_calc_defaults.sql` — per-model defaults.
+
+### Fixed
+- MoE-модели (Qwen3) не импортировались — `text_config` nesting не парсился API.
+- `config` с HuggingFace API не содержит всех архитектурных полей — переключено на raw config.json.
+
+## [0.7.1] — 2026-07-19
+
+### Fixed
+- **WBS генерировал только эпики**: объединённый промпт Epics+Stories не давал модель `glm-5.2` генерировать стори. Откат к раздельным вызовам: Phase 1 — Epics (с C1 и Other), Phase 2 — C2 + Stories параллельно. Phase 3 — Tasks.
+- **Не генерировались риски/слайды**: `ValidateAIResponse` (ожидал C4) для `PTOther` — заменён на `parseArrayResponse` для каждого поля отдельно.
+- **Валидация длины резала на 30000** хардкодом: `handlers_analysis_analyze.go:23` — исправлено на `MaxRequirementsLength` (100000).
+
+### Changed
+- **MaxRequirementsLength**: 30000 → 100000.
+- **Retry удалён**: `callAIWithRetry` убран.
+- **ADR-007**: актуализирован под текущее состояние.
+
+## [0.7.0] — 2026-07-17
+
+### Added
+- **Интерактивное редактирование WBS**: ✏ редактирование, ✕ удаление, ➕ добавление эпиков/стори/задач через модальные окна. Каскадное удаление (эпик → стори + задачи, стори → задачи).
+- **ModalEditEpic** / **ModalEditStory** / **ModalEditTask** — три модалки с полными формами для всех полей (включая DoR/DoD списки, tech mapping, acceptance criteria).
+- **TaskItem.id** — уникальный ID для каждой задачи (TASK-NNN / TASK-timestamp), стабильная идентификация при CRUD.
+- **9 mutation функций** в `useAnalyze`: updateEpic/deleteEpic/addEpic, updateStory/deleteStory/addStory, updateTask/deleteTask/addTask.
+- **Confirm delete modal** — подтверждение удаления с каскадным предупреждением.
+- **Mandatory epics**: Дизайн (EPIC-DESIGN), Инфраструктура (EPIC-INFRA), Тестирование (EPIC-QA) — автоматически препендятся к проектным эпикам. AI генерирует только 2-5 проектных.
+- **≥5 задач на стори**: промпт задач усилен — минимум 5 задач на каждую user story, категорийный баланс (Backend/Frontend/DevOps/Data/Security).
+- **Флаг `isNew`**: задачи без совпадения в каталоге нормативов помечаются `isNew: true` → на фронте бейдж `NEW`.
+- **Enterprise Friction Matrix**: 6 доменов (A-F), 21 параметр, расчет I_corp с relevance по категориям (Backend/Frontend/DevOps/Data/Security/Integration).
+- **FrictionPage** (`/friction`): отдельная страница настройки матрицы — коллапсируемые секции, radio-кнопки для вариантов, relevance слайдеры, live preview I_corp.
+- **WBS enrich pipeline**: cross-reference задач с normative_tasks в БД, application I_corp к часам задач.
+- **ADR-005**: WBS enhancement — mandatory epics, min 5 tasks, norm cross-ref, friction matrix.
+
+### Changed
+- `prompt_types.go`: `buildEpicsPrompt` — AI генерирует только проектные эпики. `buildTasksPrompt` — ≥5 задач на стори, normId вместо свободного normative.
+- `types.go`: `TaskItem.NormID` + `TaskItem.IsNew`; `MandatoryEpics` константа.
+- `handlers_analysis_analyze.go`: препенд MandatoryEpics → result.Epics; вызов `crossReferenceTasksWithNorms`; вызов `applyIcorpToTasks`.
+- `DashboardPage.tsx`: кнопка "⚙ Friction" в таб-баре.
+- `WBSTreeView.tsx`: бейдж `NEW` для `task.isNew`.
+- `opencode.json`: skills.allow обновлён.
+
+### New Files
+- `backend/internal/friction/friction_matrix.go` — модель данных + расчет I_corp.
+- `backend/internal/friction/friction_config.go` — загрузка/сохранение из PostgreSQL.
+- `backend/internal/api/handlers_wbs_enrich.go` — cross-reference + I_corp application.
+- `backend/internal/api/handlers_friction.go` — GET/PUT /api/friction-config.
+- `backend/migrations/004_friction_config.sql` — таблица friction_config.
+- `frontend/src/pages/FrictionPage.tsx` — форма настройки матрицы.
+
+## [0.6.2] — 2026-07-17
+
+### Added
+- `.opencode/skills/project-rules/SKILL.md` — persistent rules: mandatory CHANGELOG updates + ADR creation before task completion.
+- `docs/adr/README.md` — ADR index table with links to all records.
+- ADR-004: OpenCode persistent rules — meta-ADR documenting the skill-based rule system.
+- `opencode.json`: added `project-rules/**` and `decision-log/**` to skills.allow.
+
+## [0.6.1] — 2026-07-16
+
+### Fixed
+- **C4-генерация полностью сломана**: `C4PromptForType` собирал промпт без инструкции вернуть JSON. AI отвечал сырым D2-кодом, `parseC4Response` не мог распарсить → падение на `DefaultAnalysis()` (= заглушка). Добавлен `baseJSONInstruction` в конец промпта: AI теперь возвращает `{"d2Code": "...", "summary": "..."}`.
+- **Buttons too small**: увеличены padding и font-size во всех кнопках (Header, Landing, DashboardPage, SVGCanvas) — `px-3 py-1.5 text-[10px]` → `px-4 py-2 text-xs` и т.д.
+- **Light theme accent**: голубой `#0891b2` заменён на темно-синий `#1d4ed8` (blue-700).
+- **Spinner на главной**: увеличен (w-16 → w-20), добавлен `animate-glow-pulse` — пульсирующее свечение по краям.
+
+### Added
+- `d2Parser.ts`: парсинг `|md` блоков с C4-синтаксисом (extraction label из `## Header`, technology из `[Container: Tech]`, props из `| { shape: c4-person }`).
+- `d2Transform.ts`: экспорт `getD2Shape()` / `getC4CssClass()` для C4-форм.
+- `index.css`: CSS-переменные `--c4-*` и классы для c4-person, c4-container, c4-database и т.д.
+- `handlers_analysis_enrich.go`: `techTagRe` расширен на `[Container: Tech]` / `[Component: Tech]`; добавлена `injectNormativeAnnotations()`.
+- ADR-002: C4 prompt JSON output instruction.
+
+### Changed
+- `prompt_types.go.BuildPrompt`: C4-диаграммы диспатчатся через `C4PromptForType()` вместо устаревших `buildC*Prompt()`.
+- `handlers_analysis_analyze.go` + `handlers_analysis_reanalyze.go`: вызов `injectNormativeAnnotations()` после enrich.
+- `prompts_c4.go` переписан: `C4ArchitectSystemPrompt` содержал инструкции для ВСЕХ типов C4 (2d-2e). AI смешивал C1, C2, C3 в один монолитный C2. Убран type-specific код из общего промпта, перемещён в `c1Instructions()`, `c2Instructions()`, `c3Instructions()`, `deployInstructions()`, `sequenceInstructions()`, `erInstructions()`, `apiInstructions()`. Каждая инструкция начинается с `CRITICAL: You MUST generate {TYPE}, NOT {other types}`.
+- Кнопки: `--bg-elevated` в светлой теме → `#1e40af` (dark blue), `--accent` → `#1e3a8a`. Все `bg-elevated`/`bg-accent` кнопки получают белый текст на тёмно-синем фоне.
+- Спиннер на главной увеличен x2: w-20 → w-40, w-14 → w-28, w-5 → w-10.
+- ADR-003: разделение C4-промптов — type-specific контент вынесен из общего system prompt.
+- CSS-переменные светлой темы: `--svg-node-stroke`, `--svg-container-*` переведены на blue-300 `#93c5fd`.
+
+## [0.6.0] — 2026-07-16
+
+### Fixed
+- Нормативы не привязывались к C4-схеме: AI генерирует D2 с инлайн-блоками (`web: "X" { technology: "Y" }`), а парсер `customParseD2` их не распознавал. Добавлен парсинг инлайн-блоков.
+- Фронтенд игнорировал `matchedTasks` из бэкенда: `updateFromAnalysis` не сохранял их, `useDerivedData` не использовал. Проведены matchedTasks от анализа до компонента NormativePanel.
+- `ReAnalyzeHandler` не вызывал `enrichWithMatchedTasks` — при ре-анализе нормативы не привязывались.
+- `useNorms.ts` обрезал все поля кроме `id`/`title`/`category`/`difficultyLevel`/`baseHours`. Сохранены все поля (DOD/DOR, vibecodingHours и др.).
+- `NormativeTask` интерфейс в `api.ts` был неполным — добавлены недостающие поля.
+- `NormativePanel.tsx`: дублирован DoD-секция (копипаста, lines 194-206).
+
+### Added
+- ADR-012: привязка нормативов к C4-схеме — исправление парсера и проводка matchedTasks.
+- ADR-013: BDD-верификация — замена мока на реальный AI-эндпоинт.
+- Backend `POST /api/bdd/evaluate` — принимает normId, bdd, normTitle; вызывает AI для оценки корректности BDD-сценария; возвращает pass/logs.
+- Frontend `useBDDSimulator` — реальный вызов API вместо мока; логи отображаются из ответа бэкенда.
+- `bddScenario` — проведён через AnalyzeState → updateFromAnalysis → safe → handleRunBdd (fallback для norm.bdd).
+
+### Changed
+- `NormativePanel.tsx`: убран `[MOCK SIMULATOR]` → `[AI EVALUATED]`.
+
+### Fixed
+- BDD-сценарий из AI-анализа не доходил до UI — `updateFromAnalysis` не сохранял `bddScenario`. Добавлен в state и safe.
+- `useNorms.ts` обрезал все поля кроме базовых — сохранены `dor`, `dod`, `dodItems`, `dorItems`, `vibecodingHours` и др.
+- `NormativePanel.tsx`: удалён дубликат DoD-секции (copy-paste, lines 194-206).
+
+### Changed
+- **Light theme contrast**: заменены hardcoded `text-cyan-300`/`text-cyan-400`/`bg-cyan-950` на CSS-переменные `.text-accent`/`.accent-bg`, адаптирующиеся под тему.
+- Кнопки-градиенты (`from-cyan-600 to-blue-700`) заменены на `bg-accent` — единый accent-цвет без привязки к схеме.
+- Кнопки C4-табов переведены на `text-accent`/`accent-bg` — контраст в светлой теме исправлен.
+
+### Added
+- C4-табы: под строкой вкладок отображается описание уровня (C1→System Context, C2→Container и т.д.).
+- ADR-014: WBS-декомпозиция — дерево Эпики→Стори→Задачи.
+
+### Infrastructure
+- `.env.example` — создан по образу `.env` с заглушками, снят с `.gitignore`.
+- `docker-compose.yml` — добавлены passthrough для NVIDIA, DeepSeek, Google, Anthropic провайдеров.
+- GitHub Actions удалён; `.gitlab-ci.yml` создан в корне: lint (go vet + tsc + vitest) → test (go test) → docker build & push в `registry.gitlab.raftds.com/architects/arcspace` → deploy-k8s (manual gate).
+- `deploy/` — полный набор K8s манифестов (namespace, configmap, secret, deployment, service, ingress, kustomization).
+- Backend: Phase 3 в AnalyzeHandler — вызов `PTTasks` промпта после Stories, парсинг `[]TaskItem` в `AnalysisResponse.Tasks`.
+- `TaskItem` расширен полями `StoryID`/`EpicID` для привязки к декомпозиции.
+- Промпт `PTTasks` усилен: каждая задача обязана иметь минимум 3 DoR и 3 DoD.
+- Frontend: `WBSTreeView` component — иерархическое дерево с раскрытием эпиков/стори, отображением DOR/DOD counters.
+- `epics`, `stories`, `tasks` проведены через AnalyzeState → safe → NormsContext → DashboardPage.
+
+## [0.5.0] — 2026-07-14
+
+### Added
+- Светлая тема (ThemeContext): `<ThemeProvider>`, `useTheme()`, тоггл через Header sun/moon
+- CSS-переменные для полной темизации: `--bg-*`, `--text-*`, `--border-*`, `--svg-*`, `--accent-*`
+- Theme utility классы: `bg-page`, `bg-panel`, `bg-elevated`, `bg-card`, `bg-input`, `text-primary`, `text-secondary`, `text-muted`, `text-heading`, `border-panel`, `border-subtle`
+- SVG-canvas theme utility классы: `svg-node-fill`, `svg-node-stroke`, `svg-node-text`, `svg-container-fill`, `svg-container-stroke`, `svg-container-header`, `svg-edge-stroke`, `svg-edge-label-bg`
+- `isProductView` привязан к теме: `theme === "light"` (т.е. светлая тема = продуктовый вид)
+
+### Changed
+- Все 20+ компонентов переведены с хардкодных Tailwind-цветов (`bg-slate-*`, `text-slate-*`, `border-slate-*`) на CSS-переменные
+- `Header.tsx`: `onToggleProductView` → `toggleTheme` (sun/moon иконки)
+- `DashboardPage.tsx`: `onSetIsProductView` → `onToggleTheme`, заменены цвета во всех секциях
+- `SVGCanvas.tsx`: заменены фоны, fill/stroke в SVG-элементах, тулбар, хелп-панель
+- `D2Editor.tsx`, `Landing.tsx`, `NormativePanel.tsx`, `RiskPanel.tsx` — заменены цвета
+- `AgentPanel.tsx`, `AgentPage.tsx`, `PresentationModal.tsx`, `AddNormModal.tsx`, `RegenerateModal.tsx` — заменены цвета
+- `FileTree.tsx`, `FilePreview.tsx`, `ErrorBoundary.tsx`, `AnalyzerOverlay.tsx`, `Footer.tsx` — заменены цвета
+- `index.css`: переходы `transition: background-color 0.2s, color 0.2s` для плавного переключения
+
+## [0.4.0] — 2026-07-14
+
+### Changed
+- Реструктуризация репозитория: корень расчищен, код разделён на `frontend/`, `backend/`, `architecture/`
+- Все frontend-файлы (`src/`, `index.html`, `package.json`, `tsconfig.json`, `vite.config.ts`, `node_modules/`, `dist/`) перемещены в `frontend/`
+- `vite.config.ts` — обновлён `@` alias с `'.'` на `'src'`
+- `tsconfig.json` — обновлён `@/*` path mapping с `./*` на `./src/*`
+- `start-dev.ps1` — обновлены пути до `frontend/`
+- `.gitignore`, `.dockerignore` — обновлены пути
+- README.md — обновлена инструкция по запуску и ссылки на документацию
+- Создан корневой `go.work` для Go workspace (модуль `./backend`)
+
+### Removed
+- Удалены из корня тестовые скрипты (`_*.mjs`), артефакты запросов/ответов (`_*.json`, `reqbody.txt`, `response.json`, `test_req.json`)
+- Удалены Go-тесты и бинарники (`dbcheck*.go`, `dbcheck*.linux`, `test_pgx.go`)
+- Удалены корневые `go.mod`/`go.sum` (`module db_test`)
+- Удалён `server.log`
+- Удалён `d2-v0.7.1-linux-amd64.tar.gz` из корня (перемещён в `scripts/d2/`)
+
+### Added
+- SVG-фавикон `frontend/public/favicon.svg` в стиле логотипа AS
+- Добавлен `<link rel="icon">` в `index.html`
+
+### Fixed
+- C3/Deploy/Sequence/ER/API-схемы не отображались при выборе таба — `currentD2Code` падал в общий `d2Code` вместо `diagrams[tab]`
+- Layer-контейнеры рендерились как плоские блоки вместо рамок — промпт использовал `layer: "Layer" { ... }`, что в D2 является reserved keyword для композиции, а не для визуальных рамок
+- Нормативы не подтягивались из БД — `NormItem.bdd` и `NormItem.recipe` были обязательными, но backend их не возвращает (таблицы удалены миграцией 003). Сделаны опциональными + null-safe рендеринг
+- Экспорт SVG/PNG не работал при активной backend SVG — `exportSvg`/`exportPng` искали `#svg_canvas`, которого нет в backend-ветке
+- PNG-экспорт заливал фон `#040817`, создавая тёмные полосы сквозь полупрозрачные элементы
+- Экспортированный SVG не имел `width`/`height`, из-за чего PNG рендерился в 300×150
+- Все рёбра на схемах были однотипными кривыми `->` — не было различий между однонаправленными, двунаправленными и прямыми связями
+- Sequence-диаграммы не могли отображать обратные ответы (использовался текст `"<--"` вместо D2-синтаксиса `<-`)
+
+### Added
+- Поддержка 4 типов стрелок в D2-парсере: `->` (ltr), `<-` (rtl), `<->` (bidirectional), `--` (undirected/straight)
+- `ParsedEdge.direction` — тип направления ребра
+- `markerStart` + `markerEnd` в SVGCanvas для корректного отображения направления
+- Прямые линии (`L` path) для неориентированных связей `--`
+- ADR-011: архитектурное решение по типам связей
+
+### Moved
+- `metadata.json`, `Таблица трудозатрат.xlsx` → `assets/`
+- `CHANGELOG.md` → `docs/`
+- `d2-v0.7.1-linux-amd64.tar.gz` → `scripts/d2/`
+
+## [0.3.0] — 2026-07-14
+
+### Added
+- Авто-рендер backend SVG через debounced `useEffect` (500ms) при любом изменении D2-кода
+- Иерархический лейаут в клиентском фоллбэке (`layout.ts`): контейнеры позиционируются отдельно, дети — внутри контейнера
+- Кнопка сворачивания панели D2-редактора (`isCodeCollapsed` с иконкой `PanelRightClose`/`PanelRightOpen`)
+- `layoutNodesInArea()` — обобщённая функция позиционирования в заданной области (переиспользуется для корневых узлов и детей контейнера)
+
+### Changed
+- `src/App.tsx` — добавлен `useEffect` с `useRef(cancelRef)` для отмены устаревших вызовов `/api/render-d2` при быстром наборе
+- `src/utils/layout.ts` — полная переработка: `getLayoutCoordList` рекурсивно раскладывает контейнеры и их детей
+- `src/pages/DashboardPage.tsx` — сворачиваемая левая панель, тогглер-разделитель с иконкой
+- `src/components/SVGCanvas.tsx` — контейнерная группа использует координаты из нового лейаута
+
+### Fixed
+- Схема больше не выглядит «хаотично разбросанной» — иерархия контейнеров отображается как в backend ELK, так и в клиентском фоллбэке
+- При редактировании D2-кода в редакторе бэкенд автоматически перекомпилирует SVG (если доступен)
+- Убрана иконка `Cpu` (неиспользуемый импорт), добавлены `PanelRightClose`, `PanelRightOpen`

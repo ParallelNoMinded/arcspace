@@ -1,0 +1,45 @@
+node_modules/
+build/
+dist/
+!backend/cmd/server/dist/
+backend/cmd/server/dist/*
+!backend/cmd/server/dist/.gitkeep
+coverage/
+.DS_Store
+*.log
+*.exe
+*.exe~
+*.out
+*.test
+*.test.exe
+
+# Environment
+.env
+.env.local
+.env.*.local
+# .env.example is tracked intentionally
+.gitlab-token
+
+# Backend artifacts
+backend/stderr.txt
+backend/stdout.txt
+backend/server.log
+backend/*.exe
+backend/*.exe~
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+Thumbs.db
+.DS_Store

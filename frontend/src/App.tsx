@@ -1,0 +1,535 @@
+import { useState, useCallback, useEffect, useRef } from "react";
+import { BrowserRouter } from "react-router-dom";
+
+import { LandingPage } from "./pages/LandingPage";
+import { AnalyzingPage } from "./pages/AnalyzingPage";
+import { DashboardPage } from "./pages/DashboardPage";
+import { AgentPage } from "./pages/AgentPage";
+import { NormsPage } from "./pages/NormsPage";
+import { FrictionPage } from "./pages/FrictionPage";
+import { useAIStatus } from "./hooks/useAIStatus";
+import { useNorms } from "./hooks/useNorms";
+import { useBDDSimulator } from "./hooks/useBDDSimulator";
+import { useAnalyze } from "./hooks/useAnalyze";
+import { useDerivedData } from "./hooks/useDerivedData";
+import { useTheme } from "./context/ThemeContext";
+import { UIProvider } from "./context/DashboardContext";
+import { DiagramProvider } from "./context/DiagramContext";
+import { NormsProvider } from "./context/NormsContext";
+import { TechMapping, SectionTab, C4Tab, C4Diagram, AnalysisData } from "./types";
+import { reAnalyze as apiReAnalyze, fetchDiagram, streamAnalyze as apiStreamAnalyze, getProject, saveProject, updateProject } from "./services/api";
+
+import { ProjectTabs } from "./components/ProjectTabs";
+import { ProjectList } from "./components/ProjectList";
+
+interface OpenProjectEntry {
+  id: string;
+  projectName: string;
+  requirements: string;
+  data: AnalysisData;
+}
+
+export default function App() {
+  const [transitionState, setTransitionState] = useState<"landing" | "analyzing" | "dashboard" | "projects">("landing");
+  const [showFriction, setShowFriction] = useState(false);
+  const [requirementsInput, setRequirementsInput] = useState("");
+  const [projectName, setProjectName] = useState(() => localStorage.getItem("arcspace_project_name") ?? "");
+  const [architectName, setArchitectName] = useState(() => localStorage.getItem("arcspace_architect_name") ?? "");
+  const [openProjects, setOpenProjects] = useState<OpenProjectEntry[]>([]);
+  const [activeTabProjectId, setActiveTabProjectId] = useState<string | null>(null);
+
+  const storeProjectName = useCallback((name: string) => {
+    setProjectName(name);
+    localStorage.setItem("arcspace_project_name", name);
+  }, []);
+
+  const storeArchitectName = useCallback((name: string) => {
+    setArchitectName(name);
+    localStorage.setItem("arcspace_architect_name", name);
+  }, []);
+
+  const handleOpenProjects = useCallback(() => {
+    setTransitionState("projects");
+  }, []);
+
+  const { allNorms, isDbLoading } = useNorms();
+
+  const {
+    safe: { pumlCode, presentationSlides, analysisSummary, thoughts, risks, unrecognizedTech, matchedTasks, bddScenario, loadingError },
+    diagrams,
+    setState, updateFromAnalysis, renderPuml, extractNormId,
+    setLoadingError, setPumlCode, setDiagram,
+
+  } = useAnalyze();
+  const [isRegenerating, setIsRegenerating] = useState(false);
+
+  const [activeThoughtIdx, setActiveThoughtIdx] = useState(0);
+  const [thoughtProgress, setThoughtProgress] = useState(0);
+
+  const { loading: aiLoading, activeProvider } = useAIStatus();
+
+  // Navigation state
+  const [activeSection, setActiveSection] = useState<SectionTab>("architecture");
+  const [activeC4Tab, setActiveC4Tab] = useState<C4Tab>("c2");
+  const [dashboardTab, setDashboardTab] = useState<"schema" | "wbs" | "bdd" | "risks">("schema");
+  const { theme, isProductView, toggleTheme } = useTheme();
+  const [selectedNormId, setSelectedNormId] = useState<string>("SEC-OP-01");
+  const { bddRunning, bddLog, runBddSimulation } = useBDDSimulator();
+  const [copiedRecipe, setCopiedRecipe] = useState(false);
+  const [showHelp, setShowHelp] = useState(false);
+  const [backendSvg, setBackendSvg] = useState<string>("");
+  const [isRendering, setIsRendering] = useState(false);
+
+  const [isSlidesOpen, setIsSlidesOpen] = useState(false);
+  const [currentSlideIdx, setCurrentSlideIdx] = useState(0);
+  const [generatingTabs, setGeneratingTabs] = useState<Set<C4Tab>>(new Set());
+
+  const derived = useDerivedData({
+    activeC4Tab, diagrams, pumlCode,
+    allNorms, matchedTasks, selectedNormId,
+  });
+  const { currentPumlCode,
+    recognizedNorms, activeSelectedNorm, totalTraditional,
+    totalVibecoding, savingsPercent, speedMultiplier,
+  } = derived;
+
+  // Debounced auto-backend render on pumlCode changes
+  const cancelRef = useRef(false);
+  useEffect(() => {
+    if (!currentPumlCode) return;
+    cancelRef.current = false;
+    const timer = setTimeout(async () => {
+      setIsRendering(true);
+      const svg = await renderPuml(currentPumlCode, theme);
+      if (!cancelRef.current) {
+        setBackendSvg(svg);
+        setIsRendering(false);
+      }
+    }, 500);
+    return () => {
+      cancelRef.current = true;
+      clearTimeout(timer);
+    };
+  }, [currentPumlCode, theme, renderPuml, setBackendSvg]);
+
+  const triggerAnalysis = useCallback(async (inputText: string) => {
+    const prompt = inputText.trim() || "Быстрый умный бот с JWT авторизацией и вектором pgvector";
+    setLoadingError(null);
+    setTransitionState("analyzing");
+    setActiveThoughtIdx(0);
+    setThoughtProgress(10);
+
+    const progressInterval = setInterval(() => {
+      setThoughtProgress((old) => {
+        if (old >= 100) {
+          setActiveThoughtIdx((idx) => {
+            if (idx < thoughts.length - 1) {
+              setThoughtProgress(10);
+              return idx + 1;
+            }
+            clearInterval(progressInterval);
+            return idx;
+          });
+          return 100;
+        }
+        return old + 12;
+      });
+    }, 180);
+
+    try {
+      for await (const msg of apiStreamAnalyze(prompt)) {
+        switch (msg.event) {
+          case "c1": {
+            const d = msg.data as C4Diagram | null;
+            if (d?.pumlCode) setDiagram("c1", d);
+            break;
+          }
+          case "c2": {
+            const d = msg.data as C4Diagram | null;
+            if (d?.pumlCode) setDiagram("c2", d);
+            break;
+          }
+          case "done": {
+            const resData = msg.data as AnalysisData;
+            setState(prev => updateFromAnalysis(resData, prev ?? { pumlCode: "" }));
+            if (resData.c1Context) setDiagram("c1", resData.c1Context);
+            if (resData.c2Containers) setDiagram("c2", resData.c2Containers);
+            setIsRendering(true);
+            const svg = resData.pumlCode ? await renderPuml(resData.pumlCode, theme) : "";
+            setBackendSvg(svg);
+            setIsRendering(false);
+            setSelectedNormId(extractNormId(resData.pumlCode || ""));
+            setActiveSection("architecture");
+setActiveC4Tab("c1");
+			clearInterval(progressInterval);
+            const tempId = "saving...";
+            setActiveTabProjectId(tempId);
+            setOpenProjects(prev => [...prev, { id: tempId, projectName, requirements: prompt, data: resData }]);
+            saveProject(projectName, prompt, resData).then(r => {
+              setOpenProjects(prev => prev.map(p => p.id === tempId ? { ...p, id: r.id } : p));
+              setActiveTabProjectId(r.id);
+            }).catch(e => console.error("auto-save", e));
+            setTimeout(() => setTransitionState("dashboard"), 1200);
+            break;
+          }
+        }
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error("[triggerAnalysis]", msg);
+      setLoadingError(msg);
+      clearInterval(progressInterval);
+    }
+  }, [thoughts, updateFromAnalysis, renderPuml, extractNormId, setState, setLoadingError, setDiagram]);
+
+  const handleRegenerateWithFeedback = useCallback(async (feedback: string) => {
+    setIsRegenerating(true);
+    try {
+      const augmentedReq = feedback
+        ? `${requirementsInput}\n\nФидбек пользователя для исправления схемы:\n${feedback}`
+        : requirementsInput;
+      const resData = await apiReAnalyze(augmentedReq, []);
+      if (!resData) {
+        setLoadingError("Пустой ответ от сервера");
+        setIsRegenerating(false);
+        return;
+      }
+      setState(prev => updateFromAnalysis(resData, prev ?? { pumlCode: "" }));
+      if (resData.c1Context) setDiagram("c1", resData.c1Context);
+      if (resData.c2Containers) setDiagram("c2", resData.c2Containers);
+      const c3Clear: C4Tab[] = ["c3", "deploy", "sequence", "er", "api"];
+      for (const t of c3Clear) setDiagram(t, { pumlCode: "", summary: "" });
+      setIsRendering(true);
+      const svg = resData.pumlCode ? await renderPuml(resData.pumlCode, theme) : "";
+      setBackendSvg(svg);
+      setIsRendering(false);
+      setSelectedNormId(extractNormId(resData.pumlCode || ""));
+      setActiveC4Tab("c1");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error("[handleRegenerateWithFeedback]", msg);
+      setLoadingError(msg);
+    } finally {
+      setIsRegenerating(false);
+    }
+  }, [requirementsInput, updateFromAnalysis, renderPuml, theme, extractNormId, setState, setLoadingError, setDiagram, setBackendSvg, setSelectedNormId, setActiveC4Tab]);
+
+  const handleRegenerate = useCallback(async (techMappings: TechMapping[]) => {
+    setIsRegenerating(true);
+    try {
+      const resData = await apiReAnalyze(requirementsInput, techMappings);
+      if (!resData) {
+        setLoadingError("Пустой ответ от сервера");
+        setIsRegenerating(false);
+        return;
+      }
+      setState(prev => updateFromAnalysis(resData, prev ?? { pumlCode: "" }));
+
+      if (resData.c1Context) setDiagram("c1", resData.c1Context);
+      if (resData.c2Containers) setDiagram("c2", resData.c2Containers);
+
+      setIsRendering(true);
+      const svg = resData.pumlCode ? await renderPuml(resData.pumlCode, theme) : "";
+      setBackendSvg(svg);
+      setIsRendering(false);
+      setSelectedNormId(extractNormId(resData.pumlCode || ""));
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error("[handleRegenerate]", msg);
+      setLoadingError(msg);
+    } finally {
+      setIsRegenerating(false);
+    }
+  }, [requirementsInput, updateFromAnalysis, renderPuml, theme, extractNormId, setState, setLoadingError, setDiagram]);
+
+  const handleRegenerateTab = useCallback(async (tab: C4Tab) => {
+    setIsRegenerating(true);
+    try {
+      const context = diagrams.c1?.pumlCode || diagrams.c2?.pumlCode || "";
+      const result = await fetchDiagram(tab, requirementsInput, context);
+      setDiagram(tab, result);
+      if (result.pumlCode) {
+        setIsRendering(true);
+        const svg = await renderPuml(result.pumlCode, theme);
+        setBackendSvg(svg);
+        setIsRendering(false);
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error("[handleRegenerateTab]", tab, msg);
+      setLoadingError(`Ошибка перегенерации ${tab}: ${msg}`);
+    } finally {
+      setIsRegenerating(false);
+    }
+  }, [diagrams, requirementsInput, theme, setDiagram, renderPuml, setBackendSvg, setLoadingError]);
+
+  const handleC4TabChange = useCallback(async (tab: C4Tab) => {
+    setActiveC4Tab(tab);
+
+    // If it's C3+ and not yet loaded, generate on-demand
+    const c4OnDemand: C4Tab[] = ["c3", "deploy", "sequence", "er", "api"];
+    if (c4OnDemand.includes(tab) && !diagrams[tab]) {
+      setGeneratingTabs(prev => new Set(prev).add(tab));
+      try {
+        const context = diagrams.c1?.pumlCode || diagrams.c2?.pumlCode || "";
+        const result = await fetchDiagram(tab, requirementsInput, context);
+        setDiagram(tab, result);
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error("[handleC4TabChange]", tab, msg);
+        setLoadingError(`Ошибка генерации ${tab}: ${msg}`);
+      } finally {
+        setGeneratingTabs(prev => { const n = new Set(prev); n.delete(tab); return n; });
+      }
+    }
+  }, [diagrams, requirementsInput, setDiagram, setLoadingError]);
+
+  const saveCurrentProjectData = useCallback(() => {
+    if (!activeTabProjectId) return;
+    const data = {
+      pumlCode, analysisSummary, thoughts, presentationSlides,
+      risks, unrecognizedTech, matchedTasks, bddScenario,
+      c1Context: diagrams.c1 ?? undefined,
+      c2Containers: diagrams.c2 ?? undefined,
+      _c3: diagrams.c3,
+      _deploy: diagrams.deploy,
+      _sequence: diagrams.sequence,
+      _er: diagrams.er,
+      _api: diagrams.api,
+    } as any as AnalysisData;
+    let savedEntry: OpenProjectEntry | undefined;
+    setOpenProjects(prev => {
+      savedEntry = prev.find(p => p.id === activeTabProjectId);
+      return prev.map(p =>
+        p.id === activeTabProjectId ? { ...p, data } : p
+      );
+    });
+    if (savedEntry && savedEntry.id !== "saving...") {
+      updateProject(savedEntry.id, savedEntry.projectName, savedEntry.requirements, data).catch(e =>
+        console.error("auto-save update", e)
+      );
+    }
+  }, [activeTabProjectId, pumlCode, analysisSummary, thoughts, presentationSlides, risks, unrecognizedTech, matchedTasks, bddScenario, diagrams]);
+
+  const handleOpenProject = useCallback(async (id: string) => {
+    try {
+      const project = await getProject(id);
+      if (!project.result) return;
+      setState(prev => updateFromAnalysis(project.result!, prev ?? { pumlCode: "" }));
+      const r = project.result as any;
+      if (r.c1Context) setDiagram("c1", r.c1Context);
+      if (r.c2Containers) setDiagram("c2", r.c2Containers);
+      for (const tab of ["c3", "deploy", "sequence", "er", "api"] as C4Tab[]) {
+        if (r["_" + tab]) setDiagram(tab, r["_" + tab]);
+      }
+      const already = openProjects.find(p => p.id === id);
+      if (!already) {
+        const resultData = project.result;
+        if (resultData) {
+          setOpenProjects(prev => [...prev, { id, projectName: project.author, requirements: project.requirements, data: resultData }]);
+        }
+      }
+      setActiveTabProjectId(id);
+      setActiveSection("architecture");
+      setActiveC4Tab("c1");
+      setIsRendering(true);
+      if (project.result.pumlCode) {
+        const svg = await renderPuml(project.result.pumlCode, theme);
+        setBackendSvg(svg);
+      }
+      setIsRendering(false);
+      setTransitionState("dashboard");
+    } catch (e) {
+      console.error("open project", e);
+    }
+  }, [openProjects, updateFromAnalysis, setState, setDiagram, renderPuml, theme, setBackendSvg]);
+
+  const handleSwitchProject = useCallback((id: string) => {
+    saveCurrentProjectData();
+    const entry = openProjects.find(p => p.id === id);
+    if (!entry) return;
+    setState(prev => updateFromAnalysis(entry.data, prev ?? { pumlCode: "" }));
+    const d = entry.data as any;
+    if (d.c1Context) setDiagram("c1", d.c1Context);
+    if (d.c2Containers) setDiagram("c2", d.c2Containers);
+    for (const tab of ["c3", "deploy", "sequence", "er", "api"] as C4Tab[]) {
+      if (d["_" + tab]) setDiagram(tab, d["_" + tab]);
+    }
+    setActiveTabProjectId(id);
+    setIsRendering(true);
+    if (entry.data.pumlCode) {
+      renderPuml(entry.data.pumlCode, theme).then(svg => {
+        setBackendSvg(svg);
+        setIsRendering(false);
+      }).catch(() => setIsRendering(false));
+    } else {
+      setIsRendering(false);
+    }
+  }, [openProjects, saveCurrentProjectData, updateFromAnalysis, setState, setDiagram, renderPuml, theme, setBackendSvg]);
+
+  const handleCloseProject = useCallback((id: string) => {
+    saveCurrentProjectData();
+    const remaining = openProjects.filter(p => p.id !== id);
+    setOpenProjects(remaining);
+    if (activeTabProjectId === id) {
+      if (remaining.length > 0) {
+        const next = remaining[remaining.length - 1];
+        handleSwitchProject(next.id);
+      } else {
+        setActiveTabProjectId(null);
+        setTransitionState("landing");
+      }
+    }
+  }, [openProjects, activeTabProjectId, saveCurrentProjectData, handleSwitchProject]);
+
+  const handleRunBdd = useCallback(() => {
+    const norm = activeSelectedNorm?.bdd
+      ? activeSelectedNorm
+      : { ...activeSelectedNorm, bdd: bddScenario };
+    runBddSimulation(norm);
+  }, [activeSelectedNorm, bddScenario, runBddSimulation]);
+
+  const copyRecipeToClipboard = useCallback((recipeLines: string[]) => {
+    const textToCopy = recipeLines.map((line, idx) => `${idx + 1}. ${line}`).join("\n");
+    navigator.clipboard.writeText(textToCopy).catch(() => {
+      const ta = document.createElement("textarea");
+      ta.value = textToCopy;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+    });
+    setCopiedRecipe(true);
+    setTimeout(() => setCopiedRecipe(false), 2000);
+  }, []);
+
+  const handleOpenAgent = useCallback(() => {
+    if (transitionState === "landing") {
+      setTransitionState("dashboard");
+    }
+    setActiveSection("agents");
+  }, [transitionState]);
+
+  return (
+    <BrowserRouter>
+      <div id="arcspace_app_root" className="h-screen bg-page text-primary font-sans selection:bg-cyan-500/20 selection:text-cyan-200 relative overflow-hidden flex flex-col">
+        <div className="fixed top-0 left-0 w-[500px] h-[500px] bg-gradient-to-br from-cyan-900/10 to-transparent blur-[120px] pointer-events-none -z-10" />
+        <div className="fixed bottom-0 right-0 w-[600px] h-[600px] bg-gradient-to-tl from-blue-900/10 to-transparent blur-[150px] pointer-events-none -z-10" />
+
+        {transitionState === "landing" && (
+          <LandingPage
+            requirementsInput={requirementsInput}
+            onRequirementsChange={setRequirementsInput}
+            onAnalyze={triggerAnalysis}
+            onOpenAgent={handleOpenAgent}
+            projectName={projectName}
+            onProjectNameChange={storeProjectName}
+            onOpenProjects={handleOpenProjects}
+            architectName={architectName}
+            onArchitectNameChange={storeArchitectName}
+          />
+        )}
+
+        {transitionState === "projects" && (
+          <div className="h-dvh flex flex-col items-center justify-center px-6 relative overflow-hidden">
+            <div className="absolute top-6 left-6 z-10">
+              <button
+                onClick={() => setTransitionState("landing")}
+                className="px-4 py-2 bg-elevated border-2 border-panel hover:border-cyan-500/60 text-xs text-primary font-mono rounded-lg transition-colors cursor-pointer"
+              >
+                ← Назад
+              </button>
+            </div>
+            <div className="w-full max-w-4xl z-10">
+              <ProjectList onOpenProject={handleOpenProject} />
+            </div>
+          </div>
+        )}
+
+        {transitionState === "analyzing" && (
+          <AnalyzingPage
+            thoughts={thoughts}
+            activeThoughtIdx={activeThoughtIdx}
+            thoughtProgress={thoughtProgress}
+            loadingError={loadingError}
+          />
+        )}
+
+        {showFriction && <FrictionPage onBack={() => setShowFriction(false)} />}
+
+        {transitionState === "dashboard" && !showFriction && (
+          <DiagramProvider
+            state={{
+              activeC4Tab, diagrams, pumlCode: currentPumlCode,
+              analysisSummary, presentationSlides, backendSvg,
+              generatingTabs, isRendering,
+            }}
+            actions={{
+              onSetActiveC4Tab: handleC4TabChange,
+              onSetBackendSvg: setBackendSvg, onSetPumlCode: setPumlCode,
+              onSetDiagram: setDiagram,
+              onRegenerateTab: handleRegenerateTab,
+            }}
+          >
+            <NormsProvider
+              state={{
+                recognizedNorms, allNorms, isDbLoading, selectedNormId,
+                activeSelectedNorm, totalTraditional, totalVibecoding,
+                savingsPercent, speedMultiplier, risks, unrecognizedTech,
+              }}
+              actions={{
+                onSetSelectedNormId: setSelectedNormId,
+                onRegenerate: handleRegenerate,
+                onRegenerateFeedback: handleRegenerateWithFeedback,
+                onRunBdd: handleRunBdd,
+                onCopyRecipe: copyRecipeToClipboard,
+              }}
+            >
+              <UIProvider
+                state={{
+                  activeSection, dashboardTab, projectId: activeTabProjectId ?? "", requirementsInput,
+                  isProductView, showHelp, isRegenerating,
+                  isSlidesOpen, currentSlideIdx, bddRunning, bddLog,
+                  copiedRecipe, hasWorkingProvider: !!activeProvider,
+                  activeProvider, aiLoading,
+                  renderError: loadingError,
+                }}
+                actions={{
+                  onSetActiveSection: setActiveSection,
+                  onSetDashboardTab: setDashboardTab, onToggleTheme: toggleTheme, onSetShowHelp: setShowHelp,
+                  onSetIsSlidesOpen: setIsSlidesOpen, onSetCurrentSlideIdx: setCurrentSlideIdx,
+                  onGoToLanding: () => setTransitionState("landing"),
+                  onSelectSlide: (idx) => setCurrentSlideIdx(idx),
+                  onPrevSlide: () => setCurrentSlideIdx(idx => Math.max(0, idx - 1)),
+                  onNextSlide: () => setCurrentSlideIdx(idx => Math.min((presentationSlides?.length ?? 1) - 1, idx + 1)),
+                  onOpenFriction: () => setShowFriction(true),
+                }}
+              >
+                {activeSection === "agents" ? (
+                  <AgentPage
+                    onGoToArchitecture={() => setActiveSection("architecture")}
+                    onGoToLanding={() => setTransitionState("landing")}
+                  />
+                ) : activeSection === "norms" ? (
+                  <NormsPage onBack={() => setActiveSection("architecture")} />
+                ) : (
+                  <DashboardPage />
+                )}
+                {openProjects.length > 0 && (
+                  <ProjectTabs
+                    projects={openProjects.map(p => ({ id: p.id, author: p.projectName, requirements: p.requirements }))}
+                    activeProjectId={activeTabProjectId ?? ""}
+                    onSwitch={handleSwitchProject}
+                    onClose={handleCloseProject}
+                  />
+                )}
+              </UIProvider>
+            </NormsProvider>
+          </DiagramProvider>
+        )}
+      </div>
+    </BrowserRouter>
+  );
+}

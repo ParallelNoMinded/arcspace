@@ -1,0 +1,256 @@
+export interface ScalingCoefficient {
+  multiplier: number;
+  description: string;
+  sortOrder: number;
+}
+
+export interface NormItem {
+  id: string;
+  title: string;
+  category: string;
+  difficultyLevel: string;
+  baseHours: number;
+  vibecodingHours: number;
+  dor: string;
+  dod: string;
+  risksBlockers: string;
+  scaleDescription: string;
+  supportHoursMonthly: number;
+  sheetName: string;
+  recipe?: string[];
+  bdd?: string;
+  dodItems: string[];
+  dorItems: string[];
+  scalingCoefficients?: ScalingCoefficient[];
+}
+
+export interface Slide {
+  title: string;
+  points: string[];
+}
+
+export interface RiskItem {
+  id: string;
+  title: string;
+  description: string;
+  source: string;
+  status: "pending" | "resolved";
+  resolution?: "norm" | "client_risk";
+  resolvedTo?: string;
+}
+
+export interface TechMapping {
+  tech: string;
+  action: "norm" | "client_risk";
+  newNorm?: {
+    title: string;
+    category: string;
+    description: string;
+    dod: string[];
+    dor: string[];
+    traditionalHours: number;
+    vibecodingHours: number;
+  };
+}
+
+// --- C4 Diagram ---
+
+export interface C4Diagram {
+  pumlCode: string;
+  openapiSpec?: string;
+  summary: string;
+}
+
+// --- Flat WBS Types (stored in saved_projects.result.wbs*) ---
+
+export interface WBSPhase {
+  id: string;
+  projectId: string;
+  name: string;
+  description?: string;
+  startDate?: string;
+  endDate?: string;
+  orderIndex: number;
+}
+
+export interface WBSEpic {
+  id: string;
+  phaseId: string;
+  name: string;
+  description?: string;
+  businessValue?: string;
+  orderIndex: number;
+}
+
+export interface WBSStory {
+  id: string;
+  epicId: string;
+  name: string;
+  description?: string;
+  acceptanceCriteria?: string;
+  constraints?: string;
+  complexityLabel?: string;
+  orderIndex: number;
+}
+
+export interface WBSTask {
+  id: string;
+  storyId: string;
+  name: string;
+  description?: string;
+  estimatedHours: number;
+  roleId?: string;
+  roleName?: string;
+  dailyHours?: number;
+  customRate?: number;
+  riskMultiplier?: number;
+  acceptanceCriteria?: string;
+  constraints?: string;
+  startDate?: string;
+  endDate?: string;
+  predecessorTaskId?: string;
+  orderIndex: number;
+}
+
+export interface Role {
+  id: string;
+  name: string;
+  labelRu: string;
+  defaultRate: number;
+}
+
+export interface WBSFlatData {
+  phases: WBSPhase[];
+  epics: WBSEpic[];
+  stories: WBSStory[];
+  tasks: WBSTask[];
+}
+
+export interface WBSFlatTree {
+  project: { id: string; name: string; requirements: string };
+  phases: WBSPhaseTree[];
+}
+
+export interface WBSPhaseTree extends WBSPhase {
+  epics: WBSEpicTree[];
+}
+
+export interface WBSEpicTree extends WBSEpic {
+  stories: WBSStoryTree[];
+}
+
+export interface WBSStoryTree extends WBSStory {
+  tasks: WBSTask[];
+}
+
+// --- Analysis Data ---
+
+export interface AnalysisData {
+  thoughts: string[];
+  pumlCode: string;
+  analysisSummary: string;
+  presentationSlides: Slide[];
+  risks: RiskItem[];
+  unrecognizedTech: string[];
+  matchedTasks?: NormItem[];
+  recipeSteps?: string[];
+  bddScenario?: string;
+  c1Context?: C4Diagram;
+  c2Containers?: C4Diagram;
+  wbsPhases?: WBSPhase[];
+  wbsEpics?: WBSEpic[];
+  wbsStories?: WBSStory[];
+  wbsTasks?: WBSTask[];
+}
+
+// --- Navigation ---
+
+export type SectionTab = "architecture" | "agents" | "tests" | "gpucalc" | "norms";
+
+export type C4Tab = "c1" | "c2" | "c3" | "deploy" | "sequence" | "er" | "api";
+
+export type DashboardTab = "schema" | "wbs" | "bdd" | "risks";
+
+// --- Friction Matrix ---
+
+export interface FrictionOption {
+  label: string;
+  value: number;
+  impact: string;
+}
+
+export interface FrictionParam {
+  code: string;
+  name: string;
+  options: FrictionOption[];
+  selectedIdx: number;
+}
+
+export interface DomainConfig {
+  domainCode: string;
+  domainName: string;
+  params: FrictionParam[];
+  relevance: Record<string, number>;
+}
+
+export interface FrictionConfig {
+  domains: DomainConfig[];
+  updatedAt?: string;
+}
+
+// --- GPU Calculator ---
+
+export interface LLMModel {
+  id: string;
+  name: string;
+  params: number;
+  layers: number;
+  kv_heads: number;
+  head_dim: number;
+  url: string;
+  default_rps: number;
+  default_latency: number;
+  default_context_len: number;
+}
+
+export interface GpuHardware {
+  id: string;
+  name: string;
+  vram_gb: number;
+}
+
+export interface ModelInput {
+  name: string;
+  params: number;
+  layers: number;
+  kv_heads: number;
+  head_dim: number;
+  url: string;
+  default_rps: number;
+  default_latency: number;
+  default_context_len: number;
+}
+
+export interface GpuInput {
+  name: string;
+  vram_gb: number;
+}
+
+export interface CalculateRequest {
+  model_ids: string[];
+  target_rps: number;
+  avg_latency: number;
+  context_length: number;
+}
+
+export interface SizingResult {
+  model_name: string;
+  weights_gb: number;
+  kv_cache_gb: number;
+  vram_gb: number;
+  vcpu: number;
+  ram_gb: number;
+  gpu: string;
+  batch: number;
+  multi_gpu: number;
+}

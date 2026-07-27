@@ -1,0 +1,793 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"sync"
+	"time"
+
+	"arcspace/backend/internal/ai"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+type PushEstimatorReq struct {
+	EstimatorProjectName string `json:"estimatorProjectName,omitempty"`
+	DefaultRoleName      string `json:"defaultRoleName,omitempty"`
+}
+
+type estimatorRoleDTO struct {
+	ID       string  `json:"id"`
+	Name     string  `json:"name"`
+	LabelRu  *string `json:"labelRu"`
+	DefaultRate float64 `json:"defaultRate"`
+}
+
+type WBSFlatPayload struct {
+	Phases []WBSPhase `json:"phases"`
+	Epics  []WBSEpic  `json:"epics"`
+	Stories []WBSStory `json:"stories"`
+	Tasks  []WBSTask  `json:"tasks"`
+}
+
+func GetWBSFlat(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, projectID string) {
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+
+	var resultJSON []byte
+	err := pool.QueryRow(ctx,
+		`SELECT result FROM saved_projects WHERE id=$1`, projectID).Scan(&resultJSON)
+	if err == pgx.ErrNoRows {
+		JSONError(w, "project not found", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		slog.Error("get project result", "error", err)
+		JSONError(w, "database error", http.StatusInternalServerError)
+		return
+	}
+
+	var resp AnalysisResponse
+	if len(resultJSON) > 0 {
+		json.Unmarshal(resultJSON, &resp)
+	}
+
+	payload := WBSFlatPayload{
+		Phases:  resp.WBSPhases,
+		Epics:   resp.WBSEpics,
+		Stories: resp.WBSStories,
+		Tasks:   resp.WBSTasks,
+	}
+	if payload.Phases == nil {
+		payload.Phases = []WBSPhase{}
+	}
+	if payload.Epics == nil {
+		payload.Epics = []WBSEpic{}
+	}
+	if payload.Stories == nil {
+		payload.Stories = []WBSStory{}
+	}
+	if payload.Tasks == nil {
+		payload.Tasks = []WBSTask{}
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(payload)
+}
+
+func PutWBSFlat(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, projectID string) {
+	var payload WBSFlatPayload
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		JSONError(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+
+	var resultJSON []byte
+	err := pool.QueryRow(ctx,
+		`SELECT result FROM saved_projects WHERE id=$1`, projectID).Scan(&resultJSON)
+	if err == pgx.ErrNoRows {
+		JSONError(w, "project not found", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		slog.Error("get project result", "error", err)
+		JSONError(w, "database error", http.StatusInternalServerError)
+		return
+	}
+
+	var resp AnalysisResponse
+	if len(resultJSON) > 0 {
+		json.Unmarshal(resultJSON, &resp)
+	}
+
+	resp.WBSPhases = payload.Phases
+	resp.WBSEpics = payload.Epics
+	resp.WBSStories = payload.Stories
+	resp.WBSTasks = payload.Tasks
+
+	updatedJSON, err := json.Marshal(resp)
+	if err != nil {
+		slog.Error("marshal updated result", "error", err)
+		JSONError(w, "serialization error", http.StatusInternalServerError)
+		return
+	}
+
+	_, err = pool.Exec(ctx,
+		`UPDATE saved_projects SET result=$1, updated_at=NOW() WHERE id=$2`,
+		string(updatedJSON), projectID)
+	if err != nil {
+		slog.Error("update project wbs", "error", err)
+		JSONError(w, "database error", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+}
+
+func SyncWBSFromAnalysis(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, projectID string) {
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+
+	var resultJSON []byte
+	err := pool.QueryRow(ctx,
+		`SELECT result FROM saved_projects WHERE id=$1`, projectID).Scan(&resultJSON)
+	if err == pgx.ErrNoRows {
+		JSONError(w, "project not found", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		slog.Error("get project result", "error", err)
+		JSONError(w, "database error", http.StatusInternalServerError)
+		return
+	}
+
+	var resp AnalysisResponse
+	if len(resultJSON) > 0 {
+		json.Unmarshal(resultJSON, &resp)
+	}
+
+	if resp.WBSPhases == nil { resp.WBSPhases = []WBSPhase{} }
+	if resp.WBSEpics == nil { resp.WBSEpics = []WBSEpic{} }
+	if resp.WBSStories == nil { resp.WBSStories = []WBSStory{} }
+	if resp.WBSTasks == nil { resp.WBSTasks = []WBSTask{} }
+
+	updatedJSON, err := json.Marshal(resp)
+	if err != nil {
+		slog.Error("marshal synced result", "error", err)
+		JSONError(w, "serialization error", http.StatusInternalServerError)
+		return
+	}
+
+	_, err = pool.Exec(ctx,
+		`UPDATE saved_projects SET result=$1, updated_at=NOW() WHERE id=$2`,
+		string(updatedJSON), projectID)
+	if err != nil {
+		slog.Error("sync wbs update", "error", err)
+		JSONError(w, "database error", http.StatusInternalServerError)
+		return
+	}
+
+	payload := WBSFlatPayload{Phases: resp.WBSPhases, Epics: resp.WBSEpics, Stories: resp.WBSStories, Tasks: resp.WBSTasks}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(payload)
+}
+
+func PushWBSToEstimator(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, projectID string, estimatorBaseURL string, estimatorAPIKey string) {
+	if estimatorAPIKey == "" {
+		JSONError(w, "ESTIMATOR_API_KEY not configured", http.StatusBadGateway)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+
+	var resultJSON []byte
+	err := pool.QueryRow(ctx,
+		`SELECT result FROM saved_projects WHERE id=$1`, projectID).Scan(&resultJSON)
+	if err == pgx.ErrNoRows {
+		JSONError(w, "project not found", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		slog.Error("get project result", "error", err)
+		JSONError(w, "database error", http.StatusInternalServerError)
+		return
+	}
+
+	var resp AnalysisResponse
+	if len(resultJSON) > 0 {
+		json.Unmarshal(resultJSON, &resp)
+	}
+
+	if resp.EstimatorProjectID != "" {
+		JSONError(w, "already pushed to estimator (project ID: "+resp.EstimatorProjectID+")", http.StatusConflict)
+		return
+	}
+
+	var reqBody PushEstimatorReq
+	json.NewDecoder(r.Body).Decode(&reqBody)
+
+	client := &http.Client{Timeout: 30 * time.Second}
+	mapping := &EstimatorMapping{
+		Phases:  make(map[string]string),
+		Epics:   make(map[string]string),
+		Stories: make(map[string]string),
+		Tasks:   make(map[string]string),
+	}
+
+	defaultRoleID, err := estimatorResolveRole(ctx, client, estimatorBaseURL, estimatorAPIKey, reqBody.DefaultRoleName)
+	if err != nil {
+		JSONError(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+
+	projectName := reqBody.EstimatorProjectName
+	if projectName == "" {
+		projectName = "ArcSpace WBS Push"
+	}
+	estimatorProjectID, err := estimatorCreateProject(ctx, client, estimatorBaseURL, estimatorAPIKey, projectName)
+	if err != nil {
+		slog.Error("create estimator project", "error", err)
+		JSONError(w, "estimator error (create project): "+err.Error(), http.StatusBadGateway)
+		return
+	}
+	mapping.ProjectID = estimatorProjectID
+	slog.Info("estimator project created", "estimatorProjectID", estimatorProjectID)
+
+	if err := pushWBSPhases(ctx, client, estimatorBaseURL, estimatorAPIKey, estimatorProjectID, resp.WBSPhases, mapping); err != nil {
+		failPushEstimator(w, estimatorProjectID, mapping, err)
+		return
+	}
+	if err := pushWBSEpics(ctx, client, estimatorBaseURL, estimatorAPIKey, mapping, resp.WBSEpics); err != nil {
+		failPushEstimator(w, estimatorProjectID, mapping, err)
+		return
+	}
+	if err := pushWBSStories(ctx, client, estimatorBaseURL, estimatorAPIKey, mapping, resp.WBSStories); err != nil {
+		failPushEstimator(w, estimatorProjectID, mapping, err)
+		return
+	}
+	if err := pushWBSTasks(ctx, client, estimatorBaseURL, estimatorAPIKey, defaultRoleID, mapping, resp.WBSTasks); err != nil {
+		failPushEstimator(w, estimatorProjectID, mapping, err)
+		return
+	}
+
+	resp.EstimatorProjectID = estimatorProjectID
+	resp.EstimatorMapping = mapping
+	updatedJSON, err := json.Marshal(resp)
+	if err == nil {
+		pool.Exec(ctx,
+			`UPDATE saved_projects SET result=$1, updated_at=NOW() WHERE id=$2`,
+			string(updatedJSON), projectID)
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{
+		"status":             "pushed",
+		"estimatorProjectId": estimatorProjectID,
+		"mapping":            mapping,
+	})
+}
+
+func estimatorResolveRole(ctx context.Context, client *http.Client, baseURL, apiKey, preferredName string) (string, error) {
+	roles, err := estimatorGetRoles(ctx, client, baseURL, apiKey)
+	if err != nil {
+		return "", fmt.Errorf("estimator unreachable (roles): %w", err)
+	}
+	if len(roles) == 0 {
+		return "", fmt.Errorf("estimator has no active roles")
+	}
+	if preferredName != "" {
+		for _, r := range roles {
+			if r.Name == preferredName {
+				slog.Info("using role", "roleID", r.ID, "name", preferredName)
+				return r.ID, nil
+			}
+		}
+		return "", fmt.Errorf("role %q not found in estimator", preferredName)
+	}
+	id := roles[0].ID
+	slog.Info("using default role", "roleID", id, "name", roles[0].Name)
+	return id, nil
+}
+
+func pushWBSPhases(ctx context.Context, client *http.Client, baseURL, apiKey, projectID string, phases []WBSPhase, m *EstimatorMapping) error {
+	for _, phase := range phases {
+		id, err := estimatorCreate(ctx, client, baseURL, apiKey, "/api/phases", phaseBody(projectID, phase))
+		if err != nil {
+			return fmt.Errorf("create phase %q: %w", phase.Name, err)
+		}
+		m.Phases[phase.ID] = id
+		slog.Info("phase created", "arcID", phase.ID, "estimatorID", id)
+	}
+	return nil
+}
+
+func pushWBSEpics(ctx context.Context, client *http.Client, baseURL, apiKey string, m *EstimatorMapping, epics []WBSEpic) error {
+	for _, epic := range epics {
+		estPhaseID, ok := m.Phases[epic.PhaseID]
+		if !ok {
+			slog.Warn("epic refers to unknown phase, skipping", "epicName", epic.Name, "phaseID", epic.PhaseID)
+			continue
+		}
+		id, err := estimatorCreate(ctx, client, baseURL, apiKey, "/api/epics", epicBody(estPhaseID, epic))
+		if err != nil {
+			return fmt.Errorf("create epic %q: %w", epic.Name, err)
+		}
+		m.Epics[epic.ID] = id
+		slog.Info("epic created", "arcID", epic.ID, "estimatorID", id)
+	}
+	return nil
+}
+
+func pushWBSStories(ctx context.Context, client *http.Client, baseURL, apiKey string, m *EstimatorMapping, stories []WBSStory) error {
+	for _, story := range stories {
+		estEpicID, ok := m.Epics[story.EpicID]
+		if !ok {
+			slog.Warn("story refers to unknown epic, skipping", "storyName", story.Name, "epicID", story.EpicID)
+			continue
+		}
+		id, err := estimatorCreate(ctx, client, baseURL, apiKey, "/api/stories", storyBody(estEpicID, story))
+		if err != nil {
+			return fmt.Errorf("create story %q: %w", story.Name, err)
+		}
+		m.Stories[story.ID] = id
+		slog.Info("story created", "arcID", story.ID, "estimatorID", id)
+	}
+	return nil
+}
+
+func pushWBSTasks(ctx context.Context, client *http.Client, baseURL, apiKey, roleID string, m *EstimatorMapping, tasks []WBSTask) error {
+	for _, task := range tasks {
+		estStoryID, ok := m.Stories[task.StoryID]
+		if !ok {
+			slog.Warn("task refers to unknown story, skipping", "taskName", task.Name, "storyID", task.StoryID)
+			continue
+		}
+		id, err := estimatorCreate(ctx, client, baseURL, apiKey, "/api/tasks", taskBody(estStoryID, roleID, task))
+		if err != nil {
+			return fmt.Errorf("create task %q: %w", task.Name, err)
+		}
+		m.Tasks[task.ID] = id
+		slog.Info("task created", "arcID", task.ID, "estimatorID", id)
+	}
+	return nil
+}
+
+func failPushEstimator(w http.ResponseWriter, projectID string, mapping *EstimatorMapping, cause error) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusBadGateway)
+	json.NewEncoder(w).Encode(map[string]any{
+		"status":             "partial",
+		"estimatorProjectId": projectID,
+		"mapping":            mapping,
+		"error":              cause.Error(),
+	})
+}
+
+// ─── estimator HTTP helpers ────────────────────────────────────────────────
+
+func estimatorDo(ctx context.Context, client *http.Client, method, url, apiKey string, body any) ([]byte, error) {
+	var reqBody io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return nil, fmt.Errorf("marshal request: %w", err)
+		}
+		reqBody = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, url, reqBody)
+	if err != nil {
+		return nil, fmt.Errorf("new request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+apiKey)
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("http do: %w", err)
+	}
+	defer resp.Body.Close()
+
+	respBytes, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("read body: %w", err)
+	}
+	if resp.StatusCode >= 400 {
+		return respBytes, fmt.Errorf("estimator status %d: %s", resp.StatusCode, string(respBytes))
+	}
+	return respBytes, nil
+}
+
+func estimatorGetRoles(ctx context.Context, client *http.Client, baseURL, apiKey string) ([]estimatorRoleDTO, error) {
+	respBytes, err := estimatorDo(ctx, client, http.MethodGet, baseURL+"/api/roles", apiKey, nil)
+	if err != nil {
+		return nil, err
+	}
+	var roles []estimatorRoleDTO
+	if err := json.Unmarshal(respBytes, &roles); err != nil {
+		return nil, fmt.Errorf("parse roles: %w", err)
+	}
+	return roles, nil
+}
+
+func estimatorCreateProject(ctx context.Context, client *http.Client, baseURL, apiKey, name string) (string, error) {
+	respBytes, err := estimatorDo(ctx, client, http.MethodPost, baseURL+"/api/projects", apiKey, map[string]string{"name": name})
+	if err != nil {
+		return "", err
+	}
+	var result struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(respBytes, &result); err != nil {
+		return "", fmt.Errorf("parse project response: %w", err)
+	}
+	if result.ID == "" {
+		return "", fmt.Errorf("estimator returned empty project id; body: %s", string(respBytes))
+	}
+	return result.ID, nil
+}
+
+func estimatorCreate(ctx context.Context, client *http.Client, baseURL, apiKey, path string, body map[string]any) (string, error) {
+	respBytes, err := estimatorDo(ctx, client, http.MethodPost, baseURL+path, apiKey, body)
+	if err != nil {
+		return "", err
+	}
+	var result struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(respBytes, &result); err != nil {
+		return "", fmt.Errorf("parse %s response: %w", path, err)
+	}
+	return result.ID, nil
+}
+
+// ─── estimator body builders ──────────────────────────────────────────────
+
+func phaseBody(projectID string, p WBSPhase) map[string]any {
+	b := map[string]any{
+		"projectId":  projectID,
+		"name":       p.Name,
+		"orderIndex": p.OrderIndex,
+	}
+	if p.Description != "" {
+		b["description"] = p.Description
+	}
+	return b
+}
+
+func epicBody(phaseID string, e WBSEpic) map[string]any {
+	b := map[string]any{
+		"phaseId":    phaseID,
+		"name":       e.Name,
+		"orderIndex": e.OrderIndex,
+	}
+	if e.Description != "" {
+		b["description"] = e.Description
+	}
+	if e.BusinessValue != "" {
+		b["businessValue"] = e.BusinessValue
+	}
+	return b
+}
+
+func storyBody(epicID string, s WBSStory) map[string]any {
+	b := map[string]any{
+		"epicId":     epicID,
+		"name":       s.Name,
+		"orderIndex": s.OrderIndex,
+	}
+	if s.Description != "" {
+		b["description"] = s.Description
+	}
+	if s.AcceptanceCriteria != "" {
+		b["acceptanceCriteria"] = s.AcceptanceCriteria
+	}
+	if s.Constraints != "" {
+		b["constraints"] = s.Constraints
+	}
+	return b
+}
+
+func taskBody(storyID, roleID string, t WBSTask) map[string]any {
+	estHours := t.EstimatedHours
+	if estHours <= 0 {
+		estHours = 1.0
+	}
+	b := map[string]any{
+		"storyId":        storyID,
+		"name":           t.Name,
+		"roleId":         roleID,
+		"estimatedHours": estHours,
+		"orderIndex":     t.OrderIndex,
+	}
+	if t.Description != "" {
+		b["description"] = t.Description
+	}
+	return b
+}
+
+type taskStory struct {
+	ID                 string `json:"id"`
+	EpicID             string `json:"epicId"`
+	Name               string `json:"name"`
+	Description        string `json:"description"`
+	AcceptanceCriteria string `json:"acceptanceCriteria,omitempty"`
+	Constraints        string `json:"constraints,omitempty"`
+}
+
+func toTaskStories(stories []WBSStory) []taskStory {
+	out := make([]taskStory, 0, len(stories))
+	for _, s := range stories {
+		desc := s.Description
+		if len([]rune(desc)) > 500 {
+			desc = string([]rune(desc)[:500]) + "..."
+		}
+		ac := s.AcceptanceCriteria
+		if len([]rune(ac)) > 300 {
+			ac = string([]rune(ac)[:300]) + "..."
+		}
+		cn := s.Constraints
+		if len([]rune(cn)) > 300 {
+			cn = string([]rune(cn)[:300]) + "..."
+		}
+		out = append(out, taskStory{
+			ID:                 s.ID,
+			EpicID:             s.EpicID,
+			Name:               s.Name,
+			Description:        desc,
+			AcceptanceCriteria: ac,
+			Constraints:        cn,
+		})
+	}
+	return out
+}
+
+func GenerateTasks(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, projectID string, queue *ai.RequestQueue, router *ai.Router) {
+	ctx, cancel := context.WithTimeout(r.Context(), 120*time.Second)
+	defer cancel()
+
+	var resultJSON []byte
+	err := pool.QueryRow(ctx,
+		`SELECT result FROM saved_projects WHERE id=$1`, projectID).Scan(&resultJSON)
+	if err == pgx.ErrNoRows {
+		JSONError(w, "project not found", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		slog.Error("get project result", "error", err)
+		JSONError(w, "database error", http.StatusInternalServerError)
+		return
+	}
+
+	var resp AnalysisResponse
+	if len(resultJSON) > 0 {
+		json.Unmarshal(resultJSON, &resp)
+	}
+
+	stories := resp.WBSStories
+	epics := resp.WBSEpics
+	if len(stories) == 0 {
+		JSONError(w, "no stories found — extract WBS from PRD first", http.StatusBadRequest)
+		return
+	}
+
+	storiesByEpic := make(map[string][]WBSStory)
+	for _, s := range stories {
+		storiesByEpic[s.EpicID] = append(storiesByEpic[s.EpicID], s)
+	}
+
+	type taskGroup struct {
+		storiesJSON string
+		epicNames   string
+	}
+	var taskGroups []taskGroup
+
+	for i := 0; i < len(epics); i += 4 {
+		end := i + 4
+		if end > len(epics) {
+			end = len(epics)
+		}
+		batch := epics[i:end]
+		var remaining []WBSStory
+		names := ""
+		for j, epic := range batch {
+			if names != "" {
+				names += ", "
+			}
+			names += epic.Name
+			remaining = append(remaining, storiesByEpic[epic.ID]...)
+			_ = j
+		}
+		if len(remaining) > 0 {
+			b, _ := json.Marshal(toTaskStories(remaining))
+			taskGroups = append(taskGroups, taskGroup{
+				storiesJSON: string(b),
+				epicNames:   names,
+			})
+		}
+	}
+
+	if len(taskGroups) == 0 {
+		slog.Warn("no matching epic-story groups, creating fallback group with all stories", "storyCount", len(stories))
+		b, _ := json.Marshal(toTaskStories(stories))
+		taskGroups = append(taskGroups, taskGroup{
+			storiesJSON: string(b),
+			epicNames:   "all",
+		})
+	}
+
+	plan := PlanForPrompt("tasks")
+	var mu sync.Mutex
+	var allTasks []AIGeneratedTask
+	var grp sync.WaitGroup
+	errs := make(chan error, len(taskGroups))
+
+	for _, group := range taskGroups {
+		grp.Add(1)
+		g := group
+		go func() {
+			defer grp.Done()
+			prompt := BuildPrompt(PTTasks, "", g.storiesJSON)
+			slog.Info("task group calling AI", "epic", g.epicNames, "prompt_chars", len(prompt))
+			var resp *ai.CompletionResponse
+			var err error
+			for retry := 0; retry < 5; retry++ {
+				resp, err = callAI(ctx, queue, router, prompt, plan.MaxTokens)
+				if err == nil {
+					break
+				}
+				slog.Warn("task group retry", "epic", g.epicNames, "attempt", retry+1, "error", err)
+				select {
+				case <-ctx.Done():
+					errs <- ctx.Err()
+					return
+				case <-time.After(5 * time.Second):
+				}
+			}
+			if err != nil || resp == nil {
+				slog.Warn("task group failed", "epic", g.epicNames, "error", err)
+				errs <- fmt.Errorf("group %q: %w", g.epicNames, err)
+				return
+			}
+			parsed := parseArrayResponse[AIGeneratedTask](resp.Content, "tasks")
+			if len(parsed) == 0 {
+				slog.Warn("task group returned empty, retrying with truncated context", "epic", g.epicNames, "resp_preview", truncate(resp.Content, 500))
+				// Retry: truncate descriptions to 100 chars
+				var truncated []taskStory
+				json.Unmarshal([]byte(g.storiesJSON), &truncated)
+				for i := range truncated {
+					runes := []rune(truncated[i].Description)
+					if len(runes) > 100 {
+						truncated[i].Description = string(runes[:100]) + "..."
+					}
+				}
+				b, _ := json.Marshal(truncated)
+				truncPrompt := BuildPrompt(PTTasks, "", string(b))
+				resp2, err2 := callAI(ctx, queue, router, truncPrompt, plan.MaxTokens)
+				if err2 == nil && resp2 != nil {
+					parsed = parseArrayResponse[AIGeneratedTask](resp2.Content, "tasks")
+					if len(parsed) > 0 {
+						slog.Info("task group recovered after truncation", "epic", g.epicNames, "count", len(parsed))
+					} else {
+						slog.Warn("task group still empty after truncation", "epic", g.epicNames, "resp_preview", truncate(resp2.Content, 500))
+					}
+				} else {
+					slog.Warn("task group truncated retry also failed", "epic", g.epicNames, "error", err2)
+				}
+				if len(parsed) == 0 {
+					return
+				}
+			}
+			mu.Lock()
+			allTasks = append(allTasks, parsed...)
+			mu.Unlock()
+			slog.Info("task group complete", "epic", g.epicNames, "count", len(parsed))
+		}()
+	}
+	grp.Wait()
+	close(errs)
+
+	for e := range errs {
+		slog.Warn("generate tasks error", "error", e)
+	}
+
+	storiesByEpicMap := make(map[string][]string)
+	for _, s := range stories {
+		storiesByEpicMap[s.EpicID] = append(storiesByEpicMap[s.EpicID], s.ID)
+	}
+	orphanIdx := make(map[string]int)
+
+	var wbsTasks []WBSTask
+	nextTaskID := 1
+	for _, t := range allTasks {
+		storyID := t.StoryID
+		if storyID == "" || !storyIDExists(resp.WBSStories, storyID) {
+			if epicsStories, ok := storiesByEpicMap[t.EpicID]; ok && len(epicsStories) > 0 {
+				idx := orphanIdx[t.EpicID] % len(epicsStories)
+				orphanIdx[t.EpicID]++
+				storyID = epicsStories[idx]
+			} else {
+				slog.Warn("generated task has no matching story, skipping", "taskID", t.ID, "name", t.Name)
+				continue
+			}
+		}
+
+		taskID := t.ID
+		if taskID == "" {
+			taskID = fmt.Sprintf("TSK-%04d", nextTaskID)
+			nextTaskID++
+		}
+
+		dailyHours := t.DailyHours
+		riskMultiplier := t.RiskMultiplier
+		if riskMultiplier <= 0 {
+			riskMultiplier = 1
+		}
+		wbsTasks = append(wbsTasks, WBSTask{
+			ID:                 taskID,
+			StoryID:            storyID,
+			Name:               t.Name,
+			Description:        t.Description,
+			EstimatedHours:     t.EstimatedHours,
+			RoleName:           t.RoleName,
+			DailyHours:         &dailyHours,
+			CustomRate:         t.CustomRate,
+			RiskMultiplier:     &riskMultiplier,
+			AcceptanceCriteria: t.AcceptanceCriteria,
+			Constraints:        t.Constraints,
+			OrderIndex:         t.OrderIndex,
+		})
+	}
+
+	resp.WBSTasks = wbsTasks
+	slog.Info("GenerateTasks complete",
+		"allTasks_from_ai", len(allTasks),
+		"wbsTasks_total", len(wbsTasks),
+		"stories_count", len(resp.WBSStories),
+	)
+
+	updatedJSON, err := json.Marshal(resp)
+	if err != nil {
+		slog.Error("marshal generated result", "error", err)
+		JSONError(w, "serialization error", http.StatusInternalServerError)
+		return
+	}
+
+	_, err = pool.Exec(ctx,
+		`UPDATE saved_projects SET result=$1, updated_at=NOW() WHERE id=$2`,
+		string(updatedJSON), projectID)
+	if err != nil {
+		slog.Error("save generated tasks", "error", err)
+		JSONError(w, "database error", http.StatusInternalServerError)
+		return
+	}
+	slog.Info("GenerateTasks saved to DB", "projectID", projectID, "task_count", len(wbsTasks))
+
+	payload := WBSFlatPayload{
+		Phases:  resp.WBSPhases,
+		Epics:   resp.WBSEpics,
+		Stories: resp.WBSStories,
+		Tasks:   resp.WBSTasks,
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(payload)
+}
+
+func storyIDExists(stories []WBSStory, id string) bool {
+	for _, s := range stories {
+		if s.ID == id {
+			return true
+		}
+	}
+	return false
+}

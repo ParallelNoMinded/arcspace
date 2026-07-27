@@ -1,0 +1,24 @@
+# C1 — System Context Diagram (hub-and-spoke)
+direction: right
+
+# Actors (person shape)
+end_user: "End User" { shape: person }
+admin: "Administrator" { shape: person }
+support: "Support Agent" { shape: person }
+
+# External systems (cloud shape)
+smtp_svc: "SMTP Service" { shape: cloud }
+cdn: "CDN" { shape: cloud }
+crm: "External CRM" { shape: cloud }
+
+# Central system (rectangle shape)
+target_system: "System Under Design" { shape: rectangle }
+
+# Hub-and-spoke: all edges point to/from central system
+end_user -> target_system: "HTTPS (443)"
+admin -> target_system: "HTTPS (Admin Panel)"
+support -> target_system: "WebSocket (Dashboard)"
+target_system -> smtp_svc: "SMTP (Email)"
+target_system -> cdn: "HTTPS (Static Assets)"
+target_system -> crm: "REST API (Sync)"
+crm -> target_system: "Webhook (Events)"

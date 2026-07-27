@@ -1,0 +1,200 @@
+package api
+
+import "fmt"
+
+type PromptType string
+
+const (
+	PTC1Context    PromptType = "c1"
+	PTC2Containers PromptType = "c2"
+	PTC3Components PromptType = "c3"
+	PTDeploy       PromptType = "deploy"
+	PTSequence     PromptType = "sequence"
+	PTER           PromptType = "er"
+	PTAPIMap       PromptType = "api"
+	PTWbsExtract   PromptType = "wbsextract"
+	PTTasks        PromptType = "tasks"
+	PTOther        PromptType = "other"
+)
+
+type PromptInput struct {
+	Type         PromptType
+	Requirements string
+	Context      string
+	MaxTokens    int
+}
+
+func BuildPrompt(t PromptType, requirements, context string) string {
+	switch t {
+	case PTC1Context, PTC2Containers, PTC3Components, PTDeploy, PTSequence, PTER, PTAPIMap:
+		return C4PromptForType(t, requirements, context)
+	case PTWbsExtract:
+		return buildWbsExtractPrompt(requirements)
+	case PTTasks:
+		return buildTasksPrompt(requirements, context)
+	case PTOther:
+		return buildOtherPrompt(requirements)
+	default:
+		return C4PromptForType(PTC2Containers, requirements, context)
+	}
+}
+
+func baseRequirementsBlock(s string) string {
+	return fmt.Sprintf(`User requirements: "%s"`, s)
+}
+
+func baseJSONInstruction(fields ...string) string {
+	out := "Return ONLY valid JSON without markdown fences or explanations:\n{"
+	for i, f := range fields {
+		if i > 0 {
+			out += ","
+		}
+		out += "\n  " + f
+	}
+	out += "\n}"
+	return out
+}
+
+// WBS Extract: phases, epics, stories from PRD document
+func buildWbsExtractPrompt(prdText string) string {
+	return `## WBS Extraction from PRD / Извлечение WBS из PRD
+
+All text values in responses must be in Russian. Все текстовые значения — на русском языке. JSON keys in English.
+
+Given the following PRD document, extract the project structure.
+Дан следующий PRD-документ. Извлеки структуру проекта.
+
+PRD Document / PRD Документ:
+` + prdText + `
+
+Extract / Извлеки:
+- **Phases / Фазы** (1-3 phases, usually just "Прессейл")
+- **Epics / Эпики** (major feature groups from the document / крупные функциональные группы, 2-10)
+- **Stories / Сториз** (concrete user stories / конкретные user stories, min 2 per epic)
+
+For each story, extract / Для каждой стори извлеки:
+- **name** = the story heading/title from the PRD (text after "#### US-XXX:" or "### EPIC-XXX:" or **bold heading** — whatever comes first as the title). If there is an explicit heading like "Загрузка документа", use that as name.
+  Имя стори = заголовок из PRD (текст после "#### US-XXX:" или "### EPIC-XXX:" или жирного заголовка).
+- **description** = the full As/I want/So that text combined (роль + цель + выгода, объединённые через пробел)
+- **acceptanceCriteria** = acceptance criteria / критерии приемки from the PRD (full text / полный текст)
+
+For each phase: id, projectId (empty string), name, description, orderIndex
+For each epic: id, phaseId, name (heading after "### EPIC-XXX:"), description, businessValue, orderIndex
+For each story: id, epicId, name (heading / заголовок), description (As/I want/So that / роль+цель+выгода), acceptanceCriteria (критерии приемки), constraints, complexityLabel (XS|S|M|L|XL), orderIndex
+
+IMPORTANT / ВАЖНО: 
+- Every epic MUST have at least 2 user stories / каждый эпик минимум 2 стори.
+- Stories must reference their parent epic via epicId / стори ссылаются на родительский epicId.
+- Use PRD section headings to identify epics and stories / используй заголовки разделов PRD.
+- name = the EXACT heading/title from the PRD, NOT a synthesized phrase / name = заголовок ИЗ PRD, не синтезированная фраза.
+- description = the role+goal+benefit text / текст роли+цели+выгоды.
+- All text in Russian / все тексты на русском.
+
+` + baseJSONInstruction(
+		`"phases": [{"id": "PHASE-001", "projectId": "", "name": "Прессейл", "description": "Основная фаза проекта", "orderIndex": 0}]`,
+		`"epics": [{"id": "EPIC-001", "phaseId": "PHASE-001", "name": "Название эпика", "description": "Описание", "businessValue": "Высокая", "orderIndex": 0}]`,
+		`"stories": [{"id": "US-001", "epicId": "EPIC-001", "name": "Загрузка документа", "description": "Как оператор, я хочу загрузить PDF-документ через API, чтобы система присвоила ему уникальный идентификатор", "acceptanceCriteria": "1. Endpoint POST /documents. 2. Validation: format PDF, size ≤10MB...", "constraints": "", "complexityLabel": "M", "orderIndex": 0}]`,
+	) + `
+
+Return exactly three arrays: phases, epics, stories. All must be populated. All text values in Russian.`
+}
+
+
+
+// Tasks: tasks with norms + WBS
+func buildTasksPrompt(requirements, storiesContext string) string {
+	reqBlock := ""
+	if requirements != "" {
+		reqBlock = baseRequirementsBlock(requirements) + "\n\n"
+	}
+	contextBlock := ""
+	if storiesContext != "" {
+		contextBlock = `Based on the following user stories / На основе следующих user stories:
+` + storiesContext + `
+
+`
+	}
+	return `## Tasks / Задачи
+
+All text values in responses must be in Russian. Все текстовые значения — на русском языке. JSON keys in English.
+
+` + reqBlock + contextBlock + `Break down each user story into **concrete development tasks** for a complete WBS.
+Разбей каждую user story на **конкретные задачи для разработчика**.
+
+Each user story must get 3-5 specific, actionable tasks. No story should be left without tasks.
+Каждая user story должна получить 3-5 конкретных, выполнимых задач. Ни одна стори не должна остаться без задач.
+
+Task name must clearly describe WHAT to build (feature, component, endpoint, logic) — not "Уточнить" or "Реализовать".
+Название задачи должно описывать ЧТО именно сделать — не "Уточнить" и не "Реализовать".
+
+Examples of good task names / Примеры хороших названий:
+- "Разработать REST API для загрузки документов: POST /documents"
+- "Реализовать бизнес-логику валидации PDF-файлов (размер ≤10MB, структура)"
+- "Настроить CI/CD пайплайн: сборка, линтер, тесты, деплой в staging"
+- "Спроектировать и создать таблицу documents в PostgreSQL (миграция)"
+- "Реализовать JWT-аутентификацию: логин, рефреш, logout"
+- "Написать юнит-тесты для сервиса загрузки документов"
+- "Добавить OpenAPI-спецификацию для всех endpoints"
+- "Реализовать фоновый воркер для обработки очереди документов"
+
+For each task / Для каждой задачи:
+- name (string, min 15 chars, Russian / на русском)
+- description (string, Russian, 1-2 предложения — что делает задача и что ожидается на выходе)
+- estimatedHours (number, 2-12)
+- roleName (string, Russian — роль исполнителя: "Разработчик", "Тестировщик", "DevOps", "Аналитик", "Архитектор")
+- acceptanceCriteria (string, Russian — конкретные критерии приёмки задачи: что должно быть сделано, чтобы задача считалась выполненной)
+- constraints (string, Russian — ограничения, если есть: зависимости от других задач, технические требования и т.д., иначе пустая строка)
+- storyId (string — ID of the parent story / ID родительской стори)
+- epicId (string)
+
+` + baseJSONInstruction(
+		`"tasks": [{"name": "Разработать REST API для загрузки документов: POST /documents", "description": "Реализовать endpoint POST /documents для загрузки PDF-файлов с валидацией размера и типа", "estimatedHours": 6, "roleName": "Разработчик", "acceptanceCriteria": "POST /documents принимает multipart/form-data, валидирует размер ≤10MB, сохраняет файл в S3, возвращает 201 с ID документа", "constraints": "Зависит от: настройки S3-бакета, миграции таблицы documents", "storyId": "US-001", "epicId": "EPIC-001"}]`,
+	) + `
+
+REMINDER / НАПОМИНАНИЕ: 3-5 tasks per story, each task is a concrete development task. All text in Russian / все тексты на русском.`
+}
+
+// Other: slides, risks, BDD, recipes
+func buildOtherPrompt(requirements string) string {
+	return `## Other
+
+` + baseRequirementsBlock(requirements) + `
+
+Analyze the requirements thoroughly and produce the following artifacts:
+
+1. **Presentation slides** (5 slides) for an architecture review meeting:
+   - Slide 1: Business context and goals
+   - Slide 2: System architecture overview (key components)
+   - Slide 3: Technology stack and key decisions
+   - Slide 4: Security and compliance considerations
+   - Slide 5: Implementation roadmap
+
+2. **Risks** — identify specific technologies, approaches, or gaps from the requirements that are:
+   - Not commonly used in the described context
+   - Missing security or compliance coverage
+   - Potential performance or scalability bottlenecks
+   Each risk must reference a concrete requirement.
+
+3. **Implementation recipe** — detailed step-by-step build order:
+   - Step 1: Foundation (infra, auth, data model)
+   - Step 2: Core business logic
+   - Step 3: Integration layer
+   - Step 4: Testing and observability
+   - Step 5: Deployment and CI/CD
+
+4. **BDD scenario** — one complete end-to-end scenario covering the main user journey
+
+` + baseJSONInstruction(
+		`"presentationSlides": [{"title": "Слайд", "points": ["пункт1"]}]`,
+		`"risks": [{"id": "RISK-001", "title": "Технология", "description": "Описание риска", "source": "Требование", "status": "pending"}]`,
+		`"unrecognizedTech": ["Tech1"]`,
+		`"recipeSteps": ["Шаг 1: ..."]`,
+		`"bddScenario": "Scenario: ..."`,
+	) + `
+
+Rules:
+- Risks: array of objects, each with id (RISK-NNN), title, description, source, status
+- Source must reference the specific requirement text
+- Slides: exactly 5 slides, each with 2-4 concrete points about this project
+- Recipe: 5-7 specific, actionable steps with technologies mentioned`
+}

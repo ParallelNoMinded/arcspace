@@ -1,0 +1,105 @@
+package ai
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"os"
+	"strconv"
+	"sync/atomic"
+	"time"
+)
+
+var (
+	ErrQueueFull      = errors.New("request queue is full, try again later")
+	ErrQueueTimeout   = errors.New("request queue wait timed out")
+)
+
+type RequestQueue struct {
+	sem      chan struct{}
+	timeout  time.Duration
+	rejected atomic.Int64
+}
+
+func NewRequestQueueFromEnv() *RequestQueue {
+	concurrency := getEnvInt("AI_QUEUE_CONCURRENCY", 8)
+	timeoutSec := getEnvInt("AI_QUEUE_TIMEOUT", 2)
+	return &RequestQueue{
+		sem:     make(chan struct{}, concurrency),
+		timeout: time.Duration(timeoutSec) * time.Second,
+	}
+}
+
+func NewRequestQueue(maxConcurrency int, queueTimeout time.Duration) *RequestQueue {
+	return &RequestQueue{
+		sem:     make(chan struct{}, maxConcurrency),
+		timeout: queueTimeout,
+	}
+}
+
+func (q *RequestQueue) Acquire(ctx context.Context) error {
+	select {
+	case q.sem <- struct{}{}:
+		q.logDepth()
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	default:
+		q.logDepth()
+	}
+
+	select {
+	case q.sem <- struct{}{}:
+		q.logDepth()
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(q.timeout):
+		slog.Warn("request queue full, rejected", "busy", cap(q.sem), "cap", cap(q.sem), "timeout", q.timeout)
+		q.rejected.Add(1)
+		return ErrQueueTimeout
+	}
+}
+
+func (q *RequestQueue) Release() {
+	<-q.sem
+	q.logDepth()
+}
+
+func (q *RequestQueue) logDepth() {
+	depth := len(q.sem)
+	slog.Debug("queue depth", "busy", depth, "cap", cap(q.sem))
+}
+
+// Cap возвращает максимальное количество одновременных запросов.
+func (q *RequestQueue) Cap() int {
+	return cap(q.sem)
+}
+
+// Rejected возвращает количество отклонённых запросов (HTTP 429).
+func (q *RequestQueue) Rejected() int64 {
+	return q.rejected.Load()
+}
+
+// IsFull возвращает true, если все слоты заняты.
+func (q *RequestQueue) IsFull() bool {
+	return len(q.sem) >= cap(q.sem)
+}
+
+// CompleteWithQueue wraps CompleteWithFallback with queue acquire/release.
+func (r *Router) CompleteWithQueue(ctx context.Context, q *RequestQueue, req CompletionRequest) (*CompletionResponse, error) {
+	if err := q.Acquire(ctx); err != nil {
+		return nil, err
+	}
+	defer q.Release()
+	return r.CompleteWithFallback(ctx, req)
+}
+
+func getEnvInt(key string, fallback int) int {
+	if v := os.Getenv(key); v != "" {
+		if i, err := strconv.Atoi(v); err == nil {
+			return i
+		}
+	}
+	return fallback
+}

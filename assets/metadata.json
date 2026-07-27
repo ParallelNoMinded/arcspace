@@ -1,0 +1,6 @@
+{
+  "name": "ArcSpace",
+  "description": "An ultra-modern minimalist environment for core system architects to map requirements, generate interactive D2 diagrams, and construct WBS estimates with deep Google Antigravity-inspired design cues.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

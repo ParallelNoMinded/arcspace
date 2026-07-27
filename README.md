@@ -1,93 +1,242 @@
-# ArcSpace
+![ArcSpace](https://img.shields.io/badge/ArcSpace-AI%20Architect-22c55e?style=flat-square)
+![Go](https://img.shields.io/badge/Go-1.25-00ADD8?style=flat-square&logo=go)
+![React](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react)
+![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)
 
+# ArcSpace — AI-Powered System Architecture Tool
 
+**ArcSpace** transforms natural language requirements into professional C4 architecture diagrams, WBS effort estimates, risk analysis, and presentation-ready slides — all in seconds.
 
-## Getting started
+Turn _"Build a voice bot with PostgreSQL and JWT auth"_ into a complete architecture with diagrams, normative task mapping, and cost estimation.
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+---
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+## ✨ Features
 
-## Add your files
+| Capability | Description |
+|---|---|
+| **C4 Diagrams** | Generate context (C1), container (C2), component (C3), deployment, sequence, ER, and API map diagrams in D2 language with ELK layout |
+| **Multi-Provider AI** | Route requests across NVIDIA NIM, GitHub Models, OpenRouter, Groq, Ollama — with automatic fallback and health checking |
+| **WBS Estimation** | Match architecture technologies against a normative task catalog (Supabase/PostgreSQL) with base hours, vibecoding coefficients, DOR/DOD |
+| **Risk Analysis** | Identify technologies outside the normative catalog, classify as client risks, and track resolution |
+| **Agent Chat** | Built-in MCP host with filesystem tools — chat with AI agents that can read files, grep code, and explore your project |
+| **Anthropic-Compatible API** | Full Messages API proxy — use any OpenAI-compatible backend with Anthropic SDK clients |
+| **Presentation Mode** | Auto-generated architecture review slides with summary, risks, and implementation recipe |
+| **Streaming & Tool Calls** | SSE streaming for real-time responses, multi-round tool execution, MCP skill integration |
 
-* [Create](https://docs.gitlab.com/user/project/repository/web_editor/#create-a-file) or [upload](https://docs.gitlab.com/user/project/repository/web_editor/#upload-a-file) files
-* [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
+---
+
+## 🏗 Architecture
 
 ```
-cd existing_repo
-git remote add origin https://gitlab.raftds.com/architects/arcspace.git
-git branch -M main
-git push -uf origin main
+┌──────────────┐     ┌──────────────────┐     ┌──────────────────┐
+│   React SPA  │────▶│   Go API Server  │────▶│   AI Providers   │
+│  (Vite 6 +   │     │  (net/http, pgx) │     │  (NVIDIA, Groq,  │
+│  Tailwind 4) │◀────│   :8080          │◀────│   OpenRouter...) │
+└──────────────┘     └──────┬───────────┘     └──────────────────┘
+                            │
+                    ┌───────┴────────┐
+                    │   Supabase DB  │
+                    │  (PostgreSQL + │
+                    │   pgvector)    │
+                    └────────────────┘
 ```
 
-## Integrate with your tools
+**Backend** (`/backend`): Go 1.25 with clean architecture — HTTP handlers, AI provider router, MCP host, D2 renderer, and Supabase client.
 
-* [Set up project integrations](https://gitlab.raftds.com/architects/arcspace/-/settings/integrations)
+**Frontend** (`/frontend`): React 19 + TypeScript + Vite 6 + Tailwind CSS v4 — interactive diagram editor, normative task panel, agent chat interface.
 
-## Collaborate with your team
+**Diagrams**: All diagrams rendered server-side via [D2](https://d2lang.com/) CLI with ELK layout engine, cached and debounced on the client.
 
-* [Invite team members and collaborators](https://docs.gitlab.com/user/project/members/)
-* [Create a new merge request](https://docs.gitlab.com/user/project/merge_requests/creating_merge_requests/)
-* [Automatically close issues from merge requests](https://docs.gitlab.com/user/project/issues/managing_issues/#closing-issues-automatically)
-* [Enable merge request approvals](https://docs.gitlab.com/user/project/merge_requests/approvals/)
-* [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
+---
 
-## Test and Deploy
+## 🚀 Quick Start
 
-Use the built-in continuous integration in GitLab.
+### Prerequisites
+- Go 1.25+
+- Node.js 22+
+- Docker (optional, for D2 CLI)
+- AI provider API key (at least one)
 
-* [Get started with GitLab CI/CD](https://docs.gitlab.com/ci/quick_start/)
-* [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/user/application_security/sast/)
-* [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/topics/autodevops/requirements/)
-* [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/user/clusters/agent/)
-* [Set up protected environments](https://docs.gitlab.com/ci/environments/protected_environments/)
+### One-command start
+```bash
+# Clone & configure
+cp .env.example .env   # Add your API keys
 
-***
+# Start everything (docker-compose)
+docker compose up -d
+# Open http://localhost:8080
+```
 
-# Editing this README
+### Development (backend + frontend separately)
+```bash
+# Terminal 1: Backend
+cd backend
+go mod tidy
+go run ./cmd/server        # API at :8080
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+# Terminal 2: Frontend
+cd frontend
+npm install
+npm run dev                # UI at :5173 (proxies /api → :8080)
+```
 
-## Suggestions for a good README
+### Build for production
+```bash
+# Frontend build
+cd frontend && npm run build
+# Backend builds and embeds frontend automatically
+cd backend && go build -o arcspace ./cmd/server
+```
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+---
 
-## Name
-Choose a self-explaining name for your project.
+## 🔧 Configuration
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+Create `.env` from `.env.example`:
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+```env
+# AI Providers (at least one required)
+NVIDIA_API_KEY=nvapi-...
+GITHUB_MODELS_TOKEN=ghp_...
+OPENROUTER_API_KEY=sk-or-v1-...
+GROQ_API_KEY=gsk_...
+OLLAMA_BASE_URL=http://localhost:11434/v1
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+# Supabase (optional — for normative task catalog)
+SUPABASE_URL=https://project.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=eyJ...
 
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
+# Server
+SERVER_PORT=8080
+CORS_ORIGIN=*
+```
 
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
+### AI Provider Routing
 
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
+| Provider | Env Key | Default Model |
+|---|---|---|
+| **NVIDIA NIM** | `NVIDIA_API_KEY` | `z-ai/glm-5.2` |
+| **GitHub Models** | `GITHUB_MODELS_TOKEN` | `gpt-4o-mini` |
+| **OpenRouter** | `OPENROUTER_API_KEY` | `openrouter/free` |
+| **Ollama** | `OLLAMA_BASE_URL` | `gemma4:26b` |
+| **Groq** | `GROQ_API_KEY` | `qwen/qwen3.6-27b` |
 
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
+The router automatically falls back to the next healthy provider on failure.
 
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
+---
 
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
+## 📘 Project Structure
 
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
+```
+arcspace/
+├── backend/                 # Go server
+│   ├── cmd/server/          # Entry point + routes + MCP builtins
+│   ├── internal/
+│   │   ├── ai/              # AI provider router, Anthropic proxy, request queue
+│   │   ├── api/             # HTTP handlers (split by domain), prompt templates
+│   │   ├── config/          # Environment config
+│   │   ├── d2/              # D2 → SVG rendering (CLI wrapper)
+│   │   ├── db/              # Supabase client, agent sessions, vault
+│   │   └── mcp/             # MCP host, skill loader, provider store
+│   ├── migrations/          # PostgreSQL schema migrations
+│   └── Dockerfile           # Multi-stage Docker build
+│
+├── frontend/                # React SPA
+│   ├── src/
+│   │   ├── components/      # Reusable UI components
+│   │   ├── context/         # React contexts (theme)
+│   │   ├── hooks/           # Custom hooks (useAnalyze, useNorms, etc.)
+│   │   ├── pages/           # Route pages (Landing, Analyze, Dashboard, Agent)
+│   │   ├── services/        # API client
+│   │   ├── utils/           # D2 parser, layout, CSV export, logger
+│   │   ├── types.ts         # TypeScript type definitions
+│   │   └── App.tsx          # Root component
+│   └── vite.config.ts
+│
+├── architecture/            # ADRs, C4 diagrams (D2 sources + PNG/SVG)
+├── docs/                    # Changelog, additional docs
+├── scripts/                 # Python DB utilities
+├── skills/                  # MCP skill manifests
+└── docker-compose.yml       # Single-service Docker stack
+```
 
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
+---
 
-## License
-For open source projects, say how it is licensed.
+## 📡 API Overview
 
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+Interactive API docs available at `/api/docs` (Redoc UI).
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/api/health` | Server health |
+| `GET` | `/api/ai/status` | Provider statuses |
+| `POST` | `/api/analyze` | Multi-step analysis (C1→C2→Epics→Stories→Slides) |
+| `POST` | `/api/re-analyze` | Regenerate with tech mappings |
+| `POST` | `/api/render-d2` | Compile D2 → SVG with ELK layout |
+| `POST` | `/api/diagram/{type}` | On-demand C3/deploy/sequence/ER/API |
+| `GET` | `/api/normative-tasks` | List normative tasks |
+| `POST` | `/api/normative-tasks/create` | Create normative task |
+| `POST` | `/api/fcc/v1/messages` | Anthropic-compatible Messages API |
+| `GET` | `/api/fcc/v1/models` | List available models |
+| `GET` | `/api/fcc/skills` | List MCP skills |
+| `GET/POST` | `/api/fcc/providers` | List/add AI providers |
+| `PATCH` | `/api/fcc/providers/{name}` | Toggle provider enabled |
+| `GET/POST/DELETE` | `/api/agent/sessions` | Agent chat CRUD |
+
+Full OpenAPI spec: [`/api/openapi.yaml`](backend/cmd/server/openapi.yaml)
+
+---
+
+## 🧪 Testing
+
+```bash
+# Backend
+cd backend
+go test -v -count=1 ./...
+go test -v -tags=integration ./internal/ai/   # Integration tests (needs API keys)
+
+# Frontend (linter)
+cd frontend
+npm run lint                                    # tsc --noEmit
+```
+
+CI runs on every push via GitHub Actions: lint-backend, lint-frontend, test-backend, docker-build.
+
+---
+
+## 🛠 Tech Stack
+
+| Layer | Technology |
+|---|---|
+| **Backend** | Go 1.25, `net/http`, `pgx/v5` (PostgreSQL), `go-openai` |
+| **Frontend** | React 19, TypeScript 5.8, Vite 6, Tailwind CSS v4, Lucide Icons |
+| **Database** | Supabase (PostgreSQL + pgvector) |
+| **Diagrams** | D2 v0.7.1 + ELK layout engine |
+| **AI** | Multi-provider router (NVIDIA NIM, GitHub Models, OpenRouter, Groq, Ollama) |
+| **MCP** | Built-in MCP host with JSON-RPC stdio transport |
+| **Deploy** | Docker, Kubernetes (air-gap optional) |
+
+---
+
+## 🤝 Contributing
+
+1. Fork the repository
+2. Create a feature branch: `git checkout -b feat/my-feature`
+3. Commit with conventional commits: `feat:`, `fix:`, `refactor:`, `docs:`, `test:`
+4. Push and open a PR
+
+**Code style:**
+- Go: `gofumpt` formatting, `go vet` clean
+- TypeScript: strict mode, no `any`, no `console.log` in production code
+- Russian labels in diagrams, English in code
+
+---
+
+## 📄 License
+
+MIT — see [LICENSE](LICENSE).
+
+---
+
+**Made with** ☕️ **by architects, for architects.**
