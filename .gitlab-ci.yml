@@ -52,14 +52,9 @@ build-frontend:
 docker-build:
   stage: build
   image: docker:27.5.1
-  services:
-    - name: docker:27.5.1-dind
-      alias: docker
-      command: ["--host=tcp://0.0.0.0:2375"]
+  services: []
   variables:
-    DOCKER_HOST: tcp://docker:2375
-    DOCKER_TLS_CERTDIR: ""
-    DOCKER_DRIVER: overlay2
+    DOCKER_HOST: unix:///var/run/docker.sock
     HARBOR_REGISTRY: harbor.raftds.com/registry
     HARBOR_IMAGE: harbor.raftds.com/registry/arcspace
   before_script:
