@@ -118,7 +118,7 @@ export function FrictionPage({ onBack }: { onBack: () => void }) {
           <button
             onClick={handleSave}
             disabled={saving}
-            className="flex items-center gap-2 px-4 py-2 bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold rounded-lg transition-colors disabled:opacity-50 cursor-pointer"
+            className="flex items-center gap-2 px-4 py-2 bg-cyan-600 hover:bg-cyan-500 dark:text-white text-heading text-xs font-bold rounded-lg transition-colors disabled:opacity-50 cursor-pointer"
           >
             <Save className="w-3.5 h-3.5" />
             {saving ? "Сохранение..." : saved ? "Сохранено" : "Сохранить"}
@@ -224,7 +224,7 @@ export function FrictionPage({ onBack }: { onBack: () => void }) {
           <button
             onClick={handleSave}
             disabled={saving}
-            className="flex items-center gap-2 px-6 py-3 bg-cyan-600 hover:bg-cyan-500 text-white text-sm font-bold rounded-xl transition-colors disabled:opacity-50 cursor-pointer"
+            className="flex items-center gap-2 px-6 py-3 bg-cyan-600 hover:bg-cyan-500 dark:text-white text-heading text-sm font-bold rounded-xl transition-colors disabled:opacity-50 cursor-pointer"
           >
             <Save className="w-4 h-4" />
             {saving ? "Сохранение..." : saved ? "✓ Сохранено" : "Сохранить конфигурацию"}

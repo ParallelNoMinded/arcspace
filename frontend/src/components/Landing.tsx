@@ -1,6 +1,7 @@
 import React, { useState, useRef } from "react";
-import { FileCode, ArrowRight, Bot, Upload, FileText, FolderKanban } from "lucide-react";
+import { FileCode, ArrowRight, Bot, Upload, FileText, FolderKanban, Sun, Moon } from "lucide-react";
 import { useParticleAnimation } from "../hooks/useParticleAnimation";
+import { useTheme } from "../context/ThemeContext";
 
 interface LandingProps {
   requirementsInput: string;
@@ -28,6 +29,7 @@ export function Landing({
   const [dragActive, setDragActive] = useState(false);
   const [fileName, setFileName] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const { theme, toggleTheme } = useTheme();
   const p = useParticleAnimation(8, 6);
 
   const readFile = (file: File) => {
@@ -261,6 +263,12 @@ export function Landing({
                 >
                   <FolderKanban className="w-4 h-4" /> Сохранённые проекты
                 </button>
+                <button
+                  onClick={toggleTheme}
+                  className="px-3 py-2 bg-elevated border-2 border-panel rounded text-xs text-primary font-mono hover:bg-elevated/80 hover:border-accent transition-colors cursor-pointer flex items-center gap-1.5"
+                >
+                  {theme === "dark" ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-accent" />}
+                </button>
               </div>
             </div>
 
@@ -321,7 +329,7 @@ export function Landing({
               <button
                 id="submit_requirements_btn"
                 onClick={handleAnalyze}
-                className="ml-auto px-5 py-2.5 bg-accent hover:opacity-80 text-white rounded-lg text-xs font-bold tracking-wider uppercase shadow-lg transition-all flex items-center justify-center gap-1.5 group border border-accent/30 cursor-pointer whitespace-nowrap"
+                    className="ml-auto px-5 py-2.5 bg-accent hover:opacity-80 dark:text-white text-heading rounded-lg text-xs font-bold tracking-wider uppercase shadow-lg transition-all flex items-center justify-center gap-1.5 group border border-accent/30 cursor-pointer whitespace-nowrap"
               >
                 Анализировать PRD
                 <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />

@@ -144,7 +144,7 @@ export function Header({
         <button
           id="open_presentation_btn"
           onClick={onOpenSlides}
-          className="px-5 py-2 text-sm bg-accent text-white font-medium rounded-lg shadow-lg hover:opacity-80 transition-all border border-accent/30 cursor-pointer flex items-center gap-1"
+          className="px-5 py-2 text-sm bg-accent dark:text-white text-heading font-medium rounded-lg shadow-lg hover:opacity-80 transition-all border border-accent/30 cursor-pointer flex items-center gap-1"
         >
           <Sparkles className="w-3.5 h-3.5" />
           <span>Защита (Слайды)</span>
