@@ -70,7 +70,7 @@ export function AnalyzerOverlay({
                     "--orbit-r": "200px",
                   } as React.CSSProperties}
                 >
-                  <div className="w-full h-full rounded-full bg-cyan-400/45"></div>
+                  <div className="w-full h-full rounded-full" style={{ background: 'var(--dot-fw)' }}></div>
                 </div>
               );
             })}
@@ -91,7 +91,7 @@ export function AnalyzerOverlay({
                     "--orbit-r": "130px",
                   } as React.CSSProperties}
                 >
-                  <div className="w-full h-full rounded-full bg-cyan-300/75"></div>
+                  <div className="w-full h-full rounded-full" style={{ background: 'var(--dot-rv)' }}></div>
                 </div>
               );
             })}
@@ -114,7 +114,7 @@ export function AnalyzerOverlay({
               </linearGradient>
             </defs>
           </svg>
-          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-cyan-400 shadow-[0_0_24px_rgba(6,182,212,0.9)]"></div>
+          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-10 h-10 rounded-full" style={{ backgroundColor: 'var(--dot-center-bg)', boxShadow: '0 0 24px var(--dot-center-shadow)' }}></div>
         </div>
       )}
 

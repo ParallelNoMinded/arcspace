@@ -135,7 +135,7 @@ export function Landing({
                     "--orbit-r": "260px",
                   } as React.CSSProperties}
                 >
-                  <div className="w-full h-full rounded-full bg-cyan-400/40"></div>
+                  <div className="w-full h-full rounded-full" style={{ background: 'var(--dot-fw)' }}></div>
                 </div>
               );
             })}
@@ -156,7 +156,7 @@ export function Landing({
                     "--orbit-r": "170px",
                   } as React.CSSProperties}
                 >
-                  <div className="w-full h-full rounded-full bg-cyan-300/70"></div>
+                  <div className="w-full h-full rounded-full" style={{ background: 'var(--dot-rv)' }}></div>
                 </div>
               );
             })}
@@ -178,7 +178,7 @@ export function Landing({
                     "--orbit-r": "90px",
                   } as React.CSSProperties}
                 >
-                  <div className="w-full h-full rounded-full bg-cyan-300/80"></div>
+                  <div className="w-full h-full rounded-full" style={{ background: 'var(--dot-in)' }}></div>
                 </div>
               );
             })}

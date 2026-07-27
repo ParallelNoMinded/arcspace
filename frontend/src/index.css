@@ -25,6 +25,13 @@ html { font-size: 15px; }
   --success: #34d399;
   --warning: #fbbf24;
   --danger: #ef4444;
+  --dot-fw: rgba(6, 182, 212, 0.4);
+  --dot-rv: rgba(6, 182, 212, 0.7);
+  --dot-in: rgba(6, 182, 212, 0.8);
+  --dot-center-bg: #06b6d4;
+  --dot-center-shadow: rgba(6, 182, 212, 0.9);
+  --dot-rg-stroke: #06b6d4;
+  --dot-rg-bg: rgba(6, 182, 212, 0.15);
 }
 [data-theme="light"] {
   --bg-page: #f8fafc;
@@ -35,8 +42,8 @@ html { font-size: 15px; }
   --bg-canvas: #f8fafc;
   --bg-overlay: rgba(0, 0, 0, 0.2);
   --text-primary: #0f172a;
-  --text-secondary: #475569;
-  --text-muted: #64748b;
+  --text-secondary: #334155;
+  --text-muted: #475569;
   --text-heading: #0f172a;
   --border-color: #e2e8f0;
   --border-subtle: #e2e8f0;
@@ -46,6 +53,13 @@ html { font-size: 15px; }
   --success: #059669;
   --warning: #d97706;
   --danger: #dc2626;
+  --dot-fw: rgba(21, 94, 117, 0.75);
+  --dot-rv: rgba(14, 116, 144, 0.85);
+  --dot-in: rgba(8, 51, 68, 0.95);
+  --dot-center-bg: #0e7490;
+  --dot-center-shadow: rgba(14, 116, 144, 0.8);
+  --dot-rg-stroke: #0e7490;
+  --dot-rg-bg: rgba(14, 116, 144, 0.15);
 }
 
 /* ===== Theme Utility Classes ===== */
