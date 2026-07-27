@@ -13,6 +13,7 @@ import { useNormsState, useNormsActions } from "../context/NormsContext";
 import type { C4Tab } from "../types";
 import { WBSTreeEditor } from "../components/wbs/WBSTreeEditor";
 import { GpuCalcPage } from "./GpuCalcPage";
+import { useTheme } from "../context/ThemeContext";
 
 const C4_TABS: { id: C4Tab; label: string; description: string }[] = [
   { id: "c1", label: "C1", description: "System Context" },
@@ -37,6 +38,7 @@ const C4_DESC: Record<C4Tab, string> = {
 export function DashboardPage() {
   const s = { ...useUIState(), ...useDiagramState(), ...useNormsState() };
   const a = { ...useUIActions(), ...useDiagramActions(), ...useNormsActions() };
+  const { theme } = useTheme();
   const presentationSlides = s.presentationSlides ?? [];
   const [isCodeCollapsed, setIsCodeCollapsed] = useState(false);
 
@@ -199,7 +201,7 @@ export function DashboardPage() {
             </div>
             {s.activeC4Tab === "api" && s.pumlCode ? (
               <div className="flex-1 min-h-[300px]">
-                <SwaggerEditorPane spec={s.pumlCode} />
+                <SwaggerEditorPane spec={s.pumlCode} theme={theme} />
               </div>
             ) : (
               <SVGCanvas
