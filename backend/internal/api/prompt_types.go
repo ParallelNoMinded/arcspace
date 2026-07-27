@@ -139,12 +139,16 @@ Examples of good task names / Примеры хороших названий:
 
 For each task / Для каждой задачи:
 - name (string, min 15 chars, Russian / на русском)
+- description (string, Russian, 1-2 предложения — что делает задача и что ожидается на выходе)
 - estimatedHours (number, 2-12)
+- roleName (string, Russian — роль исполнителя: "Разработчик", "Тестировщик", "DevOps", "Аналитик", "Архитектор")
+- acceptanceCriteria (string, Russian — конкретные критерии приёмки задачи: что должно быть сделано, чтобы задача считалась выполненной)
+- constraints (string, Russian — ограничения, если есть: зависимости от других задач, технические требования и т.д., иначе пустая строка)
 - storyId (string — ID of the parent story / ID родительской стори)
 - epicId (string)
 
 ` + baseJSONInstruction(
-		`"tasks": [{"name": "Разработать REST API для загрузки документов: POST /documents", "estimatedHours": 6, "storyId": "US-001", "epicId": "EPIC-001"}]`,
+		`"tasks": [{"name": "Разработать REST API для загрузки документов: POST /documents", "description": "Реализовать endpoint POST /documents для загрузки PDF-файлов с валидацией размера и типа", "estimatedHours": 6, "roleName": "Разработчик", "acceptanceCriteria": "POST /documents принимает multipart/form-data, валидирует размер ≤10MB, сохраняет файл в S3, возвращает 201 с ID документа", "constraints": "Зависит от: настройки S3-бакета, миграции таблицы documents", "storyId": "US-001", "epicId": "EPIC-001"}]`,
 	) + `
 
 REMINDER / НАПОМИНАНИЕ: 3-5 tasks per story, each task is a concrete development task. All text in Russian / все тексты на русском.`

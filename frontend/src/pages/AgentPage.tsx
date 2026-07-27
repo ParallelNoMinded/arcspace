@@ -3,7 +3,7 @@ import { Bot, Send, RefreshCw, User, Trash2, ChevronDown, ChevronRight, Wrench, 
 import { FileTree } from "../components/FileTree";
 import { FilePreview } from "../components/FilePreview";
 import { useAgentChat, type ChatMsg } from "../hooks/useAgentChat";
-import { createSkill, createMCPServer, deleteMCPServer, fetchMCPServers } from "../services/api";
+import { createSkill, createMCPServer, deleteMCPServer, fetchMCPServers, listProjects, getProject } from "../services/api";
 import { logger } from "../utils/logger";
 
 interface Props {
@@ -71,6 +71,8 @@ export function AgentPage({ onGoToArchitecture }: Props) {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [sessions, setSessions] = useState<{ id: string; createdAt: string }[]>([]);
   const [showSessionList, setShowSessionList] = useState(false);
+  const [showProjectList, setShowProjectList] = useState(false);
+  const [projects, setProjects] = useState<{ id: string; requirements: string; created_at: string }[]>([]);
   const loadingSession = useRef(false);
 
   const switchSession = useCallback(async (id: string) => {
@@ -218,6 +220,21 @@ export function AgentPage({ onGoToArchitecture }: Props) {
             }`}
           >
             <FolderTree className="w-3 h-3" />
+          </button>
+          <button
+            onClick={async () => {
+              try {
+                const list = await listProjects();
+                setProjects(list);
+              } catch {
+                setProjects([]);
+              }
+              setShowProjectList(true);
+            }}
+            className="flex items-center gap-1 px-2 py-1 text-[10px] font-mono text-muted hover:text-cyan-400 transition-colors cursor-pointer"
+          >
+            <History className="w-3 h-3" />
+            Load
           </button>
           {msgs.length > 0 && (
             <button
@@ -593,6 +610,46 @@ export function AgentPage({ onGoToArchitecture }: Props) {
                 Add
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {showProjectList && (
+        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center" onClick={() => setShowProjectList(false)}>
+          <div className="bg-elevated border border-panel rounded-lg shadow-2xl w-96 max-h-96 overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between px-4 py-3 border-b border-panel">
+              <span className="text-[11px] font-mono text-secondary uppercase tracking-wider">Saved Projects</span>
+              <button onClick={() => setShowProjectList(false)} className="text-muted hover:text-primary transition-colors cursor-pointer">
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            {projects.length === 0 ? (
+              <div className="px-4 py-8 text-[10px] font-mono text-muted text-center">No saved projects</div>
+            ) : (
+              <div className="p-2">
+                {projects.map((p) => (
+                  <div
+                    key={p.id}
+                    className="flex items-center gap-3 px-3 py-2 text-[10px] font-mono text-secondary hover:text-heading hover:bg-panel rounded cursor-pointer transition-colors"
+                    onClick={async () => {
+                      try {
+                        const full = await getProject(p.id);
+                        setMsgs([{ role: "user", content: full.requirements }]);
+                        setShowProjectList(false);
+                      } catch {
+                        logger.warn("Failed to load project", p.id);
+                      }
+                    }}
+                  >
+                    <FolderTree className="w-3 h-3 text-amber-500 shrink-0" />
+                    <div className="flex-1 min-w-0">
+                      <div className="truncate font-medium text-heading">{p.requirements.slice(0, 60)}{p.requirements.length > 60 ? "…" : ""}</div>
+                      <div className="text-muted">{new Date(p.created_at).toLocaleDateString("ru-RU")}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}

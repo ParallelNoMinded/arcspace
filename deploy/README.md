@@ -8,10 +8,12 @@ cp .env.example .env
 docker compose up -d
 ```
 
-## 2. GitLab Container Registry
+## 2. Harbor Container Registry
 
-CI pushes to `registry.gitlab.raftds.com/architects/arcspace` on every push.
+CI pushes to `harbor.raftds.com/registry/arcspace` on every push.
 Tags: `latest` (main only), `$CI_COMMIT_SHORT_SHA`.
+
+Login: `HARBOR_USER` / `HARBOR_PASSWORD` (CI variables).
 
 ## 3. Kubernetes (on-prem)
 

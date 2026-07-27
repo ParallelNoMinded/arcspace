@@ -15,7 +15,10 @@ import { PhaseDialog } from "./PhaseDialog";
 import { EpicDialog } from "./EpicDialog";
 import { StoryDialog } from "./StoryDialog";
 import { TaskDialog } from "./TaskDialog";
-import { Save, RefreshCw, Upload, Plus, Layers, FolderKanban, ListChecks, ChevronDown, Download } from "lucide-react";
+import { Save, RefreshCw, Upload, Plus, Layers, FolderKanban, ListChecks, ChevronDown, Download, FileSpreadsheet, FileText, FileType, FileDown } from "lucide-react";
+import * as XLSX from "xlsx";
+import jsPDF from "jspdf";
+import "jspdf-autotable";
 
 type EntityType = "phases" | "epics" | "stories" | "tasks";
 
@@ -32,6 +35,7 @@ export function WBSTreeEditor({ projectId }: WBSTreeEditorProps) {
   const [generating, setGenerating] = useState(false);
   const [projects, setProjects] = useState<ProjectListItem[]>([]);
   const [showProjectDropdown, setShowProjectDropdown] = useState(false);
+  const [showExportDropdown, setShowExportDropdown] = useState(false);
   const [loadingProjects, setLoadingProjects] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -139,6 +143,7 @@ export function WBSTreeEditor({ projectId }: WBSTreeEditorProps) {
   }, [showProjectDropdown]);
 
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const exportDropdownRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!showProjectDropdown) return;
@@ -151,20 +156,41 @@ export function WBSTreeEditor({ projectId }: WBSTreeEditorProps) {
     return () => document.removeEventListener("mousedown", handler);
   }, [showProjectDropdown]);
 
-  const exportCSV = useCallback(() => {
+  useEffect(() => {
+    if (!showExportDropdown) return;
+    const handler = (e: MouseEvent) => {
+      if (exportDropdownRef.current && !exportDropdownRef.current.contains(e.target as Node)) {
+        setShowExportDropdown(false);
+      }
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [showExportDropdown]);
+
+  const buildExportRows = useCallback(() => {
     const rows: string[][] = [];
-    rows.push(["Ref Code", "Architecture Requirement", "Category", "Description", "Traditional Hours", "Vibecoding Hours", "Recipe Steps"]);
+    rows.push(["Phase", "Epic", "Story", "Ref Code", "Task Name", "Description", "Hours", "Vibecoding Hours"]);
     for (const t of data.tasks) {
       const story = data.stories.find(s => s.id === t.storyId);
       const epic = data.epics.find(e => e.id === story?.epicId);
-      const ref = t.id;
-      const name = t.name || "";
-      const category = epic?.name || story?.name || "";
-      const desc = t.description || story?.description || "";
-      const tradHours = String(t.estimatedHours ?? 0);
-      const vibeHours = String(Math.round((t.estimatedHours ?? 0) * 0.4));
-      rows.push([ref, name, category, desc, tradHours, vibeHours, ""]);
+      const phase = data.phases.find(p => p.id === epic?.phaseId);
+      rows.push([
+        phase?.name || "",
+        epic?.name || "",
+        story?.name || "",
+        t.id,
+        t.name || "",
+        t.description || story?.description || "",
+        String(t.estimatedHours ?? 0),
+        String(Math.round((t.estimatedHours ?? 0) * 0.4)),
+      ]);
     }
+    return rows;
+  }, [data]);
+
+  const exportCSV = useCallback(() => {
+    setShowExportDropdown(false);
+    const rows = buildExportRows();
     const bom = "\uFEFF";
     const csv = bom + rows.map(r => r.map(c => `"${c.replace(/"/g, '""')}"`).join(";")).join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
@@ -174,7 +200,44 @@ export function WBSTreeEditor({ projectId }: WBSTreeEditorProps) {
     a.download = "wbs.csv";
     a.click();
     URL.revokeObjectURL(url);
-  }, [data]);
+  }, [buildExportRows]);
+
+  const exportExcel = useCallback(() => {
+    setShowExportDropdown(false);
+    const rows = buildExportRows();
+    const ws = XLSX.utils.aoa_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "WBS");
+    XLSX.writeFile(wb, "wbs.xlsx");
+  }, [buildExportRows]);
+
+  const exportTxt = useCallback(() => {
+    setShowExportDropdown(false);
+    const rows = buildExportRows();
+    const txt = rows.map(r => r.join("\t")).join("\n");
+    const blob = new Blob([txt], { type: "text/plain;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "wbs.txt";
+    a.click();
+    URL.revokeObjectURL(url);
+  }, [buildExportRows]);
+
+  const exportPdf = useCallback(() => {
+    setShowExportDropdown(false);
+    const rows = buildExportRows();
+    const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+    const headers = rows[0];
+    const body = rows.slice(1).map(r => r);
+    (doc as any).autoTable({
+      head: [headers],
+      body,
+      styles: { fontSize: 6, cellPadding: 1 },
+      headStyles: { fillColor: [6, 182, 212] },
+    });
+    doc.save("wbs.pdf");
+  }, [buildExportRows]);
 
   const push = useCallback(async () => {
     setPushing(true);
@@ -475,10 +538,33 @@ export function WBSTreeEditor({ projectId }: WBSTreeEditorProps) {
           <ListChecks className={`w-3 h-3 ${generating ? "animate-pulse" : ""}`} />
           {generating ? "..." : "Перегенерировать задачи"}
         </button>
-        <button onClick={exportCSV} className="px-2.5 py-1.5 text-[9px] font-mono rounded bg-sky-900/20 text-sky-400 hover:bg-sky-900/30 border border-sky-800/30 transition-colors flex items-center gap-1">
-          <Download className="w-3 h-3" />
-          Скачать CSV
-        </button>
+        <div className="relative" ref={exportDropdownRef}>
+          <button onClick={() => setShowExportDropdown(!showExportDropdown)} className="px-2.5 py-1.5 text-[9px] font-mono rounded bg-sky-900/20 text-sky-400 hover:bg-sky-900/30 border border-sky-800/30 transition-colors flex items-center gap-1">
+            <Download className="w-3 h-3" />
+            Экспорт
+            <ChevronDown className="w-2.5 h-2.5" />
+          </button>
+          {showExportDropdown && (
+            <div className="absolute top-full left-0 mt-1 w-44 bg-panel border border-border rounded-lg shadow-xl z-50 py-1">
+              <button onClick={exportCSV} className="w-full px-3 py-2 text-[10px] font-mono text-secondary hover:bg-panel-hover text-left flex items-center gap-2">
+                <FileSpreadsheet className="w-3 h-3 text-sky-400" />
+                CSV
+              </button>
+              <button onClick={exportExcel} className="w-full px-3 py-2 text-[10px] font-mono text-secondary hover:bg-panel-hover text-left flex items-center gap-2">
+                <FileType className="w-3 h-3 text-emerald-400" />
+                Excel (.xlsx)
+              </button>
+              <button onClick={exportTxt} className="w-full px-3 py-2 text-[10px] font-mono text-secondary hover:bg-panel-hover text-left flex items-center gap-2">
+                <FileText className="w-3 h-3 text-amber-400" />
+                TXT
+              </button>
+              <button onClick={exportPdf} className="w-full px-3 py-2 text-[10px] font-mono text-secondary hover:bg-panel-hover text-left flex items-center gap-2">
+                <FileDown className="w-3 h-3 text-red-400" />
+                PDF
+              </button>
+            </div>
+          )}
+        </div>
         <button onClick={push} disabled={pushing} className="px-2.5 py-1.5 text-[9px] font-mono rounded bg-emerald-900/20 text-emerald-400 hover:bg-emerald-900/30 border border-emerald-800/30 transition-colors flex items-center gap-1 disabled:opacity-50">
           <Upload className={`w-3 h-3 ${pushing ? "animate-bounce" : ""}`} />
           {pushing ? "..." : "В Долю"}

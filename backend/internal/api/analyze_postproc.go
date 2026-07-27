@@ -78,14 +78,18 @@ func generateTasksFromStories(ctx context.Context, queue *ai.RequestQueue, route
 			riskMul = 1
 		}
 		tasks = append(tasks, WBSTask{
-			ID:             taskID,
-			StoryID:        storyID,
-			Name:           t.Name,
-			EstimatedHours: t.EstimatedHours,
-			DailyHours:     &dailyHours,
-			CustomRate:     t.CustomRate,
-			RiskMultiplier: &riskMul,
-			OrderIndex:     t.OrderIndex,
+			ID:                 taskID,
+			StoryID:            storyID,
+			Name:               t.Name,
+			Description:        t.Description,
+			EstimatedHours:     t.EstimatedHours,
+			RoleName:           t.RoleName,
+			DailyHours:         &dailyHours,
+			CustomRate:         t.CustomRate,
+			RiskMultiplier:     &riskMul,
+			AcceptanceCriteria: t.AcceptanceCriteria,
+			Constraints:        t.Constraints,
+			OrderIndex:         t.OrderIndex,
 		})
 	}
 	return tasks

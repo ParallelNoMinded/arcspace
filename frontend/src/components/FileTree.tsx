@@ -13,107 +13,52 @@ interface Props {
   onSelectFile: (path: string, content: string) => void;
 }
 
-// Simplified file tree — reads from API via MCP list_dir
-async function fetchDir(path: string): Promise<TreeNode[]> {
-  try {
-    const res = await fetch("/api/fcc/v1/messages", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: "gpt-4o-mini",
-        messages: [{ role: "user", content: `list_dir path: ${path || "."}` }],
-        max_tokens: 10,
-      }),
-    });
-    const data = await res.json();
-    const items: TreeNode[] = (data.content?.[0]?.text || "")
-      .split("\n")
-      .filter(Boolean)
-      .map((line: string) => {
-        const trimmed = line.trim();
-        const isDir = trimmed.endsWith("/");
-        return {
-          name: trimmed.replace(/\/$/, ""),
-          path: path ? `${path}/${trimmed.replace(/\/$/, "")}` : trimmed.replace(/\/$/, ""),
-          type: isDir ? "dir" : "file" as const,
-        };
-      });
-    if (items.length > 0) return items;
-    return getMockTree(path);
-  } catch (err) {
-    logger.warn("Failed to fetch directory tree, using mock", err);
-    return getMockTree(path);
-  }
+interface ListDirEntry {
+  name: string;
+  path: string;
+  type: string;
 }
 
-function getMockTree(basePath: string): TreeNode[] {
-  if (!basePath || basePath === ".") {
-    return [
-      { name: "backend", path: "backend", type: "dir", children: [
-        { name: "cmd", path: "backend/cmd", type: "dir", children: [
-          { name: "server", path: "backend/cmd/server", type: "dir", children: [
-            { name: "main.go", path: "backend/cmd/server/main.go", type: "file" },
-          ]},
-        ]},
-        { name: "internal", path: "backend/internal", type: "dir", children: [
-          { name: "ai", path: "backend/internal/ai", type: "dir", children: [
-            { name: "router.go", path: "backend/internal/ai/router.go", type: "file" },
-            { name: "openai_compatible.go", path: "backend/internal/ai/openai_compatible.go", type: "file" },
-            { name: "request_queue.go", path: "backend/internal/ai/request_queue.go", type: "file" },
-            { name: "anthropic_proxy.go", path: "backend/internal/ai/anthropic_proxy.go", type: "file" },
-            { name: "types.go", path: "backend/internal/ai/types.go", type: "file" },
-          ]},
-          { name: "api", path: "backend/internal/api", type: "dir", children: [
-            { name: "handlers.go", path: "backend/internal/api/handlers.go", type: "file" },
-            { name: "prompts.go", path: "backend/internal/api/prompts.go", type: "file" },
-            { name: "prompt_types.go", path: "backend/internal/api/prompt_types.go", type: "file" },
-            { name: "types.go", path: "backend/internal/api/types.go", type: "file" },
-            { name: "tokens.go", path: "backend/internal/api/tokens.go", type: "file" },
-          ]},
-          { name: "mcp", path: "backend/internal/mcp", type: "dir", children: [
-            { name: "providers.go", path: "backend/internal/mcp/providers.go", type: "file" },
-          ]},
-        ]},
-        { name: "go.mod", path: "backend/go.mod", type: "file" },
-      ]},
-      { name: "src", path: "src", type: "dir", children: [
-        { name: "App.tsx", path: "src/App.tsx", type: "file" },
-        { name: "types.ts", path: "src/types.ts", type: "file" },
-        { name: "pages", path: "src/pages", type: "dir", children: [
-          { name: "AgentPage.tsx", path: "src/pages/AgentPage.tsx", type: "file" },
-          { name: "DashboardPage.tsx", path: "src/pages/DashboardPage.tsx", type: "file" },
-        ]},
-        { name: "components", path: "src/components", type: "dir", children: [
-          { name: "FileTree.tsx", path: "src/components/FileTree.tsx", type: "file" },
-          { name: "FilePreview.tsx", path: "src/components/FilePreview.tsx", type: "file" },
-        ]},
-        { name: "services", path: "src/services", type: "dir", children: [
-          { name: "api.ts", path: "src/services/api.ts", type: "file" },
-        ]},
-        { name: "hooks", path: "src/hooks", type: "dir", children: [
-          { name: "useAnalyze.ts", path: "src/hooks/useAnalyze.ts", type: "file" },
-        ]},
-      ]},
-      { name: ".env", path: ".env", type: "file" },
-      { name: "architecture", path: "architecture", type: "dir", children: [
-        { name: "adr", path: "architecture/adr", type: "dir", children: [
-          { name: "adr-009-nvidia-glm-pipeline-agent-c4.md", path: "architecture/adr/adr-009-nvidia-glm-pipeline-agent-c4.md", type: "file" },
-        ]},
-      ]},
-    ];
+async function fetchDir(path: string): Promise<TreeNode[]> {
+  try {
+    const res = await fetch(`/api/tools/list-dir?path=${encodeURIComponent(path)}`);
+    if (!res.ok) return [];
+    const data = await res.json();
+    const items: ListDirEntry[] = [];
+    if (data.content?.[0]?.text) {
+      for (const line of data.content[0].text.split("\n").filter(Boolean)) {
+        const trimmed = line.trim();
+        const isDir = trimmed.endsWith("/");
+        items.push({
+          name: trimmed.replace(/\/$/, ""),
+          path: path ? `${path}/${trimmed.replace(/\/$/, "")}` : trimmed.replace(/\/$/, ""),
+          type: isDir ? "dir" : "file",
+        });
+      }
+    }
+    return items.map((item) => ({
+      name: item.name,
+      path: item.path,
+      type: item.type as "file" | "dir",
+    }));
+  } catch (err) {
+    logger.warn("Failed to fetch directory", err);
+    return [];
   }
-  return [];
 }
 
 function TreeNodeItem({ node, depth, onSelectFile }: { node: TreeNode; depth: number; onSelectFile: (path: string, content: string) => void }) {
   const [expanded, setExpanded] = useState(depth < 1);
   const [childNodes, setChildNodes] = useState<TreeNode[]>(node.children || []);
+  const [loading, setLoading] = useState(false);
 
   const handleToggle = async () => {
     if (node.type === "dir") {
       if (!expanded && childNodes.length === 0) {
+        setLoading(true);
         const fetched = await fetchDir(node.path);
         setChildNodes(fetched);
+        setLoading(false);
       }
       setExpanded(!expanded);
     }
@@ -121,7 +66,18 @@ function TreeNodeItem({ node, depth, onSelectFile }: { node: TreeNode; depth: nu
 
   const handleFileClick = async () => {
     if (node.type === "file") {
-      onSelectFile(node.path, "// File: " + node.path + "\n// Use agent to read file content");
+      try {
+        const res = await fetch(`/api/tools/read-file?path=${encodeURIComponent(node.path)}`);
+        if (!res.ok) {
+          onSelectFile(node.path, "// Error: failed to read file");
+          return;
+        }
+        const data = await res.json();
+        const content = data.content?.[0]?.text || "// Error: empty response";
+        onSelectFile(node.path, content);
+      } catch (err) {
+        onSelectFile(node.path, "// Error: " + (err instanceof Error ? err.message : "unknown error"));
+      }
     }
   };
 
@@ -143,7 +99,10 @@ function TreeNodeItem({ node, depth, onSelectFile }: { node: TreeNode; depth: nu
             <FileIcon className="w-3 h-3 text-cyan-600 shrink-0" />
           </>
         )}
-        <span className="truncate text-secondary hover:text-heading transition-colors">{node.name}</span>
+        <span className="truncate text-secondary hover:text-heading transition-colors">
+          {node.name}
+          {loading && "..."}
+        </span>
       </div>
       {node.type === "dir" && expanded && childNodes.length > 0 && (
         <div>

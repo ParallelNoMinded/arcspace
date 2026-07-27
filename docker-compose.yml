@@ -45,6 +45,10 @@ services:
       - SUPABASE_URL=${SUPABASE_URL:-}
       - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY:-}
       - DATABASE_URL=${DATABASE_URL:-}
+      # Доля Estimator (project-estimator)
+      # Используйте заголовок: Authorization: Bearer
+      - ESTIMATOR_BASE_URL=${ESTIMATOR_BASE_URL:-https://dolya.raftds.com/}
+      - ESTIMATOR_API_KEY=${ESTIMATOR_API_KEY:-}
     env_file:
       - .env
     restart: unless-stopped

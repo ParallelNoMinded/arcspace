@@ -20,12 +20,15 @@
     "ag-grid-community": "^36.0.1",
     "ag-grid-react": "^36.0.1",
     "dompurify": "^3.4.12",
+    "jspdf": "^4.2.1",
+    "jspdf-autotable": "^5.0.8",
     "lucide-react": "^0.546.0",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "react-router-dom": "^7.18.1",
     "swagger-editor-dist": "^4.14.8",
-    "vite": "^6.2.3"
+    "vite": "^6.2.3",
+    "xlsx": "^0.18.5"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "^6.9.1",

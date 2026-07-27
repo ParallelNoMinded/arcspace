@@ -51,6 +51,10 @@ func registerRoutes(
 		mux.HandleFunc("/api/friction-config/update", cors(cfg.CORSOrigin, api.FrictionConfigUpdateHandler(dbConn.Pool)))
 	}
 
+	mux.HandleFunc("/api/tools/list-dir", cors(cfg.CORSOrigin, handleListDir()))
+	mux.HandleFunc("/api/tools/read-file", cors(cfg.CORSOrigin, handleReadFile()))
+	mux.HandleFunc("/api/tools/grep-search", cors(cfg.CORSOrigin, handleGrepSearch()))
+
 	mux.HandleFunc("/api/fcc/v1/messages", cors(cfg.CORSOrigin, ai.AnthropicHandler(mr, providers, mcpHost)))
 	mux.HandleFunc("/api/fcc/v1/messages/count_tokens", cors(cfg.CORSOrigin, ai.AnthropicTokenCountHandler()))
 	mux.HandleFunc("/api/fcc/v1/models", cors(cfg.CORSOrigin, ai.AnthropicModelsHandler(providers)))

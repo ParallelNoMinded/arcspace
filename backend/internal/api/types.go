@@ -98,15 +98,19 @@ type AIGeneratedStory struct {
 }
 
 type AIGeneratedTask struct {
-	ID             string   `json:"id"`
-	StoryID        string   `json:"storyId,omitempty"`
-	EpicID         string   `json:"epicId"`
-	Name           string   `json:"name"`
-	EstimatedHours float64  `json:"estimatedHours"`
-	RiskMultiplier float64  `json:"riskMultiplier,omitempty"`
-	DailyHours     float64  `json:"dailyHours,omitempty"`
-	CustomRate     *float64 `json:"customRate,omitempty"`
-	OrderIndex     int      `json:"orderIndex"`
+	ID                 string   `json:"id"`
+	StoryID            string   `json:"storyId,omitempty"`
+	EpicID             string   `json:"epicId"`
+	Name               string   `json:"name"`
+	Description        string   `json:"description,omitempty"`
+	EstimatedHours     float64  `json:"estimatedHours"`
+	RoleName           string   `json:"roleName,omitempty"`
+	RiskMultiplier     float64  `json:"riskMultiplier,omitempty"`
+	DailyHours         float64  `json:"dailyHours,omitempty"`
+	CustomRate         *float64 `json:"customRate,omitempty"`
+	AcceptanceCriteria string   `json:"acceptanceCriteria,omitempty"`
+	Constraints        string   `json:"constraints,omitempty"`
+	OrderIndex         int      `json:"orderIndex"`
 }
 
 type AnalysisResponse struct {

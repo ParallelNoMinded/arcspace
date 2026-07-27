@@ -9,9 +9,11 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"arcspace/backend/internal/mcp"
+	"github.com/pkoukk/tiktoken-go"
 )
 
 type anthropicRequest struct {
@@ -357,11 +359,55 @@ You have access to tools that can list and read projects, browse files, and quer
 	return raw
 }
 
-const MaxContextBytes = 350_000
+const MaxContextBytes = 80_000
 
-func truncateMessages(msgs []openaiMsg, tools []openaiTool, maxBytes int) []openaiMsg {
-	size := estimateRequestBytes(msgs, tools)
-	if size <= maxBytes {
+var tiktokenOnce sync.Once
+var tiktokenEnc *tiktoken.Tiktoken
+
+func getTiktoken() *tiktoken.Tiktoken {
+	tiktokenOnce.Do(func() {
+		enc, err := tiktoken.GetEncoding("cl100k_base")
+		if err != nil {
+			slog.Error("tiktoken init failed", "error", err)
+			return
+		}
+		tiktokenEnc = enc
+	})
+	return tiktokenEnc
+}
+
+func countTokens(text string) int {
+	enc := getTiktoken()
+	if enc == nil {
+		return len(text) / 3
+	}
+	return len(enc.Encode(text, nil, nil))
+}
+
+func msgTokens(m openaiMsg) int {
+	n := countTokens(m.Content) + 10
+	if m.Role == "assistant" && len(m.ToolCalls) > 0 {
+		n += 50 * len(m.ToolCalls)
+	}
+	return n
+}
+
+func toolTokens(t openaiTool) int {
+	paramsStr := string(t.Function.Parameters)
+	return countTokens(t.Function.Name) + countTokens(t.Function.Description) + countTokens(paramsStr) + 10
+}
+
+const MaxContextTokens = 80_000
+
+func truncateMessages(msgs []openaiMsg, tools []openaiTool, _ int) []openaiMsg {
+	total := 0
+	for _, m := range msgs {
+		total += msgTokens(m)
+	}
+	for _, t := range tools {
+		total += toolTokens(t)
+	}
+	if total <= MaxContextTokens {
 		return msgs
 	}
 
@@ -375,27 +421,24 @@ func truncateMessages(msgs []openaiMsg, tools []openaiTool, maxBytes int) []open
 		}
 	}
 
-	sysSize := 0
+	sysTokens := 0
 	for _, m := range system {
-		sysSize += len(m.Content) + 100
+		sysTokens += msgTokens(m)
 	}
-	remaining := maxBytes - sysSize
+	remaining := MaxContextTokens - sysTokens
 	if remaining <= 0 {
 		return system
 	}
 
 	var kept []openaiMsg
-	keptSize := 0
+	keptTokens := 0
 	for i := len(history) - 1; i >= 0; i-- {
-		size := len(history[i].Content) + 100
-		if history[i].Role == "assistant" && len(history[i].ToolCalls) > 0 {
-			size += 300
-		}
-		if keptSize+size > remaining {
+		n := msgTokens(history[i])
+		if keptTokens+n > remaining {
 			continue
 		}
 		kept = append(kept, history[i])
-		keptSize += size
+		keptTokens += n
 	}
 
 	for i, j := 0, len(kept)-1; i < j; i, j = i+1, j-1 {
@@ -403,18 +446,4 @@ func truncateMessages(msgs []openaiMsg, tools []openaiTool, maxBytes int) []open
 	}
 
 	return append(system, kept...)
-}
-
-func estimateRequestBytes(msgs []openaiMsg, tools []openaiTool) int {
-	total := 0
-	for _, m := range msgs {
-		total += len(m.Content) + 100
-		if m.Role == "assistant" && len(m.ToolCalls) > 0 {
-			total += 300 * len(m.ToolCalls)
-		}
-	}
-	for _, t := range tools {
-		total += len(t.Function.Name) + len(t.Function.Description) + len(t.Function.Parameters) + 100
-	}
-	return total
 }

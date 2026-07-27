@@ -516,12 +516,13 @@ func taskBody(storyID, roleID string, t WBSTask) map[string]any {
 	return b
 }
 
-// lightweight story for task prompts - excludes verbose fields like acceptanceCriteria
 type taskStory struct {
-	ID          string `json:"id"`
-	EpicID      string `json:"epicId"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
+	ID                 string `json:"id"`
+	EpicID             string `json:"epicId"`
+	Name               string `json:"name"`
+	Description        string `json:"description"`
+	AcceptanceCriteria string `json:"acceptanceCriteria,omitempty"`
+	Constraints        string `json:"constraints,omitempty"`
 }
 
 func toTaskStories(stories []WBSStory) []taskStory {
@@ -531,11 +532,21 @@ func toTaskStories(stories []WBSStory) []taskStory {
 		if len([]rune(desc)) > 500 {
 			desc = string([]rune(desc)[:500]) + "..."
 		}
+		ac := s.AcceptanceCriteria
+		if len([]rune(ac)) > 300 {
+			ac = string([]rune(ac)[:300]) + "..."
+		}
+		cn := s.Constraints
+		if len([]rune(cn)) > 300 {
+			cn = string([]rune(cn)[:300]) + "..."
+		}
 		out = append(out, taskStory{
-			ID:          s.ID,
-			EpicID:      s.EpicID,
-			Name:        s.Name,
-			Description: desc,
+			ID:                 s.ID,
+			EpicID:             s.EpicID,
+			Name:               s.Name,
+			Description:        desc,
+			AcceptanceCriteria: ac,
+			Constraints:        cn,
 		})
 	}
 	return out
@@ -723,14 +734,18 @@ func GenerateTasks(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, p
 			riskMultiplier = 1
 		}
 		wbsTasks = append(wbsTasks, WBSTask{
-			ID:             taskID,
-			StoryID:        storyID,
-			Name:           t.Name,
-			EstimatedHours: t.EstimatedHours,
-			DailyHours:     &dailyHours,
-			CustomRate:     t.CustomRate,
-			RiskMultiplier: &riskMultiplier,
-			OrderIndex:     t.OrderIndex,
+			ID:                 taskID,
+			StoryID:            storyID,
+			Name:               t.Name,
+			Description:        t.Description,
+			EstimatedHours:     t.EstimatedHours,
+			RoleName:           t.RoleName,
+			DailyHours:         &dailyHours,
+			CustomRate:         t.CustomRate,
+			RiskMultiplier:     &riskMultiplier,
+			AcceptanceCriteria: t.AcceptanceCriteria,
+			Constraints:        t.Constraints,
+			OrderIndex:         t.OrderIndex,
 		})
 	}
 
