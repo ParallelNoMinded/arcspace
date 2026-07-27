@@ -12,5 +12,5 @@ resources:
   - ingress.yaml
 
 images:
-  - name: harbor.raftds.com/registry/arcspace
+  - name: harbor.raftds.com/arcspace/arcspace
     newTag: latest

@@ -22,7 +22,7 @@ spec:
     spec:
       containers:
         - name: arcspace
-          image: harbor.raftds.com/registry/arcspace:latest
+          image: harbor.raftds.com/arcspace/arcspace:latest
           imagePullPolicy: Always
           ports:
             - containerPort: 8080

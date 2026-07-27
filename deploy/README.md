@@ -10,7 +10,7 @@ docker compose up -d
 
 ## 2. Harbor Container Registry
 
-CI pushes to `harbor.raftds.com/registry/arcspace` on every push.
+CI pushes to `harbor.raftds.com/arcspace/arcspace` on every push.
 Tags: `latest` (main only), `$CI_COMMIT_SHORT_SHA`.
 
 Login: `HARBOR_USER` / `HARBOR_PASSWORD` (CI variables).
