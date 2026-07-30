@@ -17,7 +17,11 @@ func RenderHandler() http.HandlerFunc {
 			JSONError(w, "code required", http.StatusBadRequest)
 			return
 		}
-		code := postProcessPuml(req.Code)
+		code := req.Code
+		if !strings.Contains(code, "@startuml") {
+			code = "@startuml\n" + code + "\n@enduml"
+		}
+		code = postProcessPuml(code)
 		svg, err := plantumlLib.Render(r.Context(), code)
 		if err != nil {
 			json.NewEncoder(w).Encode(RenderResp{Error: err.Error()})
@@ -45,6 +49,10 @@ func postProcessPuml(code string) string {
 		}
 		code = normalizeRelDirections(code, ids)
 		code = shortenArrowLabels(code)
+	}
+
+	if strings.Contains(code, "@startuml") && !strings.Contains(code, "@enduml") {
+		code += "\n@enduml"
 	}
 	return code
 }

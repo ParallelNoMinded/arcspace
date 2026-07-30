@@ -48,12 +48,6 @@ export interface AIProvider {
   models: string[];
 }
 
-export interface AIStatusResponse {
-  providers: AIProvider[];
-  activeProvider: string | null;
-  hasWorkingProvider: boolean;
-}
-
 export interface ToolInfo {
   name: string;
   description: string;
@@ -130,14 +124,6 @@ function normalizeAnalysisData(raw: unknown): AnalysisData {
 
 export async function fetchAIStatus(): Promise<AIProvider[]> {
   return request<AIProvider[]>("/api/ai/status");
-}
-
-export async function analyze(requirements: string): Promise<AnalysisData> {
-  const raw = await request<AnalysisData>("/api/analyze", {
-    method: "POST",
-    body: JSON.stringify({ requirements }),
-  });
-  return normalizeAnalysisData(raw);
 }
 
 export type SSEEvent = { event: string; data: unknown };

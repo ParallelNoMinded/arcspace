@@ -24,41 +24,35 @@ interface DiagramsMap {
   api?: C4Diagram;
 }
 
-const DEFAULT_PUML_CODE = `direction: right
+const DEFAULT_PUML_CODE = `@startuml
+!include <C4/C4_Container>
+LAYOUT_TOP_DOWN()
 
-# Акторы
-Client: "Client (Voice User)" { shape: person }
-Operator: "Operator (КЦ)" { shape: person }
-Employee: "Employee (Examinee)" { shape: person }
-Supervisor: "Supervisor (Analyst)" { shape: person }
-Admin: "Admin (IT)" { shape: person }
+Person(employee, "Сотрудник", "Пользователь системы")
+Person(admin, "Администратор", "Управляет системой")
 
-# Внешние системы
-Telephony: "Telephony System (Asterisk, Cisco, Avaya)" { shape: cloud }
-CRM: "CRM System" { shape: cloud }
-ERP: "ERP System" { shape: cloud }
-ASR_TTS: "ASR/TTS Provider (Yandex Cloud)" { shape: cloud }
-
-# Хранилища
-PostgreSQL: "PostgreSQL Database" { shape: cylinder }
-Redis: "Redis Cache" { shape: cylinder }
-Qdrant: "Qdrant Vector Database" { shape: cylinder }
-S3: "S3-compatible Storage" { shape: cylinder }
-
-# Вложенный контейнер (C4-PlantUML)
-enterprise_boundary: "AI Voice & Contact Center (МИОЗ)" {
-  VoiceBot: "Voice Bot" { shape: package technology: "SEC-OP-02" }
-  AgentAssist: "Agent Assist (Суфлер)" { shape: package technology: "SEC-OP-01" }
+System_Boundary(platform, "ArcSpace Platform") {
+    Container(api_gw, "API Gateway", "Kong", "Маршрутизация запросов, авторизация")
+    Container(auth_svc, "Auth Service", "Go / JWT", "Управление сессиями и токенами")
+    Container(core, "Core Engine", "Go", "Бизнес-логика и оркестрация")
+    Container(rag, "RAG Orchestrator", "Python / LangChain", "Генерация с дополнением контекста")
+    ContainerDb(vector_db, "Vector DB", "pgvector / PostgreSQL 16", "Семантический поиск")
 }
 
-# Связи
-VoiceBot -> PostgreSQL: "SQL"
-VoiceBot -> Redis: "Redis"
-VoiceBot -> Qdrant: "API"
-VoiceBot -> CRM: "REST API"
-VoiceBot -> ERP: "REST API"
-VoiceBot -> Telephony: "SIPREC"
-VoiceBot -> ASR_TTS: "API"
+System_Ext(crm, "CRM System", "Внешняя CRM")
+System_Ext(telephony, "Telephony System", "SIP-телефония")
+
+Rel(employee, api_gw, "HTTPS запросы", "HTTPS")
+Rel(admin, api_gw, "Управление", "HTTPS")
+Rel(api_gw, auth_svc, "Валидация", "gRPC:50051")
+Rel(api_gw, core, "Прокси-роутинг", "gRPC:50052")
+Rel(core, rag, "Запрос контекста", "gRPC:50053")
+Rel(rag, vector_db, "Семантический поиск", "SQL:5432")
+Rel(core, crm, "Синхронизация", "REST API")
+Rel(core, telephony, "SIPREC запись", "SIP")
+
+SHOW_LEGEND()
+@enduml
 `;
 
 export const useAnalyze = () => {

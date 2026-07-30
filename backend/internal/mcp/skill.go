@@ -372,12 +372,4 @@ func (s *SkillStore) Get(name string) *Skill {
 	return nil
 }
 
-func (s *SkillStore) AllTools() []Tool {
-	var tools []Tool
-	for _, sk := range s.Skills {
-		if sk.Enabled {
-			tools = append(tools, sk.Tools...)
-		}
-	}
-	return tools
-}
+

@@ -1,0 +1,195 @@
+# 7. Конфигурация и запуск
+
+## 7.1. Переменные окружения
+
+### Сервер
+
+| Переменная | По умолчанию | Описание |
+|-----------|-------------|----------|
+| `SERVER_PORT` | `8080` | HTTP порт |
+| `CORS_ORIGIN` | `*` | Разрешённый CORS origin |
+| `LOG_DEBUG` | — | `"1"` для debug-логирования |
+| `LOG_FORMAT` | `json` | `"text"` для читаемого формата |
+
+### База данных
+
+| Переменная | Описание |
+|-----------|----------|
+| `DATABASE_URL` | PostgreSQL connection string: `postgres://user:pass@host:5432/db` |
+| `SUPABASE_URL` | Supabase project URL (для REST API fallback) |
+| `SUPABASE_SERVICE_ROLE_KEY` | Service role key Supabase |
+| `SUPABASE_ANON_KEY` | Anon key Supabase |
+
+### AI-провайдеры
+
+Основные (встраиваются в providers.json):
+
+| Переменная | По умолчанию | Описание |
+|-----------|-------------|----------|
+| `NVIDIA_API_KEY` | — | NVIDIA NIM API key |
+| `NVIDIA_BASE_URL` | `https://integrate.api.nvidia.com/v1` | NVIDIA base URL |
+| `NVIDIA_MODEL` | `meta/llama-3.1-8b-instruct` | Модель NVIDIA |
+| `OPENROUTER_API_KEY` | — | OpenRouter API key |
+| `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | OpenRouter base URL |
+| `OPENROUTER_MODEL` | `openrouter/free` | Модель OpenRouter |
+| `GROQ_API_KEY` | — | Groq API key |
+| `GROQ_BASE_URL` | `https://api.groq.com/openai/v1` | Groq base URL |
+| `GROQ_MODEL` | `llama-3.1-8b-instant` | Модель Groq |
+| `OLLAMA_BASE_URL` | — | Ollama base URL (локальный) |
+| `OLLAMA_MODEL` | `gemma4:26b` | Модель Ollama |
+| `GITHUB_MODELS_TOKEN` | — | GitHub Models token |
+| `GITHUB_MODELS_MODEL` | `gpt-4o` | Модель GitHub |
+| `ANTHROPIC_API_KEY` | — | Anthropic API key |
+| `ANTHROPIC_BASE_URL` | `https://api.anthropic.com/v1` | Anthropic base URL |
+| `ANTHROPIC_MODEL` | `claude-sonnet-4-20250514` | Модель Anthropic |
+
+### FCC Model Router
+
+| Переменная | По умолчанию | Описание |
+|-----------|-------------|----------|
+| `MODEL` | `nvidia/z-ai/glm-5.2` | Модель по умолчанию (формат: `provider/model`) |
+| `MODEL_OPUS` | `nvidia/z-ai/glm-5.2` | Opus-класс (самая мощная) |
+| `MODEL_SONNET` | `nvidia/z-ai/glm-5.2` | Sonnet-класс (баланс) |
+| `MODEL_HAIKU` | `nvidia/z-ai/glm-5.2` | Haiku-класс (быстрая) |
+
+### Кастомные провайдеры
+
+Можно добавить до 5 кастомных провайдеров через env:
+
+| Переменная | Описание |
+|-----------|----------|
+| `CUSTOM_PROVIDER_1_NAME` | Имя провайдера |
+| `CUSTOM_PROVIDER_1_BASE_URL` | Base URL |
+| `CUSTOM_PROVIDER_1_MODEL` | Модель |
+| `CUSTOM_PROVIDER_1_API_KEY` | API ключ |
+
+(Аналогично для `_2`...`_5`)
+
+### Очередь AI-запросов
+
+| Переменная | По умолчанию | Описание |
+|-----------|-------------|----------|
+| `AI_QUEUE_CONCURRENCY` | `8` | Максимум одновременных AI-запросов |
+| `AI_QUEUE_TIMEOUT` | `2` | Таймаут ожидания очереди (сек) |
+
+### Внешние сервисы
+
+| Переменная | По умолчанию | Описание |
+|-----------|-------------|----------|
+| `ESTIMATOR_BASE_URL` | `http://localhost:3000` | URL внешнего estimator |
+| `ESTIMATOR_API_KEY` | — | API ключ estimator |
+
+---
+
+## 7.2. Пример .env файла
+
+```bash
+# Сервер
+SERVER_PORT=8080
+CORS_ORIGIN=*
+LOG_DEBUG=1
+
+# База данных
+DATABASE_URL=postgres://postgres:postgres@localhost:5432/arcspace
+SUPABASE_URL=https://your-project.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
+
+# AI-провайдер (минимум один)
+NVIDIA_API_KEY=nvapi-xxxxxxxxxxxx
+NVIDIA_MODEL=meta/llama-3.1-8b-instruct
+
+# FCC Model Router
+MODEL=nvidia/meta/llama-3.1-8b-instruct
+
+# GPU Calculator
+ESTIMATOR_BASE_URL=http://estimator:3000
+```
+
+---
+
+## 7.3. Запуск в production
+
+### Docker
+
+```dockerfile
+FROM golang:1.25 AS backend
+WORKDIR /app
+COPY backend/ .
+
+FROM node:20 AS frontend
+WORKDIR /app
+COPY frontend/ .
+RUN npm ci && npm run build
+
+FROM alpine:3.20
+RUN apk add --no-cache openjdk17-jre
+COPY --from=backend /app/arcspace-server /app/
+COPY --from=frontend /app/dist /app/dist/
+COPY plantuml.jar /app/plantuml.jar
+CMD ["/app/arcspace-server"]
+```
+
+### Development (без пересборки фронтенда)
+
+```bash
+# Терминал 1: Бэкенд (прокси на Vite)
+cd backend
+go run ./cmd/server
+
+# Терминал 2: Фронтенд (hot reload)
+cd frontend
+npm run dev
+
+# Открыть: http://localhost:5173
+# Бэкенд на :8080, фронтенд проксирует /api → :8080
+```
+
+---
+
+## 7.4. Supabase настройка
+
+1. Создайте проект в [supabase.com](https://supabase.com)
+2. Получите:
+   - `SUPABASE_URL` — Project Settings → API → Project URL
+   - `SUPABASE_SERVICE_ROLE_KEY` — Project Settings → API → service_role key
+3. База данных создаётся автоматически через `RunMigrations()` при старте сервера
+4. Для Vault (AICredentials): включите Vault в Supabase dashboard
+
+---
+
+## 7.5. PlantUML установка
+
+```bash
+# Скачать plantuml.jar
+curl -L https://github.com/plantuml/plantuml/releases/latest/download/plantuml.jar -o /usr/local/lib/plantuml.jar
+
+# Проверка
+java -jar /usr/local/lib/plantuml.jar -version
+
+# Путь указывается в .env или в коде
+# По умолчанию ищется в:
+# 1. PLANTUML_JAR_PATH env
+# 2. ./plantuml.jar
+# 3. /usr/local/lib/plantuml.jar
+```
+
+---
+
+## 7.6. Полезные команды
+
+```bash
+# Сборка бэкенда
+cd backend
+go build -o arcspace-server.exe ./cmd/server
+
+# Сборка фронтенда
+cd frontend
+npm run build    # → dist/
+
+# Запуск тестов
+cd backend
+go test ./...
+
+# Форматирование
+gofmt -s -w .
+```

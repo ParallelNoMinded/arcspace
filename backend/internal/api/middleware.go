@@ -3,7 +3,6 @@ package api
 import (
 	"log/slog"
 	"net/http"
-	"time"
 )
 
 type Middleware func(http.HandlerFunc) http.HandlerFunc
@@ -27,10 +26,4 @@ func Recovery(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-func RequestLog(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		start := time.Now()
-		next(w, r)
-		slog.Debug("request", "method", r.Method, "path", r.URL.Path, "duration", time.Since(start))
-	}
-}
+

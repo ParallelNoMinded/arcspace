@@ -55,7 +55,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
     <div className="flex-1 flex flex-col min-h-0">
       <Header
         recognizedNorms={s.recognizedNorms}
-        isProductView={s.isProductView}
+
         onOpenSlides={() => {
           a.onSetCurrentSlideIdx(0);
           a.onSetIsSlidesOpen(true);
@@ -355,7 +355,6 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
         {s.activeSection === "agents" && (
           <AgentPage
             onGoToArchitecture={() => a.onSetActiveSection("architecture")}
-            onGoToLanding={a.onGoToLanding}
           />
         )}
 

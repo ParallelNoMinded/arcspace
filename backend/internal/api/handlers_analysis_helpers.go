@@ -47,6 +47,8 @@ func parseC4Response(raw string) *C4Diagram {
 
 	// Clean pumlCode: trim whitespace, strip any inner code fences
 	out.PumlCode = cleanPumlCode(out.PumlCode)
+	// Ensure @startuml/@enduml wrapping
+	out.PumlCode = ensurePumlWrapping(out.PumlCode)
 
 	return out
 }
@@ -60,6 +62,25 @@ func cleanPumlCode(code string) string {
 	code = strings.TrimPrefix(code, "```")
 	code = strings.TrimSuffix(code, "```")
 	return strings.TrimSpace(code)
+}
+
+// ensurePumlWrapping adds @startuml/@enduml if missing, and strips
+// any stray markdown code fences that survived JSON-level cleaning.
+func ensurePumlWrapping(code string) string {
+	code = strings.TrimSpace(code)
+	code = strings.TrimPrefix(code, "```puml")
+	code = strings.TrimPrefix(code, "```plantuml")
+	code = strings.TrimPrefix(code, "```")
+	code = strings.TrimSuffix(code, "```")
+	code = strings.TrimSpace(code)
+
+	if !strings.HasPrefix(code, "@startuml") {
+		code = "@startuml\n" + code
+	}
+	if !strings.HasSuffix(code, "@enduml") {
+		code = code + "\n@enduml"
+	}
+	return code
 }
 
 func truncate(s string, n int) string {

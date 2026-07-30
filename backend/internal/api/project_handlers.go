@@ -218,31 +218,4 @@ func DeleteProjectHandler(pool *pgxpool.Pool) http.HandlerFunc {
 	}
 }
 
-func autoSaveProject(ctx context.Context, pool *pgxpool.Pool, projectID, author, requirements string, result *AnalysisResponse) {
-	if pool == nil || result == nil || requirements == "" {
-		return
-	}
 
-	resultJSON, err := json.Marshal(result)
-	if err != nil {
-		slog.Error("auto-save marshal", "error", err)
-		return
-	}
-
-	if projectID != "" {
-		_, err = pool.Exec(ctx,
-			`UPDATE saved_projects SET result=$1, updated_at=NOW() WHERE id=$2`,
-			string(resultJSON), projectID)
-		if err != nil {
-			slog.Error("auto-save update", "error", err)
-		}
-	} else {
-		var id string
-		err = pool.QueryRow(ctx,
-			`INSERT INTO saved_projects (author, requirements, result) VALUES ($1, $2, $3) RETURNING id`,
-			author, requirements, string(resultJSON)).Scan(&id)
-		if err != nil {
-			slog.Error("auto-save insert", "error", err)
-		}
-	}
-}

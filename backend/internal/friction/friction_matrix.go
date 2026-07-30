@@ -1,6 +1,5 @@
 package friction
 
-import "math"
 
 type Category string
 
@@ -12,10 +11,6 @@ const (
 	Security   Category = "Security"
 	Integration Category = "Integration"
 )
-
-func AllCategories() []Category {
-	return []Category{Backend, Frontend, DevOps, Data, Security, Integration}
-}
 
 type DomainCode string
 
@@ -227,34 +222,4 @@ func DefaultFrictionConfig() FrictionConfig {
 	}
 }
 
-func (c *FrictionConfig) SumByDomain() map[DomainCode]float64 {
-	sums := make(map[DomainCode]float64)
-	for _, d := range c.Domains {
-		sum := 0.0
-		for _, p := range d.Params {
-			if p.SelectedIdx >= 0 && p.SelectedIdx < len(p.Options) {
-				sum += p.Options[p.SelectedIdx].Value
-			}
-		}
-		sums[d.DomainCode] = sum
-	}
-	return sums
-}
 
-func (c *FrictionConfig) Icorp(category Category) float64 {
-	sum := 0.0
-	for _, d := range c.Domains {
-		domainSum := 0.0
-		for _, p := range d.Params {
-			if p.SelectedIdx >= 0 && p.SelectedIdx < len(p.Options) {
-				domainSum += p.Options[p.SelectedIdx].Value
-			}
-		}
-		relevance, ok := d.Relevance[category]
-		if !ok {
-			relevance = 1.0
-		}
-		sum += domainSum * relevance
-	}
-	return math.Round((1.0+sum)*100) / 100
-}
