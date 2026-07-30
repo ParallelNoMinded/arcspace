@@ -11,6 +11,7 @@ interface SVGCanvasProps {
   renderError?: string | null;
   onRegenerateFeedback?: (feedback: string) => void;
   onRegenerateTab?: (tab: C4Tab) => void;
+  onResetDefault?: () => void;
   activeC4Tab?: C4Tab;
   isRegenerating?: boolean;
   isRendering?: boolean;
@@ -21,6 +22,7 @@ export function SVGCanvas({
   renderError,
   onRegenerateFeedback,
   onRegenerateTab,
+  onResetDefault,
   activeC4Tab,
   isRegenerating = false,
   isRendering = false,
@@ -437,6 +439,15 @@ export function SVGCanvas({
           >
             <HelpCircle className="w-3 h-3" /> Справка
           </button>
+          {onResetDefault && (
+            <button
+              onClick={onResetDefault}
+              className="text-[10px] text-muted hover:text-accent font-mono px-2 py-1 border border-subtle rounded transition-colors"
+              title="Сбросить к стандартной схеме"
+            >
+              Сброс
+            </button>
+          )}
           <div className="w-2 h-2 rounded-full bg-green-400 animate-pulse"></div>
           <span className="text-[9px] font-mono text-muted uppercase">
             PlantUML Engine
@@ -466,12 +477,19 @@ export function SVGCanvas({
           </div>
         ) : renderError ? (
           <div className="text-center z-10 py-10 max-w-lg mx-auto">
-            <p className="text-[11px] font-mono text-red-400 mb-2">Ошибка рендеринга:</p>
+            <p className="text-[11px] font-mono text-red-400 mb-2">Синтаксическая ошибка в PlantUML коде:</p>
             <pre className="text-[10px] font-mono text-red-300/80 bg-red-950/30 border border-red-900/40 rounded p-3 text-left whitespace-pre-wrap break-all leading-relaxed">{renderError}</pre>
-            <p className="text-[10px] font-mono text-muted mt-3">Проверьте синтаксис PlantUML в редакторе слева</p>
+            <p className="text-[10px] font-mono text-muted mt-3">Проверьте синтаксис PlantUML в редакторе слева.</p>
+            <p className="text-[10px] font-mono text-muted mt-1">Убедитесь что код начинается с @startuml и заканчивается @enduml.</p>
+            {onResetDefault && (
+              <button onClick={onResetDefault} className="mt-3 text-[10px] font-mono text-accent border border-accent/30 rounded px-3 py-1 hover:bg-accent/10 transition-colors">
+                Сбросить к стандартной схеме
+              </button>
+            )}
           </div>
         ) : (
           <div className="text-center z-10 py-10 max-w-lg mx-auto">
+            <LoaderCircle className="w-6 h-6 animate-spin text-accent mx-auto mb-3" />
             <p className="text-xs text-secondary">Ожидание рендеринга PlantUML C4...</p>
           </div>
         )}

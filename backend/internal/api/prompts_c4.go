@@ -274,9 +274,12 @@ func C4PromptForType(pt PromptType, requirements, context string) string {
 		antiCopy = noCopyBlock
 	}
 
+	startumlRule := "\n## ФОРМАТ ОТВЕТА\nОтвет должен начинаться с @startuml и заканчиваться @enduml.\nНикаких markdown-код-блоков (тройные кавычки) вокруг PlantUML кода.\nТолько чистый код между @startuml и @enduml.\n"
+
 	return header + reqBlock + ctxBlock + "\n" +
 		antiCopy +
 		typeInstructions + "\n" +
+		startumlRule +
 		buildBestPracticesBlock(pt) + "\n" +
 		baseJSONInstruction(jsonFields...)
 }
