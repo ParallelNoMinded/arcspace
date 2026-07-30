@@ -461,7 +461,7 @@ export async function createSkill(name: string, body: string): Promise<void> {
 export interface MCPServerEntry {
   name: string;
   url?: string;
-  enabled: boolean;
+  enabled?: boolean;
   config?: {
     command: string;
     args: string[];

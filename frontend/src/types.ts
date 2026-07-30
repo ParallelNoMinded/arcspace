@@ -165,7 +165,7 @@ export interface AnalysisData {
 
 // --- Navigation ---
 
-export type SectionTab = "architecture" | "agents" | "tests" | "gpucalc" | "norms" | "skills" | "mcp";
+export type SectionTab = "architecture" | "agents" | "tests" | "gpucalc" | "norms" | "skills" | "mcp" | "providers";
 
 export type C4Tab = "c1" | "c2" | "c3" | "deploy" | "sequence" | "er" | "api";
 

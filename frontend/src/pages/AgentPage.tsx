@@ -3,7 +3,7 @@ import { Bot, Send, RefreshCw, User, Trash2, ChevronDown, ChevronRight, Wrench, 
 import { FileTree } from "../components/FileTree";
 import { FilePreview } from "../components/FilePreview";
 import { useAgentChat, type ChatMsg } from "../hooks/useAgentChat";
-import { createSkill, createMCPServer, deleteMCPServer, updateMCPServer, toggleMCPServer, fetchMCPServers, listProjects, getProject, type MCPServerEntry } from "../services/api";
+import { createSkill, createMCPServer, updateMCPServer, toggleMCPServer, fetchMCPServers, listProjects, getProject, type MCPServerEntry } from "../services/api";
 import { logger } from "../utils/logger";
 
 interface Props {
