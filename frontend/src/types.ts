@@ -126,11 +126,6 @@ export interface WBSFlatData {
   tasks: WBSTask[];
 }
 
-export interface WBSFlatTree {
-  project: { id: string; name: string; requirements: string };
-  phases: WBSPhaseTree[];
-}
-
 export interface WBSPhaseTree extends WBSPhase {
   epics: WBSEpicTree[];
 }
@@ -168,8 +163,6 @@ export interface AnalysisData {
 export type SectionTab = "architecture" | "agents" | "tests" | "gpucalc" | "norms" | "skills" | "mcp" | "providers";
 
 export type C4Tab = "c1" | "c2" | "c3" | "deploy" | "sequence" | "er" | "api";
-
-export type DashboardTab = "schema" | "wbs" | "bdd" | "risks";
 
 // --- Friction Matrix ---
 

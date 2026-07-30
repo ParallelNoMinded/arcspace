@@ -36,16 +36,6 @@ func (h *ProjectHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	path := strings.TrimPrefix(original, "/api/projects/")
 
-	// /api/projects/save — create new project
-	if strings.HasPrefix(path, "save") {
-		if r.Method == http.MethodPost {
-			SaveProjectHandler(h.Pool)(w, r)
-		} else {
-			JSONError(w, "method not allowed", http.StatusMethodNotAllowed)
-		}
-		return
-	}
-
 	parts := strings.SplitN(path, "/", 3)
 	if len(parts) < 1 || parts[0] == "" {
 		JSONError(w, "invalid path", http.StatusBadRequest)

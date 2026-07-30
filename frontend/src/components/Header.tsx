@@ -4,7 +4,6 @@ import { useTheme } from "../context/ThemeContext";
 
 interface HeaderProps {
   recognizedNorms: NormItem[];
-  isProductView: boolean;
   onOpenSlides: () => void;
   onGoToLanding: () => void;
 }

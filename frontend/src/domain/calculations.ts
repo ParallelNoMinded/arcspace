@@ -1,7 +1,7 @@
 import type { WBSFlatData, WBSTask } from "../types";
 import { ROLE_MAP } from "./roles";
 
-export function getTaskRate(task: WBSTask): number {
+function getTaskRate(task: WBSTask): number {
   if (task.customRate != null && task.customRate > 0) return task.customRate;
   const role = task.roleName ? ROLE_MAP.get(task.roleName) : undefined;
   return role?.defaultRate ?? 3000;
@@ -14,11 +14,7 @@ export function calculateTaskCost(task: WBSTask): number {
   return Math.round(hours * rate * multiplier);
 }
 
-export function calculateTaskCostDisplay(task: WBSTask): string {
-  return calculateTaskCost(task).toLocaleString("ru-RU");
-}
-
-export interface SummaryTotals {
+interface SummaryTotals {
   totalHours: number;
   totalCost: number;
   phaseCount: number;
@@ -40,10 +36,4 @@ export function calculateSummary(data: WBSFlatData): SummaryTotals {
   };
 }
 
-export function generateWBSNumber(phaseIdx: number, epicIdx?: number, storyIdx?: number, taskIdx?: number): string {
-  let code = `${phaseIdx + 1}`;
-  if (epicIdx != null) code += `.${epicIdx + 1}`;
-  if (storyIdx != null) code += `.${storyIdx + 1}`;
-  if (taskIdx != null) code += `.${taskIdx + 1}`;
-  return code;
-}
+

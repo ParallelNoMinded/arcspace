@@ -8,7 +8,6 @@ import { logger } from "../utils/logger";
 
 interface Props {
   onGoToArchitecture: () => void;
-  onGoToLanding: () => void;
 }
 
 async function createSession(): Promise<string> {
