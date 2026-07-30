@@ -1,0 +1,45 @@
+{
+  "permissions": {
+    "allow": [
+      "read",
+      "write",
+      "execute",
+      "browser",
+      "network"
+    ],
+    "requireApproval": [
+      "write:.claude/",
+      "execute:docker",
+      "execute:terraform",
+      "network:*.docker.com"
+    ],
+    "deny": [
+      "write:/etc/",
+      "write:/usr/",
+      "write:/bin/",
+      "write:/sbin/"
+    ]
+  },
+  "hooks": {
+    "preCommand": [],
+    "postChange": [
+      {
+        "glob": "backend/**/*.go",
+        "run": "gofmt -w {{file}}"
+      },
+      {
+        "glob": "frontend/src/**/*.{ts,tsx}",
+        "run": "npx prettier --write {{file}}"
+      },
+      {
+        "glob": "skills/**/SKILL.md",
+        "run": "echo 'skill updated'"
+      }
+    ]
+  },
+  "environments": {
+    "development": {
+      "allowedHosts": ["localhost", "127.0.0.1"]
+    }
+  }
+}

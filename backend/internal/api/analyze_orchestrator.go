@@ -30,9 +30,62 @@ type pipelineEvent struct {
 	Data  interface{}
 }
 
-func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, req string, pr *phaseResult, eventSink func(string, interface{}) bool) {
+const maxSummaryTokens = 20000
+
+// summarizeRequirements сжимает длинные требования в краткое резюме для архитектора.
+func summarizeRequirements(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, req string, providerName ...string) (string, error) {
+	prompt := `Сожми следующие требования до ключевой информации для архитектора.
+
+ВАЖНО: Сохрани ВСЕ перечисленные ниже элементы полностью — не вырезай, не обобщай, не объединяй:
+- Название сервиса/продукта и его бизнес-домен (например «внутренний сервис ARBYTE для инженеров»)
+- Все эпики (feature-group / крупные функциональные блоки) — каждый эпик должен быть явно назван
+- Все user stories — каждая стори должна быть явно названа и сохранена
+- Все фазы проекта
+- Все роли пользователей (Person / actor) с их целями
+- Все внешние системы и интеграции
+- Все технические ограничения и нефункциональные требования
+- Все бизнес-цели и метрики успеха
+
+Удали только: общие фразы, повторения, длинные обоснования, воду.
+
+Формат сжатия: структурированный текст на русском языке, не более 20000 токенов.
+Сначала кратко (1 абзац) — в чём суть проекта, домен, название сервиса.
+Затем — все эпики, стори, фазы, роли, интеграции, ограничения списком (каждый элемент явно).
+
+Требования:
+` + req
+
+	resp, err := callAI(ctx, queue, router, prompt, 16000, providerName...)
+	if err != nil {
+		return "", err
+	}
+	return resp.Content, nil
+}
+
+func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, req string, pr *phaseResult, eventSink func(string, interface{}) bool, providerName ...string) {
 	if eventSink == nil {
 		eventSink = func(string, interface{}) bool { return true }
+	}
+
+	// Summarization pre-step for long requirements
+	reqTokens := CountTokens(req)
+	if reqTokens > maxSummaryTokens {
+		pr.appendThought("Сжатие требований (превышен лимит контекста)...")
+		eventSink("thought", map[string]interface{}{
+			"text":          "Сжатие требований до ключевой информации...",
+			"progress":      0,
+			"activeThought": len(pr.result.Thoughts) - 1,
+		})
+		summary, err := summarizeRequirements(ctx, queue, router, req, providerName...)
+		if err != nil {
+			slog.Warn("summarization failed, using original requirements", "error", err)
+		} else if summary == "" {
+			slog.Warn("summarization returned empty result, using original requirements")
+		} else {
+			summaryTokens := CountTokens(summary)
+			slog.Info("requirements summarized", "original_tokens", reqTokens, "summary_tokens", summaryTokens)
+			req = summary
+		}
 	}
 
 	var wg sync.WaitGroup
@@ -42,7 +95,7 @@ func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router,
 		defer wg.Done()
 
 		c1Prompt := BuildPrompt(PTC1Context, req, "")
-		c1Resp, err := callAIWithChunking(ctx, queue, router, c1Prompt)
+		c1Resp, err := callAIWithChunking(ctx, queue, router, c1Prompt, providerName...)
 		if err != nil || c1Resp == nil {
 			slog.Warn("C1 generation failed", "error", err)
 			pr.appendThought("C1: ошибка генерации")
@@ -70,29 +123,34 @@ func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router,
 		if d.Summary == "" {
 			contextForC2 = ""
 		}
-		// C2 получает только summary C1 как контекст, без полного PRD
-		c2Prompt := BuildPrompt(PTC2Containers, "", contextForC2)
-		c2Resp, err := callAIWithChunking(ctx, queue, router, c2Prompt)
+		// C2 получает обрезанные требования + summary C1
+		condensedReqs := req
+		const maxC2ReqChars = 5000
+		if len([]rune(req)) > maxC2ReqChars {
+			condensedReqs = string([]rune(req)[:maxC2ReqChars]) + "\n\n[--- ОСТАЛЬНЫЕ ТРЕБОВАНИЯ СОКРАЩЕНЫ ---]"
+		}
+		c2Prompt := BuildPrompt(PTC2Containers, condensedReqs, contextForC2)
+		c2Resp, err := callAIWithChunking(ctx, queue, router, c2Prompt, providerName...)
 		if err != nil || c2Resp == nil {
 			slog.Warn("C2 generation failed", "error", err)
 			pr.appendThought("C2: ошибка генерации")
 			return
 		}
+parsed := parseC4Response(c2Resp.Content)
 
-		d2 := parseC4Response(c2Resp.Content)
-		if d2 == nil {
+		if parsed == nil {
 			slog.Warn("C2 parse failed", "raw_preview", truncate(c2Resp.Content, 200))
 			return
 		}
 
 		pr.mu.Lock()
-		pr.result.C2Containers = d2
-		pr.result.PumlCode = d2.PumlCode
-		pr.result.AnalysisSummary = d2.Summary
+		pr.result.C2Containers = parsed
+		pr.result.PumlCode = parsed.PumlCode
+		pr.result.AnalysisSummary = parsed.Summary
 		pr.mu.Unlock()
 		pr.appendThought("Сгенерирован C2: Containers")
 
-		eventSink("c2", d2)
+		eventSink("c2", parsed)
 	}()
 
 	wg.Add(1)
@@ -100,7 +158,7 @@ func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router,
 		defer wg.Done()
 
 		wbsExtractPrompt := BuildPrompt(PTWbsExtract, req, "")
-		wbsResp, err := callAIWithChunking(ctx, queue, router, wbsExtractPrompt)
+		wbsResp, err := callAIWithChunking(ctx, queue, router, wbsExtractPrompt, providerName...)
 		if err != nil || wbsResp == nil {
 			slog.Warn("WBS extraction from PRD failed", "error", err)
 			pr.appendThought("WBS: ошибка извлечения структуры из PRD")
@@ -135,8 +193,8 @@ func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router,
 			storiesByEpic[s.EpicID]++
 		}
 		for _, e := range epics {
-			if storiesByEpic[e.ID] < 2 {
-				slog.Warn("WBS validation: epic has fewer than 2 stories", "epicID", e.ID, "name", e.Name, "count", storiesByEpic[e.ID])
+			if storiesByEpic[e.ID] < 3 {
+				slog.Warn("WBS validation: epic has fewer than 3 stories", "epicID", e.ID, "name", e.Name, "count", storiesByEpic[e.ID])
 			}
 		}
 		if len(phases) > 0 || len(epics) > 0 || len(stories) > 0 {
@@ -163,7 +221,7 @@ func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router,
 		defer wg.Done()
 
 		otherPrompt := BuildPrompt(PTOther, req, "")
-		otherResp, err := callAIWithChunking(ctx, queue, router, otherPrompt)
+		otherResp, err := callAIWithChunking(ctx, queue, router, otherPrompt, providerName...)
 		if err != nil || otherResp == nil {
 			slog.Warn("Other generation failed", "error", err)
 			return

@@ -15,7 +15,7 @@ Turn _"Build a voice bot with PostgreSQL and JWT auth"_ into a complete architec
 
 | Capability | Description |
 |---|---|
-| **C4 Diagrams** | Generate context (C1), container (C2), component (C3), deployment, sequence, ER, and API map diagrams in D2 language with ELK layout |
+| **C4 Diagrams** | Generate context (C1), container (C2), component (C3), deployment, sequence, ER, and API map diagrams in PlantUML (C4-PlantUML) |
 | **Multi-Provider AI** | Route requests across NVIDIA NIM, GitHub Models, OpenRouter, Groq, Ollama — with automatic fallback and health checking |
 | **WBS Estimation** | Match architecture technologies against a normative task catalog (Supabase/PostgreSQL) with base hours, vibecoding coefficients, DOR/DOD |
 | **Risk Analysis** | Identify technologies outside the normative catalog, classify as client risks, and track resolution |
@@ -42,11 +42,11 @@ Turn _"Build a voice bot with PostgreSQL and JWT auth"_ into a complete architec
                     └────────────────┘
 ```
 
-**Backend** (`/backend`): Go 1.25 with clean architecture — HTTP handlers, AI provider router, MCP host, D2 renderer, and Supabase client.
+**Backend** (`/backend`): Go 1.25 with clean architecture — HTTP handlers, AI provider router, MCP host, PlantUML renderer, and Supabase client.
 
 **Frontend** (`/frontend`): React 19 + TypeScript + Vite 6 + Tailwind CSS v4 — interactive diagram editor, normative task panel, agent chat interface.
 
-**Diagrams**: All diagrams rendered server-side via [D2](https://d2lang.com/) CLI with ELK layout engine, cached and debounced on the client.
+**Diagrams**: All diagrams rendered server-side via PlantUML CLI, cached and debounced on the client.
 
 ---
 
@@ -55,7 +55,7 @@ Turn _"Build a voice bot with PostgreSQL and JWT auth"_ into a complete architec
 ### Prerequisites
 - Go 1.25+
 - Node.js 22+
-- Docker (optional, for D2 CLI)
+- Docker (optional)
 - AI provider API key (at least one)
 
 ### One-command start
@@ -136,7 +136,7 @@ arcspace/
 │   │   ├── ai/              # AI provider router, Anthropic proxy, request queue
 │   │   ├── api/             # HTTP handlers (split by domain), prompt templates
 │   │   ├── config/          # Environment config
-│   │   ├── d2/              # D2 → SVG rendering (CLI wrapper)
+│   │   ├── plantuml/        # PlantUML → SVG rendering
 │   │   ├── db/              # Supabase client, agent sessions, vault
 │   │   └── mcp/             # MCP host, skill loader, provider store
 │   ├── migrations/          # PostgreSQL schema migrations
@@ -149,12 +149,12 @@ arcspace/
 │   │   ├── hooks/           # Custom hooks (useAnalyze, useNorms, etc.)
 │   │   ├── pages/           # Route pages (Landing, Analyze, Dashboard, Agent)
 │   │   ├── services/        # API client
-│   │   ├── utils/           # D2 parser, layout, CSV export, logger
+│   │   ├── utils/           # CSV export, logger
 │   │   ├── types.ts         # TypeScript type definitions
 │   │   └── App.tsx          # Root component
 │   └── vite.config.ts
 │
-├── architecture/            # ADRs, C4 diagrams (D2 sources + PNG/SVG)
+├── architecture/            # ADRs, C4 diagrams
 ├── docs/                    # Changelog, additional docs
 ├── scripts/                 # Python DB utilities
 ├── skills/                  # MCP skill manifests
@@ -173,7 +173,7 @@ Interactive API docs available at `/api/docs` (Redoc UI).
 | `GET` | `/api/ai/status` | Provider statuses |
 | `POST` | `/api/analyze` | Multi-step analysis (C1→C2→Epics→Stories→Slides) |
 | `POST` | `/api/re-analyze` | Regenerate with tech mappings |
-| `POST` | `/api/render-d2` | Compile D2 → SVG with ELK layout |
+| `POST` | `/api/render-puml` | Compile PlantUML → SVG |
 | `POST` | `/api/diagram/{type}` | On-demand C3/deploy/sequence/ER/API |
 | `GET` | `/api/normative-tasks` | List normative tasks |
 | `POST` | `/api/normative-tasks/create` | Create normative task |
@@ -212,7 +212,7 @@ CI runs on every push via GitHub Actions: lint-backend, lint-frontend, test-back
 | **Backend** | Go 1.25, `net/http`, `pgx/v5` (PostgreSQL), `go-openai` |
 | **Frontend** | React 19, TypeScript 5.8, Vite 6, Tailwind CSS v4, Lucide Icons |
 | **Database** | Supabase (PostgreSQL + pgvector) |
-| **Diagrams** | D2 v0.7.1 + ELK layout engine |
+| **Diagrams** | PlantUML (C4-PlantUML) |
 | **AI** | Multi-provider router (NVIDIA NIM, GitHub Models, OpenRouter, Groq, Ollama) |
 | **MCP** | Built-in MCP host with JSON-RPC stdio transport |
 | **Deploy** | Docker, Kubernetes (air-gap optional) |

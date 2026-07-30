@@ -165,7 +165,7 @@ export interface AnalysisData {
 
 // --- Navigation ---
 
-export type SectionTab = "architecture" | "agents" | "tests" | "gpucalc" | "norms";
+export type SectionTab = "architecture" | "agents" | "tests" | "gpucalc" | "norms" | "skills" | "mcp" | "providers";
 
 export type C4Tab = "c1" | "c2" | "c3" | "deploy" | "sequence" | "er" | "api";
 
@@ -241,6 +241,7 @@ export interface CalculateRequest {
   target_rps: number;
   avg_latency: number;
   context_length: number;
+  quant?: number;
 }
 
 export interface SizingResult {
@@ -253,4 +254,6 @@ export interface SizingResult {
   gpu: string;
   batch: number;
   multi_gpu: number;
+  avg_latency: number;
+  quant: number;
 }

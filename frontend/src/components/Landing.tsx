@@ -28,6 +28,8 @@ export function Landing({
 }: LandingProps) {
   const [dragActive, setDragActive] = useState(false);
   const [fileName, setFileName] = useState<string | null>(null);
+  const MAX_REQ_LENGTH = 100000;
+  const isOverLimit = requirementsInput.length > MAX_REQ_LENGTH;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { theme, toggleTheme } = useTheme();
   const p = useParticleAnimation(8, 6);
@@ -68,6 +70,7 @@ export function Landing({
   };
 
   const handleAnalyze = () => {
+    if (isOverLimit) return;
     onAnalyze(requirementsInput);
   };
 
@@ -300,8 +303,17 @@ export function Landing({
               value={requirementsInput}
               onChange={(e) => onRequirementsChange(e.target.value)}
               placeholder={fileName ? "PRD загружен, можно отредактировать..." : "Вставьте PRD (markdown) или опишите требования... Например: '# Presale: CRM для риелторов'"}
-              className="w-full h-28 bg-input border-2 border-panel/80 rounded-xl p-3 text-sm text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500/20 resize-none transition-all font-mono"
+              className={`w-full h-28 bg-input border-2 rounded-xl p-3 text-sm text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500/20 resize-none transition-all font-mono ${
+                isOverLimit ? "border-red-500" : "border-panel/80"
+              }`}
             />
+
+            <div className="flex items-center justify-between gap-2">
+              <span className={`text-[10px] font-mono ${isOverLimit ? "text-red-400" : "text-muted"}`}>
+                {requirementsInput.length.toLocaleString()} / {MAX_REQ_LENGTH.toLocaleString()} симв.
+                {isOverLimit && " — превышение лимита"}
+              </span>
+            </div>
 
             <div className="flex items-center gap-3">
               {onProjectNameChange && (
@@ -329,7 +341,12 @@ export function Landing({
               <button
                 id="submit_requirements_btn"
                 onClick={handleAnalyze}
-                    className="ml-auto px-5 py-2.5 bg-accent hover:opacity-80 dark:text-white text-heading rounded-lg text-xs font-bold tracking-wider uppercase shadow-lg transition-all flex items-center justify-center gap-1.5 group border border-accent/30 cursor-pointer whitespace-nowrap"
+                disabled={isOverLimit}
+                className={`ml-auto px-5 py-2.5 rounded-lg text-xs font-bold tracking-wider uppercase shadow-lg transition-all flex items-center justify-center gap-1.5 group border whitespace-nowrap ${
+                  isOverLimit
+                    ? "bg-red-900/30 text-red-400 border-red-800/50 cursor-not-allowed"
+                    : "bg-accent hover:opacity-80 dark:text-white text-heading border-accent/30 cursor-pointer"
+                }`}
               >
                 Анализировать PRD
                 <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />

@@ -8,11 +8,11 @@
 
 Текущая архитектура ArcSpace имеет следующие ограничения:
 
-1. **Единственный монолитный промпт** — один AI-запрос генерирует всё сразу (D2, мысли, слайды, риски, BDD, рецепты). Это приводит к нестабильному качеству: модель пытается сделать всё одновременно.
+1. **Единственный монолитный промпт** — один AI-запрос генерирует всё сразу (C4, мысли, слайды, риски, BDD, рецепты). Это приводит к нестабильному качеству: модель пытается сделать всё одновременно.
 2. **GitHub Models как единственный primary-провайдер** — нет fallback-цепочки с приоритетом.
 3. **Нет rate-limiting** — при параллельных запросах от фронтенда можно дедосить API провайдера.
 4. **FCC (Free Claude Code) агент спрятан в подменю дашборда** — хотя его агентный каркас (MCP tool calls, автономная работа с кодом) является ключевым ценностным предложением.
-5. **Нет C4-декомпозиции** — все архитектурные уровни (контекст, контейнеры, компоненты, деплой) мешаются в одной D2-схеме.
+5. **Нет C4-декомпозиции** — все архитектурные уровни (контекст, контейнеры, компоненты, деплой) мешаются в одной схеме.
 6. **Нет стриминга** — пользователь ждёт полного ответа, нет инкрементального вывода.
 7. **Нет динамического управления токенами** — при большом PRD ответ обрезается.
 
@@ -92,8 +92,8 @@ if maxTokens < 4000:
 
 Новый `AnalyzeHandler`:
 
-1. `Acquire(queue)` → C1_Prompt → AI → парсим C1 D2 → `Release(queue)`
-2. `Acquire(queue)` → C2_Prompt(C1_context) → AI → парсим C2 D2 → `Release(queue)`
+1. `Acquire(queue)` → C1_Prompt → AI → парсим C1 → `Release(queue)`
+2. `Acquire(queue)` → C2_Prompt(C1_context) → AI → парсим C2 → `Release(queue)`
 3. `Acquire(queue)` → Epics_Prompt → AI → парсим эпики → `Release(queue)`
 4. `Acquire(queue)` → Stories_Prompt(epics) → AI → парсим stories → `Release(queue)`
 5. `Acquire(queue)` → Tasks_Prompt(stories) → AI → парсим tasks → `Release(queue)`
@@ -177,13 +177,13 @@ CREATE TABLE agent_messages (
 
 ```go
 type C4Diagram struct {
-    D2Code  string `json:"d2Code"`
+    PumlCode  string `json:"pumlCode"`
     Summary string `json:"summary"`
 }
 
 type AnalysisResponse struct {
     Thoughts           []string          `json:"thoughts"`
-    D2Code             string            `json:"d2Code"`       // активная (C2)
+    PumlCode           string            `json:"pumlCode"`     // активная (C2)
     AnalysisSummary    string            `json:"analysisSummary"`
     PresentationSlides []Slide           `json:"presentationSlides"`
     Risks              []RiskItem        `json:"risks"`
@@ -203,7 +203,7 @@ type AnalysisResponse struct {
 
 ### Положительные:
 
-- **GLM 5.2 генерирует качественные D2-диаграммы** — подтверждено тестом, модель понимает сложные архитектурные контексты.
+- **GLM 5.2 генерирует качественные C4-диаграммы** — подтверждено тестом, модель понимает сложные архитектурные контексты.
 - **Защита от DDoS API** — очередь лимитирует параллельные запросы, таймауты предотвращают зависания.
 - **Разделение промптов повышает качество** — каждый промпт фокусируется на одной задаче, а не на всём сразу.
 - **FCC Agent как first-class feature** — агентный каркас (MCP, tool calls, автономная работа с кодом) становится основным интерфейсом, а не подменю.
@@ -234,7 +234,7 @@ type AnalysisResponse struct {
 
 - **ADR-005** — Multi-Provider AI Router (расширяется добавлением NVIDIA)
 - **ADR-006** — Air-Gapped LLM контур (vLLM остаётся как четвёртый фолбэк)
-- **ADR-004** — D2/C4 Model (расширяется на 7 C4-уровней)
+- **ADR-004** — C4 Model (расширяется на 7 C4-уровней)
 
 ## 6. План реализации
 

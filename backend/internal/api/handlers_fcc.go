@@ -6,7 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
+	"arcspace/backend/internal/ai"
 	"arcspace/backend/internal/mcp"
 )
 
@@ -16,13 +18,25 @@ func SkillsHandler(store *mcp.SkillStore, host *mcp.MCPHost) http.HandlerFunc {
 		switch r.Method {
 		case http.MethodGet:
 			type skillOut struct {
-				Name    string     `json:"name"`
-				Enabled bool       `json:"enabled"`
-				Tools   []mcp.Tool `json:"tools"`
+				Name        string     `json:"name"`
+				Title       string     `json:"title"`
+				Description string     `json:"description"`
+				Enabled     bool       `json:"enabled"`
+				Tools       []mcp.Tool `json:"tools"`
 			}
 			out := make([]skillOut, 0)
 			for _, s := range store.Skills {
-				out = append(out, skillOut{Name: s.Name, Enabled: s.Enabled, Tools: s.Tools})
+				title := ""
+				description := ""
+				if s.SKILL != nil {
+					title = s.SKILL.Title
+					description = s.SKILL.Description
+				}
+				tools := s.Tools
+				if tools == nil {
+					tools = []mcp.Tool{}
+				}
+				out = append(out, skillOut{Name: s.Name, Title: title, Description: description, Enabled: s.Enabled, Tools: tools})
 			}
 			if out == nil {
 				out = make([]skillOut, 0)
@@ -101,8 +115,9 @@ func SkillsItemHandler(store *mcp.SkillStore) http.HandlerFunc {
 
 // MCP server handlers
 type MCPServerEntry struct {
-	Name   string `json:"name"`
-	URL    string `json:"url,omitempty"`
+	Name    string `json:"name"`
+	URL     string `json:"url,omitempty"`
+	Enabled bool   `json:"enabled"`
 	Config *struct {
 		Command string            `json:"command"`
 		Args    []string          `json:"args"`
@@ -110,14 +125,44 @@ type MCPServerEntry struct {
 	} `json:"config,omitempty"`
 }
 
-// In-memory store for user-defined MCP servers
-var userMCPServers = make([]MCPServerEntry, 0)
+var (
+	userMCPServers      = make([]MCPServerEntry, 0)
+	userMCPServersMu    sync.RWMutex
+	userMCPServersPath  string
+	userMCPServersOnce  sync.Once
+)
 
-func MCPHandler() http.HandlerFunc {
+const userMCPServersFile = "user-mcp.json"
+
+func initMCPServers(saveDir string) {
+	userMCPServersOnce.Do(func() {
+		userMCPServersPath = filepath.Join(saveDir, userMCPServersFile)
+		data, err := os.ReadFile(userMCPServersPath)
+		if err == nil {
+			json.Unmarshal(data, &userMCPServers)
+		}
+	})
+}
+
+func saveUserMCPServers() {
+	if userMCPServersPath == "" {
+		return
+	}
+	data, err := json.MarshalIndent(userMCPServers, "", "  ")
+	if err != nil {
+		return
+	}
+	os.WriteFile(userMCPServersPath, data, 0644)
+}
+
+func MCPHandler(saveDir string) http.HandlerFunc {
+	initMCPServers(saveDir)
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.Method {
 		case http.MethodGet:
+			userMCPServersMu.RLock()
+			defer userMCPServersMu.RUnlock()
 			json.NewEncoder(w).Encode(userMCPServers)
 		case http.MethodPost:
 			var entry MCPServerEntry
@@ -129,7 +174,10 @@ func MCPHandler() http.HandlerFunc {
 				JSONError(w, "name and url or config required", http.StatusBadRequest)
 				return
 			}
+			userMCPServersMu.Lock()
 			userMCPServers = append(userMCPServers, entry)
+			saveUserMCPServers()
+			userMCPServersMu.Unlock()
 			w.WriteHeader(http.StatusCreated)
 			json.NewEncoder(w).Encode(entry)
 		default:
@@ -138,7 +186,8 @@ func MCPHandler() http.HandlerFunc {
 	}
 }
 
-func MCPItemHandler() http.HandlerFunc {
+func MCPItemHandler(saveDir string) http.HandlerFunc {
+	initMCPServers(saveDir)
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		name := strings.TrimPrefix(r.URL.Path, "/api/fcc/mcp/")
@@ -147,7 +196,25 @@ func MCPItemHandler() http.HandlerFunc {
 			return
 		}
 		switch r.Method {
-		case http.MethodDelete:
+		case http.MethodGet:
+			userMCPServersMu.RLock()
+			defer userMCPServersMu.RUnlock()
+			for _, s := range userMCPServers {
+				if s.Name == name {
+					json.NewEncoder(w).Encode(s)
+					return
+				}
+			}
+			JSONError(w, "mcp server not found", http.StatusNotFound)
+		case http.MethodPatch:
+			var update struct {
+				Enabled *bool `json:"enabled"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&update); err != nil {
+				JSONError(w, "invalid body", http.StatusBadRequest)
+				return
+			}
+			userMCPServersMu.Lock()
 			idx := -1
 			for i, s := range userMCPServers {
 				if s.Name == name {
@@ -156,10 +223,57 @@ func MCPItemHandler() http.HandlerFunc {
 				}
 			}
 			if idx < 0 {
+				userMCPServersMu.Unlock()
+				JSONError(w, "mcp server not found", http.StatusNotFound)
+				return
+			}
+			if update.Enabled != nil {
+				userMCPServers[idx].Enabled = *update.Enabled
+			}
+			saveUserMCPServers()
+			userMCPServersMu.Unlock()
+			json.NewEncoder(w).Encode(userMCPServers[idx])
+		case http.MethodPut:
+			var entry MCPServerEntry
+			if err := json.NewDecoder(r.Body).Decode(&entry); err != nil {
+				JSONError(w, "invalid body", http.StatusBadRequest)
+				return
+			}
+			userMCPServersMu.Lock()
+			idx := -1
+			for i, s := range userMCPServers {
+				if s.Name == name {
+					idx = i
+					break
+				}
+			}
+			if idx < 0 {
+				userMCPServersMu.Unlock()
+				JSONError(w, "mcp server not found", http.StatusNotFound)
+				return
+			}
+			entry.Name = name
+			userMCPServers[idx] = entry
+			saveUserMCPServers()
+			userMCPServersMu.Unlock()
+			json.NewEncoder(w).Encode(entry)
+		case http.MethodDelete:
+			userMCPServersMu.Lock()
+			idx := -1
+			for i, s := range userMCPServers {
+				if s.Name == name {
+					idx = i
+					break
+				}
+			}
+			if idx < 0 {
+				userMCPServersMu.Unlock()
 				JSONError(w, "mcp server not found", http.StatusNotFound)
 				return
 			}
 			userMCPServers = append(userMCPServers[:idx], userMCPServers[idx+1:]...)
+			saveUserMCPServers()
+			userMCPServersMu.Unlock()
 			json.NewEncoder(w).Encode(map[string]string{"status": "deleted"})
 		default:
 			JSONError(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -167,7 +281,7 @@ func MCPItemHandler() http.HandlerFunc {
 	}
 }
 
-func ProvidersHandler(ps *mcp.ProviderStore) http.HandlerFunc {
+func ProvidersHandler(ps *mcp.ProviderStore, router *ai.Router) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.Method {
@@ -190,6 +304,7 @@ func ProvidersHandler(ps *mcp.ProviderStore) http.HandlerFunc {
 				JSONError(w, err.Error(), http.StatusConflict)
 				return
 			}
+			router.SyncFromStore()
 			w.WriteHeader(http.StatusCreated)
 			json.NewEncoder(w).Encode(mcp.ToSafe(p))
 		default:
@@ -198,7 +313,7 @@ func ProvidersHandler(ps *mcp.ProviderStore) http.HandlerFunc {
 	}
 }
 
-func ProvidersItemHandler(ps *mcp.ProviderStore) http.HandlerFunc {
+func ProvidersItemHandler(ps *mcp.ProviderStore, router *ai.Router) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		name := strings.TrimPrefix(r.URL.Path, "/api/fcc/providers/")
@@ -209,7 +324,10 @@ func ProvidersItemHandler(ps *mcp.ProviderStore) http.HandlerFunc {
 		switch r.Method {
 		case http.MethodPatch:
 			var update struct {
-				Enabled *bool `json:"enabled"`
+				Enabled *bool   `json:"enabled"`
+				APIKey  *string `json:"apiKey,omitempty"`
+				Model   *string `json:"model,omitempty"`
+				BaseURL *string `json:"baseUrl,omitempty"`
 			}
 			if err := json.NewDecoder(r.Body).Decode(&update); err != nil {
 				JSONError(w, "invalid body", http.StatusBadRequest)
@@ -223,10 +341,20 @@ func ProvidersItemHandler(ps *mcp.ProviderStore) http.HandlerFunc {
 			if update.Enabled != nil {
 				existing.Enabled = *update.Enabled
 			}
+			if update.APIKey != nil {
+				existing.APIKey = *update.APIKey
+			}
+			if update.Model != nil {
+				existing.Model = *update.Model
+			}
+			if update.BaseURL != nil {
+				existing.BaseURL = *update.BaseURL
+			}
 			if err := ps.Update(name, *existing); err != nil {
 				JSONError(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
+			router.SyncFromStore()
 			json.NewEncoder(w).Encode(mcp.ToSafe(*existing))
 		default:
 			JSONError(w, "method not allowed", http.StatusMethodNotAllowed)

@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"io/fs"
 	"log/slog"
+	"path/filepath"
 	"net/http"
 	"os"
 	"os/signal"
@@ -27,6 +29,7 @@ type Server struct {
 	mr         *ai.ModelRouter
 	sfs        staticFS
 	httpSrv    *http.Server
+	skillsDir  string
 }
 
 func NewServer() (*Server, error) {
@@ -81,6 +84,51 @@ func NewServer() (*Server, error) {
 		slog.Warn("mcp host start", "error", err)
 	}
 
+	userMCPServersPath := filepath.Join(skillsDir, "user-mcp.json")
+	if data, readErr := os.ReadFile(userMCPServersPath); readErr == nil {
+		var userEntries []struct {
+			Name    string `json:"name"`
+			Enabled bool   `json:"enabled"`
+			Config *struct {
+				Command string            `json:"command"`
+				Args    []string          `json:"args"`
+				Env     map[string]string `json:"env"`
+			} `json:"config,omitempty"`
+		}
+		if parseErr := json.Unmarshal(data, &userEntries); parseErr == nil {
+			for _, e := range userEntries {
+				if e.Config == nil || e.Config.Command == "" {
+					continue
+				}
+				if !e.Enabled {
+					slog.Info("user-mcp disabled, skipping", "name", e.Name)
+					continue
+				}
+				e := e
+				go func() {
+					env := e.Config.Env
+					if env == nil {
+						env = map[string]string{}
+					}
+					skill := &mcp.Skill{
+						Name: e.Name,
+						Config: &mcp.MCPConfig{
+							Type:    "stdio",
+							Command: e.Config.Command,
+							Args:    e.Config.Args,
+							Env:     env,
+						},
+					}
+					startCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+					defer cancel()
+					if startErr := mcpHost.StartServer(startCtx, skill); startErr != nil {
+						slog.Warn("user-mcp start failed", "name", e.Name, "error", startErr)
+					}
+				}()
+			}
+		}
+	}
+
 	go startBackgroundHealthChecks(ctx, router)
 
 	distFS, err := fs.Sub(embedded, "dist")
@@ -103,6 +151,7 @@ func NewServer() (*Server, error) {
 		skillStore: skillStore,
 		mr:         mr,
 		sfs:        staticFS{fs: embedded, sub: distFS},
+		skillsDir:  skillsDir,
 	}, nil
 }
 
@@ -110,7 +159,7 @@ func (s *Server) Start() {
 	mux := http.NewServeMux()
 
 	registerRoutes(mux, s.cfg, s.router, s.queue, s.dbConn,
-		s.skillStore, s.mcpHost, s.providers, s.mr, s.sfs)
+		s.skillStore, s.mcpHost, s.providers, s.mr, s.sfs, s.skillsDir)
 
 	s.httpSrv = &http.Server{
 		Addr:         ":" + s.cfg.ServerPort,
@@ -217,6 +266,64 @@ func registerBuiltinTools(skillStore *mcp.SkillStore, dbConn *db.Client) *mcp.MC
 			},
 		},
 		Fn: builtinListDir,
+	})
+	mcpHost.RegisterBuiltin("builtin", mcp.BuiltinTool{
+		Tool: mcp.Tool{
+			Name:        "write_file",
+			Description: "Create or overwrite a file with content",
+			InputSchema: mcp.InputSchema{
+				Type: "object",
+				Properties: map[string]mcp.ToolProperty{
+					"path":    {Type: "string", Description: "File path to write"},
+					"content": {Type: "string", Description: "File content"},
+				},
+				Required: []string{"path", "content"},
+			},
+		},
+		Fn: builtinWriteFile,
+	})
+	mcpHost.RegisterBuiltin("builtin", mcp.BuiltinTool{
+		Tool: mcp.Tool{
+			Name:        "create_dir",
+			Description: "Create a directory (including parent directories)",
+			InputSchema: mcp.InputSchema{
+				Type: "object",
+				Properties: map[string]mcp.ToolProperty{
+					"path": {Type: "string", Description: "Directory path to create"},
+				},
+				Required: []string{"path"},
+			},
+		},
+		Fn: builtinCreateDir,
+	})
+	mcpHost.RegisterBuiltin("builtin", mcp.BuiltinTool{
+		Tool: mcp.Tool{
+			Name:        "rename",
+			Description: "Rename or move a file or directory",
+			InputSchema: mcp.InputSchema{
+				Type: "object",
+				Properties: map[string]mcp.ToolProperty{
+					"from": {Type: "string", Description: "Current path"},
+					"to":   {Type: "string", Description: "New path"},
+				},
+				Required: []string{"from", "to"},
+			},
+		},
+		Fn: builtinRename,
+	})
+	mcpHost.RegisterBuiltin("builtin", mcp.BuiltinTool{
+		Tool: mcp.Tool{
+			Name:        "delete",
+			Description: "Delete a file or directory (recursive)",
+			InputSchema: mcp.InputSchema{
+				Type: "object",
+				Properties: map[string]mcp.ToolProperty{
+					"path": {Type: "string", Description: "Path to delete"},
+				},
+				Required: []string{"path"},
+			},
+		},
+		Fn: builtinDelete,
 	})
 	registerProjectBuiltins(mcpHost, dbConn)
 	return mcpHost

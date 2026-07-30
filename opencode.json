@@ -3,7 +3,6 @@
   "model": "deepseek/deepseek-reasoner",
   "skills": {
     "allow": [
-      "d2-architect/**",
       "project-rules/**",
       "decision-log/**"
     ]

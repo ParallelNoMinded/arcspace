@@ -222,6 +222,36 @@ func TestBuiltinListDir_Success(t *testing.T) {
 	}
 }
 
+func TestBuiltinListDir_SymlinkToDir(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping symlink test on short mode")
+	}
+	dir := t.TempDir()
+	realdir := filepath.Join(dir, "realdir")
+	if err := os.Mkdir(realdir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "mylink")
+	if err := os.Symlink(realdir, link); err != nil {
+		t.Skip("symlink not supported:", err)
+	}
+
+	raw, _ := json.Marshal(listDirArgs{Path: dir})
+	result, err := builtinListDir(context.Background(), raw)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.IsError {
+		t.Fatalf("expected success, got error: %s", result.Content[0].Text)
+	}
+	if !strings.Contains(result.Content[0].Text, "mylink/") {
+		t.Errorf("expected symlink to dir to have trailing slash, got: %s", result.Content[0].Text)
+	}
+	if !strings.Contains(result.Content[0].Text, "realdir/") {
+		t.Errorf("expected realdir to have trailing slash, got: %s", result.Content[0].Text)
+	}
+}
+
 func TestBuiltinListDir_NotFound(t *testing.T) {
 	raw, _ := json.Marshal(listDirArgs{Path: "/nonexistent/path"})
 	result, err := builtinListDir(context.Background(), raw)

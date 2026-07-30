@@ -95,6 +95,38 @@ func (r *Router) CompleteWithQueue(ctx context.Context, q *RequestQueue, req Com
 	return r.CompleteWithFallback(ctx, req)
 }
 
+// CompleteWithQueuePreferred tries the preferred provider first; on failure falls back to CompleteWithFallback.
+func (r *Router) CompleteWithQueuePreferred(ctx context.Context, q *RequestQueue, preferredProvider string, req CompletionRequest) (*CompletionResponse, error) {
+	if err := q.Acquire(ctx); err != nil {
+		return nil, err
+	}
+	defer q.Release()
+
+	if preferredProvider == "" {
+		return r.CompleteWithFallback(ctx, req)
+	}
+
+	r.mu.RLock()
+	var matchedProvider Provider
+	for _, entry := range r.providers {
+		if entry.name == preferredProvider {
+			matchedProvider = entry.p
+			break
+		}
+	}
+	r.mu.RUnlock()
+
+	if matchedProvider != nil {
+		resp, err := matchedProvider.Complete(ctx, req)
+		if err == nil {
+			return resp, nil
+		}
+		slog.Warn("preferred provider failed, falling back", "provider", preferredProvider, "error", err)
+	}
+
+	return r.CompleteWithFallback(ctx, req)
+}
+
 func getEnvInt(key string, fallback int) int {
 	if v := os.Getenv(key); v != "" {
 		if i, err := strconv.Atoi(v); err == nil {

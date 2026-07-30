@@ -3,16 +3,31 @@ package api
 import (
 	"math"
 	"strings"
+
+	"github.com/pkoukk/tiktoken-go"
 )
 
 const (
-	MaxContextTokens  = 128000
-	MaxResponseTokens = 12000
-	MinResponseTokens = 4000
+	MaxContextTokens  = 100000
+	MaxResponseTokens = 24000
+	MinResponseTokens = 8000
 )
 
-// CountTokens приблизительно считает токены (char/4).
+var tke *tiktoken.Tiktoken
+
+func init() {
+	var err error
+	tke, err = tiktoken.GetEncoding("cl100k_base")
+	if err != nil {
+		tke = nil
+	}
+}
+
+// CountTokens считает токены через tiktoken (cl100k_base), fallback — char/4.
 func CountTokens(text string) int {
+	if tke != nil {
+		return len(tke.Encode(text, nil, nil))
+	}
 	return len(strings.Fields(text)) + len(text)/4
 }
 

@@ -106,7 +106,7 @@ PlantUML C4 syntax rules:
 - System_Boundary() for grouping
 - Rel(from, to, "description", "protocol")
 - SHOW_LEGEND() at end
-- PROHIBITED: D2 syntax (shape:, |md, direction: right), Mermaid syntax (graph, subgraph)
+- PROHIBITED: Mermaid syntax (graph, subgraph)
 
 Additionally:
 - Identify technologies and components NOT in the normative catalog

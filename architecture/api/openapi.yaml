@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: ArcSpace Architecture API
-  description: API для генерации архитектурных D2-диаграмм и WBS-смет из текста требований
+  description: API для генерации архитектурных C4-диаграмм и WBS-смет из текста требований
   version: 0.2.0
 servers:
   - url: http://localhost:8080
@@ -46,7 +46,7 @@ paths:
                   example: Нужна распределенная RAG-структура с семантическим чанкингом и защитой эндпоинтов
       responses:
         '200':
-          description: Analysis result with D2 code, WBS, and risks
+          description: Analysis result with C4 diagram, WBS, and risks
           content:
             application/json:
               schema:
@@ -56,8 +56,6 @@ paths:
                     type: array
                     items:
                       type: string
-                  d2Code:
-                    type: string
                   analysisSummary:
                     type: string
                   presentationSlides:
@@ -111,36 +109,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AnalysisResponse'
-
-  /api/render-d2:
-    post:
-      summary: Render D2 code to SVG using ELK layout
-      operationId: renderD2
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required:
-                - code
-              properties:
-                code:
-                  type: string
-                  description: Valid D2 source code
-      responses:
-        '200':
-          description: SVG rendered successfully
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  svg:
-                    type: string
-                  error:
-                    type: string
-                    nullable: true
 
   /api/normative-tasks:
     get:
@@ -321,8 +289,6 @@ components:
           type: array
           items:
             type: string
-        d2Code:
-          type: string
         analysisSummary:
           type: string
         presentationSlides:

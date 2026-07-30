@@ -626,7 +626,6 @@ func GenerateTasks(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, p
 		})
 	}
 
-	plan := PlanForPrompt("tasks")
 	var mu sync.Mutex
 	var allTasks []AIGeneratedTask
 	var grp sync.WaitGroup
@@ -642,7 +641,7 @@ func GenerateTasks(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, p
 			var resp *ai.CompletionResponse
 			var err error
 			for retry := 0; retry < 5; retry++ {
-				resp, err = callAI(ctx, queue, router, prompt, plan.MaxTokens)
+				resp, err = callAIWithChunking(ctx, queue, router, prompt)
 				if err == nil {
 					break
 				}
@@ -673,7 +672,7 @@ func GenerateTasks(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, p
 				}
 				b, _ := json.Marshal(truncated)
 				truncPrompt := BuildPrompt(PTTasks, "", string(b))
-				resp2, err2 := callAI(ctx, queue, router, truncPrompt, plan.MaxTokens)
+				resp2, err2 := callAIWithChunking(ctx, queue, router, truncPrompt)
 				if err2 == nil && resp2 != nil {
 					parsed = parseArrayResponse[AIGeneratedTask](resp2.Content, "tasks")
 					if len(parsed) > 0 {

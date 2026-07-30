@@ -1,0 +1,25 @@
+[
+  {
+    "name": "yandex-tracker",
+    "enabled": true,
+    "config": {
+      "command": "uvx",
+      "args": ["yandex-tracker-mcp@latest"],
+      "env": {
+        "TRACKER_TOKEN": "",
+        "TRACKER_CLOUD_ORG_ID": ""
+      }
+    }
+  },
+  {
+    "name": "bitrix24-mcp",
+    "enabled": true,
+    "config": {
+      "command": "uvx",
+      "args": ["bitrix24-mcp"],
+      "env": {
+        "BITRIX_WEBHOOK_URL": ""
+      }
+    }
+  }
+]

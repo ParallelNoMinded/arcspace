@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { HelpCircle, X, ZoomIn, ZoomOut, Download, RefreshCw, LoaderCircle } from "lucide-react";
+import { HelpCircle, X, ZoomIn, ZoomOut, RefreshCw, LoaderCircle } from "lucide-react";
 import { C4Tab } from "../types";
 import { RegenerateModal } from "./RegenerateModal";
 import { NodeEditModal } from "./NodeEditModal";
@@ -374,6 +374,11 @@ export function SVGCanvas({
         }}
       ></div>
 
+      {renderError && (
+        <div className="bg-red-950/40 border-b border-red-900/40 px-4 py-2">
+          <p className="text-[10px] font-mono text-red-400">{renderError}</p>
+        </div>
+      )}
       <div className="h-7 bg-panel/90 border-b border-panel flex justify-between items-center px-4 z-10">
         <span className="text-[9px] font-mono text-secondary">
           ПОТОКОВЫЙ SVG ВЕРИФИКАТОР (ПЕРЕТАСКИВАЙТЕ УЗЛЫ МЫШКОЙ):
@@ -396,12 +401,12 @@ export function SVGCanvas({
             ──
           </button>
           <button
-            onClick={exportSvg}
-            title="Экспорт SVG"
-            className="text-muted hover:text-accent p-0.5 transition-colors"
-          >
-            <Download className="w-3 h-3" />
-          </button>
+              onClick={exportSvg}
+              title="Экспорт SVG"
+              className="text-[10px] text-muted hover:text-accent font-mono transition-colors px-2 py-1 border border-subtle rounded"
+            >
+              SVG
+            </button>
           <button
             onClick={exportPng}
             title="Экспорт PNG"
@@ -418,13 +423,14 @@ export function SVGCanvas({
                     setShowRegenerate(true);
                   }
                 }}
+                disabled={isRegenerating}
                 title="Перегенерировать схему"
-                className="text-[10px] text-muted hover:text-accent font-mono transition-colors px-2 py-1 border border-subtle rounded flex items-center gap-1"
+                className="text-[10px] text-muted hover:text-accent font-mono transition-colors px-2 py-1 border border-subtle rounded flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
              >
-               <RefreshCw className="w-2.5 h-2.5" />
-               Regen
-             </button>
-           )}
+                <RefreshCw className={`w-2.5 h-2.5 ${isRegenerating ? "animate-spin" : ""}`} />
+                {isRegenerating ? "..." : "Regen"}
+              </button>
+            )}
           <button
             onClick={() => setShowHelp(s => !s)}
             className="text-[10px] text-muted hover:text-primary flex items-center gap-1 font-mono transition-colors"

@@ -22,7 +22,7 @@ export function DiagramEditor({ code, onCodeChange }: DiagramEditorProps) {
         </div>
 
         <textarea
-          id="d2_code_editor"
+          id="code_editor"
           value={code}
           onChange={(e) => onCodeChange(e.target.value)}
           className="flex-1 bg-panel/20 p-4 text-primary focus:outline-none focus:bg-panel/50 resize-none font-mono leading-relaxed overflow-y-auto"

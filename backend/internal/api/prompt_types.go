@@ -70,7 +70,7 @@ PRD Document / PRD Документ:
 Extract / Извлеки:
 - **Phases / Фазы** (1-3 phases, usually just "Прессейл")
 - **Epics / Эпики** (major feature groups from the document / крупные функциональные группы, 2-10)
-- **Stories / Сториз** (concrete user stories / конкретные user stories, min 2 per epic)
+- **Stories / Сториз** (concrete user stories / конкретные user stories, min 3 per epic). Извлеки ВСЕ стори, перечисленные в PRD — каждая секция с заголовком вида EP-XX-ST-YY должна стать отдельной стори. Не объединяй и не пропускай ни одну стори.
 
 For each story, extract / Для каждой стори извлеки:
 - **name** = the story heading/title from the PRD (text after "#### US-XXX:" or "### EPIC-XXX:" or **bold heading** — whatever comes first as the title). If there is an explicit heading like "Загрузка документа", use that as name.
@@ -83,7 +83,9 @@ For each epic: id, phaseId, name (heading after "### EPIC-XXX:"), description, b
 For each story: id, epicId, name (heading / заголовок), description (As/I want/So that / роль+цель+выгода), acceptanceCriteria (критерии приемки), constraints, complexityLabel (XS|S|M|L|XL), orderIndex
 
 IMPORTANT / ВАЖНО: 
-- Every epic MUST have at least 2 user stories / каждый эпик минимум 2 стори.
+- Every epic MUST have at least 3 user stories / каждый эпик минимум 3 стори. Критически важно: каждый эпик должен получить минимум 3 конкретные стори.
+- Извлеки ВСЕ эпики, перечисленные в PRD — каждый EP-XX блок должен стать отдельным эпиком. Не объединяй и не пропускай эпики.
+- Извлеки ВСЕ стори из PRD — каждый блок с заголовком EP-XX-ST-YY или "User Story" должен стать отдельной стори.
 - Stories must reference their parent epic via epicId / стори ссылаются на родительский epicId.
 - Use PRD section headings to identify epics and stories / используй заголовки разделов PRD.
 - name = the EXACT heading/title from the PRD, NOT a synthesized phrase / name = заголовок ИЗ PRD, не синтезированная фраза.
@@ -121,8 +123,8 @@ All text values in responses must be in Russian. Все текстовые зн�
 ` + reqBlock + contextBlock + `Break down each user story into **concrete development tasks** for a complete WBS.
 Разбей каждую user story на **конкретные задачи для разработчика**.
 
-Each user story must get 3-5 specific, actionable tasks. No story should be left without tasks.
-Каждая user story должна получить 3-5 конкретных, выполнимых задач. Ни одна стори не должна остаться без задач.
+Each user story MUST get at least 3 specific, actionable tasks (3-5). No story should be left without tasks. This is a hard requirement — every single story must have tasks.
+Каждая user story ОБЯЗАНА получить минимум 3 конкретные задачи. Ни одна стори не должна остаться без задач. Критическое требование: каждая стори получает минимум 3 задачи.
 
 Task name must clearly describe WHAT to build (feature, component, endpoint, logic) — not "Уточнить" or "Реализовать".
 Название задачи должно описывать ЧТО именно сделать — не "Уточнить" и не "Реализовать".
@@ -141,17 +143,17 @@ For each task / Для каждой задачи:
 - name (string, min 15 chars, Russian / на русском)
 - description (string, Russian, 1-2 предложения — что делает задача и что ожидается на выходе)
 - estimatedHours (number, 2-12)
-- roleName (string, Russian — роль исполнителя: "Разработчик", "Тестировщик", "DevOps", "Аналитик", "Архитектор")
+- roleName (string, Russian — роль исполнителя: "Бэкенд-разработчик" / "Фронтенд-разработчик" / "QA-инженер" / "DevOps-инженер" / "Аналитик" / "Архитектор" / "Тим лид" / "ML-инженер" / "Дизайнер")
 - acceptanceCriteria (string, Russian — конкретные критерии приёмки задачи: что должно быть сделано, чтобы задача считалась выполненной)
 - constraints (string, Russian — ограничения, если есть: зависимости от других задач, технические требования и т.д., иначе пустая строка)
 - storyId (string — ID of the parent story / ID родительской стори)
 - epicId (string)
 
 ` + baseJSONInstruction(
-		`"tasks": [{"name": "Разработать REST API для загрузки документов: POST /documents", "description": "Реализовать endpoint POST /documents для загрузки PDF-файлов с валидацией размера и типа", "estimatedHours": 6, "roleName": "Разработчик", "acceptanceCriteria": "POST /documents принимает multipart/form-data, валидирует размер ≤10MB, сохраняет файл в S3, возвращает 201 с ID документа", "constraints": "Зависит от: настройки S3-бакета, миграции таблицы documents", "storyId": "US-001", "epicId": "EPIC-001"}]`,
+		`"tasks": [{"name": "Разработать REST API для загрузки документов: POST /documents", "description": "Реализовать endpoint POST /documents для загрузки PDF-файлов с валидацией размера и типа", "estimatedHours": 6, "roleName": "Бэкенд-разработчик", "acceptanceCriteria": "POST /documents принимает multipart/form-data, валидирует размер ≤10MB, сохраняет файл в S3, возвращает 201 с ID документа", "constraints": "Зависит от: настройки S3-бакета, миграции таблицы documents", "storyId": "US-001", "epicId": "EPIC-001"}]`,
 	) + `
 
-REMINDER / НАПОМИНАНИЕ: 3-5 tasks per story, each task is a concrete development task. All text in Russian / все тексты на русском.`
+REMINDER / НАПОМИНАНИЕ: Each story gets 3-5 tasks — every story must have tasks. All text in Russian / все тексты на русском.`
 }
 
 // Other: slides, risks, BDD, recipes

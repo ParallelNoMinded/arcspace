@@ -42,9 +42,8 @@ func DiagramHandler(router *ai.Router, queue *ai.RequestQueue) http.HandlerFunc 
 		defer cancel()
 
 		promptText := BuildPrompt(pt, req.Requirements, req.Context)
-		plan := PlanTokens(promptText)
 
-		resp, err := callAI(ctx, queue, router, promptText, plan.MaxTokens)
+		resp, err := callAIWithChunking(ctx, queue, router, promptText)
 		if err != nil {
 			slog.Warn("diagram generation failed", "type", diagramType, "error", err)
 			JSONError(w, "AI generation failed", http.StatusServiceUnavailable)

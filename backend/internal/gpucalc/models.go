@@ -37,6 +37,8 @@ type SizingResult struct {
 	GPUType    string  `json:"gpu"`
 	BatchSize  int     `json:"batch"`
 	NumGPUs    int     `json:"multi_gpu"`
+	AvgLatency float64 `json:"avg_latency"`
+	Quant      int     `json:"quant"`
 }
 
 type ModelInput struct {

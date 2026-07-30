@@ -43,8 +43,8 @@ func AnalyzeHandler(router *ai.Router, queue *ai.RequestQueue, dbConn *db.Client
 
 		pr := newPhaseResult(&result)
 
-		runPipeline(ctx, queue, router, req.Requirements, pr, nil)
-		runPostProcessing(ctx, dbConn, queue, router, pr)
+		runPipeline(ctx, queue, router, req.Requirements, pr, nil, req.Provider)
+		runPostProcessing(ctx, dbConn, queue, router, pr, req.Provider)
 
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(result)

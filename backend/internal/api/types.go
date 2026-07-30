@@ -38,6 +38,7 @@ type AnalyzeReq struct {
 	Requirements string `json:"requirements"`
 	ProjectID    string `json:"projectId,omitempty"`
 	Stream       bool   `json:"stream,omitempty"`
+	Provider     string `json:"provider,omitempty"`
 }
 
 type ReAnalyzeReq struct {

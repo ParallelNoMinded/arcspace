@@ -10,7 +10,7 @@ import (
 	"arcspace/backend/internal/db"
 )
 
-func runPostProcessing(ctx context.Context, dbConn *db.Client, queue *ai.RequestQueue, router *ai.Router, pr *phaseResult) {
+func runPostProcessing(ctx context.Context, dbConn *db.Client, queue *ai.RequestQueue, router *ai.Router, pr *phaseResult, providerName ...string) {
 	result := pr.result
 
 	if dbConn != nil && result.PumlCode != "" {
@@ -32,19 +32,22 @@ func runPostProcessing(ctx context.Context, dbConn *db.Client, queue *ai.Request
 	}
 
 	if len(result.WBSTasks) == 0 && len(result.WBSStories) > 0 && queue != nil && router != nil {
-		result.WBSTasks = generateTasksFromStories(ctx, queue, router, result.WBSStories)
+		provider := ""
+		if len(providerName) > 0 {
+			provider = providerName[0]
+		}
+		result.WBSTasks = generateTasksFromStories(ctx, queue, router, result.WBSStories, provider)
 		if len(result.WBSTasks) > 0 {
 			slog.Info("generated tasks from AI in post-processing", "count", len(result.WBSTasks))
 		}
 	}
 }
 
-func generateTasksFromStories(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, stories []WBSStory) []WBSTask {
+func generateTasksFromStories(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, stories []WBSStory, providerName ...string) []WBSTask {
 	storiesJSON, _ := json.Marshal(stories)
 	prompt := buildTasksPrompt("", string(storiesJSON))
 
-	plan := PlanForPrompt("tasks")
-	resp, err := callAI(ctx, queue, router, prompt, plan.MaxTokens)
+	resp, err := callAIWithChunking(ctx, queue, router, prompt, providerName...)
 	if err != nil || resp == nil {
 		slog.Warn("task generation from post-processing failed", "error", err)
 		return nil

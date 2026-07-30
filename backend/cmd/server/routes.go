@@ -29,6 +29,7 @@ func registerRoutes(
 	providers *mcp.ProviderStore,
 	mr *ai.ModelRouter,
 	sfs staticFS,
+	skillsDir string,
 ) {
 	cors := api.CORS
 
@@ -54,6 +55,10 @@ func registerRoutes(
 	mux.HandleFunc("/api/tools/list-dir", cors(cfg.CORSOrigin, handleListDir()))
 	mux.HandleFunc("/api/tools/read-file", cors(cfg.CORSOrigin, handleReadFile()))
 	mux.HandleFunc("/api/tools/grep-search", cors(cfg.CORSOrigin, handleGrepSearch()))
+	mux.HandleFunc("/api/tools/write-file", cors(cfg.CORSOrigin, handleWriteFile()))
+	mux.HandleFunc("/api/tools/create-dir", cors(cfg.CORSOrigin, handleCreateDir()))
+	mux.HandleFunc("/api/tools/rename", cors(cfg.CORSOrigin, handleRename()))
+	mux.HandleFunc("/api/tools/delete", cors(cfg.CORSOrigin, handleDelete()))
 
 	mux.HandleFunc("/api/fcc/v1/messages", cors(cfg.CORSOrigin, ai.AnthropicHandler(mr, providers, mcpHost)))
 	mux.HandleFunc("/api/fcc/v1/messages/count_tokens", cors(cfg.CORSOrigin, ai.AnthropicTokenCountHandler()))
@@ -61,10 +66,10 @@ func registerRoutes(
 	mux.HandleFunc("/api/fcc/health", cors(cfg.CORSOrigin, api.JSONHandler(map[string]string{"status": "healthy"})))
 	mux.HandleFunc("/api/fcc/skills", cors(cfg.CORSOrigin, api.SkillsHandler(skillStore, mcpHost)))
 	mux.HandleFunc("/api/fcc/skills/", cors(cfg.CORSOrigin, api.SkillsItemHandler(skillStore)))
-	mux.HandleFunc("/api/fcc/providers", cors(cfg.CORSOrigin, api.ProvidersHandler(providers)))
-	mux.HandleFunc("/api/fcc/providers/", cors(cfg.CORSOrigin, api.ProvidersItemHandler(providers)))
-	mux.HandleFunc("/api/fcc/mcp", cors(cfg.CORSOrigin, api.MCPHandler()))
-	mux.HandleFunc("/api/fcc/mcp/", cors(cfg.CORSOrigin, api.MCPItemHandler()))
+	mux.HandleFunc("/api/fcc/providers", cors(cfg.CORSOrigin, api.ProvidersHandler(providers, router)))
+	mux.HandleFunc("/api/fcc/providers/", cors(cfg.CORSOrigin, api.ProvidersItemHandler(providers, router)))
+	mux.HandleFunc("/api/fcc/mcp", cors(cfg.CORSOrigin, api.MCPHandler(skillsDir)))
+	mux.HandleFunc("/api/fcc/mcp/", cors(cfg.CORSOrigin, api.MCPItemHandler(skillsDir)))
 
 	if dbConn != nil {
 		gpuCalcHandler := gpucalc.NewHandler(dbConn.Pool)
