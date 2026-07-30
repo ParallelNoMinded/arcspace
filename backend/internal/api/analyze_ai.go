@@ -12,8 +12,12 @@ Generate C4 architecture diagrams (PlantUML), WBS structure (phases, epics, stor
 All text values in responses must be in Russian. Все текстовые значения — на русском языке.
 JSON keys must remain in English. All output must be valid JSON.`
 
-func callAI(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, promptText string, maxTokens int) (*ai.CompletionResponse, error) {
-	return router.CompleteWithQueue(ctx, queue, ai.CompletionRequest{
+func callAI(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, promptText string, maxTokens int, providerName ...string) (*ai.CompletionResponse, error) {
+	provider := ""
+	if len(providerName) > 0 {
+		provider = providerName[0]
+	}
+	return router.CompleteWithQueuePreferred(ctx, queue, provider, ai.CompletionRequest{
 		Messages: []ai.Message{
 			{Role: "system", Content: systemMessage},
 			{Role: "user", Content: promptText},
@@ -23,23 +27,15 @@ func callAI(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, prom
 	})
 }
 
-func callAIWithChunking(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, promptText string) (*ai.CompletionResponse, error) {
+func callAIWithChunking(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, promptText string, providerName ...string) (*ai.CompletionResponse, error) {
 	plan := PlanTokens(promptText)
-	if plan.Chunks <= 1 {
-		return callAI(ctx, queue, router, promptText, plan.MaxTokens)
+	maxTokens := plan.MaxTokens
+	if plan.Chunks > 1 {
+		slog.Warn("prompt exceeds context limit — sending as single call with reduced max_tokens",
+			"prompt_tokens", CountTokens(promptText),
+			"max_context", MaxContextTokens,
+			"max_tokens", MinResponseTokens)
+		maxTokens = MinResponseTokens
 	}
-
-	slog.Warn("prompt chunking", "chunks", plan.Chunks)
-	parts := SplitPrompt(promptText, plan.Chunks)
-	var results []string
-	for i, part := range parts {
-		resp, err := callAI(ctx, queue, router, part, plan.MaxTokens)
-		if err != nil {
-			slog.Warn("chunk failed", "chunk", i, "error", err)
-			return nil, err
-		}
-		results = append(results, resp.Content)
-	}
-	full := StitchResults(results)
-	return &ai.CompletionResponse{Content: full}, nil
+	return callAI(ctx, queue, router, promptText, maxTokens, providerName...)
 }

@@ -1,0 +1,368 @@
+import { useState, useEffect } from "react";
+import { ArrowRight, ArrowLeft, Plus, Check, Key, Cpu } from "lucide-react";
+import { useParticleAnimation } from "../hooks/useParticleAnimation";
+import { fetchFCCProviders, updateProvider, createProvider } from "../services/api";
+import { PROVIDER_ICONS } from "../domain/providers";
+
+interface Props {
+  requirementsInput?: string;
+  onStartAnalysis?: (providerName: string) => void;
+  onBack: () => void;
+}
+
+
+interface ProviderForm {
+  apiKey: string;
+  model: string;
+  baseUrl: string;
+}
+
+export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = () => {}, onBack }: Props) {
+  const p = useParticleAnimation(6, 4, 6);
+  const [providers, setProviders] = useState<{ name: string; baseUrl: string; model: string; hasKey: boolean; enabled: boolean; builtIn: boolean }[]>([]);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [showCustom, setShowCustom] = useState(false);
+  const [custom, setCustom] = useState({ name: "", baseUrl: "", model: "", apiKey: "" });
+  const [forms, setForms] = useState<Record<string, ProviderForm>>({});
+
+  useEffect(() => {
+    loadProviders();
+  }, []);
+
+  const loadProviders = async () => {
+    try {
+      setLoading(true);
+      const list = await fetchFCCProviders();
+      setProviders(list);
+      const initialForms: Record<string, ProviderForm> = {};
+      for (const p of list) {
+        initialForms[p.name] = {
+          apiKey: "",
+          model: p.model || "",
+          baseUrl: p.baseUrl || "",
+        };
+      }
+      setForms(initialForms);
+      const hasKey = list.find(p => p.hasKey);
+      if (hasKey) setSelected(hasKey.name);
+      else if (list.length > 0) setSelected(list[0].name);
+    } catch (err) {
+      setError("Не удалось загрузить провайдеров");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleProceed = async () => {
+    if (!selected) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const form = forms[selected];
+      if (form) {
+        const patchData: Record<string, unknown> = { enabled: true };
+        if (form.apiKey) patchData.apiKey = form.apiKey;
+        if (form.model && form.model !== providers.find(p => p.name === selected)?.model) {
+          patchData.model = form.model;
+        }
+        if (form.baseUrl && form.baseUrl !== providers.find(p => p.name === selected)?.baseUrl) {
+          patchData.baseUrl = form.baseUrl;
+        }
+        if (Object.keys(patchData).length > 0) {
+          await updateProvider(selected, patchData);
+        }
+      }
+      onStartAnalysis(selected);
+    } catch (err) {
+      setError("Ошибка при сохранении провайдера");
+      setSaving(false);
+    }
+  };
+
+  const handleAddCustom = async () => {
+    if (!custom.name || !custom.baseUrl || !custom.apiKey) return;
+    setSaving(true);
+    try {
+      await createProvider({
+        name: custom.name,
+        baseUrl: custom.baseUrl,
+        model: custom.model || "gpt-4o",
+        apiKey: custom.apiKey,
+        enabled: true,
+      });
+      setShowCustom(false);
+      setCustom({ name: "", baseUrl: "", model: "", apiKey: "" });
+      await loadProviders();
+      setSelected(custom.name);
+    } catch (err) {
+      setError("Ошибка при добавлении провайдера");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const containerSpin = 72 / p.speedMultiplier;
+  const containerReverse = 54 / p.speedMultiplier;
+
+  return (
+    <div className="h-dvh flex flex-col items-center justify-center px-6 relative overflow-hidden">
+      {p.rings.map((ring) => (
+        <div
+          key={ring.id}
+          className="fixed top-1/2 left-1/2 w-[260px] h-[260px] rounded-full border-[2px] pointer-events-none z-50"
+          style={{
+            animation: `ring-wave ${ring.duration}ms ease-out forwards`,
+            animationDelay: `${ring.delay}ms`,
+            opacity: 0,
+            borderColor: 'rgba(6, 182, 212, 0.6)',
+            boxShadow: '0 0 20px rgba(6, 182, 212, 0.3), 0 0 40px rgba(59, 130, 246, 0.15), inset 0 0 20px rgba(6, 182, 212, 0.1)',
+          }}
+        />
+      ))}
+      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[580px] h-[580px] animate-glow-ring rounded-full pointer-events-none">
+        <div className="absolute inset-0 bg-gradient-radial from-blue-600/8 via-cyan-900/3 to-transparent blur-[120px] rounded-full"></div>
+      </div>
+      {p.phase === "starry" && (
+        <div className="absolute inset-0 pointer-events-none">
+          {p.stars.map((s) => (
+            <div
+              key={s.id}
+              className="absolute rounded-full animate-twinkle animate-star-drift"
+              style={{
+                left: `${s.x}%`,
+                top: `${s.y}%`,
+                width: `${s.size}px`,
+                height: `${s.size}px`,
+                background: s.color,
+                boxShadow: `0 0 ${s.size * 2}px ${s.color}, 0 0 ${s.size * 4}px ${s.color}`,
+                "--twinkle-duration": `${s.twinkleDuration}s`,
+                animationDelay: `${s.twinkleDelay}s`,
+              } as React.CSSProperties}
+            />
+          ))}
+        </div>
+      )}
+      {p.phase !== "starry" && (
+        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[520px] h-[520px] pointer-events-none">
+          <div className="absolute inset-0 animate-spin-forward" style={{ animationDuration: `${containerSpin}s` } as React.CSSProperties}>
+            {Array.from({ length: p.forwardCount }).map((_, i) => {
+              const dur = 72 * (1 + (i / p.forwardCount - 0.5) * 0.25) / p.speedMultiplier;
+              return (
+                <div key={`fw-${i}`} className="absolute top-1/2 left-1/2 w-[3px] h-[3px] -mt-[1.5px] -ml-[1.5px] animate-orbit-dot"
+                  style={{ animationDelay: `${(i / p.forwardCount) * 12}s`, animationDuration: `${dur}s`, "--orbit-r": "260px" } as React.CSSProperties}>
+                  <div className="w-full h-full rounded-full" style={{ background: 'var(--dot-fw)' }}></div>
+                </div>
+              );
+            })}
+          </div>
+          <div className="absolute inset-0 animate-reverse-spin" style={{ animationDuration: `${containerReverse}s` } as React.CSSProperties}>
+            {Array.from({ length: p.reverseCount }).map((_, i) => {
+              const dur = 60 * (1 + (i / p.reverseCount - 0.5) * 0.3) / p.speedMultiplier;
+              return (
+                <div key={`rv-${i}`} className="absolute top-1/2 left-1/2 w-[4px] h-[4px] -mt-[2px] -ml-[2px] animate-orbit-dot-reverse"
+                  style={{ animationDelay: `${(i / p.reverseCount) * 10}s`, animationDuration: `${dur}s`, "--orbit-r": "170px" } as React.CSSProperties}>
+                  <div className="w-full h-full rounded-full" style={{ background: 'var(--dot-rv)' }}></div>
+                </div>
+              );
+            })}
+          </div>
+          <div className="absolute inset-0 animate-spin-forward" style={{ animationDuration: `${containerReverse * 0.55}s` } as React.CSSProperties}>
+            {Array.from({ length: p.innerCount }).map((_, i) => {
+              const dur = 35 * (1 + (i / p.innerCount - 0.5) * 0.2) / p.speedMultiplier;
+              return (
+                <div key={`in-${i}`} className="absolute top-1/2 left-1/2 w-[2px] h-[2px] -mt-[1px] -ml-[1px] animate-orbit-dot"
+                  style={{ animationDelay: `${(i / p.innerCount) * 7}s`, animationDuration: `${dur}s`, "--orbit-r": "90px" } as React.CSSProperties}>
+                  <div className="w-full h-full rounded-full" style={{ background: 'var(--dot-in)' }}></div>
+                </div>
+              );
+            })}
+          </div>
+          <svg className="absolute inset-8 w-[calc(100%-64px)] h-[calc(100%-64px)]" viewBox="0 0 100 100" fill="none">
+            <circle cx="50" cy="50" r="46" stroke="url(#ringGrad2)" strokeWidth="0.4" strokeDasharray="8 8" opacity="0.25"
+              className="animate-reverse-spin" style={{ transformOrigin: "center", animationDuration: `${containerReverse}s` }} />
+            <circle cx="50" cy="50" r="46" stroke="url(#ringGrad2)" strokeWidth="0.15" opacity="0.12" />
+            <defs>
+              <linearGradient id="ringGrad2" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#06b6d4" stopOpacity="0.6" />
+                <stop offset="50%" stopColor="#06b6d4" stopOpacity="0.1" />
+                <stop offset="100%" stopColor="#06b6d4" stopOpacity="0.6" />
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
+      )}
+
+      <div className="w-full max-w-5xl z-10 flex flex-col gap-5 animate-fade-in" style={{ maxHeight: '85vh' }}>
+        <div className="flex flex-col items-center gap-2">
+          <h1 className="text-2xl font-bold tracking-tight text-heading font-sans">
+            Выбор <span className="text-cyan-400">ИИ-провайдера</span>
+          </h1>
+          <p className="text-secondary text-xs font-mono tracking-wide">
+            Выберите провайдера для анализа PRD или добавьте своего
+          </p>
+          <div className="h-px w-24 bg-gradient-to-r from-transparent via-cyan-500/50 to-transparent"></div>
+        </div>
+
+        {error && (
+          <div className="px-4 py-2 bg-red-950/30 border border-red-800/30 rounded-lg text-[11px] font-mono text-red-300 text-center">
+            {error}
+          </div>
+        )}
+
+        <div className="flex-1 overflow-y-auto min-h-0 scroll-smooth">
+          {loading ? (
+            <div className="flex items-center justify-center py-20">
+              <div className="w-6 h-6 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin"></div>
+              <span className="ml-3 text-xs font-mono text-secondary">Загрузка провайдеров...</span>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 px-1">
+              {providers.map((provider) => {
+                const Icon = PROVIDER_ICONS[provider.name] || Cpu;
+                const isSelected = selected === provider.name;
+                const form = forms[provider.name] || { apiKey: "", model: provider.model || "", baseUrl: provider.baseUrl || "" };
+                return (
+                  <div
+                    key={provider.name}
+                    onClick={() => setSelected(provider.name)}
+                    className={`relative p-4 rounded-xl border-2 cursor-pointer transition-all duration-200 ${
+                      isSelected
+                        ? "border-cyan-400 bg-cyan-950/15 shadow-[0_0_20px_rgba(6,182,212,0.12)]"
+                        : "border-panel bg-card/80 hover:border-cyan-500/40 hover:shadow-[0_0_15px_rgba(6,182,212,0.06)]"
+                    }`}
+                  >
+                    {isSelected && (
+                      <div className="absolute top-2 right-2 w-5 h-5 rounded-full bg-cyan-500 flex items-center justify-center">
+                        <Check className="w-3 h-3 text-white" />
+                      </div>
+                    )}
+                    <div className="flex items-center gap-2 mb-3">
+                      <Icon className={`w-4 h-4 ${isSelected ? "text-cyan-400" : "text-secondary"}`} />
+                      <span className="text-sm font-mono font-semibold text-primary capitalize">{provider.name.replace(/_/g, " ")}</span>
+                      <span className={`ml-auto text-[9px] font-mono px-1.5 py-0.5 rounded-full border ${
+                        provider.hasKey
+                          ? "text-emerald-300 border-emerald-800/30 bg-emerald-950/20"
+                          : "text-amber-300 border-amber-800/30 bg-amber-950/20"
+                      }`}>
+                        {provider.hasKey ? "✅ ключ есть" : "⚠️ нет ключа"}
+                      </span>
+                    </div>
+                    <div className="space-y-2" onClick={(e) => e.stopPropagation()}>
+                      <div>
+                        <label className="text-[9px] font-mono text-muted uppercase tracking-wider flex items-center gap-1 mb-0.5">
+                          <Key className="w-2.5 h-2.5" /> API Key
+                        </label>
+                        <input
+                          type="password"
+                          value={form.apiKey}
+                          onChange={(e) => setForms(f => ({ ...f, [provider.name]: { ...f[provider.name], apiKey: e.target.value } }))}
+                          placeholder={provider.hasKey ? "•••••••• (заменить)" : "Введите API ключ..."}
+                          className="w-full bg-input border border-panel/80 rounded px-2 py-1.5 text-[11px] font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[9px] font-mono text-muted uppercase tracking-wider flex items-center gap-1 mb-0.5">
+                          <Cpu className="w-2.5 h-2.5" /> Model
+                        </label>
+                        <input
+                          type="text"
+                          value={form.model}
+                          onChange={(e) => setForms(f => ({ ...f, [provider.name]: { ...f[provider.name], model: e.target.value } }))}
+                          placeholder="Модель..."
+                          className="w-full bg-input border border-panel/80 rounded px-2 py-1.5 text-[11px] font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+
+              {showCustom ? (
+                <div className="p-4 rounded-xl border-2 border-cyan-400/50 bg-cyan-950/10 col-span-1 md:col-span-2 lg:col-span-3">
+                  <h3 className="text-xs font-mono font-semibold text-cyan-300 mb-3">Новый провайдер</h3>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <input
+                      value={custom.name}
+                      onChange={(e) => setCustom(c => ({ ...c, name: e.target.value }))}
+                      placeholder="Название (например: my-llm)"
+                      className="bg-input border border-panel/80 rounded px-3 py-2 text-xs font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
+                    />
+                    <input
+                      value={custom.baseUrl}
+                      onChange={(e) => setCustom(c => ({ ...c, baseUrl: e.target.value }))}
+                      placeholder="Base URL (https://api.example.com/v1)"
+                      className="bg-input border border-panel/80 rounded px-3 py-2 text-xs font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
+                    />
+                    <input
+                      value={custom.model}
+                      onChange={(e) => setCustom(c => ({ ...c, model: e.target.value }))}
+                      placeholder="Модель (gpt-4o)"
+                      className="bg-input border border-panel/80 rounded px-3 py-2 text-xs font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
+                    />
+                    <input
+                      type="password"
+                      value={custom.apiKey}
+                      onChange={(e) => setCustom(c => ({ ...c, apiKey: e.target.value }))}
+                      placeholder="API Key"
+                      className="bg-input border border-panel/80 rounded px-3 py-2 text-xs font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
+                    />
+                  </div>
+                  <div className="flex gap-2 mt-3">
+                    <button
+                      onClick={handleAddCustom}
+                      disabled={saving || !custom.name || !custom.baseUrl || !custom.apiKey}
+                      className="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white text-xs font-mono rounded-lg transition-colors"
+                    >
+                      {saving ? "Сохранение..." : "Сохранить"}
+                    </button>
+                    <button
+                      onClick={() => setShowCustom(false)}
+                      className="px-4 py-2 text-xs font-mono text-secondary hover:text-primary transition-colors"
+                    >
+                      Отмена
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  onClick={() => setShowCustom(true)}
+                  className="p-4 rounded-xl border-2 border-dashed border-panel bg-card/40 hover:border-cyan-500/40 hover:bg-cyan-950/5 transition-all flex items-center justify-center gap-2 text-secondary hover:text-cyan-300"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span className="text-xs font-mono">Добавить своего провайдера</span>
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center justify-between gap-4 pt-2 border-t border-panel/50">
+          <button
+            onClick={onBack}
+            className="px-5 py-2.5 bg-elevated border-2 border-panel hover:border-cyan-500/60 rounded-lg text-xs font-mono text-primary transition-colors flex items-center gap-1.5 cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" /> Назад
+          </button>
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] font-mono text-muted">
+              {requirementsInput.length > 100
+                ? `PRD: ${requirementsInput.slice(0, 100)}...`
+                : `PRD: ${requirementsInput || "—"}`}
+            </span>
+            <button
+              onClick={handleProceed}
+              disabled={!selected || saving || loading}
+              className="px-5 py-2.5 bg-accent hover:opacity-80 disabled:opacity-40 dark:text-white text-heading rounded-lg text-xs font-bold tracking-wider uppercase shadow-lg transition-all flex items-center gap-1.5 group cursor-pointer border border-accent/30 whitespace-nowrap"
+            >
+              {saving ? "Сохранение..." : "Далее"}
+              <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

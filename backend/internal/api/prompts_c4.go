@@ -76,7 +76,6 @@ C4-библиотека подключается через !include <C4/C4_...>
   namespace "Ресурс" { [METHOD /path   Purpose] }
 
 ЗАПРЕЩЕНО:
-- D2-синтаксис: shape:, |md, direction: right, style.fill, width/height
 - Mermaid-синтаксис: graph, subgraph, --> (с двумя дефисами)
 - markdown-код-блоки (тройные обратные кавычки) вокруг кода
 - Незакрытый @enduml
@@ -388,7 +387,6 @@ func c4GeneralRules() string {
 - Для Sequence/ER: НЕ !include C4_Sequence/C4_ER (используй нативный синтаксис)
 - Use LAYOUT_TOP_DOWN() for vertical diagrams
 - IDs: lowercase snake_case; labels: double-quoted strings
-- NEVER use raw D2 syntax (shape:, |md, direction: right)
 - NEVER use Mermaid syntax (graph TD, subgraph)
 - Every diagram ends with @enduml
 `

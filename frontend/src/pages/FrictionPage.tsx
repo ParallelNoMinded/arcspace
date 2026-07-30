@@ -25,13 +25,15 @@ export function FrictionPage({ onBack }: { onBack: () => void }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [expandedDomains, setExpandedDomains] = useState<Set<string>>(new Set(["A"]));
 
   useEffect(() => {
     fetchFrictionConfig().then((cfg) => {
       setConfig(cfg);
       setLoading(false);
-    }).catch(() => {
+    }).catch((err) => {
+      setLoadError(err instanceof Error ? err.message : "Ошибка загрузки");
       setLoading(false);
     });
   }, []);
@@ -98,13 +100,26 @@ export function FrictionPage({ onBack }: { onBack: () => void }) {
     );
   }
 
+  if (loadError) {
+    return (
+      <div className="min-h-screen bg-page flex items-center justify-center">
+        <div className="text-center">
+          <div className="text-red-400 text-sm mb-2">Ошибка: {loadError}</div>
+          <button onClick={() => { setLoadError(null); setLoading(true); fetchFrictionConfig().then((cfg) => { setConfig(cfg); setLoading(false); }).catch((err) => { setLoadError(err instanceof Error ? err.message : "Ошибка загрузки"); setLoading(false); }); }} className="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 text-white text-xs rounded-lg cursor-pointer">
+            Повторить
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   const icorpPreview = categories.map((cat) => ({
     category: cat,
     value: config ? calcIcorp(config.domains, cat) : 1,
   }));
 
   return (
-    <div className="min-h-screen bg-page text-primary">
+    <div className="min-h-screen bg-page text-primary overflow-y-auto">
       <div className="max-w-4xl mx-auto px-4 py-6">
         {/* Header */}
         <div className="flex items-center justify-between mb-6">
@@ -143,6 +158,11 @@ export function FrictionPage({ onBack }: { onBack: () => void }) {
         </div>
 
         {/* Domains */}
+        {(!config || !config.domains || config.domains.length === 0) && !loading && (
+          <div className="bg-panel/40 border border-panel rounded-xl p-6 text-center">
+            <p className="text-muted text-sm">Конфигурация не загружена. Нажмите «Сохранить» для инициализации.</p>
+          </div>
+        )}
         <div className="space-y-3">
           {config?.domains.map((domain, di) => {
             const isOpen = expandedDomains.has(domain.domainCode);

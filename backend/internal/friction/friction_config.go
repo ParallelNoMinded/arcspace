@@ -32,6 +32,11 @@ func LoadConfig(ctx context.Context, pool *pgxpool.Pool) (*FrictionConfig, error
 		cfg := DefaultFrictionConfig()
 		return &cfg, nil
 	}
+	if len(cfg.Domains) == 0 {
+		slog.Warn("friction_config has empty domains, using defaults")
+		cfg := DefaultFrictionConfig()
+		return &cfg, nil
+	}
 	cfg.UpdatedAt = updatedAt.Format(time.RFC3339)
 	return &cfg, nil
 }

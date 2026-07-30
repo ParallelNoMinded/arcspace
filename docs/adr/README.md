@@ -4,7 +4,7 @@ All architectural decisions for ArcSpace are recorded as ADR files in this direc
 
 | # | Title | Status | Date |
 |---|-------|--------|------|
-| [001](001-d2-pipeline-refactoring.md) | Рефакторинг D2-пайплайна | Accepted | 2026-07-14 |
+| [001](001-d2-pipeline-refactoring.md) | Рефакторинг пайплайна генерации диаграмм | Superseded | 2026-07-14 |
 | [002](002-c4-prompt-json-output.md) | C4 prompt JSON output instruction | Accepted | 2026-07-16 |
 | [003](003-c4-prompt-type-split.md) | Разделение C4-промптов — type-specific контент | Accepted | 2026-07-16 |
 | [004](004-opencode-persistent-rules.md) | OpenCode persistent rules for changelog and ADR | Accepted | 2026-07-17 |

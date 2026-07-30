@@ -61,6 +61,8 @@ export interface ToolInfo {
 
 export interface SkillInfo {
   name: string;
+  title?: string;
+  description?: string;
   enabled: boolean;
   tools: ToolInfo[];
 }
@@ -140,11 +142,13 @@ export async function analyze(requirements: string): Promise<AnalysisData> {
 
 export type SSEEvent = { event: string; data: unknown };
 
-export async function* streamAnalyze(requirements: string): AsyncGenerator<SSEEvent> {
+export async function* streamAnalyze(requirements: string, provider?: string): AsyncGenerator<SSEEvent> {
+  const body: Record<string, unknown> = { requirements };
+  if (provider) body.provider = provider;
   const res = await fetch("/api/analyze/stream", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ requirements }),
+    body: JSON.stringify(body),
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
@@ -198,53 +202,159 @@ export async function fetchDiagram(type: string, requirements: string, context?:
 }
 
 const DARK_SKINPARAMS = `
-skinparam BackgroundColor #1e1e1e
+skinparam BackgroundColor #111827
 skinparam ArrowColor #ffffff
-skinparam ArrowTextColor #ffffff
-skinparam LifeLineBorderColor #ffffff
-skinparam LifeLineBackgroundColor #2d3748
-skinparam ParticipantBackgroundColor #2d2d2d
-skinparam ParticipantBorderColor #555555
-skinparam ParticipantFontColor #ffffff
-skinparam ActorBackgroundColor #2d2d2d
-skinparam ActorBorderColor #555555
-skinparam ActorFontColor #ffffff
-skinparam DatabaseBackgroundColor #2d2d2d
-skinparam DatabaseBorderColor #555555
+skinparam ArrowTextColor #94a3b8
+skinparam PersonBackgroundColor #0e7490
+skinparam PersonBorderColor #22d3ee
+skinparam PersonFontColor #cffafe
+skinparam SystemBackgroundColor #b45309
+skinparam SystemBorderColor #f59e0b
+skinparam SystemFontColor #fef3c7
+skinparam ContainerBackgroundColor #065f46
+skinparam ContainerBorderColor #34d399
+skinparam ContainerFontColor #d1fae5
+skinparam ComponentBackgroundColor #1d4ed8
+skinparam ComponentBorderColor #3b82f6
+skinparam ComponentFontColor #dbeafe
+skinparam DatabaseBackgroundColor #5b21b6
+skinparam DatabaseBorderColor #8b5cf6
+skinparam DatabaseFontColor #e9d5ff
+skinparam QueueBackgroundColor #be185d
+skinparam QueueBorderColor #ec4899
+skinparam QueueFontColor #fce7f3
+skinparam ExternalPersonBackgroundColor #374151
+skinparam ExternalPersonBorderColor #6b7280
+skinparam ExternalPersonFontColor #d1d5db
+skinparam ExternalSystemBackgroundColor #374151
+skinparam ExternalSystemBorderColor #6b7280
+skinparam ExternalSystemFontColor #d1d5db
+skinparam ExternalContainerBackgroundColor #374151
+skinparam ExternalContainerBorderColor #6b7280
+skinparam ExternalContainerFontColor #d1d5db
+skinparam ExternalComponentBackgroundColor #374151
+skinparam ExternalComponentBorderColor #6b7280
+skinparam ExternalComponentFontColor #d1d5db
+skinparam BoundaryBackgroundColor #1e293b
+skinparam BoundaryBorderColor #475569
+skinparam BoundaryFontColor #94a3b8
+skinparam NodeBackgroundColor #1e293b
+skinparam NodeBorderColor #475569
+skinparam NodeFontColor #cbd5e1
+skinparam DeploymentNodeBackgroundColor #1e293b
+skinparam DeploymentNodeBorderColor #475569
+skinparam DeploymentNodeFontColor #cbd5e1
+skinparam ParticipantBackgroundColor #1e293b
+skinparam ParticipantBorderColor #475569
+skinparam ParticipantFontColor #e2e8f0
+skinparam ActorBackgroundColor #1e293b
+skinparam ActorBorderColor #475569
+skinparam ActorFontColor #e2e8f0
+skinparam LifeLineBorderColor #475569
+skinparam LifeLineBackgroundColor #1e293b
+skinparam CollectionsBackgroundColor #1e293b
+skinparam CollectionsBorderColor #475569
+skinparam CollectionsFontColor #e2e8f0
+skinparam SequenceDividerBackgroundColor #374151
+skinparam SequenceDividerFontColor #e2e8f0
+skinparam SequenceDividerBorderColor #475569
+skinparam NoteBackgroundColor #1e293b
+skinparam NoteBorderColor #475569
+skinparam NoteFontColor #e2e8f0
+skinparam PartitionBackgroundColor #1e293b
+skinparam PartitionBorderColor #475569
+skinparam PartitionFontColor #e2e8f0
+skinparam RectangleBackgroundColor #1e293b
+skinparam RectangleBorderColor #475569
+skinparam RectangleFontColor #e2e8f0
+skinparam SequenceGroupBorderColor #475569
+skinparam SequenceGroupBackgroundColor #1e293b
+skinparam SequenceReferenceBorderColor #475569
+skinparam SequenceReferenceBackgroundColor #1e293b
+skinparam MinClassWidth 200
+skinparam ranksep 150
+skinparam nodesep 100
+`;
+
+const LIGHT_SKINPARAMS = `
+skinparam BackgroundColor #ffffff
+skinparam ArrowColor #64748b
+skinparam ArrowTextColor #64748b
+skinparam PersonBackgroundColor #0e7490
+skinparam PersonBorderColor #06b6d4
+skinparam PersonFontColor #ffffff
+skinparam SystemBackgroundColor #b45309
+skinparam SystemBorderColor #f59e0b
+skinparam SystemFontColor #ffffff
+skinparam ContainerBackgroundColor #047857
+skinparam ContainerBorderColor #34d399
+skinparam ContainerFontColor #ffffff
+skinparam ComponentBackgroundColor #1d4ed8
+skinparam ComponentBorderColor #3b82f6
+skinparam ComponentFontColor #ffffff
+skinparam DatabaseBackgroundColor #6d28d9
+skinparam DatabaseBorderColor #8b5cf6
 skinparam DatabaseFontColor #ffffff
-skinparam CollectionsBackgroundColor #2d2d2d
-skinparam CollectionsBorderColor #555555
-skinparam CollectionsFontColor #ffffff
-skinparam SequenceDividerBackgroundColor #333333
-skinparam SequenceDividerFontColor #ffffff
-skinparam SequenceDividerBorderColor #555555
-skinparam DeploymentNodeBackgroundColor #2d2d2d
-skinparam DeploymentNodeBorderColor #555555
-skinparam DeploymentNodeFontColor #ffffff
-skinparam BoundaryBackgroundColor #1e1e1e
-skinparam BoundaryBorderColor #444444
-skinparam BoundaryFontColor #ffffff
-skinparam RectangleBackgroundColor #2d2d2d
-skinparam RectangleBorderColor #555555
-skinparam RectangleFontColor #ffffff
-skinparam NoteBackgroundColor #2d2d2d
-skinparam NoteBorderColor #555555
-skinparam NoteFontColor #ffffff
-skinparam SequenceGroupBorderColor #555555
-skinparam SequenceGroupBackgroundColor #2a2a2a
-skinparam SequenceReferenceBorderColor #555555
-skinparam SequenceReferenceBackgroundColor #2a2a2a
-skinparam PartitionBackgroundColor #252525
-skinparam PartitionBorderColor #444444
-skinparam PartitionFontColor #ffffff
+skinparam QueueBackgroundColor #be185d
+skinparam QueueBorderColor #ec4899
+skinparam QueueFontColor #ffffff
+skinparam ExternalPersonBackgroundColor #6b7280
+skinparam ExternalPersonBorderColor #9ca3af
+skinparam ExternalPersonFontColor #ffffff
+skinparam ExternalSystemBackgroundColor #6b7280
+skinparam ExternalSystemBorderColor #9ca3af
+skinparam ExternalSystemFontColor #ffffff
+skinparam ExternalContainerBackgroundColor #6b7280
+skinparam ExternalContainerBorderColor #9ca3af
+skinparam ExternalContainerFontColor #ffffff
+skinparam ExternalComponentBackgroundColor #6b7280
+skinparam ExternalComponentBorderColor #9ca3af
+skinparam ExternalComponentFontColor #ffffff
+skinparam BoundaryBackgroundColor #f8fafc
+skinparam BoundaryBorderColor #94a3b8
+skinparam BoundaryFontColor #64748b
+skinparam NodeBackgroundColor #f1f5f9
+skinparam NodeBorderColor #cbd5e1
+skinparam NodeFontColor #334155
+skinparam DeploymentNodeBackgroundColor #f1f5f9
+skinparam DeploymentNodeBorderColor #cbd5e1
+skinparam DeploymentNodeFontColor #334155
+skinparam ParticipantBackgroundColor #f1f5f9
+skinparam ParticipantBorderColor #94a3b8
+skinparam ParticipantFontColor #334155
+skinparam ActorBackgroundColor #f1f5f9
+skinparam ActorBorderColor #94a3b8
+skinparam ActorFontColor #334155
+skinparam LifeLineBorderColor #94a3b8
+skinparam LifeLineBackgroundColor #f1f5f9
+skinparam CollectionsBackgroundColor #f1f5f9
+skinparam CollectionsBorderColor #94a3b8
+skinparam CollectionsFontColor #334155
+skinparam SequenceDividerBackgroundColor #e2e8f0
+skinparam SequenceDividerFontColor #334155
+skinparam SequenceDividerBorderColor #94a3b8
+skinparam NoteBackgroundColor #fef9c3
+skinparam NoteBorderColor #eab308
+skinparam NoteFontColor #1e293b
+skinparam PartitionBackgroundColor #fafafa
+skinparam PartitionBorderColor #e2e8f0
+skinparam PartitionFontColor #334155
+skinparam RectangleBackgroundColor #fafafa
+skinparam RectangleBorderColor #e2e8f0
+skinparam RectangleFontColor #334155
+skinparam SequenceGroupBorderColor #94a3b8
+skinparam SequenceGroupBackgroundColor #f1f5f9
+skinparam SequenceReferenceBorderColor #94a3b8
+skinparam SequenceReferenceBackgroundColor #f1f5f9
 skinparam MinClassWidth 200
 skinparam ranksep 150
 skinparam nodesep 100
 `;
 
 function injectThemeSkinparams(code: string, theme: string): string {
-  if (theme !== 'dark') return code;
-  return code.replace(/@startuml/, `@startuml${DARK_SKINPARAMS}`);
+  if (theme === 'dark') return code.replace(/@startuml/, `@startuml${DARK_SKINPARAMS}`);
+  if (theme === 'light') return code.replace(/@startuml/, `@startuml${LIGHT_SKINPARAMS}`);
+  return code;
 }
 
 function makeSvgResponsive(svg: string): string {
@@ -320,6 +430,20 @@ export async function toggleProvider(name: string, enabled: boolean): Promise<vo
   });
 }
 
+export async function updateProvider(name: string, data: { apiKey?: string; model?: string; baseUrl?: string; enabled?: boolean }): Promise<void> {
+  await request(`/api/fcc/providers/${name}`, {
+    method: "PATCH",
+    body: JSON.stringify(data),
+  });
+}
+
+export async function createProvider(data: { name: string; baseUrl: string; model: string; apiKey: string; enabled: boolean }): Promise<void> {
+  await request("/api/fcc/providers", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
 export async function toggleSkill(name: string, enabled: boolean): Promise<void> {
   await request(`/api/fcc/skills/${name}`, {
     method: "PATCH",
@@ -337,6 +461,7 @@ export async function createSkill(name: string, body: string): Promise<void> {
 export interface MCPServerEntry {
   name: string;
   url?: string;
+  enabled: boolean;
   config?: {
     command: string;
     args: string[];
@@ -358,6 +483,20 @@ export async function createMCPServer(entry: MCPServerEntry): Promise<void> {
 export async function deleteMCPServer(name: string): Promise<void> {
   await request(`/api/fcc/mcp/${name}`, {
     method: "DELETE",
+  });
+}
+
+export async function updateMCPServer(name: string, entry: MCPServerEntry): Promise<void> {
+  await request(`/api/fcc/mcp/${name}`, {
+    method: "PUT",
+    body: JSON.stringify(entry),
+  });
+}
+
+export async function toggleMCPServer(name: string, enabled: boolean): Promise<void> {
+  await request(`/api/fcc/mcp/${name}`, {
+    method: "PATCH",
+    body: JSON.stringify({ enabled }),
   });
 }
 
@@ -425,5 +564,33 @@ export async function updateProject(id: string, author: string, requirements: st
 export async function deleteProject(id: string): Promise<void> {
   await request(`/api/projects/${id}`, {
     method: "DELETE",
+  });
+}
+
+export async function writeFile(path: string, content: string): Promise<void> {
+  await request("/api/tools/write-file", {
+    method: "POST",
+    body: JSON.stringify({ path, content }),
+  });
+}
+
+export async function createDir(path: string): Promise<void> {
+  await request("/api/tools/create-dir", {
+    method: "POST",
+    body: JSON.stringify({ path }),
+  });
+}
+
+export async function renameFile(from: string, to: string): Promise<void> {
+  await request("/api/tools/rename", {
+    method: "POST",
+    body: JSON.stringify({ from, to }),
+  });
+}
+
+export async function deleteFile(path: string): Promise<void> {
+  await request("/api/tools/delete", {
+    method: "POST",
+    body: JSON.stringify({ path }),
   });
 }

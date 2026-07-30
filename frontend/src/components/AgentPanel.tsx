@@ -113,7 +113,7 @@ export function AgentPanel() {
               Чат с AI-агентом. Выбери модель, включи провайдеры и скиллы.
             </p>
             <div className="mt-6 flex flex-wrap gap-2 justify-center">
-              {["Напиши код REST API на Go", "Сгенерируй D2-схему микросервисов", "Что такое SEC-OP-01?"].map((hint) => (
+              {["Напиши код REST API на Go", "Сгенерируй C4-схему микросервисов", "Что такое SEC-OP-01?"].map((hint) => (
                 <button
                   key={hint}
                   onClick={() => { setInput(hint); }}

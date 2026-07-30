@@ -81,10 +81,10 @@ func StreamAnalyzeHandler(router *ai.Router, queue *ai.RequestQueue, dbConn *db.
 		}
 
 		// Pipeline: runs C1→C2, Epics→Stories→Tasks, Other in dependency order
-		runPipeline(ctx, queue, router, req.Requirements, pr, eventSink)
+		runPipeline(ctx, queue, router, req.Requirements, pr, eventSink, req.Provider)
 
 		// Post-processing (enrich, annotate, norms, task generation)
-		runPostProcessing(ctx, dbConn, queue, router, pr)
+		runPostProcessing(ctx, dbConn, queue, router, pr, req.Provider)
 		if !writeSSE(w, flusher, "done", result) {
 			return
 		}

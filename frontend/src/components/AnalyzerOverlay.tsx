@@ -173,7 +173,7 @@ export function AnalyzerOverlay({
 
           {loadingError && (
             <div className="mt-2 text-xs text-red-400 bg-red-950/20 border border-red-900/50 p-2 rounded-lg">
-              {loadingError} (Используем локальный рендер-компилятор...)
+              {loadingError}
             </div>
           )}
         </div>

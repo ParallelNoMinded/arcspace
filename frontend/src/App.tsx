@@ -4,9 +4,8 @@ import { BrowserRouter } from "react-router-dom";
 import { LandingPage } from "./pages/LandingPage";
 import { AnalyzingPage } from "./pages/AnalyzingPage";
 import { DashboardPage } from "./pages/DashboardPage";
-import { AgentPage } from "./pages/AgentPage";
-import { NormsPage } from "./pages/NormsPage";
 import { FrictionPage } from "./pages/FrictionPage";
+import { ProviderSelectPage } from "./pages/ProviderSelectPage";
 import { useAIStatus } from "./hooks/useAIStatus";
 import { useNorms } from "./hooks/useNorms";
 import { useBDDSimulator } from "./hooks/useBDDSimulator";
@@ -30,7 +29,7 @@ interface OpenProjectEntry {
 }
 
 export default function App() {
-  const [transitionState, setTransitionState] = useState<"landing" | "analyzing" | "dashboard" | "projects">("landing");
+  const [transitionState, setTransitionState] = useState<"landing" | "provider_select" | "analyzing" | "dashboard" | "projects">("landing");
   const [showFriction, setShowFriction] = useState(false);
   const [requirementsInput, setRequirementsInput] = useState("");
   const [projectName, setProjectName] = useState(() => localStorage.getItem("arcspace_project_name") ?? "");
@@ -112,7 +111,7 @@ export default function App() {
     };
   }, [currentPumlCode, theme, renderPuml, setBackendSvg]);
 
-  const triggerAnalysis = useCallback(async (inputText: string) => {
+  const triggerAnalysis = useCallback(async (inputText: string, provider?: string) => {
     const prompt = inputText.trim() || "Быстрый умный бот с JWT авторизацией и вектором pgvector";
     setLoadingError(null);
     setTransitionState("analyzing");
@@ -137,7 +136,7 @@ export default function App() {
     }, 180);
 
     try {
-      for await (const msg of apiStreamAnalyze(prompt)) {
+      for await (const msg of apiStreamAnalyze(prompt, provider)) {
         switch (msg.event) {
           case "c1": {
             const d = msg.data as C4Diagram | null;
@@ -147,6 +146,16 @@ export default function App() {
           case "c2": {
             const d = msg.data as C4Diagram | null;
             if (d?.pumlCode) setDiagram("c2", d);
+            break;
+          }
+          case "thought": {
+            const d = msg.data as { text?: string; activeThought?: number };
+            if (d?.text) {
+              setState(prev => ({ ...prev, thoughts: [...(prev.thoughts || []), d.text!] }));
+              if (typeof d.activeThought === "number") {
+                setActiveThoughtIdx(d.activeThought);
+              }
+            }
             break;
           }
           case "done": {
@@ -244,6 +253,8 @@ setActiveC4Tab("c1");
 
   const handleRegenerateTab = useCallback(async (tab: C4Tab) => {
     setIsRegenerating(true);
+    setLoadingError(null);
+    setBackendSvg("");
     try {
       const context = diagrams.c1?.pumlCode || diagrams.c2?.pumlCode || "";
       const result = await fetchDiagram(tab, requirementsInput, context);
@@ -253,6 +264,8 @@ setActiveC4Tab("c1");
         const svg = await renderPuml(result.pumlCode, theme);
         setBackendSvg(svg);
         setIsRendering(false);
+      } else {
+        setLoadingError(`Пустой ответ от ИИ при генерации ${tab}`);
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -422,13 +435,21 @@ setActiveC4Tab("c1");
           <LandingPage
             requirementsInput={requirementsInput}
             onRequirementsChange={setRequirementsInput}
-            onAnalyze={triggerAnalysis}
+            onAnalyze={() => setTransitionState("provider_select")}
             onOpenAgent={handleOpenAgent}
             projectName={projectName}
             onProjectNameChange={storeProjectName}
             onOpenProjects={handleOpenProjects}
             architectName={architectName}
             onArchitectNameChange={storeArchitectName}
+          />
+        )}
+
+        {transitionState === "provider_select" && (
+          <ProviderSelectPage
+            requirementsInput={requirementsInput}
+            onStartAnalysis={(providerName) => triggerAnalysis(requirementsInput, providerName)}
+            onBack={() => setTransitionState("landing")}
           />
         )}
 
@@ -501,22 +522,14 @@ setActiveC4Tab("c1");
                   onSetDashboardTab: setDashboardTab, onToggleTheme: toggleTheme, onSetShowHelp: setShowHelp,
                   onSetIsSlidesOpen: setIsSlidesOpen, onSetCurrentSlideIdx: setCurrentSlideIdx,
                   onGoToLanding: () => setTransitionState("landing"),
+                  onGoToProjects: () => setTransitionState("projects"),
                   onSelectSlide: (idx) => setCurrentSlideIdx(idx),
                   onPrevSlide: () => setCurrentSlideIdx(idx => Math.max(0, idx - 1)),
                   onNextSlide: () => setCurrentSlideIdx(idx => Math.min((presentationSlides?.length ?? 1) - 1, idx + 1)),
                   onOpenFriction: () => setShowFriction(true),
                 }}
               >
-                {activeSection === "agents" ? (
-                  <AgentPage
-                    onGoToArchitecture={() => setActiveSection("architecture")}
-                    onGoToLanding={() => setTransitionState("landing")}
-                  />
-                ) : activeSection === "norms" ? (
-                  <NormsPage onBack={() => setActiveSection("architecture")} />
-                ) : (
-                  <DashboardPage />
-                )}
+                <DashboardPage projectName={projectName} />
                 {openProjects.length > 0 && (
                   <ProjectTabs
                     projects={openProjects.map(p => ({ id: p.id, author: p.projectName, requirements: p.requirements }))}

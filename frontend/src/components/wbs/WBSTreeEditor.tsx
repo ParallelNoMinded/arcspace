@@ -24,9 +24,10 @@ type EntityType = "phases" | "epics" | "stories" | "tasks";
 
 interface WBSTreeEditorProps {
   projectId: string;
+  projectName?: string;
 }
 
-export function WBSTreeEditor({ projectId }: WBSTreeEditorProps) {
+export function WBSTreeEditor({ projectId, projectName }: WBSTreeEditorProps) {
   const [data, setData] = useState<WBSFlatData>({ phases: [], epics: [], stories: [], tasks: [] });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -244,7 +245,7 @@ export function WBSTreeEditor({ projectId }: WBSTreeEditorProps) {
     setError(null);
     setSuccess(null);
     try {
-      const r = await wbsFlatApi.pushWBSToEstimator(projectId);
+      const r = await wbsFlatApi.pushWBSToEstimator(projectId, { estimatorProjectName: projectName });
       if (r.status === "pushed") {
         setSuccess(`Отправлено в Долю (ID: ${r.estimatorProjectId})`);
       } else if (r.status === "partial") {

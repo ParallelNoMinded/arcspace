@@ -1,6 +1,6 @@
-# arcspace-mcp — ArcSpace MCP Server
+# arcspace-core — Встроенные инструменты ArcSpace
 
-Встроенный MCP-сервер ArcSpace. Предоставляет AI-агенту инструменты для работы с архитектурными артефактами внутри ArcSpace.
+Базовый набор builtin-инструментов для AI-агента: поиск нормативов (SEC-OP, RAG-OP) и оценка трудозатрат по WBS.
 
 ## MCP Transport
 
@@ -9,23 +9,6 @@
 - **Args**: `[]`
 
 ## Tools
-
-### d2_generate
-Сгенерировать D2-диаграмму архитектуры из текстового описания.
-
-**Input Schema:**
-```json
-{
-  "type": "object",
-  "properties": {
-    "requirements": {
-      "type": "string",
-      "description": "Описание требований к архитектуре"
-    }
-  },
-  "required": ["requirements"]
-}
-```
 
 ### normative_lookup
 Найти норматив (SEC-OP / RAG-OP) по ID или ключевым словам.

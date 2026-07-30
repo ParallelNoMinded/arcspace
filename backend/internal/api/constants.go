@@ -3,7 +3,7 @@ package api
 import "time"
 
 const (
-	MaxRequirementsLength = 100000
+	MaxRequirementsLength = 200000
 
 	AnalyzeTimeout   = 1200 * time.Second
 	C4Timeout        = 300 * time.Second

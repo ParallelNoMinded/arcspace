@@ -39,6 +39,7 @@ function CalculatorTab() {
   const [targetRps, setTargetRps] = useState(10);
   const [avgLatency, setAvgLatency] = useState(0.5);
   const [ctxLen, setCtxLen] = useState(8192);
+  const [quant, setQuant] = useState(4);
   const [useModelDefaults, setUseModelDefaults] = useState(true);
   const [results, setResults] = useState<SizingResult[] | null>(null);
   const [loading, setLoading] = useState(false);
@@ -72,6 +73,7 @@ function CalculatorTab() {
         target_rps: targetRps,
         avg_latency: avgLatency,
         context_length: ctxLen,
+        quant: quant,
       });
       setResults(res);
     } catch (e: any) {
@@ -102,7 +104,7 @@ function CalculatorTab() {
           </label>
         ))}
       </div>
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-4 gap-3">
         <label className="flex flex-col gap-1 text-xs font-mono text-secondary">
           Target RPS
           <input type="number" value={targetRps} onChange={(e) => { setTargetRps(+e.target.value); setUseModelDefaults(false); }} className="bg-panel border border-subtle rounded px-2 py-1 text-primary" />
@@ -112,8 +114,16 @@ function CalculatorTab() {
           <input type="number" step={0.1} value={avgLatency} onChange={(e) => { setAvgLatency(+e.target.value); setUseModelDefaults(false); }} className="bg-panel border border-subtle rounded px-2 py-1 text-primary" />
         </label>
         <label className="flex flex-col gap-1 text-xs font-mono text-secondary">
-          Процесс размышлений
+          Длина контекста
           <input type="number" value={ctxLen} onChange={(e) => { setCtxLen(+e.target.value); setUseModelDefaults(false); }} className="bg-panel border border-subtle rounded px-2 py-1 text-primary" />
+        </label>
+        <label className="flex flex-col gap-1 text-xs font-mono text-secondary">
+          Quant (bits)
+          <select value={quant} onChange={(e) => setQuant(+e.target.value)} className="bg-panel border border-subtle rounded px-2 py-1 text-primary">
+            <option value={4}>INT4</option>
+            <option value={8}>INT8</option>
+            <option value={16}>FP16</option>
+          </select>
         </label>
       </div>
       <div className="flex items-center gap-3">
@@ -139,11 +149,14 @@ function CalculatorTab() {
               <tr className="text-secondary border-b border-subtle">
                 <th className="text-left py-1 pr-2">Модель</th>
                 <th className="text-right px-2">VRAM</th>
+                <th className="text-right px-2">KV Cache</th>
                 <th className="text-right px-2">vCPU</th>
                 <th className="text-right px-2">RAM</th>
                 <th className="text-left px-2">GPU</th>
                 <th className="text-right px-2">Multi</th>
                 <th className="text-right px-2">Batch</th>
+                <th className="text-right px-2">Lat (s)</th>
+                <th className="text-right px-2">Quant</th>
               </tr>
             </thead>
             <tbody>
@@ -151,11 +164,14 @@ function CalculatorTab() {
                 <tr key={i} className="border-b border-subtle/50">
                   <td className="py-1 pr-2 text-primary">{r.model_name}</td>
                   <td className="text-right px-2 text-muted">{r.vram_gb.toFixed(1)} GB</td>
+                  <td className="text-right px-2 text-amber-400">{r.kv_cache_gb.toFixed(1)} GB</td>
                   <td className="text-right px-2 text-muted">{r.vcpu}</td>
                   <td className="text-right px-2 text-muted">{r.ram_gb.toFixed(0)} GB</td>
                   <td className="px-2 text-cyan-300">{r.gpu}</td>
                   <td className="text-right px-2 text-muted">{r.multi_gpu}</td>
                   <td className="text-right px-2 text-muted">{r.batch}</td>
+                  <td className="text-right px-2 text-muted">{r.avg_latency.toFixed(2)}</td>
+                  <td className="text-right px-2 text-muted">INT{r.quant}</td>
                 </tr>
               ))}
             </tbody>

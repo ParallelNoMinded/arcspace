@@ -45,7 +45,7 @@ Redis: "Redis Cache" { shape: cylinder }
 Qdrant: "Qdrant Vector Database" { shape: cylinder }
 S3: "S3-compatible Storage" { shape: cylinder }
 
-# Вложенный контейнер (правильный D2-синтаксис)
+# Вложенный контейнер (C4-PlantUML)
 enterprise_boundary: "AI Voice & Contact Center (МИОЗ)" {
   VoiceBot: "Voice Bot" { shape: package technology: "SEC-OP-02" }
   AgentAssist: "Agent Assist (Суфлер)" { shape: package technology: "SEC-OP-01" }

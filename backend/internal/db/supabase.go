@@ -206,6 +206,7 @@ CREATE TABLE IF NOT EXISTS friction_config (
     config_json JSONB NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+-- NOTE: initial insert uses '{}'; LoadConfig falls back to DefaultFrictionConfig if domains are empty.
 INSERT INTO friction_config (config_json, updated_at)
 VALUES ('{}'::jsonb, NOW())
 ON CONFLICT DO NOTHING;

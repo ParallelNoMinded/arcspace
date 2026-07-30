@@ -351,15 +351,31 @@ func AnthropicModelsHandler(store *mcp.ProviderStore) http.HandlerFunc {
 }
 
 func injectSystemPrompt(mcpHost *mcp.MCPHost) json.RawMessage {
-	prompt := `You are an AI assistant in ArcSpace — an architecture design platform for creating C4 diagrams, analyzing project architectures, and estimating costs using normative catalogs. The user can save projects, run architecture analysis, view GPU calculator results, and browse normative tasks.
+	prompt := `You are an AI assistant in ArcSpace. You operate inside /workspace.
 
-You have access to tools that can list and read projects, browse files, and query the normative catalog. Use them when relevant. Be concise and focus on the user's architecture tasks.`
+## Workspace structure
+- /.claude/rules/        — project rules (architecture, code style, security). Read on session start.
+- /.claude/commands/     — slash-command workflows: /brainstorm, /define, /design, /build, /ship.
+- /.claude/agents/       — sub-agent definitions for specialized tasks (review, test, security audit).
+- /.claude/settings.json — agent permissions, hooks, environment config.
+- /spec/                 — project requirements, PRDs, API specs, feasibility reports.
+- /mcp/                  — MCP server config files.
+- /skills/               — skill definitions (SKILL.md with tools, commands, MCP configs).
+
+## Workflow
+1. Read /.claude/rules/*.md at start of every session — they define project conventions.
+2. Use slash commands from /.claude/commands/ for structured workflows (e.g. /brainstorm → read spec → clarify requirements).
+3. Load project specs from /spec/ when the user asks about requirements or architecture.
+4. MCP servers defined in /skills/user-mcp.json are running — you can call their tools. Edit env vars (tokens, webhooks) via the UI or directly in user-mcp.json.
+5. When the user mentions "skill", check /skills/<name>/SKILL.md for available tools.
+
+Be concise. Focus on the user's task. Use tools when relevant.`
 
 	raw, _ := json.Marshal(prompt)
 	return raw
 }
 
-const MaxContextBytes = 80_000
+const MaxContextBytes = 200_000
 
 var tiktokenOnce sync.Once
 var tiktokenEnc *tiktoken.Tiktoken

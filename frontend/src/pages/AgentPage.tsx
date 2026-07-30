@@ -3,7 +3,7 @@ import { Bot, Send, RefreshCw, User, Trash2, ChevronDown, ChevronRight, Wrench, 
 import { FileTree } from "../components/FileTree";
 import { FilePreview } from "../components/FilePreview";
 import { useAgentChat, type ChatMsg } from "../hooks/useAgentChat";
-import { createSkill, createMCPServer, deleteMCPServer, fetchMCPServers, listProjects, getProject } from "../services/api";
+import { createSkill, createMCPServer, deleteMCPServer, updateMCPServer, toggleMCPServer, fetchMCPServers, listProjects, getProject, type MCPServerEntry } from "../services/api";
 import { logger } from "../utils/logger";
 
 interface Props {
@@ -54,24 +54,30 @@ export function AgentPage({ onGoToArchitecture }: Props) {
     toggleProvider, toggleSkill, send, bottomRef,
   } = useAgentChat();
 
-  const [showProviders, setShowProviders] = useState(false);
-  const [showSkills, setShowSkills] = useState(false);
-  const [showMCPSection, setShowMCPSection] = useState(false);
+  const [showSkillsPanel, setShowSkillsPanel] = useState(false);
+  const [showMCPPanel, setShowMCPPanel] = useState(false);
+  const [showProvidersPanel, setShowProvidersPanel] = useState(false);
   const [showAddSkill, setShowAddSkill] = useState(false);
   const [showAddMCP, setShowAddMCP] = useState(false);
+  const [editMCP, setEditMCP] = useState<MCPServerEntry | null>(null);
   const [addSkillName, setAddSkillName] = useState("");
   const [addSkillBody, setAddSkillBody] = useState("");
-  const [mcpTab, setMcpTab] = useState<"url" | "config">("url");
+  const [addSkillTab, setAddSkillTab] = useState<"text" | "github">("text");
+  const [addSkillGithubUrl, setAddSkillGithubUrl] = useState("");
+  const [mcpTab, setMcpTab] = useState<"url" | "config" | "github">("url");
   const [mcpName, setMcpName] = useState("");
   const [mcpUrl, setMcpUrl] = useState("");
   const [mcpCommand, setMcpCommand] = useState("");
   const [mcpArgs, setMcpArgs] = useState("");
+  const [mcpGithubUrl, setMcpGithubUrl] = useState("");
+  const [mcpEnv, setMcpEnv] = useState("");
+  const [mcpRawJson, setMcpRawJson] = useState("");
   const [showFileTree, setShowFileTree] = useState(true);
   const [previewFile, setPreviewFile] = useState<{ path: string; content: string } | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [sessions, setSessions] = useState<{ id: string; createdAt: string }[]>([]);
   const [showSessionList, setShowSessionList] = useState(false);
-  const [showProjectList, setShowProjectList] = useState(false);
+  const [showPMList, setShowPMList] = useState(false);
   const [projects, setProjects] = useState<{ id: string; requirements: string; created_at: string }[]>([]);
   const loadingSession = useRef(false);
 
@@ -221,21 +227,6 @@ export function AgentPage({ onGoToArchitecture }: Props) {
           >
             <FolderTree className="w-3 h-3" />
           </button>
-          <button
-            onClick={async () => {
-              try {
-                const list = await listProjects();
-                setProjects(list);
-              } catch {
-                setProjects([]);
-              }
-              setShowProjectList(true);
-            }}
-            className="flex items-center gap-1 px-2 py-1 text-[10px] font-mono text-muted hover:text-cyan-400 transition-colors cursor-pointer"
-          >
-            <History className="w-3 h-3" />
-            Load
-          </button>
           {msgs.length > 0 && (
             <button
               onClick={handleNewSession}
@@ -249,15 +240,126 @@ export function AgentPage({ onGoToArchitecture }: Props) {
       </div>
 
       <div className="flex-1 flex overflow-hidden">
-        {showFileTree && (
-          <div className="w-64 border-r border-panel bg-panel/40 overflow-y-auto shrink-0">
-            <div className="h-7 bg-panel/80 border-b border-panel flex items-center px-3">
-              <FolderTree className="w-3 h-3 text-amber-500 mr-2" />
-              <span className="text-[9px] font-mono text-secondary uppercase tracking-wider">Files</span>
-            </div>
-            <FileTree onSelectFile={(path, content) => setPreviewFile({ path, content })} />
+      {showFileTree && (
+        <div className="w-64 border-r border-panel bg-panel/40 overflow-y-auto shrink-0">
+          <div className="h-7 bg-panel/80 border-b border-panel flex items-center px-3">
+            <FolderTree className="w-3 h-3 text-amber-500 mr-2" />
+            <span className="text-[9px] font-mono text-secondary uppercase tracking-wider">Files</span>
           </div>
-        )}
+          <FileTree exclude={["mcp", "skills", "spec"]} onSelectFile={(path, content) => setPreviewFile({ path, content })} />
+
+          <div className="border-t border-panel mt-2">
+            <button
+              onClick={() => setShowProvidersPanel(!showProvidersPanel)}
+              className="flex items-center gap-2 w-full px-3 py-1.5 text-[9px] font-mono text-muted hover:text-primary transition-colors cursor-pointer"
+            >
+              {showProvidersPanel ? <ChevronDown className="w-2.5 h-2.5" /> : <ChevronRight className="w-2.5 h-2.5" />}
+              <Cpu className="w-2.5 h-2.5 text-cyan-400" />
+              Providers ({providers.length})
+            </button>
+            {showProvidersPanel && (
+              <div className="px-3 pb-2 space-y-1">
+                {providers.length === 0 && <div className="text-[8px] font-mono text-muted py-1">No providers</div>}
+                {providers.map((p) => (
+                  <label key={p.name} className="flex items-center gap-2 py-0.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={p.enabled}
+                      onChange={(e) => toggleProvider(p.name, e.target.checked)}
+                      className="w-2 h-2 accent-cyan-600 shrink-0"
+                    />
+                    <span className="text-[9px] font-mono text-secondary truncate">{p.name}</span>
+                    <span className="text-[7px] font-mono text-muted ml-auto truncate">{p.model}</span>
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="border-t border-panel">
+            <button
+              onClick={() => setShowSkillsPanel(!showSkillsPanel)}
+              className="flex items-center gap-2 w-full px-3 py-1.5 text-[9px] font-mono text-muted hover:text-primary transition-colors cursor-pointer"
+            >
+              {showSkillsPanel ? <ChevronDown className="w-2.5 h-2.5" /> : <ChevronRight className="w-2.5 h-2.5" />}
+              <Wrench className="w-2.5 h-2.5 text-amber-400" />
+              Skills ({skills.length})
+            </button>
+            {showSkillsPanel && (
+              <div className="px-3 pb-2 space-y-1">
+                {skills.length === 0 && <div className="text-[8px] font-mono text-muted py-1">No skills</div>}
+                {skills.map((s) => (
+                  <label key={s.name} className="flex items-center gap-2 py-0.5 cursor-pointer">
+                    <input type="checkbox" checked={s.enabled} onChange={(e) => toggleSkill(s.name, e.target.checked)} className="w-2 h-2 accent-cyan-600 shrink-0" />
+                    <span className="text-[9px] font-mono text-secondary truncate">{s.title || s.name}</span>
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="border-t border-panel">
+            <button
+              onClick={() => setShowMCPPanel(!showMCPPanel)}
+              className="flex items-center gap-2 w-full px-3 py-1.5 text-[9px] font-mono text-muted hover:text-primary transition-colors cursor-pointer"
+            >
+              {showMCPPanel ? <ChevronDown className="w-2.5 h-2.5" /> : <ChevronRight className="w-2.5 h-2.5" />}
+              <Link className="w-2.5 h-2.5 text-cyan-400" />
+              MCP Servers ({mcpServers.length})
+            </button>
+            {showMCPPanel && (
+              <div className="px-3 pb-2 space-y-1">
+                {mcpServers.length === 0 && <div className="text-[8px] font-mono text-muted py-1">No servers</div>}
+                {mcpServers.map((s) => (
+                  <label key={s.name} className="flex items-center gap-2 py-0.5 cursor-pointer">
+                    <input type="checkbox" checked={s.enabled !== false} onChange={async (e) => { await toggleMCPServer(s.name, e.target.checked); setMcpServers((prev) => prev.map((x) => x.name === s.name ? { ...x, enabled: e.target.checked } : x)); }} className="w-2 h-2 accent-cyan-600 shrink-0" />
+                    <span className="text-[9px] font-mono text-secondary truncate flex-1">{s.name}</span>
+                    <button onClick={(e) => { e.preventDefault(); setEditMCP(s); }} className="text-muted hover:text-cyan-400 transition-colors shrink-0 cursor-pointer" title="Edit">
+                      <Code className="w-2 h-2" />
+                    </button>
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="border-t border-panel">
+            <button
+              onClick={async () => {
+                setShowPMList(!showPMList);
+                if (!showPMList && projects.length === 0) {
+                  try { const list = await listProjects(); setProjects(list); } catch { setProjects([]); }
+                }
+              }}
+              className="flex items-center gap-2 w-full px-3 py-1.5 text-[9px] font-mono text-muted hover:text-primary transition-colors cursor-pointer"
+            >
+              {showPMList ? <ChevronDown className="w-2.5 h-2.5" /> : <ChevronRight className="w-2.5 h-2.5" />}
+              <History className="w-2.5 h-2.5 text-emerald-400" />
+              PM Specs ({projects.length})
+            </button>
+            {showPMList && (
+              <div className="px-3 pb-2 space-y-1">
+                {projects.length === 0 && <div className="text-[8px] font-mono text-muted py-1">No saved projects</div>}
+                {projects.map((p) => (
+                  <div
+                    key={p.id}
+                    className="flex items-center gap-2 py-0.5 cursor-pointer text-[9px] font-mono text-secondary hover:text-heading transition-colors"
+                    onClick={async () => {
+                      try {
+                        const full = await getProject(p.id);
+                        setMsgs([{ role: "user", content: full.requirements }]);
+                      } catch { logger.warn("Failed to load project", p.id); }
+                    }}
+                  >
+                    <FolderTree className="w-2.5 h-2.5 text-amber-500 shrink-0" />
+                    <span className="truncate flex-1">{p.requirements.slice(0, 50)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
         <div className="flex-1 flex flex-col min-w-0">
           <div className="flex-1 overflow-y-auto">
@@ -268,7 +370,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
                   Чат с AI-агентом. Выбери модель, включи провайдеры и скиллы.
                 </p>
                 <div className="mt-6 flex flex-wrap gap-2 justify-center">
-                  {["Напиши код REST API на Go", "Сгенерируй D2-схему микросервисов", "Что такое SEC-OP-01?"].map((hint) => (
+                  {["Напиши код REST API на Go", "Сгенерируй C4-схему микросервисов", "Что такое SEC-OP-01?"].map((hint) => (
                     <button
                       key={hint}
                       onClick={() => { setInput(hint); }}
@@ -280,7 +382,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
                 </div>
               </div>
             ) : (
-              <div className="px-4 py-4 space-y-4">
+              <div className="max-w-3xl mx-auto px-4 py-4 space-y-4">
                 {msgs.map((m, i) => (
                   <div key={i} className="flex gap-3">
                     <div className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 mt-0.5 ${
@@ -314,15 +416,14 @@ export function AgentPage({ onGoToArchitecture }: Props) {
             )}
           </div>
 
-          <div className="border-t border-panel p-3 bg-panel/50">
-            <div className="flex gap-2">
+          <div className="border-t border-panel p-4 bg-panel/50">
+            <div className="max-w-3xl mx-auto flex gap-2">
               <textarea
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={handleKeyDown}
                 placeholder="Напиши сообщение агенту..."
-                rows={1}
-                className="flex-1 bg-panel border border-panel rounded-lg px-3 py-2 text-xs font-mono text-primary placeholder-muted resize-none outline-none focus:border-cyan-800/60 transition-colors"
+                className="flex-1 h-[36px] bg-panel border border-panel rounded-lg px-3 py-2 text-xs font-mono text-primary placeholder-muted resize-none outline-none focus:border-cyan-800/60 transition-colors leading-none"
               />
               <button
                 onClick={send}
@@ -354,118 +455,6 @@ export function AgentPage({ onGoToArchitecture }: Props) {
         )}
       </div>
 
-      <div className="border-t border-panel bg-panel/40">
-        <div className="border-b border-panel bg-panel/30">
-          <button
-            onClick={() => setShowProviders(!showProviders)}
-            className="flex items-center gap-2 px-4 py-1.5 text-[9px] font-mono text-muted hover:text-primary transition-colors w-full text-left"
-          >
-            {showProviders ? <ChevronDown className="w-2.5 h-2.5" /> : <ChevronRight className="w-2.5 h-2.5" />}
-            <Cpu className="w-2.5 h-2.5" />
-            Providers ({providers.length})
-          </button>
-          {showProviders && (
-            <div className="px-6 pb-2 space-y-1">
-              {providers.map((p) => (
-                <label key={p.name} className="flex items-center gap-2 py-0.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={p.enabled}
-                    onChange={(e) => toggleProvider(p.name, e.target.checked)}
-                    className="w-2.5 h-2.5 accent-cyan-600"
-                  />
-                  <span className="text-[10px] font-mono text-secondary">{p.name}</span>
-                  <span className="text-[8px] font-mono text-muted ml-auto">{p.model}</span>
-                </label>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div className="border-b border-panel bg-panel/30">
-          <button
-            onClick={() => setShowSkills(!showSkills)}
-            className="flex items-center gap-2 w-full px-4 py-1.5 text-[9px] font-mono text-muted hover:text-primary transition-colors"
-          >
-            {showSkills ? <ChevronDown className="w-2.5 h-2.5" /> : <ChevronRight className="w-2.5 h-2.5" />}
-            <Wrench className="w-2.5 h-2.5" />
-            Skills ({skills.length})
-            <button
-              onClick={(e) => { e.stopPropagation(); setShowAddSkill(true); }}
-              className="ml-auto px-1.5 py-0.5 text-[8px] font-mono text-cyan-400 hover:text-white border border-cyan-800/40 rounded transition-colors"
-            >
-              + Add
-            </button>
-          </button>
-          {showSkills && (
-            <div className="px-6 pb-2 space-y-1">
-              {skills.length === 0 && (
-                <div className="text-[9px] font-mono text-muted py-1">No skills loaded</div>
-              )}
-              {skills.map((s) => (
-                <label key={s.name} className="flex items-center gap-2 py-0.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={s.enabled}
-                    onChange={(e) => toggleSkill(s.name, e.target.checked)}
-                    className="w-2.5 h-2.5 accent-cyan-600"
-                  />
-                  <div className="flex-1 min-w-0">
-                    <div className="text-[10px] font-mono text-secondary">{s.name}</div>
-                    {s.tools.map((t) => (
-                      <div key={t.name} className="ml-3 text-[8px] font-mono text-muted">
-                        └ {t.name}
-                      </div>
-                    ))}
-                  </div>
-                </label>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div className="border-b border-panel bg-panel/30">
-          <button
-            onClick={() => setShowMCPSection(!showMCPSection)}
-            className="flex items-center gap-2 w-full px-4 py-1.5 text-[9px] font-mono text-muted hover:text-primary transition-colors"
-          >
-            {showMCPSection ? <ChevronDown className="w-2.5 h-2.5" /> : <ChevronRight className="w-2.5 h-2.5" />}
-            <Link className="w-2.5 h-2.5" />
-            MCP Servers ({mcpServers.length})
-            <button
-              onClick={(e) => { e.stopPropagation(); setShowAddMCP(true); }}
-              className="ml-auto px-1.5 py-0.5 text-[8px] font-mono text-cyan-400 hover:text-white border border-cyan-800/40 rounded transition-colors"
-            >
-              + Add
-            </button>
-          </button>
-          {showMCPSection && (
-            <div className="px-6 pb-2 space-y-1">
-              {mcpServers.length === 0 && (
-                <div className="text-[9px] font-mono text-muted py-1">No MCP servers configured</div>
-              )}
-              {mcpServers.map((s) => (
-                <div key={s.name} className="flex items-center gap-2 py-0.5">
-                  <span className="text-[10px] font-mono text-secondary">{s.name}</span>
-                  <span className="text-[8px] font-mono text-muted ml-auto truncate max-w-[200px]">
-                    {s.url ? s.url : (s.config?.command || "")}
-                  </span>
-                  <button
-                    onClick={async () => {
-                      await deleteMCPServer(s.name);
-                      setMcpServers((prev) => prev.filter((x) => x.name !== s.name));
-                    }}
-                    className="text-muted hover:text-red-400 transition-colors shrink-0"
-                  >
-                    <X className="w-2.5 h-2.5" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-
       {/* Add Skill modal */}
       {showAddSkill && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60">
@@ -476,6 +465,24 @@ export function AgentPage({ onGoToArchitecture }: Props) {
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
+            <div className="flex border-b border-panel">
+              <button
+                onClick={() => setAddSkillTab("text")}
+                className={`flex-1 px-3 py-2 text-[10px] font-mono text-center transition-colors ${
+                  addSkillTab === "text" ? "text-cyan-400 border-b border-cyan-800" : "text-muted hover:text-primary"
+                }`}
+              >
+                <Code className="w-3 h-3 inline mr-1" /> Text
+              </button>
+              <button
+                onClick={() => setAddSkillTab("github")}
+                className={`flex-1 px-3 py-2 text-[10px] font-mono text-center transition-colors ${
+                  addSkillTab === "github" ? "text-cyan-400 border-b border-cyan-800" : "text-muted hover:text-primary"
+                }`}
+              >
+                <Link className="w-3 h-3 inline mr-1" /> From GitHub
+              </button>
+            </div>
             <div className="p-4 space-y-3 overflow-y-auto">
               <input
                 value={addSkillName}
@@ -483,13 +490,40 @@ export function AgentPage({ onGoToArchitecture }: Props) {
                 placeholder="Skill name (e.g. my-custom-skill)"
                 className="w-full bg-panel border border-panel rounded px-3 py-2 text-[10px] font-mono text-primary placeholder-muted outline-none focus:border-cyan-800/60"
               />
-              <textarea
-                value={addSkillBody}
-                onChange={(e) => setAddSkillBody(e.target.value)}
-                placeholder="Paste SKILL.md content here..."
-                rows={14}
-                className="w-full bg-panel border border-panel rounded px-3 py-2 text-[10px] font-mono text-primary placeholder-muted outline-none focus:border-cyan-800/60 resize-none"
-              />
+              {addSkillTab === "text" ? (
+                <textarea
+                  value={addSkillBody}
+                  onChange={(e) => setAddSkillBody(e.target.value)}
+                  placeholder="Paste SKILL.md content here..."
+                  rows={14}
+                  className="w-full bg-panel border border-panel rounded px-3 py-2 text-[10px] font-mono text-primary placeholder-muted outline-none focus:border-cyan-800/60 resize-none"
+                />
+              ) : (
+                <div className="space-y-2">
+                  <input
+                    value={addSkillGithubUrl}
+                    onChange={(e) => setAddSkillGithubUrl(e.target.value)}
+                    placeholder="Raw GitHub URL (e.g. https://raw.githubusercontent.com/.../SKILL.md)"
+                    className="w-full bg-panel border border-panel rounded px-3 py-2 text-[10px] font-mono text-primary placeholder-muted outline-none focus:border-cyan-800/60"
+                  />
+                  <button
+                    onClick={async () => {
+                      try {
+                        const res = await fetch(addSkillGithubUrl);
+                        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                        const text = await res.text();
+                        setAddSkillBody(text);
+                        setAddSkillTab("text");
+                      } catch (e) {
+                        logger.error("Failed to fetch from GitHub", e);
+                      }
+                    }}
+                    className="px-3 py-1.5 text-[10px] font-mono text-cyan-400 bg-cyan-950 border border-cyan-800/60 rounded hover:bg-cyan-900 transition-colors"
+                  >
+                    Fetch
+                  </button>
+                </div>
+              )}
             </div>
             <div className="flex justify-end gap-2 px-4 py-3 border-t border-panel">
               <button
@@ -505,6 +539,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
                     setShowAddSkill(false);
                     setAddSkillName("");
                     setAddSkillBody("");
+                    setAddSkillGithubUrl("");
                     location.reload();
                   } catch (e) {
                     logger.error("Failed to create skill", e);
@@ -546,6 +581,14 @@ export function AgentPage({ onGoToArchitecture }: Props) {
               >
                 <Code className="w-3 h-3 inline mr-1" /> Config
               </button>
+              <button
+                onClick={() => setMcpTab("github")}
+                className={`flex-1 px-3 py-2 text-[10px] font-mono text-center transition-colors ${
+                  mcpTab === "github" ? "text-cyan-400 border-b border-cyan-800" : "text-muted hover:text-primary"
+                }`}
+              >
+                <Code className="w-3 h-3 inline mr-1" /> From GitHub
+              </button>
             </div>
             <div className="p-4 space-y-3 overflow-y-auto">
               <input
@@ -561,7 +604,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
                   placeholder="MCP SSE URL (e.g. https://mcp.example.com/sse)"
                   className="w-full bg-panel border border-panel rounded px-3 py-2 text-[10px] font-mono text-primary placeholder-muted outline-none focus:border-cyan-800/60"
                 />
-              ) : (
+              ) : mcpTab === "config" ? (
                 <div className="space-y-2">
                   <input
                     value={mcpCommand}
@@ -575,6 +618,50 @@ export function AgentPage({ onGoToArchitecture }: Props) {
                     placeholder="Args (comma-separated, e.g. -y, @modelcontextprotocol/server-filesystem, /path)"
                     className="w-full bg-panel border border-panel rounded px-3 py-2 text-[10px] font-mono text-primary placeholder-muted outline-none focus:border-cyan-800/60"
                   />
+                  <textarea
+                    value={mcpEnv}
+                    onChange={(e) => setMcpEnv(e.target.value)}
+                    placeholder='Env vars as JSON (optional, e.g. {"TOKEN": "abc"})'
+                    rows={3}
+                    className="w-full bg-panel border border-panel rounded px-3 py-2 text-[10px] font-mono text-primary placeholder-muted outline-none focus:border-cyan-800/60 resize-none"
+                  />
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <input
+                    value={mcpGithubUrl}
+                    onChange={(e) => setMcpGithubUrl(e.target.value)}
+                    placeholder="Raw GitHub URL (e.g. https://raw.githubusercontent.com/.../MCP config)"
+                    className="w-full bg-panel border border-panel rounded px-3 py-2 text-[10px] font-mono text-primary placeholder-muted outline-none focus:border-cyan-800/60"
+                  />
+                  <button
+                    onClick={async () => {
+                      try {
+                        const res = await fetch(mcpGithubUrl);
+                        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                        const text = await res.text();
+                        try {
+                          const parsed = JSON.parse(text);
+                          if (parsed.name) setMcpName(parsed.name);
+                          if (parsed.url) { setMcpUrl(parsed.url); setMcpTab("url"); }
+                          else if (parsed.config) { setMcpCommand(parsed.config.command || ""); setMcpArgs((parsed.config.args || []).join(", ")); setMcpEnv(JSON.stringify(parsed.config.env || {}, null, 2)); setMcpTab("config"); }
+                          return;
+                        } catch {}
+                        const cmdMatch = text.match(/Command:\s*(\S+)/);
+                        const argsMatch = text.match(/Args:\s*(.+)/);
+                        if (cmdMatch) {
+                          setMcpCommand(cmdMatch[1]);
+                          if (argsMatch) setMcpArgs(argsMatch[1]);
+                          setMcpTab("config");
+                        }
+                      } catch (e) {
+                        logger.error("Failed to fetch from GitHub", e);
+                      }
+                    }}
+                    className="px-3 py-1.5 text-[10px] font-mono text-cyan-400 bg-cyan-950 border border-cyan-800/60 rounded hover:bg-cyan-900 transition-colors"
+                  >
+                    Fetch
+                  </button>
                 </div>
               )}
             </div>
@@ -592,13 +679,14 @@ export function AgentPage({ onGoToArchitecture }: Props) {
                       await createMCPServer({ name: mcpName, url: mcpUrl });
                     } else {
                       const args = mcpArgs ? mcpArgs.split(",").map((a) => a.trim()).filter(Boolean) : [];
-                      await createMCPServer({ name: mcpName, config: { command: mcpCommand, args, env: {} } });
+                      let env: Record<string, string> = {};
+                      if (mcpEnv.trim()) {
+                        try { env = JSON.parse(mcpEnv); } catch {}
+                      }
+                      await createMCPServer({ name: mcpName, config: { command: mcpCommand, args, env } });
                     }
                     setShowAddMCP(false);
-                    setMcpName("");
-                    setMcpUrl("");
-                    setMcpCommand("");
-                    setMcpArgs("");
+                    setMcpName(""); setMcpUrl(""); setMcpCommand(""); setMcpArgs(""); setMcpEnv(""); setMcpGithubUrl("");
                     const list = await fetchMCPServers();
                     setMcpServers(list);
                   } catch (e) {
@@ -614,45 +702,53 @@ export function AgentPage({ onGoToArchitecture }: Props) {
         </div>
       )}
 
-      {showProjectList && (
-        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center" onClick={() => setShowProjectList(false)}>
-          <div className="bg-elevated border border-panel rounded-lg shadow-2xl w-96 max-h-96 overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+      {/* Edit MCP modal */}
+      {editMCP && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60">
+          <div className="bg-elevated border border-panel rounded-xl w-[500px] max-h-[80vh] flex flex-col shadow-2xl">
             <div className="flex items-center justify-between px-4 py-3 border-b border-panel">
-              <span className="text-[11px] font-mono text-secondary uppercase tracking-wider">Saved Projects</span>
-              <button onClick={() => setShowProjectList(false)} className="text-muted hover:text-primary transition-colors cursor-pointer">
+              <span className="text-[11px] font-mono text-primary font-semibold">Edit MCP Server: {editMCP.name}</span>
+              <button onClick={() => setEditMCP(null)} className="text-muted hover:text-primary">
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
-            {projects.length === 0 ? (
-              <div className="px-4 py-8 text-[10px] font-mono text-muted text-center">No saved projects</div>
-            ) : (
-              <div className="p-2">
-                {projects.map((p) => (
-                  <div
-                    key={p.id}
-                    className="flex items-center gap-3 px-3 py-2 text-[10px] font-mono text-secondary hover:text-heading hover:bg-panel rounded cursor-pointer transition-colors"
-                    onClick={async () => {
-                      try {
-                        const full = await getProject(p.id);
-                        setMsgs([{ role: "user", content: full.requirements }]);
-                        setShowProjectList(false);
-                      } catch {
-                        logger.warn("Failed to load project", p.id);
-                      }
-                    }}
-                  >
-                    <FolderTree className="w-3 h-3 text-amber-500 shrink-0" />
-                    <div className="flex-1 min-w-0">
-                      <div className="truncate font-medium text-heading">{p.requirements.slice(0, 60)}{p.requirements.length > 60 ? "…" : ""}</div>
-                      <div className="text-muted">{new Date(p.created_at).toLocaleDateString("ru-RU")}</div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
+            <div className="p-4 space-y-3 overflow-y-auto">
+              <textarea
+                value={mcpRawJson || JSON.stringify(editMCP, null, 2)}
+                onChange={(e) => setMcpRawJson(e.target.value)}
+                rows={16}
+                className="w-full bg-panel border border-panel rounded px-3 py-2 text-[10px] font-mono text-primary placeholder-muted outline-none focus:border-cyan-800/60 resize-none"
+              />
+            </div>
+            <div className="flex justify-end gap-2 px-4 py-3 border-t border-panel">
+              <button
+                onClick={() => setEditMCP(null)}
+                className="px-3 py-1.5 text-[10px] font-mono text-muted hover:text-primary border border-panel rounded transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={async () => {
+                  try {
+                    const parsed = JSON.parse(mcpRawJson || JSON.stringify(editMCP));
+                    await updateMCPServer(editMCP.name, parsed);
+                    setEditMCP(null);
+                    setMcpRawJson("");
+                    const list = await fetchMCPServers();
+                    setMcpServers(list);
+                  } catch (e) {
+                    logger.error("Failed to update MCP server", e);
+                  }
+                }}
+                className="px-3 py-1.5 text-[10px] font-mono text-cyan-400 bg-cyan-950 border border-cyan-800/60 rounded hover:bg-cyan-900 transition-colors"
+              >
+                Save
+              </button>
+            </div>
           </div>
         </div>
       )}
+
     </div>
   );
 }

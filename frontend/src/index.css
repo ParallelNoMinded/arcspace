@@ -118,7 +118,7 @@ html {
   transition: background-color 0.2s, color 0.2s;
 }
 html * {
-  transition: background-color 0.15s, border-color 0.15s, color 0.15s, fill 0.15s, stroke 0.15s;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
 }
 html[data-theme="light"] {
   background-color: var(--bg-page);

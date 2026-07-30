@@ -43,12 +43,15 @@ func CalculateSizing(req CalculateRequest, models []LLMModel, gpus []GpuHardware
 		if quant <= 0 {
 			quant = 4
 		}
-		weightsBytes := float64(m.Params) * (float64(quant) / 8.0)
+
+		bytesPerElement := float64(quant) / 8.0
+
+		weightsBytes := float64(m.Params) * bytesPerElement
 		weightsGB := weightsBytes / (1024 * 1024 * 1024)
 
-		kvCache := (2.0 * float64(m.Layers) * float64(m.KVHeads) * float64(m.HeadDim) * float64(ctxLen) * float64(requiredBatch) * 2.0) / (1024 * 1024 * 1024)
+		kvCache := (2.0 * float64(m.Layers) * float64(m.KVHeads) * float64(m.HeadDim) * float64(ctxLen) * float64(requiredBatch) * bytesPerElement) / (1024 * 1024 * 1024)
 
-		overhead := weightsGB * 0.15
+		overhead := weightsGB * 0.05
 		totalVRAM := weightsGB + kvCache + overhead
 
 		vcpu := 4 + (requiredBatch/4)*2
@@ -56,7 +59,7 @@ func CalculateSizing(req CalculateRequest, models []LLMModel, gpus []GpuHardware
 			vcpu += 4
 		}
 
-		ramGB := int(math.Ceil(totalVRAM*1.2 + 16))
+		ramGB := int(math.Ceil(totalVRAM*1.1 + 8))
 
 		var suitable *GpuHardware
 		for i := range gpusSorted {
@@ -86,6 +89,8 @@ func CalculateSizing(req CalculateRequest, models []LLMModel, gpus []GpuHardware
 			GPUType:    gpuType,
 			BatchSize:  requiredBatch,
 			NumGPUs:    numGPUs,
+			AvgLatency: math.Round(avgLatency*100) / 100,
+			Quant:      quant,
 		})
 	}
 

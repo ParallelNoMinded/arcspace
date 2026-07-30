@@ -22,8 +22,11 @@ func (mr *ModelRouter) convertMessages(areq *anthropicMsgReq) []openaiMsg {
 		if m.Role == "assistant" {
 			content := ""
 			var toolCalls []openaiToolCall
-			if arr, ok := m.Content.([]interface{}); ok {
-				for _, block := range arr {
+			switch v := m.Content.(type) {
+			case string:
+				content = v
+			case []interface{}:
+				for _, block := range v {
 					if b, ok := block.(map[string]interface{}); ok {
 						switch b["type"] {
 						case "text":

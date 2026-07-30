@@ -25,19 +25,19 @@ build-go:
       - backend/arcspace-server
     expire_in: 1 week
 
-# 3. Рендеринг D2-диаграмм в SVG
+# 3. Рендеринг PlantUML-диаграмм в SVG (через Docker)
 render-diagrams:
   stage: build-diagrams
   image:
-    name: terrastruct/d2:latest
+    name: plantuml/plantuml-server:jetty
     entrypoint: [""]
   script:
     - mkdir -p docs/images
     - |
-      for file in docs/diagrams/*.d2; do
-        filename=$(basename "$file" .d2)
-        echo "Rendering $file with ELK engine..."
-        d2 --layout=elk "$file" "docs/images/${filename}.svg"
+      for file in docs/diagrams/*.puml; do
+        filename=$(basename "$file" .puml)
+        echo "Rendering $file..."
+        java -jar /plantuml.jar -tsvg "$file" -o "../images/"
       done
   artifacts:
     paths:
@@ -90,7 +90,7 @@ pages:
       </head>
       <body>
         <h1>Архитектурный портал ArcSpace</h1>
-        <p>Инструмент системного архитектора — генерация D2-диаграмм и WBS-смет:</p>
+        <p>Инструмент системного архитектора — генерация C4-диаграмм и WBS-смет:</p>
         <ul>
           <li><strong><a href="report.html" target="_blank">Веб-версия архитектурного отчёта</a></strong></li>
           <li><strong><a href="architecture_report.pdf" target="_blank">PDF-отчёт по архитектуре</a></strong></li>

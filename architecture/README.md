@@ -1,6 +1,6 @@
 # ArcSpace Architecture Documentation
 
-Проектная документация сервиса ArcSpace — инструмента системного архитектора для автоматической генерации D2-диаграмм и WBS-смет из текста требований.
+Проектная документация сервиса ArcSpace — инструмента системного архитектора для автоматической генерации C4-диаграмм и WBS-смет из текста требований.
 
 ## Версия
 0.1.0 (MVP)
@@ -10,7 +10,7 @@
 - **Frontend:** React 19 + TypeScript 5.8 + Vite 6 + Tailwind v4
 - **Database:** Supabase (PostgreSQL + pgvector)
 - **AI:** Google Gemini / OpenAI-compatible / vLLM (multi-provider router)
-- **Diagrams:** D2 language with ELK layout engine
+- **Diagrams:** PlantUML (C4-PlantUML)
 - **Deployment:** On-premise Kubernetes (air-gapped, optional)
 
 ## Содержание документации
@@ -37,7 +37,7 @@ npm run dev
 | 001 | [Стандартизация на Structured Output](adr/adr-001-structured-output.md) | Принято |
 | 002 | [MVP Scope](adr/adr-002-mvp-scope.md) | Принято |
 | 003 | [Go как единый язык бэкенда](adr/adr-003-go-backend.md) | Принято |
-| 004 | [D2 + C4 Model для архитектурных диаграмм](adr/adr-004-d2-c4-model.md) | Принято |
+| 004 | [C4 Model для архитектурных диаграмм](adr/adr-004-d2-c4-model.md) | Принято |
 | 005 | [Multi-Provider AI Router](adr/adr-005-multi-provider-ai-router.md) | Принято |
 | 006 | [Air-Gapped LLM контур (vLLM)](adr/adr-006-air-gapped-llm.md) | Принято |
 | 007 | [WBS-каталог в Supabase](adr/adr-007-wbs-catalog-supabase.md) | Принято |

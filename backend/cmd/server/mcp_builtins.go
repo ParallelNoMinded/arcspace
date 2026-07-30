@@ -45,6 +45,42 @@ type calculatorArgs struct {
 	ModelIDs   string  `json:"model_ids"`
 }
 
+type writeFileArgs struct {
+	Path    string `json:"path"`
+	Content string `json:"content"`
+}
+
+type createDirArgs struct {
+	Path string `json:"path"`
+}
+
+type renameArgs struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+type deleteArgs struct {
+	Path string `json:"path"`
+}
+
+var deniedPrefixes = []string{
+	"/etc/", "/usr/", "/bin/", "/sbin/",
+	"/proc/", "/sys/", "/dev/", "/boot/",
+}
+
+func safePath(path string) error {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return fmt.Errorf("cannot resolve path: %w", err)
+	}
+	for _, p := range deniedPrefixes {
+		if strings.HasPrefix(abs, p) {
+			return fmt.Errorf("path %q is not allowed", path)
+		}
+	}
+	return nil
+}
+
 func builtinReadFile(ctx context.Context, raw json.RawMessage) (*mcp.CallToolResult, error) {
 	var args readFileArgs
 	if err := json.Unmarshal(raw, &args); err != nil {
@@ -123,6 +159,10 @@ func builtinListDir(ctx context.Context, raw json.RawMessage) (*mcp.CallToolResu
 		suffix := ""
 		if e.IsDir() {
 			suffix = "/"
+		} else if e.Type()&os.ModeSymlink != 0 {
+			if info, err := os.Stat(filepath.Join(args.Path, e.Name())); err == nil && info.IsDir() {
+				suffix = "/"
+			}
 		}
 		lines = append(lines, e.Name()+suffix)
 	}
@@ -316,6 +356,88 @@ func builtinCalculator(dbConn *db.Client) mcp.BuiltinFunc {
 			Content: []mcp.ToolResultContent{{Type: "text", Text: string(data)}},
 		}, nil
 	}
+}
+
+func builtinWriteFile(ctx context.Context, raw json.RawMessage) (*mcp.CallToolResult, error) {
+	var args writeFileArgs
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return errorResult("invalid args: " + err.Error()), nil
+	}
+	if args.Path == "" {
+		return errorResult("path is required"), nil
+	}
+	if err := safePath(args.Path); err != nil {
+		return errorResult(err.Error()), nil
+	}
+	if err := os.MkdirAll(filepath.Dir(args.Path), 0755); err != nil {
+		return errorResult("mkdir error: " + err.Error()), nil
+	}
+	if err := os.WriteFile(args.Path, []byte(args.Content), 0644); err != nil {
+		return errorResult("write error: " + err.Error()), nil
+	}
+	return &mcp.CallToolResult{
+		Content: []mcp.ToolResultContent{{Type: "text", Text: "ok"}},
+	}, nil
+}
+
+func builtinCreateDir(ctx context.Context, raw json.RawMessage) (*mcp.CallToolResult, error) {
+	var args createDirArgs
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return errorResult("invalid args: " + err.Error()), nil
+	}
+	if args.Path == "" {
+		return errorResult("path is required"), nil
+	}
+	if err := safePath(args.Path); err != nil {
+		return errorResult(err.Error()), nil
+	}
+	if err := os.MkdirAll(args.Path, 0755); err != nil {
+		return errorResult("mkdir error: " + err.Error()), nil
+	}
+	return &mcp.CallToolResult{
+		Content: []mcp.ToolResultContent{{Type: "text", Text: "ok"}},
+	}, nil
+}
+
+func builtinRename(ctx context.Context, raw json.RawMessage) (*mcp.CallToolResult, error) {
+	var args renameArgs
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return errorResult("invalid args: " + err.Error()), nil
+	}
+	if args.From == "" || args.To == "" {
+		return errorResult("from and to are required"), nil
+	}
+	if err := safePath(args.From); err != nil {
+		return errorResult(err.Error()), nil
+	}
+	if err := safePath(args.To); err != nil {
+		return errorResult(err.Error()), nil
+	}
+	if err := os.Rename(args.From, args.To); err != nil {
+		return errorResult("rename error: " + err.Error()), nil
+	}
+	return &mcp.CallToolResult{
+		Content: []mcp.ToolResultContent{{Type: "text", Text: "ok"}},
+	}, nil
+}
+
+func builtinDelete(ctx context.Context, raw json.RawMessage) (*mcp.CallToolResult, error) {
+	var args deleteArgs
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return errorResult("invalid args: " + err.Error()), nil
+	}
+	if args.Path == "" {
+		return errorResult("path is required"), nil
+	}
+	if err := safePath(args.Path); err != nil {
+		return errorResult(err.Error()), nil
+	}
+	if err := os.RemoveAll(args.Path); err != nil {
+		return errorResult("delete error: " + err.Error()), nil
+	}
+	return &mcp.CallToolResult{
+		Content: []mcp.ToolResultContent{{Type: "text", Text: "ok"}},
+	}, nil
 }
 
 func registerProjectBuiltins(mcpHost *mcp.MCPHost, dbConn *db.Client) {

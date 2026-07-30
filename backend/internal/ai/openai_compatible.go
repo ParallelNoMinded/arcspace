@@ -149,20 +149,32 @@ func truncateCompletionMessages(msgs []Message, maxBytes int) []Message {
 		return system
 	}
 
-	var kept []Message
-	keptSize := 0
-	for i := len(history) - 1; i >= 0; i-- {
-		size := len(history[i].Content) + 100
-		if keptSize+size > remaining {
+	out := make([]Message, 0, len(system)+len(history))
+	out = append(out, system...)
+	for _, m := range history {
+		need := len(m.Content) + 100
+		if need <= remaining {
+			out = append(out, m)
+			remaining -= need
 			continue
 		}
-		kept = append(kept, history[i])
-		keptSize += size
+		// Message too large — truncate content, keep head and tail
+		const marker = "\n\n[...truncated...]\n\n"
+		avail := remaining - 100 - len(marker)
+		if avail <= 100 {
+			continue
+		}
+		b := []byte(m.Content)
+		head := avail / 2
+		tail := avail - head
+		if head+tail >= len(b) {
+			out = append(out, m)
+			break
+		}
+		truncated := string(b[:head]) + marker + string(b[len(b)-tail:])
+		out = append(out, Message{Role: m.Role, Content: truncated})
+		break
 	}
 
-	for i, j := 0, len(kept)-1; i < j; i, j = i+1, j-1 {
-		kept[i], kept[j] = kept[j], kept[i]
-	}
-
-	return append(system, kept...)
+	return out
 }

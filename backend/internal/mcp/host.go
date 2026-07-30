@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
 	"os/exec"
 	"strings"
 	"sync"
@@ -82,11 +83,9 @@ func (h *MCPHost) StartServer(ctx context.Context, skill *Skill) error {
 	slog.Info("starting MCP server", "skill", skill.Name, "command", cfg.Command)
 
 	cmd := exec.CommandContext(ctx, cfg.Command, cfg.Args...)
-	if cfg.Env != nil {
-		cmd.Env = make([]string, 0)
-		for k, v := range cfg.Env {
-			cmd.Env = append(cmd.Env, k+"="+v)
-		}
+	cmd.Env = os.Environ()
+	for k, v := range cfg.Env {
+		cmd.Env = append(cmd.Env, k+"="+v)
 	}
 
 	stdin, err := cmd.StdinPipe()
