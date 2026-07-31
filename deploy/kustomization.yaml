@@ -9,6 +9,7 @@ resources:
   - secret.yaml
   - deployment.yaml
   - service.yaml
+  - oauth2-proxy.yaml
   - ingress.yaml
 
 images:

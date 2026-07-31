@@ -79,6 +79,17 @@
 | `ESTIMATOR_BASE_URL` | `http://localhost:3000` | URL внешнего estimator |
 | `ESTIMATOR_API_KEY` | — | API ключ estimator |
 
+### Аутентификация и роли
+
+| Переменная | По умолчанию | Описание |
+|-----------|-------------|----------|
+| `AUTH_MODE` | — | `"oidc"` (prod, заголовок `X-Auth-Request-Email` от oauth2-proxy) или `"dev"` (заголовок `X-Dev-Email`). Пустое значение — сервер не стартует |
+| `ADMIN_EMAILS` | — | Email админов через запятую (получают роль `admin` при старте) |
+
+Роли (иерархия): `viewer` < `architect` (по умолчанию) < `catalog_editor` < `admin`.
+Все маршруты, кроме `/api/health`, требуют аутентификацию. Управление ролями —
+`GET/PATCH /api/admin/users[/{email}]` (admin).
+
 ---
 
 ## 7.2. Пример .env файла

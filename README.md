@@ -110,7 +110,36 @@ SUPABASE_SERVICE_ROLE_KEY=eyJ...
 # Сервер
 SERVER_PORT=8080
 CORS_ORIGIN=*
+
+# Аутентификация и роли (обязательно)
+AUTH_MODE=dev                     # dev — локально; oidc — за oauth2-proxy (prod)
+ADMIN_EMAILS=admin@raftds.com     # админы через запятую
 ```
+
+### Аутентификация и роли
+
+Все API (кроме `/api/health`) требуют аутентификацию. Идентичность задаёт внешний
+провайдер заголовком:
+
+| Режим | Заголовок | Кто выставляет |
+|---|---|---|
+| `AUTH_MODE=oidc` (prod) | `X-Auth-Request-Email` | oauth2-proxy (GitLab OIDC) |
+| `AUTH_MODE=dev` (локально) | `X-Dev-Email` | Vite-прокси из `VITE_DEV_EMAIL` |
+
+Роли (иерархия): `viewer` < `architect` (по умолчанию) < `catalog_editor` < `admin`.
+
+| Роль | Доступ |
+|---|---|
+| `viewer` | Просмотр схем, нормативов, проектов, статусов |
+| `architect` | Анализ требований, генерация диаграмм, чат с агентом |
+| `catalog_editor` | Правка каталога нормативов и GPU-каталога |
+| `admin` | Провайдеры, MCP, скиллы, файловые инструменты, пользователи |
+
+Новые пользователи создаются автоматически с ролью `architect` при первом входе.
+Управление ролями: админ через UI или `PATCH /api/admin/users/{email}`.
+В prod за OIDC отвечает oauth2-proxy — см. `deploy/oauth2-proxy.yaml` и
+`docker-compose.yml` (сервис `oauth2-proxy`, секреты `OAUTH2_CLIENT_ID`,
+`OAUTH2_CLIENT_SECRET`, `OAUTH2_COOKIE_SECRET`).
 
 ### Маршрутизация AI-провайдеров
 

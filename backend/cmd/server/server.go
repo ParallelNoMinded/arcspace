@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"arcspace/backend/internal/ai"
+	"arcspace/backend/internal/auth"
 	"arcspace/backend/internal/config"
 	"arcspace/backend/internal/db"
 	"arcspace/backend/internal/mcp"
@@ -30,10 +32,17 @@ type Server struct {
 	sfs        staticFS
 	httpSrv    *http.Server
 	skillsDir  string
+	authStore  *auth.Store
 }
 
 func NewServer() (*Server, error) {
 	cfg := config.Load()
+
+	authMode := auth.Mode(cfg.AuthMode)
+	if !authMode.Valid() {
+		return nil, fmt.Errorf("AUTH_MODE must be \"oidc\" or \"dev\" (got %q)", cfg.AuthMode)
+	}
+
 	ctx := context.Background()
 
 	dbConn, err := db.NewClient(ctx)
@@ -56,6 +65,13 @@ func NewServer() (*Server, error) {
 			slog.Warn("vault offline, using env keys")
 		}
 	}
+
+	authStore := auth.NewStore(nil, cfg.AdminEmails)
+	if dbConn != nil {
+		authStore = auth.NewStore(dbConn.Pool, cfg.AdminEmails)
+		authStore.Bootstrap(ctx)
+	}
+	slog.Info("auth mode", "mode", authMode, "admins", len(cfg.AdminEmails))
 
 	skillsDir := "skills"
 	if _, err := os.Stat(skillsDir); os.IsNotExist(err) {
@@ -152,6 +168,7 @@ func NewServer() (*Server, error) {
 		mr:         mr,
 		sfs:        staticFS{fs: embedded, sub: distFS},
 		skillsDir:  skillsDir,
+		authStore:  authStore,
 	}, nil
 }
 
@@ -159,7 +176,7 @@ func (s *Server) Start() {
 	mux := http.NewServeMux()
 
 	registerRoutes(mux, s.cfg, s.router, s.queue, s.dbConn,
-		s.skillStore, s.mcpHost, s.providers, s.mr, s.sfs, s.skillsDir)
+		s.skillStore, s.mcpHost, s.providers, s.mr, s.sfs, s.skillsDir, s.authStore)
 
 	s.httpSrv = &http.Server{
 		Addr:         ":" + s.cfg.ServerPort,

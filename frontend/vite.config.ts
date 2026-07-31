@@ -19,6 +19,9 @@ export default defineConfig(() => {
         '/api': {
           target: 'http://localhost:8080',
           changeOrigin: true,
+          headers: process.env.VITE_DEV_EMAIL
+            ? { 'X-Dev-Email': process.env.VITE_DEV_EMAIL }
+            : {},
         },
       },
     },

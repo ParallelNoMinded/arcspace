@@ -7,6 +7,7 @@ import (
 
 	"arcspace/backend/internal/ai"
 	"arcspace/backend/internal/api"
+	"arcspace/backend/internal/auth"
 	"arcspace/backend/internal/config"
 	"arcspace/backend/internal/db"
 	"arcspace/backend/internal/gpucalc"
@@ -16,6 +17,32 @@ import (
 type staticFS struct {
 	fs  embed.FS
 	sub fs.FS
+}
+
+// checkRole — middleware: требует роль не ниже min.
+func checkRole(min auth.Role, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if auth.ContextRole(r.Context()).Level() < min.Level() {
+			http.Error(w, `{"error":"forbidden"}`, http.StatusForbidden)
+			return
+		}
+		next(w, r)
+	}
+}
+
+// checkRoleRW — middleware: для GET/HEAD требует read, для остальных методов — write.
+func checkRoleRW(read, write auth.Role, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		min := read
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			min = write
+		}
+		if auth.ContextRole(r.Context()).Level() < min.Level() {
+			http.Error(w, `{"error":"forbidden"}`, http.StatusForbidden)
+			return
+		}
+		next(w, r)
+	}
 }
 
 func registerRoutes(
@@ -30,53 +57,87 @@ func registerRoutes(
 	mr *ai.ModelRouter,
 	sfs staticFS,
 	skillsDir string,
+	authStore *auth.Store,
 ) {
-	cors := api.CORS
+	authn := auth.Authenticate(auth.Mode(cfg.AuthMode), authStore)
 
-	mux.HandleFunc("/api/health", cors(cfg.CORSOrigin, api.HealthHandler(dbConn)))
-	mux.HandleFunc("/api/ai/status", cors(cfg.CORSOrigin, api.AIStatusHandler(router)))
-	mux.HandleFunc("/api/render-puml", cors(cfg.CORSOrigin, api.RenderHandler()))
-	mux.HandleFunc("/api/analyze", cors(cfg.CORSOrigin, api.AnalyzeHandler(router, queue, dbConn)))
-	mux.HandleFunc("/api/analyze/stream", cors(cfg.CORSOrigin, api.StreamAnalyzeHandler(router, queue, dbConn)))
-	mux.HandleFunc("/api/re-analyze", cors(cfg.CORSOrigin, api.ReAnalyzeHandler(router, queue, dbConn)))
-
-	mux.HandleFunc("/api/diagram/", cors(cfg.CORSOrigin, api.DiagramHandler(router, queue)))
-	mux.HandleFunc("/api/normative-tasks", cors(cfg.CORSOrigin, api.NormativeTasksHandler()))
-	mux.HandleFunc("/api/normative-tasks/create", cors(cfg.CORSOrigin, api.CreateNormativeTaskHandler(dbConn)))
-	mux.HandleFunc("/api/openapi.yaml", cors(cfg.CORSOrigin, api.OpenAPIHandler(sfs.fs)))
-	mux.HandleFunc("/api/docs", cors(cfg.CORSOrigin, api.DocsHandler()))
-
-	if dbConn != nil {
-		mux.HandleFunc("/api/friction-config", cors(cfg.CORSOrigin, api.FrictionConfigGetHandler(dbConn.Pool)))
-		mux.HandleFunc("/api/friction-config/update", cors(cfg.CORSOrigin, api.FrictionConfigUpdateHandler(dbConn.Pool)))
+	// gate — CORS → аутентификация → проверка роли.
+	gate := func(min auth.Role, h http.HandlerFunc) http.HandlerFunc {
+		return api.CORS(cfg.CORSOrigin, authn(checkRole(min, h)))
+	}
+	// gateRW — роли для чтения (GET) и изменений раздельно.
+	gateRW := func(read, write auth.Role, h http.HandlerFunc) http.HandlerFunc {
+		return api.CORS(cfg.CORSOrigin, authn(checkRoleRW(read, write, h)))
 	}
 
-	mux.HandleFunc("/api/tools/list-dir", cors(cfg.CORSOrigin, handleListDir()))
-	mux.HandleFunc("/api/tools/read-file", cors(cfg.CORSOrigin, handleReadFile()))
-	mux.HandleFunc("/api/tools/grep-search", cors(cfg.CORSOrigin, handleGrepSearch()))
-	mux.HandleFunc("/api/tools/write-file", cors(cfg.CORSOrigin, handleWriteFile()))
-	mux.HandleFunc("/api/tools/create-dir", cors(cfg.CORSOrigin, handleCreateDir()))
-	mux.HandleFunc("/api/tools/rename", cors(cfg.CORSOrigin, handleRename()))
-	mux.HandleFunc("/api/tools/delete", cors(cfg.CORSOrigin, handleDelete()))
+	// Публичные
+	mux.HandleFunc("/api/health", api.CORS(cfg.CORSOrigin, api.HealthHandler(dbConn)))
 
-	mux.HandleFunc("/api/fcc/v1/messages", cors(cfg.CORSOrigin, ai.AnthropicHandler(mr, providers, mcpHost)))
-	mux.HandleFunc("/api/fcc/v1/messages/count_tokens", cors(cfg.CORSOrigin, ai.AnthropicTokenCountHandler()))
-	mux.HandleFunc("/api/fcc/v1/models", cors(cfg.CORSOrigin, ai.AnthropicModelsHandler(providers)))
-	mux.HandleFunc("/api/fcc/health", cors(cfg.CORSOrigin, api.JSONHandler(map[string]string{"status": "healthy"})))
-	mux.HandleFunc("/api/fcc/skills", cors(cfg.CORSOrigin, api.SkillsHandler(skillStore, mcpHost)))
-	mux.HandleFunc("/api/fcc/skills/", cors(cfg.CORSOrigin, api.SkillsItemHandler(skillStore)))
-	mux.HandleFunc("/api/fcc/providers", cors(cfg.CORSOrigin, api.ProvidersHandler(providers, router)))
-	mux.HandleFunc("/api/fcc/providers/", cors(cfg.CORSOrigin, api.ProvidersItemHandler(providers, router)))
-	mux.HandleFunc("/api/fcc/mcp", cors(cfg.CORSOrigin, api.MCPHandler(skillsDir)))
-	mux.HandleFunc("/api/fcc/mcp/", cors(cfg.CORSOrigin, api.MCPItemHandler(skillsDir)))
+	// Профиль и управление пользователями
+	mux.HandleFunc("/api/me", gate(auth.RoleViewer, api.MeHandler()))
+	mux.HandleFunc("/api/admin/users", gate(auth.RoleAdmin, api.AdminUsersHandler(authStore)))
+	mux.HandleFunc("/api/admin/users/", gate(auth.RoleAdmin, api.AdminUsersHandler(authStore)))
+
+	// Анализ и диаграммы (architect+)
+	mux.HandleFunc("/api/analyze", gate(auth.RoleArchitect, api.AnalyzeHandler(router, queue, dbConn)))
+	mux.HandleFunc("/api/analyze/stream", gate(auth.RoleArchitect, api.StreamAnalyzeHandler(router, queue, dbConn)))
+	mux.HandleFunc("/api/re-analyze", gate(auth.RoleArchitect, api.ReAnalyzeHandler(router, queue, dbConn)))
+	mux.HandleFunc("/api/diagram/", gate(auth.RoleArchitect, api.DiagramHandler(router, queue)))
+	mux.HandleFunc("/api/render-puml", gate(auth.RoleArchitect, api.RenderHandler()))
+
+	// Каталог нормативов: чтение — viewer, изменение — catalog_editor
+	mux.HandleFunc("/api/normative-tasks", gateRW(auth.RoleViewer, auth.RoleCatalogEditor, api.NormativeTasksHandler()))
+	mux.HandleFunc("/api/normative-tasks/create", gate(auth.RoleCatalogEditor, api.CreateNormativeTaskHandler(dbConn)))
+
+	// Документация API (viewer+)
+	mux.HandleFunc("/api/openapi.yaml", gate(auth.RoleViewer, api.OpenAPIHandler(sfs.fs)))
+	mux.HandleFunc("/api/docs", gate(auth.RoleViewer, api.DocsHandler()))
+
+	if dbConn != nil {
+		mux.HandleFunc("/api/friction-config", gate(auth.RoleViewer, api.FrictionConfigGetHandler(dbConn.Pool)))
+		mux.HandleFunc("/api/friction-config/update", gate(auth.RoleAdmin, api.FrictionConfigUpdateHandler(dbConn.Pool)))
+	}
+
+	// Файловые инструменты (admin+)
+	mux.HandleFunc("/api/tools/list-dir", gate(auth.RoleAdmin, handleListDir()))
+	mux.HandleFunc("/api/tools/read-file", gate(auth.RoleAdmin, handleReadFile()))
+	mux.HandleFunc("/api/tools/grep-search", gate(auth.RoleAdmin, handleGrepSearch()))
+	mux.HandleFunc("/api/tools/write-file", gate(auth.RoleAdmin, handleWriteFile()))
+	mux.HandleFunc("/api/tools/create-dir", gate(auth.RoleAdmin, handleCreateDir()))
+	mux.HandleFunc("/api/tools/rename", gate(auth.RoleAdmin, handleRename()))
+	mux.HandleFunc("/api/tools/delete", gate(auth.RoleAdmin, handleDelete()))
+
+	// FCC-совместимый API: чат — architect+, чтение — viewer, управление — admin
+	mux.HandleFunc("/api/fcc/v1/messages", gate(auth.RoleArchitect, ai.AnthropicHandler(mr, providers, mcpHost)))
+	mux.HandleFunc("/api/fcc/v1/messages/count_tokens", gate(auth.RoleArchitect, ai.AnthropicTokenCountHandler()))
+	mux.HandleFunc("/api/fcc/v1/models", gate(auth.RoleViewer, ai.AnthropicModelsHandler(providers)))
+	mux.HandleFunc("/api/fcc/health", gate(auth.RoleViewer, api.JSONHandler(map[string]string{"status": "healthy"})))
+	mux.HandleFunc("/api/fcc/skills", gateRW(auth.RoleViewer, auth.RoleAdmin, api.SkillsHandler(skillStore, mcpHost)))
+	mux.HandleFunc("/api/fcc/skills/", gateRW(auth.RoleViewer, auth.RoleAdmin, api.SkillsItemHandler(skillStore)))
+	mux.HandleFunc("/api/fcc/providers", gateRW(auth.RoleViewer, auth.RoleAdmin, api.ProvidersHandler(providers, router)))
+	mux.HandleFunc("/api/fcc/providers/", gateRW(auth.RoleViewer, auth.RoleAdmin, api.ProvidersItemHandler(providers, router)))
+	mux.HandleFunc("/api/fcc/mcp", gateRW(auth.RoleViewer, auth.RoleAdmin, api.MCPHandler(skillsDir)))
+	mux.HandleFunc("/api/fcc/mcp/", gateRW(auth.RoleViewer, auth.RoleAdmin, api.MCPItemHandler(skillsDir)))
 
 	if dbConn != nil {
 		gpuCalcHandler := gpucalc.NewHandler(dbConn.Pool)
-		gpucalc.RegisterRoutes(mux, api.CORS, cfg.CORSOrigin, gpuCalcHandler)
+		gpuMin := func(r *http.Request) auth.Role {
+			switch r.URL.Path {
+			case "/api/gpu-calc/calculate", "/api/gpu-calc/hf-import":
+				return auth.RoleArchitect
+			}
+			if r.Method == http.MethodGet || r.Method == http.MethodHead {
+				return auth.RoleViewer
+			}
+			return auth.RoleCatalogEditor
+		}
+		gpucalc.RegisterRoutes(mux, func(_ string, h http.HandlerFunc) http.HandlerFunc {
+			return api.CORS(cfg.CORSOrigin, authn(checkRoleFunc(gpuMin, h)))
+		}, cfg.CORSOrigin, gpuCalcHandler)
 
 		agentClient := db.NewAgentClient(dbConn.Pool)
-		mux.HandleFunc("/api/agent/sessions", cors(cfg.CORSOrigin, api.AgentSessionHandler(agentClient)))
-		mux.HandleFunc("/api/agent/sessions/", cors(cfg.CORSOrigin, api.AgentSessionHandler(agentClient)))
+		mux.HandleFunc("/api/agent/sessions", gate(auth.RoleArchitect, api.AgentSessionHandler(agentClient)))
+		mux.HandleFunc("/api/agent/sessions/", gate(auth.RoleArchitect, api.AgentSessionHandler(agentClient)))
 
 		ph := &api.ProjectHandler{
 			Pool:             dbConn.Pool,
@@ -85,9 +146,20 @@ func registerRoutes(
 			EstimatorBaseURL: cfg.EstimatorBaseURL,
 			EstimatorAPIKey:  cfg.EstimatorAPIKey,
 		}
-		mux.HandleFunc("/api/projects", cors(cfg.CORSOrigin, ph.ServeHTTP))
-		mux.HandleFunc("/api/projects/", cors(cfg.CORSOrigin, ph.ServeHTTP))
+		mux.HandleFunc("/api/projects", gateRW(auth.RoleViewer, auth.RoleArchitect, ph.ServeHTTP))
+		mux.HandleFunc("/api/projects/", gateRW(auth.RoleViewer, auth.RoleArchitect, ph.ServeHTTP))
 	}
 
 	mux.Handle("/", http.FileServer(http.FS(sfs.sub)))
+}
+
+// checkRoleFunc — middleware: минимальная роль вычисляется по запросу.
+func checkRoleFunc(min func(*http.Request) auth.Role, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if auth.ContextRole(r.Context()).Level() < min(r).Level() {
+			http.Error(w, `{"error":"forbidden"}`, http.StatusForbidden)
+			return
+		}
+		next(w, r)
+	}
 }

@@ -1,0 +1,150 @@
+package auth
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func TestRoleLevels(t *testing.T) {
+	cases := []struct {
+		role  Role
+		level int
+	}{
+		{RoleViewer, 0},
+		{RoleArchitect, 1},
+		{RoleCatalogEditor, 2},
+		{RoleAdmin, 3},
+		{Role("bogus"), -1},
+	}
+	for _, c := range cases {
+		if got := c.role.Level(); got != c.level {
+			t.Errorf("%q Level() = %d, want %d", c.role, got, c.level)
+		}
+	}
+}
+
+func TestParseRole(t *testing.T) {
+	if r, err := ParseRole(" ADMIN "); err != nil || r != RoleAdmin {
+		t.Errorf("ParseRole(ADMIN) = %q, %v", r, err)
+	}
+	if r, err := ParseRole("viewer"); err != nil || r != RoleViewer {
+		t.Errorf("ParseRole(viewer) = %q, %v", r, err)
+	}
+	if _, err := ParseRole("superuser"); err == nil {
+		t.Error("ParseRole(superuser) should fail")
+	}
+}
+
+func TestFallbackRole(t *testing.T) {
+	store := NewStore(nil, []string{"boss@raftds.com"})
+	if r, _ := store.RoleFor(context.Background(), "boss@raftds.com"); r != RoleAdmin {
+		t.Errorf("fallback role for admin email = %q, want admin", r)
+	}
+	if r, _ := store.RoleFor(context.Background(), "dev@raftds.com"); r != DefaultRole {
+		t.Errorf("fallback role for unknown email = %q, want %q", r, DefaultRole)
+	}
+}
+
+func TestSetRoleWithoutDB(t *testing.T) {
+	store := NewStore(nil, nil)
+	if err := store.SetRole(context.Background(), "a@b.c", RoleAdmin); err == nil {
+		t.Error("SetRole without DB should fail")
+	}
+}
+
+func TestAuthenticateDevMode(t *testing.T) {
+	store := NewStore(nil, []string{"admin@raftds.com"})
+	authn := Authenticate(ModeDev, store)
+
+	handler := authn(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+
+	t.Run("missing header returns 401", func(t *testing.T) {
+		rr := httptest.NewRecorder()
+		handler(rr, httptest.NewRequest(http.MethodGet, "/api/me", nil))
+		if rr.Code != http.StatusUnauthorized {
+			t.Errorf("status = %d, want 401", rr.Code)
+		}
+	})
+
+	t.Run("header sets email and role", func(t *testing.T) {
+		rr := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/api/me", nil)
+		req.Header.Set(HeaderDevEmail, "admin@raftds.com")
+		handler(rr, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", rr.Code)
+		}
+		// role from the request context is verified by the chained handler
+		// via RequireRole below; here just check the chain runs.
+	})
+}
+
+func TestAuthenticateOIDCModeIgnoresDevHeader(t *testing.T) {
+	store := NewStore(nil, nil)
+	authn := Authenticate(ModeOIDC, store)
+	handler := authn(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/me", nil)
+	req.Header.Set(HeaderDevEmail, "dev@raftds.com")
+	rr := httptest.NewRecorder()
+	handler(rr, req)
+	if rr.Code != http.StatusUnauthorized {
+		t.Errorf("status = %d, want 401 without X-Auth-Request-Email", rr.Code)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/api/me", nil)
+	req.Header.Set(HeaderOIDCEmail, "user@raftds.com")
+	rr = httptest.NewRecorder()
+	handler(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Errorf("status = %d, want 200 with X-Auth-Request-Email", rr.Code)
+	}
+}
+
+func TestRequireRole(t *testing.T) {
+	store := NewStore(nil, []string{"admin@raftds.com"})
+	authn := Authenticate(ModeDev, store)
+	adminOnly := authn(RequireRole(RoleAdmin)(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	t.Run("architect gets 403", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/api/admin/users", nil)
+		req.Header.Set(HeaderDevEmail, "arch@raftds.com")
+		rr := httptest.NewRecorder()
+		adminOnly(rr, req)
+		if rr.Code != http.StatusForbidden {
+			t.Errorf("status = %d, want 403", rr.Code)
+		}
+	})
+
+	t.Run("admin passes", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/api/admin/users", nil)
+		req.Header.Set(HeaderDevEmail, "admin@raftds.com")
+		rr := httptest.NewRecorder()
+		adminOnly(rr, req)
+		if rr.Code != http.StatusOK {
+			t.Errorf("status = %d, want 200", rr.Code)
+		}
+	})
+}
+
+func TestContextHelpers(t *testing.T) {
+	ctx := context.WithValue(context.Background(), ctxKeyEmail, "a@b.c")
+	ctx = context.WithValue(ctx, ctxKeyRole, RoleAdmin)
+	if ContextEmail(ctx) != "a@b.c" {
+		t.Errorf("ContextEmail = %q", ContextEmail(ctx))
+	}
+	if ContextRole(ctx) != RoleAdmin {
+		t.Errorf("ContextRole = %q", ContextRole(ctx))
+	}
+	if ContextEmail(context.Background()) != "" || ContextRole(context.Background()) != "" {
+		t.Error("empty context should yield zero values")
+	}
+}

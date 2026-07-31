@@ -1,6 +1,7 @@
-import { Sparkles, Sun, Moon } from "lucide-react";
+import { Sparkles, Sun, Moon, User } from "lucide-react";
 import { NormItem } from "../types";
 import { useTheme } from "../context/ThemeContext";
+import { useAuth } from "../hooks/useAuth";
 
 interface HeaderProps {
   recognizedNorms: NormItem[];
@@ -14,6 +15,7 @@ export function Header({
   onGoToLanding,
 }: HeaderProps) {
   const { theme, toggleTheme } = useTheme();
+  const { auth } = useAuth();
   return (
     <header className="h-14 border-b border-panel bg-panel/60 backdrop-blur-md sticky top-0 flex items-center justify-between px-6 z-20">
       <div className="flex items-center gap-4">
@@ -47,6 +49,25 @@ export function Header({
       </div>
 
       <div className="flex items-center gap-2.5">
+        {auth && (
+          <div
+            className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-panel bg-elevated"
+            title={auth.email}
+          >
+            <User className="w-3 h-3 text-cyan-400" />
+            <span className="text-[10px] font-mono text-secondary max-w-[160px] truncate">{auth.email}</span>
+            <span className={`text-[9px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded ${
+              auth.role === "admin"
+                ? "bg-red-950/50 text-red-400"
+                : auth.role === "catalog_editor"
+                  ? "bg-amber-950/50 text-amber-400"
+                  : "bg-cyan-950/50 text-cyan-400"
+            }`}>
+              {auth.role}
+            </span>
+          </div>
+        )}
+
         <button
           id="toggle_theme_btn"
           onClick={toggleTheme}
