@@ -63,12 +63,6 @@ type deleteArgs struct {
 	Path string `json:"path"`
 }
 
-var deniedPrefixes = []string{
-	"/etc/", "/usr/", "/bin/", "/sbin/",
-	"/proc/", "/sys/", "/dev/", "/boot/",
-	"/var/", "/tmp/", "/root/", "/opt/",
-}
-
 // deniedNames — каталоги и файлы, недоступные инструментам в любом месте workspace.
 var deniedNames = []string{
 	".env", ".git", "node_modules", "dist",
@@ -97,11 +91,6 @@ func safePath(path string) error {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return fmt.Errorf("cannot resolve path: %w", err)
-	}
-	for _, p := range deniedPrefixes {
-		if strings.HasPrefix(abs, p) {
-			return fmt.Errorf("path %q is not allowed", path)
-		}
 	}
 	wd, err := os.Getwd()
 	if err != nil {
