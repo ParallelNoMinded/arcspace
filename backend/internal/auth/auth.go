@@ -62,8 +62,9 @@ func ParseRole(s string) (Role, error) {
 
 // Заголовки, которые задаёт внешний провайдер идентичности.
 const (
-	HeaderOIDCEmail = "X-Auth-Request-Email"
-	HeaderDevEmail  = "X-Dev-Email"
+	HeaderOIDCEmail        = "X-Auth-Request-Email"
+	HeaderOIDCEmailForward = "X-Forwarded-Email"
+	HeaderDevEmail         = "X-Dev-Email"
 )
 
 // Mode — режим идентификации пользователей.
@@ -243,6 +244,9 @@ func Authenticate(mode Mode, store *Store) func(http.HandlerFunc) http.HandlerFu
 			switch mode {
 			case ModeOIDC:
 				email = strings.TrimSpace(r.Header.Get(HeaderOIDCEmail))
+				if email == "" {
+					email = strings.TrimSpace(r.Header.Get(HeaderOIDCEmailForward))
+				}
 			case ModeDev:
 				email = strings.TrimSpace(r.Header.Get(HeaderDevEmail))
 			}

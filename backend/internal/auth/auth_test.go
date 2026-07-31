@@ -107,6 +107,39 @@ func TestAuthenticateOIDCModeIgnoresDevHeader(t *testing.T) {
 	}
 }
 
+func TestAuthenticateOIDCFallbackToForwardedEmail(t *testing.T) {
+	store := NewStore(nil, nil)
+	var gotEmail string
+	authn := Authenticate(ModeOIDC, store)
+	handler := authn(func(w http.ResponseWriter, r *http.Request) {
+		gotEmail = ContextEmail(r.Context())
+		w.WriteHeader(http.StatusOK)
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/me", nil)
+	req.Header.Set(HeaderOIDCEmailForward, "user@raftds.com")
+	rr := httptest.NewRecorder()
+	handler(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Errorf("status = %d, want 200 with only X-Forwarded-Email", rr.Code)
+	}
+	if gotEmail != "user@raftds.com" {
+		t.Errorf("context email = %q, want %q", gotEmail, "user@raftds.com")
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/api/me", nil)
+	req.Header.Set(HeaderOIDCEmail, "primary@raftds.com")
+	req.Header.Set(HeaderOIDCEmailForward, "fallback@raftds.com")
+	rr = httptest.NewRecorder()
+	handler(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Errorf("status = %d, want 200 with both headers", rr.Code)
+	}
+	if gotEmail != "primary@raftds.com" {
+		t.Errorf("context email = %q, want primary header to win", gotEmail)
+	}
+}
+
 func TestRequireRole(t *testing.T) {
 	store := NewStore(nil, []string{"admin@raftds.com"})
 	authn := Authenticate(ModeDev, store)

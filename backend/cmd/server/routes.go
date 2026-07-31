@@ -112,6 +112,7 @@ func registerRoutes(
 	mux.HandleFunc("/api/fcc/v1/messages/count_tokens", gate(auth.RoleArchitect, ai.AnthropicTokenCountHandler()))
 	mux.HandleFunc("/api/fcc/v1/models", gate(auth.RoleViewer, ai.AnthropicModelsHandler(providers)))
 	mux.HandleFunc("/api/fcc/health", gate(auth.RoleViewer, api.JSONHandler(map[string]string{"status": "healthy"})))
+	mux.HandleFunc("/api/ai/status", gate(auth.RoleViewer, api.AIStatusHandler(router)))
 	mux.HandleFunc("/api/fcc/skills", gateRW(auth.RoleViewer, auth.RoleAdmin, api.SkillsHandler(skillStore, mcpHost)))
 	mux.HandleFunc("/api/fcc/skills/", gateRW(auth.RoleViewer, auth.RoleAdmin, api.SkillsItemHandler(skillStore)))
 	mux.HandleFunc("/api/fcc/providers", gateRW(auth.RoleViewer, auth.RoleAdmin, api.ProvidersHandler(providers, router)))
