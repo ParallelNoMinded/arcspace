@@ -41,7 +41,6 @@ func registerRoutes(
 	mux.HandleFunc("/api/re-analyze", cors(cfg.CORSOrigin, api.ReAnalyzeHandler(router, queue, dbConn)))
 
 	mux.HandleFunc("/api/diagram/", cors(cfg.CORSOrigin, api.DiagramHandler(router, queue)))
-	mux.HandleFunc("/api/bdd/evaluate", cors(cfg.CORSOrigin, api.BDDHandler(router, queue)))
 	mux.HandleFunc("/api/normative-tasks", cors(cfg.CORSOrigin, api.NormativeTasksHandler()))
 	mux.HandleFunc("/api/normative-tasks/create", cors(cfg.CORSOrigin, api.CreateNormativeTaskHandler(dbConn)))
 	mux.HandleFunc("/api/openapi.yaml", cors(cfg.CORSOrigin, api.OpenAPIHandler(sfs.fs)))

@@ -1,0 +1,34 @@
+@startuml
+!include <C4/C4_Deployment>
+LAYOUT_TOP_DOWN()
+
+title Deployment — On-Premise Kubernetes (Air-Gap опционально)
+
+Deployment_Node(dc, "ЦОД Заказчика", "On-Premise") {
+    Deployment_Node(k8s, "Kubernetes Cluster", "K8s 1.30+") {
+        Deployment_Node(arcspace_pool, "ArcSpace Pool", "2 CPU, 2 Gi RAM") {
+            Container(api, "Go API Server", "Go 1.25, port 8080")
+            Container(frontend, "React SPA", "Nginx, embedded in Go binary")
+            ContainerDb(pg, "PostgreSQL 16", "StatefulSet, 1 PVC, pgvector")
+        }
+        Deployment_Node(ai_pool, "AI Pool (GPU Node)", "NVIDIA GPU, 16+ Gi VRAM") {
+            Container(vllm, "vLLM Server", "OpenAI-compatible, air-gap")
+            Container(ollama_svc, "Ollama", "Локальные модели")
+        }
+        Deployment_Node(plantuml_pool, "PlantUML Pool", "1 CPU, 1 Gi RAM") {
+            Container(plantuml, "PlantUML CLI", "Java 17 + plantuml.jar")
+        }
+    }
+    Deployment_Node(vault, "HashiCorp Vault", "Секреты и API-ключи") {
+        ContainerDb(vault_svc, "Vault Server", "Хранилище secrets")
+    }
+}
+
+Rel(api, pg, "Читает/пишет", "TCP 5432")
+Rel(api, vllm, "AI-запросы", "OpenAI-compatible API")
+Rel(api, ollama_svc, "AI-запросы", "OpenAI-compatible API")
+Rel(api, plantuml, "Рендеринг диаграмм", "exec java -jar")
+Rel(api, vault_svc, "Читает secrets", "Vault API / HTTPS")
+
+SHOW_LEGEND()
+@enduml

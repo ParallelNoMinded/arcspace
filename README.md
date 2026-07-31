@@ -3,34 +3,34 @@
 ![React](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react)
 ![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)
 
-# ArcSpace — AI-Powered System Architecture Tool
+# ArcSpace — AI-инструмент системного архитектора
 
-**ArcSpace** transforms natural language requirements into professional C4 architecture diagrams, WBS effort estimates, risk analysis, and presentation-ready slides — all in seconds.
+**ArcSpace** превращает требования на естественном языке в профессиональные C4-диаграммы архитектуры, WBS-сметы, анализ рисков и слайды для презентаций — за секунды.
 
-Turn _"Build a voice bot with PostgreSQL and JWT auth"_ into a complete architecture with diagrams, normative task mapping, and cost estimation.
+Напишите _«Сделайте RAG-структуру с семантическим чанкингом и JWT-аутентификацией»_ — получите полную архитектуру с диаграммами, нормативным маппингом задач и сметой.
 
 ---
 
-## ✨ Features
+## ✨ Возможности
 
-| Capability | Description |
+| Функция | Описание |
 |---|---|
-| **C4 Diagrams** | Generate context (C1), container (C2), component (C3), deployment, sequence, ER, and API map diagrams in PlantUML (C4-PlantUML) |
-| **Multi-Provider AI** | Route requests across NVIDIA NIM, GitHub Models, OpenRouter, Groq, Ollama — with automatic fallback and health checking |
-| **WBS Estimation** | Match architecture technologies against a normative task catalog (Supabase/PostgreSQL) with base hours, vibecoding coefficients, DOR/DOD |
-| **Risk Analysis** | Identify technologies outside the normative catalog, classify as client risks, and track resolution |
-| **Agent Chat** | Built-in MCP host with filesystem tools — chat with AI agents that can read files, grep code, and explore your project |
-| **Anthropic-Compatible API** | Full Messages API proxy — use any OpenAI-compatible backend with Anthropic SDK clients |
-| **Presentation Mode** | Auto-generated architecture review slides with summary, risks, and implementation recipe |
-| **Streaming & Tool Calls** | SSE streaming for real-time responses, multi-round tool execution, MCP skill integration |
+| **C4-диаграммы** | Генерация контекстных (C1), контейнерных (C2), компонентных (C3), deployment, sequence, ER и API map-диаграмм в PlantUML (C4-PlantUML) |
+| **Multi-Provider AI** | Маршрутизация запросов между NVIDIA NIM, GitHub Models, OpenRouter, Groq, Ollama, Claude — с автоматическим fallback и health-check |
+| **WBS-оценка** | Сопоставление технологий архитектуры с нормативным каталогом задач (Supabase/PostgreSQL): базовые часы, коэффициенты vibecoding, DOR/DOD |
+| **Анализ рисков** | Выявление технологий вне нормативного каталога, классификация как клиентских рисков, отслеживание статуса |
+| **Агентный чат** | Встроенный MCP-хост с файловыми инструментами — чат с AI-агентами, которые читают файлы, ищут по grep и исследуют проект |
+| **Anthropic-совместимый API** | Полноценный прокси Messages API — используйте любой OpenAI-совместимый бэкенд с Anthropic SDK |
+| **Презентационный режим** | Автоматически сгенерированные слайды архитектурного ревью со сводкой, рисками и рецептом внедрения |
+| **Стриминг и Tool Calls** | SSE-стриминг для ответов в реальном времени, multi-round выполнение инструментов, интеграция MCP-скиллов |
 
 ---
 
-## 🏗 Architecture
+## 🏗 Архитектура
 
 ```
 ┌──────────────┐     ┌──────────────────┐     ┌──────────────────┐
-│   React SPA  │────▶│   Go API Server  │────▶│   AI Providers   │
+│   React SPA  │────▶│   Go API Server  │────▶│   AI-провайдеры  │
 │  (Vite 6 +   │     │  (net/http, pgx) │     │  (NVIDIA, Groq,  │
 │  Tailwind 4) │◀────│   :8080          │◀────│   OpenRouter...) │
 └──────────────┘     └──────┬───────────┘     └──────────────────┘
@@ -42,79 +42,79 @@ Turn _"Build a voice bot with PostgreSQL and JWT auth"_ into a complete architec
                     └────────────────┘
 ```
 
-**Backend** (`/backend`): Go 1.25 with clean architecture — HTTP handlers, AI provider router, MCP host, PlantUML renderer, and Supabase client.
+**Бэкенд** (`/backend`): Go 1.25, чистая архитектура — HTTP-обработчики, AI-роутер, MCP-хост, рендерер PlantUML, клиент Supabase.
 
-**Frontend** (`/frontend`): React 19 + TypeScript + Vite 6 + Tailwind CSS v4 — interactive diagram editor, normative task panel, agent chat interface.
+**Фронтенд** (`/frontend`): React 19 + TypeScript + Vite 6 + Tailwind CSS v4 — интерактивный редактор диаграмм, панель нормативных задач, агентный чат.
 
-**Diagrams**: All diagrams rendered server-side via PlantUML CLI, cached and debounced on the client.
+**Диаграммы**: Все диаграммы рендерятся серверно через PlantUML CLI, кэшируются и дебаунсятся на клиенте.
 
 ---
 
-## 🚀 Quick Start
+## 🚀 Быстрый старт
 
-### Prerequisites
+### Требования
 - Go 1.25+
 - Node.js 22+
-- Docker (optional)
-- AI provider API key (at least one)
+- Docker (опционально)
+- API-ключ хотя бы одного AI-провайдера
 
-### One-command start
+### Запуск одной командой
 ```bash
-# Clone & configure
-cp .env.example .env   # Add your API keys
+# Клонировать и настроить
+cp .env.example .env   # Добавьте свои API-ключи
 
-# Start everything (docker-compose)
+# Запуск через docker-compose
 docker compose up -d
-# Open http://localhost:8080
+# Открыть http://localhost:8080
 ```
 
-### Development (backend + frontend separately)
+### Разработка (бэкенд + фронтенд отдельно)
 ```bash
-# Terminal 1: Backend
+# Терминал 1: Бэкенд
 cd backend
 go mod tidy
-go run ./cmd/server        # API at :8080
+go run ./cmd/server        # API на :8080
 
-# Terminal 2: Frontend
+# Терминал 2: Фронтенд
 cd frontend
 npm install
-npm run dev                # UI at :5173 (proxies /api → :8080)
+npm run dev                # UI на :5173 (проксирует /api → :8080)
 ```
 
-### Build for production
+### Сборка для продакшена
 ```bash
-# Frontend build
+# Сборка фронтенда
 cd frontend && npm run build
-# Backend builds and embeds frontend automatically
+# Бэкенд собирается и встраивает фронтенд автоматически
 cd backend && go build -o arcspace ./cmd/server
 ```
 
 ---
 
-## 🔧 Configuration
+## 🔧 Конфигурация
 
-Create `.env` from `.env.example`:
+Создайте `.env` из `.env.example`:
 
 ```env
-# AI Providers (at least one required)
+# AI-провайдеры (нужен хотя бы один)
 NVIDIA_API_KEY=nvapi-...
 GITHUB_MODELS_TOKEN=ghp_...
 OPENROUTER_API_KEY=sk-or-v1-...
 GROQ_API_KEY=gsk_...
 OLLAMA_BASE_URL=http://localhost:11434/v1
 
-# Supabase (optional — for normative task catalog)
+# Supabase (опционально — для нормативного каталога)
 SUPABASE_URL=https://project.supabase.co
 SUPABASE_SERVICE_ROLE_KEY=eyJ...
 
-# Server
+# Сервер
 SERVER_PORT=8080
 CORS_ORIGIN=*
 ```
 
-### AI Provider Routing
+### Маршрутизация AI-провайдеров
 
-| Provider | Env Key | Default Model |
+| Провайдер | Переменная окружения | Модель по умолчанию |
 |---|---|---|
 | **NVIDIA NIM** | `NVIDIA_API_KEY` | `z-ai/glm-5.2` |
 | **GitHub Models** | `GITHUB_MODELS_TOKEN` | `gpt-4o-mini` |
@@ -122,121 +122,127 @@ CORS_ORIGIN=*
 | **Ollama** | `OLLAMA_BASE_URL` | `gemma4:26b` |
 | **Groq** | `GROQ_API_KEY` | `qwen/qwen3.6-27b` |
 
-The router automatically falls back to the next healthy provider on failure.
+Роутер автоматически переключается на следующий доступный провайдер при ошибке.
 
 ---
 
-## 📘 Project Structure
+## 📘 Структура проекта
 
 ```
 arcspace/
-├── backend/                 # Go server
-│   ├── cmd/server/          # Entry point + routes + MCP builtins
+├── backend/                 # Go-сервер
+│   ├── cmd/server/          # Точка входа + маршруты + встроенные MCP-инструменты
 │   ├── internal/
-│   │   ├── ai/              # AI provider router, Anthropic proxy, request queue
-│   │   ├── api/             # HTTP handlers (split by domain), prompt templates
-│   │   ├── config/          # Environment config
-│   │   ├── plantuml/        # PlantUML → SVG rendering
-│   │   ├── db/              # Supabase client, agent sessions, vault
-│   │   └── mcp/             # MCP host, skill loader, provider store
-│   ├── migrations/          # PostgreSQL schema migrations
-│   └── Dockerfile           # Multi-stage Docker build
+│   │   ├── ai/              # AI-роутер, Anthropic-прокси, очередь запросов
+│   │   ├── api/             # HTTP-обработчики (по доменам), промпты
+│   │   ├── config/          # Конфигурация окружения
+│   │   ├── plantuml/        # Рендеринг PlantUML → SVG
+│   │   ├── db/              # Клиент Supabase, сессии агентов, vault
+│   │   ├── mcp/             # MCP-хост, загрузчик скиллов, хранилище провайдеров
+│   │   ├── gpucalc/         # GPU-калькулятор (модели, железо, VRAM)
+│   │   └── friction/        # Enterprise Friction Matrix
+│   ├── migrations/          # Схемы PostgreSQL
+│   └── Dockerfile           # Multi-stage Docker-сборка
 │
 ├── frontend/                # React SPA
 │   ├── src/
-│   │   ├── components/      # Reusable UI components
-│   │   ├── context/         # React contexts (theme)
-│   │   ├── hooks/           # Custom hooks (useAnalyze, useNorms, etc.)
-│   │   ├── pages/           # Route pages (Landing, Analyze, Dashboard, Agent)
-│   │   ├── services/        # API client
-│   │   ├── utils/           # CSV export, logger
-│   │   ├── types.ts         # TypeScript type definitions
-│   │   └── App.tsx          # Root component
+│   │   ├── components/      # Переиспользуемые UI-компоненты
+│   │   ├── context/         # React-контексты (тема, нормы, диаграммы)
+│   │   ├── hooks/           # Кастомные хуки (useAnalyze, useNorms и др.)
+│   │   ├── pages/           # Страницы (Landing, Analyze, Dashboard, Agent и др.)
+│   │   ├── services/        # API-клиент
+│   │   ├── utils/           # CSV-экспорт, логгер
+│   │   ├── types.ts         # TypeScript-типы
+│   │   └── App.tsx          # Корневой компонент
 │   └── vite.config.ts
 │
-├── architecture/            # ADRs, C4 diagrams
-├── docs/                    # Changelog, additional docs
-├── scripts/                 # Python DB utilities
-├── skills/                  # MCP skill manifests
-└── docker-compose.yml       # Single-service Docker stack
+├── architecture/            # ADR, C4-диаграммы, архитектурная документация
+├── docs/                    # Changelog, доп. документация
+├── scripts/                 # Python-утилиты для БД
+├── skills/                  # MCP-скиллы
+└── docker-compose.yml       # Docker-стек (один сервис)
 ```
 
 ---
 
-## 📡 API Overview
+## 📡 API
 
-Interactive API docs available at `/api/docs` (Redoc UI).
+Интерактивная документация API доступна по `/api/docs` (Redoc UI).
 
-| Method | Endpoint | Description |
+| Метод | Endpoint | Описание |
 |---|---|---|
-| `GET` | `/api/health` | Server health |
-| `GET` | `/api/ai/status` | Provider statuses |
-| `POST` | `/api/analyze` | Multi-step analysis (C1→C2→Epics→Stories→Slides) |
-| `POST` | `/api/re-analyze` | Regenerate with tech mappings |
-| `POST` | `/api/render-puml` | Compile PlantUML → SVG |
-| `POST` | `/api/diagram/{type}` | On-demand C3/deploy/sequence/ER/API |
-| `GET` | `/api/normative-tasks` | List normative tasks |
-| `POST` | `/api/normative-tasks/create` | Create normative task |
-| `POST` | `/api/fcc/v1/messages` | Anthropic-compatible Messages API |
-| `GET` | `/api/fcc/v1/models` | List available models |
-| `GET` | `/api/fcc/skills` | List MCP skills |
-| `GET/POST` | `/api/fcc/providers` | List/add AI providers |
-| `PATCH` | `/api/fcc/providers/{name}` | Toggle provider enabled |
-| `GET/POST/DELETE` | `/api/agent/sessions` | Agent chat CRUD |
+| `GET` | `/api/health` | Health check сервера |
+| `GET` | `/api/ai/status` | Статусы провайдеров |
+| `POST` | `/api/analyze` | Многошаговый анализ (C1→C2→Epics→Stories→Slides) |
+| `POST` | `/api/analyze/stream` | Анализ через SSE-стриминг |
+| `POST` | `/api/re-analyze` | Перегенерация с маппингом технологий |
+| `POST` | `/api/render-puml` | Рендер PlantUML → SVG |
+| `POST` | `/api/diagram/{type}` | Генерация C3/deploy/sequence/ER/API по требованию |
+| `GET` | `/api/normative-tasks` | Список нормативных задач |
+| `POST` | `/api/normative-tasks/create` | Создание нормативной задачи |
+| `POST` | `/api/bdd/evaluate` | Оценка BDD-сценария |
+| `POST` | `/api/fcc/v1/messages` | Anthropic-совместимый Messages API |
+| `GET` | `/api/fcc/v1/models` | Список доступных моделей |
+| `GET/POST` | `/api/projects` | CRUD проектов |
+| `GET/POST` | `/api/gpu-calc/models` | GPU-калькулятор: модели |
+| `GET/POST` | `/api/gpu-calc/gpus` | GPU-калькулятор: железо |
+| `POST` | `/api/gpu-calc/calculate` | Расчёт GPU-сайзинга |
+| `GET/POST/DELETE` | `/api/agent/sessions` | Агентные сессии CRUD |
+| `GET` | `/api/friction-config` | Enterprise Friction Matrix |
 
-Full OpenAPI spec: [`/api/openapi.yaml`](backend/cmd/server/openapi.yaml)
+Полная OpenAPI-спецификация: [`/api/openapi.yaml`](architecture/api/openapi.yaml)
 
 ---
 
-## 🧪 Testing
+## 🧪 Тестирование
 
 ```bash
-# Backend
+# Бэкенд
 cd backend
 go test -v -count=1 ./...
-go test -v -tags=integration ./internal/ai/   # Integration tests (needs API keys)
+go test -v -tags=integration ./internal/ai/   # Интеграционные тесты (нужны API-ключи)
 
-# Frontend (linter)
+# Фронтенд (линтер)
 cd frontend
 npm run lint                                    # tsc --noEmit
 ```
 
-CI runs on every push via GitHub Actions: lint-backend, lint-frontend, test-backend, docker-build.
+CI запускается на каждый push через GitLab CI: lint-backend, lint-frontend, test-backend, docker-build.
 
 ---
 
-## 🛠 Tech Stack
+## 🛠 Технологический стек
 
-| Layer | Technology |
+| Слой | Технология |
 |---|---|
-| **Backend** | Go 1.25, `net/http`, `pgx/v5` (PostgreSQL), `go-openai` |
-| **Frontend** | React 19, TypeScript 5.8, Vite 6, Tailwind CSS v4, Lucide Icons |
-| **Database** | Supabase (PostgreSQL + pgvector) |
-| **Diagrams** | PlantUML (C4-PlantUML) |
-| **AI** | Multi-provider router (NVIDIA NIM, GitHub Models, OpenRouter, Groq, Ollama) |
-| **MCP** | Built-in MCP host with JSON-RPC stdio transport |
-| **Deploy** | Docker, Kubernetes (air-gap optional) |
+| **Бэкенд** | Go 1.25, `net/http`, `pgx/v5` (PostgreSQL), `go-openai` |
+| **Фронтенд** | React 19, TypeScript 5.8, Vite 6, Tailwind CSS v4, Lucide Icons |
+| **База данных** | Supabase (PostgreSQL + pgvector) |
+| **Диаграммы** | PlantUML (C4-PlantUML) |
+| **AI** | Multi-provider роутер (NVIDIA NIM, GitHub Models, OpenRouter, Groq, Ollama, Claude) |
+| **MCP** | Встроенный MCP-хост с JSON-RPC stdio транспортом |
+| **Деплой** | Docker, Kubernetes (on-prem, air-gap опционально) |
 
 ---
 
-## 🤝 Contributing
+## 🤝 Участие в разработке
 
-1. Fork the repository
-2. Create a feature branch: `git checkout -b feat/my-feature`
-3. Commit with conventional commits: `feat:`, `fix:`, `refactor:`, `docs:`, `test:`
-4. Push and open a PR
+1. Форкните репозиторий
+2. Создайте ветку: `git checkout -b feat/my-feature`
+3. Коммитьте с conventional commits: `feat:`, `fix:`, `refactor:`, `docs:`, `test:`
+4. Запушьте и откройте Pull Request
 
-**Code style:**
-- Go: `gofumpt` formatting, `go vet` clean
-- TypeScript: strict mode, no `any`, no `console.log` in production code
-- Russian labels in diagrams, English in code
-
----
-
-## 📄 License
-
-MIT — see [LICENSE](LICENSE).
+**Стиль кода:**
+- Go: форматирование `gofumpt`, чистота `go vet`
+- TypeScript: strict mode, без `any`, без `console.log` в production-коде
+- Русские подписи в диаграммах, английский в коде
 
 ---
 
-**Made with** ☕️ **by architects, for architects.**
+## 📄 Лицензия
+
+MIT — см. [LICENSE](LICENSE).
+
+---
+
+**Сделано с ☕️ архитекторами для архитекторов.**

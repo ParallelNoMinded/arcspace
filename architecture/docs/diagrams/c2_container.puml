@@ -1,0 +1,39 @@
+@startuml
+!include <C4/C4_Container>
+LAYOUT_TOP_DOWN()
+
+title C2 — Container: ArcSpace
+
+Person(architect, "Системный Архитектор", "Проектирует архитектуру")
+
+System_Boundary(arcspace, "ArcSpace") {
+    Container(frontend, "React SPA", "React 19 + TypeScript + Vite 6 + Tailwind v4", "Интерактивный редактор диаграмм, панель WBS, чат с агентом")
+    Container(api, "Go API Server", "Go 1.25 + net/http + pgx", "HTTP-обработчики, AI-роутер, MCP-хост, рендеринг PlantUML")
+    ContainerDb(pg, "PostgreSQL", "PostgreSQL 16 + pgvector", "Проекты, WBS-данные, сессии агентов, GPU-калькулятор, конфиги")
+}
+
+System_Ext(supabase, "Supabase (WBS-каталог)", "Нормативные задачи, DOR/DOD, рецепты, BDD-сценарии")
+System_Ext(nvidia, "NVIDIA NIM", "GLM-5.2 и другие модели")
+System_Ext(github, "GitHub Models", "gpt-4o-mini и др.")
+System_Ext(openrouter, "OpenRouter", "openrouter/free и др.")
+System_Ext(groq, "Groq", "qwen/qwen3.6-27b и др.")
+System_Ext(ollama, "Ollama (локально)", "gemma4:26b и др.")
+System_Ext(claude, "Claude API", "claude-sonnet-4-20250514")
+System_Ext(plantuml_cli, "PlantUML CLI", "Java + plantuml.jar")
+System_Ext(estimator, "Estimator Service", "Внешний API оценки")
+
+Rel(architect, frontend, "Использует UI", "HTTPS")
+Rel(frontend, api, "API-запросы", "REST / SSE")
+Rel(api, pg, "Читает/пишет данные", "pgx")
+Rel(api, supabase, "Читает нормативы", "TCP 5432")
+Rel(api, nvidia, "AI-запросы", "HTTPS / OpenAI-compatible")
+Rel(api, github, "AI-запросы", "HTTPS / OpenAI-compatible")
+Rel(api, openrouter, "AI-запросы", "HTTPS / OpenAI-compatible")
+Rel(api, groq, "AI-запросы", "HTTPS / OpenAI-compatible")
+Rel(api, ollama, "AI-запросы", "HTTPS / OpenAI-compatible")
+Rel(api, claude, "AI-запросы", "HTTPS / Anthropic API")
+Rel(api, plantuml_cli, "Рендерит PUML → SVG", "exec")
+Rel(api, estimator, "Передаёт смету", "HTTPS")
+
+SHOW_LEGEND()
+@enduml

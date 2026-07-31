@@ -3,7 +3,7 @@ import type { SectionTab } from "../types";
 
 export interface UIState {
   activeSection: SectionTab;
-  dashboardTab: "schema" | "wbs" | "bdd" | "risks";
+  dashboardTab: "schema" | "wbs" | "risks";
   projectId: string;
   requirementsInput: string;
   isProductView: boolean;
@@ -11,8 +11,6 @@ export interface UIState {
   isRegenerating: boolean;
   isSlidesOpen: boolean;
   currentSlideIdx: number;
-  bddRunning: boolean;
-  bddLog: string[];
   copiedRecipe: boolean;
   hasWorkingProvider: boolean;
   activeProvider: string | null;
@@ -22,7 +20,7 @@ export interface UIState {
 
 export interface UIActions {
   onSetActiveSection: (tab: SectionTab) => void;
-  onSetDashboardTab: (tab: "schema" | "wbs" | "bdd" | "risks") => void;
+  onSetDashboardTab: (tab: "schema" | "wbs" | "risks") => void;
   onToggleTheme: () => void;
   onSetShowHelp: (v: boolean) => void;
   onSetIsSlidesOpen: (v: boolean) => void;

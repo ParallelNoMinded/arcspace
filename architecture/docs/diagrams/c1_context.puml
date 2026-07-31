@@ -1,0 +1,27 @@
+@startuml
+!include <C4/C4_Context>
+LAYOUT_TOP_DOWN()
+
+title C1 — System Context: ArcSpace
+
+Person(architect, "Системный Архитектор", "Проектирует архитектуру, вводит требования")
+Person(bdm, "BDM / Проджект-менеджер", "Оценивает смету и сроки")
+
+System(arcspace, "ArcSpace", "Генерация C4-диаграмм, WBS-смет, рисков и слайдов из текста требований")
+
+System_Ext(supabase, "Supabase (PostgreSQL + pgvector)", "Нормативный WBS-каталог, проекты, сессии агентов")
+System_Ext(ai_providers, "AI-провайдеры", "NVIDIA NIM, GitHub Models, OpenRouter, Groq, Ollama, Claude")
+System_Ext(plantuml_cli, "PlantUML CLI (Java)", "Рендеринг PlantUML → SVG")
+System_Ext(estimator, "Внешний Estimator", "API оценки трудозатрат")
+System_Ext(k8s, "Kubernetes (On-Prem)", "Развёртывание сервиса")
+
+Rel(architect, arcspace, "Вводит требования, смотрит диаграммы", "HTTPS")
+Rel(bdm, arcspace, "Оценивает смету, экспортирует CSV", "HTTPS")
+Rel(arcspace, supabase, "Читает нормативы, сохраняет проекты", "TCP 5432")
+Rel(arcspace, ai_providers, "Шлёт запросы к LLM", "HTTPS")
+Rel(arcspace, plantuml_cli, "Рендерит диаграммы", "exec")
+Rel(arcspace, estimator, "Передаёт WBS для оценки", "HTTPS")
+Rel(arcspace, k8s, "Деплоится в кластер", "kubectl")
+
+SHOW_LEGEND()
+@enduml

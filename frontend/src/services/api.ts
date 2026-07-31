@@ -12,18 +12,6 @@ export interface FCCHealthResponse {
   providers?: number;
 }
 
-export interface BDDRequest {
-  normId: string;
-  bdd: string;
-  normTitle: string;
-}
-
-export interface BDDResponse {
-  pass: boolean;
-  logs: string[];
-  bdd?: string;
-}
-
 export interface NormativeTask {
   id: string;
   title: string;
@@ -483,13 +471,6 @@ export async function toggleMCPServer(name: string, enabled: boolean): Promise<v
   await request(`/api/fcc/mcp/${name}`, {
     method: "PATCH",
     body: JSON.stringify({ enabled }),
-  });
-}
-
-export async function evaluateBDD(req: BDDRequest): Promise<BDDResponse> {
-  return request<BDDResponse>("/api/bdd/evaluate", {
-    method: "POST",
-    body: JSON.stringify(req),
   });
 }
 
