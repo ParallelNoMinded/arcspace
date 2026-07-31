@@ -3,6 +3,7 @@ import { Bot, Send, RefreshCw, User, Trash2, ChevronDown, ChevronRight, Wrench, 
 import { FileTree } from "../components/FileTree";
 import { FilePreview } from "../components/FilePreview";
 import { useAgentChat, type ChatMsg } from "../hooks/useAgentChat";
+import { useAuth } from "../hooks/useAuth";
 import { createSkill, createMCPServer, updateMCPServer, toggleMCPServer, fetchMCPServers, listProjects, getProject, type MCPServerEntry } from "../services/api";
 import { logger } from "../utils/logger";
 
@@ -71,7 +72,8 @@ export function AgentPage({ onGoToArchitecture }: Props) {
   const [mcpGithubUrl, setMcpGithubUrl] = useState("");
   const [mcpEnv, setMcpEnv] = useState("");
   const [mcpRawJson, setMcpRawJson] = useState("");
-  const [showFileTree, setShowFileTree] = useState(true);
+  const [showFileTree, setShowFileTree] = useState(false);
+  const { isAdmin } = useAuth();
   const [previewFile, setPreviewFile] = useState<{ path: string; content: string } | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [sessions, setSessions] = useState<{ id: string; createdAt: string }[]>([]);
@@ -218,14 +220,16 @@ export function AgentPage({ onGoToArchitecture }: Props) {
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            onClick={() => setShowFileTree(!showFileTree)}
-            className={`px-2 py-1 text-[10px] font-mono rounded border transition-colors cursor-pointer ${
-              showFileTree ? "bg-cyan-950/30 border-cyan-800/40 text-cyan-400" : "bg-elevated border-panel text-muted hover:text-primary"
-            }`}
-          >
-            <FolderTree className="w-3 h-3" />
-          </button>
+          {isAdmin && (
+            <button
+              onClick={() => setShowFileTree(!showFileTree)}
+              className={`px-2 py-1 text-[10px] font-mono rounded border transition-colors cursor-pointer ${
+                showFileTree ? "bg-cyan-950/30 border-cyan-800/40 text-cyan-400" : "bg-elevated border-panel text-muted hover:text-primary"
+              }`}
+            >
+              <FolderTree className="w-3 h-3" />
+            </button>
+          )}
           {msgs.length > 0 && (
             <button
               onClick={handleNewSession}
@@ -239,7 +243,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
       </div>
 
       <div className="flex-1 flex overflow-hidden">
-      {showFileTree && (
+      {isAdmin && showFileTree && (
         <div className="w-64 border-r border-panel bg-panel/40 overflow-y-auto shrink-0">
           <div className="h-7 bg-panel/80 border-b border-panel flex items-center px-3">
             <FolderTree className="w-3 h-3 text-amber-500 mr-2" />

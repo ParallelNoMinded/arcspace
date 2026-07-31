@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"strconv"
+	"strings"
 )
 
 type Config struct {
@@ -34,6 +35,10 @@ type Config struct {
 	CORSOrigin        string
 	EstimatorBaseURL  string
 	EstimatorAPIKey   string
+
+	// Auth: "oidc" (X-Auth-Request-Email от oauth2-proxy) или "dev" (X-Dev-Email).
+	AuthMode    string
+	AdminEmails []string
 }
 
 func Load() *Config {
@@ -66,7 +71,20 @@ func Load() *Config {
 		CORSOrigin:       getEnv("CORS_ORIGIN", "*"),
 		EstimatorBaseURL: getEnv("ESTIMATOR_BASE_URL", "http://localhost:3000"),
 		EstimatorAPIKey:  getEnv("ESTIMATOR_API_KEY", ""),
+
+		AuthMode:    getEnv("AUTH_MODE", ""),
+		AdminEmails: splitList(getEnv("ADMIN_EMAILS", "")),
 	}
+}
+
+func splitList(s string) []string {
+	var out []string
+	for _, p := range strings.Split(s, ",") {
+		if v := strings.TrimSpace(p); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 func getEnv(key, fallback string) string {

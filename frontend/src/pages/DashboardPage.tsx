@@ -19,6 +19,7 @@ import { SkillsPage } from "./SkillsPage";
 import { MCPPage } from "./MCPPage";
 import { ProviderSelectPage } from "./ProviderSelectPage";
 import { useTheme } from "../context/ThemeContext";
+import { useAuth } from "../hooks/useAuth";
 
 const C4_TABS: { id: C4Tab; label: string; description: string }[] = [
   { id: "c1", label: "C1", description: "System Context" },
@@ -48,6 +49,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
   const s = { ...useUIState(), ...useDiagramState(), ...useNormsState() };
   const a = { ...useUIActions(), ...useDiagramActions(), ...useNormsActions() };
   const { theme } = useTheme();
+  const { isAdmin } = useAuth();
   const presentationSlides = s.presentationSlides ?? [];
   const [isCodeCollapsed, setIsCodeCollapsed] = useState(false);
 
@@ -98,17 +100,19 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
             <Calculator className="w-3.5 h-3.5" />
             GPU калькулятор
           </button>
-          <button
-            onClick={() => a.onSetActiveSection("providers")}
-            className={`px-5 py-3 text-xs font-mono uppercase tracking-wider transition-colors border-b-2 flex items-center gap-1.5 ${
-              s.activeSection === "providers"
-                ? "border-cyan-400 text-cyan-300 bg-cyan-950/20"
-                : "border-transparent text-secondary hover:text-primary"
-            }`}
-          >
-            <Cpu className="w-3.5 h-3.5" />
-            Providers
-          </button>
+          {isAdmin && (
+            <button
+              onClick={() => a.onSetActiveSection("providers")}
+              className={`px-5 py-3 text-xs font-mono uppercase tracking-wider transition-colors border-b-2 flex items-center gap-1.5 ${
+                s.activeSection === "providers"
+                  ? "border-cyan-400 text-cyan-300 bg-cyan-950/20"
+                  : "border-transparent text-secondary hover:text-primary"
+              }`}
+            >
+              <Cpu className="w-3.5 h-3.5" />
+              Providers
+            </button>
+          )}
           <button
             onClick={() => a.onSetActiveSection("norms")}
             className={`px-5 py-3 text-xs font-mono uppercase tracking-wider transition-colors border-b-2 flex items-center gap-1.5 ${
@@ -120,28 +124,32 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
             <FileText className="w-3.5 h-3.5" />
             Нормативы
           </button>
-          <button
-            onClick={() => a.onSetActiveSection("skills")}
-            className={`px-5 py-3 text-xs font-mono uppercase tracking-wider transition-colors border-b-2 flex items-center gap-1.5 ${
-              s.activeSection === "skills"
-                ? "border-amber-400 text-amber-300 bg-amber-950/20"
-                : "border-transparent text-secondary hover:text-primary"
-            }`}
-          >
-            <Wrench className="w-3.5 h-3.5" />
-            Skills
-          </button>
-          <button
-            onClick={() => a.onSetActiveSection("mcp")}
-            className={`px-5 py-3 text-xs font-mono uppercase tracking-wider transition-colors border-b-2 flex items-center gap-1.5 ${
-              s.activeSection === "mcp"
-                ? "border-cyan-400 text-cyan-300 bg-cyan-950/20"
-                : "border-transparent text-secondary hover:text-primary"
-            }`}
-          >
-            <LinkIcon className="w-3.5 h-3.5" />
-            MCP
-          </button>
+          {isAdmin && (
+            <button
+              onClick={() => a.onSetActiveSection("skills")}
+              className={`px-5 py-3 text-xs font-mono uppercase tracking-wider transition-colors border-b-2 flex items-center gap-1.5 ${
+                s.activeSection === "skills"
+                  ? "border-amber-400 text-amber-300 bg-amber-950/20"
+                  : "border-transparent text-secondary hover:text-primary"
+              }`}
+            >
+              <Wrench className="w-3.5 h-3.5" />
+              Skills
+            </button>
+          )}
+          {isAdmin && (
+            <button
+              onClick={() => a.onSetActiveSection("mcp")}
+              className={`px-5 py-3 text-xs font-mono uppercase tracking-wider transition-colors border-b-2 flex items-center gap-1.5 ${
+                s.activeSection === "mcp"
+                  ? "border-cyan-400 text-cyan-300 bg-cyan-950/20"
+                  : "border-transparent text-secondary hover:text-primary"
+              }`}
+            >
+              <LinkIcon className="w-3.5 h-3.5" />
+              MCP
+            </button>
+          )}
           <button
             onClick={a.onGoToProjects}
             className="px-5 py-3 text-xs font-mono uppercase tracking-wider transition-colors border-b-2 border-transparent text-secondary hover:text-accent flex items-center gap-1.5"
@@ -155,14 +163,16 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
           >
             <ExternalLink className="w-3.5 h-3.5" /> Изменить требования
           </button>
-          <button
-            onClick={a.onOpenFriction}
-            className="px-5 py-3 text-xs font-mono uppercase tracking-wider transition-colors border-b-2 border-transparent text-secondary hover:text-cyan-300 flex items-center gap-1.5"
-            title="Enterprise Friction Matrix"
-          >
-            <SettingsIcon className="w-3.5 h-3.5" />
-            Friction
-          </button>
+          {isAdmin && (
+            <button
+              onClick={a.onOpenFriction}
+              className="px-5 py-3 text-xs font-mono uppercase tracking-wider transition-colors border-b-2 border-transparent text-secondary hover:text-cyan-300 flex items-center gap-1.5"
+              title="Enterprise Friction Matrix"
+            >
+              <SettingsIcon className="w-3.5 h-3.5" />
+              Friction
+            </button>
+          )}
         </div>
 
         {s.activeSection === "architecture" && (
@@ -289,11 +299,11 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
 
         {s.activeSection === "gpucalc" && <GpuCalcPage />}
 
-        {s.activeSection === "skills" && (
+        {isAdmin && s.activeSection === "skills" && (
           <SkillsPage onBack={() => a.onSetActiveSection("agents")} />
         )}
 
-        {s.activeSection === "mcp" && (
+        {isAdmin && s.activeSection === "mcp" && (
           <MCPPage onBack={() => a.onSetActiveSection("agents")} />
         )}
 
@@ -303,7 +313,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
           />
         )}
 
-        {s.activeSection === "providers" && (
+        {isAdmin && s.activeSection === "providers" && (
           <ProviderSelectPage onBack={() => a.onSetActiveSection("agents")} onStartAnalysis={() => a.onSetActiveSection("agents")} />
         )}
 

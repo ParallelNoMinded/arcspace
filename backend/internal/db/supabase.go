@@ -148,6 +148,7 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		{"005_gpu_calc", gpuCalcSQL},
 		{"007_gpu_calc_defaults", gpuCalcDefaultsSQL},
 		{"010_saved_projects", savedProjectsSQL},
+		{"011_app_users", appUsersSQL},
 	}
 
 	for _, m := range migrations {
@@ -255,5 +256,14 @@ CREATE TABLE IF NOT EXISTS saved_projects (
     result JSONB NOT NULL DEFAULT '{}',
     created_at TIMESTAMPTZ DEFAULT now(),
     updated_at TIMESTAMPTZ DEFAULT now()
+);
+`
+
+const appUsersSQL = `
+CREATE TABLE IF NOT EXISTS app_users (
+    email      TEXT PRIMARY KEY,
+    role       TEXT NOT NULL DEFAULT 'architect' CHECK (role IN ('viewer', 'architect', 'catalog_editor', 'admin')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 `

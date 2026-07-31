@@ -114,6 +114,15 @@ export async function fetchAIStatus(): Promise<AIProvider[]> {
   return request<AIProvider[]>("/api/ai/status");
 }
 
+export interface MeResponse {
+  email: string;
+  role: string;
+}
+
+export async function fetchMe(): Promise<MeResponse> {
+  return request<MeResponse>("/api/me");
+}
+
 export type SSEEvent = { event: string; data: unknown };
 
 export async function* streamAnalyze(requirements: string, provider?: string): AsyncGenerator<SSEEvent> {

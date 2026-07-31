@@ -63,18 +63,45 @@ type deleteArgs struct {
 	Path string `json:"path"`
 }
 
-var deniedPrefixes = []string{
-	"/etc/", "/usr/", "/bin/", "/sbin/",
-	"/proc/", "/sys/", "/dev/", "/boot/",
+// deniedNames — каталоги и файлы, недоступные инструментам в любом месте workspace.
+var deniedNames = []string{
+	".env", ".git", "node_modules", "dist",
+	"secret.yaml", "secret.yml",
+	".gitlab-token", ".npmrc", ".pypirc", ".netrc",
+	".ssh", ".aws", ".kube",
+}
+
+func isDeniedName(name string) bool {
+	low := strings.ToLower(name)
+	for _, d := range deniedNames {
+		if low == d {
+			return true
+		}
+	}
+	return strings.HasPrefix(low, "id_rsa") ||
+		strings.HasPrefix(low, "id_ed25519") ||
+		strings.HasPrefix(low, "id_dsa") ||
+		strings.HasPrefix(low, "id_ecdsa")
 }
 
 func safePath(path string) error {
+	if path == "" {
+		return fmt.Errorf("path is required")
+	}
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return fmt.Errorf("cannot resolve path: %w", err)
 	}
-	for _, p := range deniedPrefixes {
-		if strings.HasPrefix(abs, p) {
+	wd, err := os.Getwd()
+	if err != nil {
+		return fmt.Errorf("cannot determine working directory: %w", err)
+	}
+	rel, err := filepath.Rel(wd, abs)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("path %q is outside the workspace", path)
+	}
+	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+		if part == ".." || isDeniedName(part) {
 			return fmt.Errorf("path %q is not allowed", path)
 		}
 	}
@@ -85,6 +112,9 @@ func builtinReadFile(ctx context.Context, raw json.RawMessage) (*mcp.CallToolRes
 	var args readFileArgs
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return errorResult("invalid args: " + err.Error()), nil
+	}
+	if err := safePath(args.Path); err != nil {
+		return errorResult(err.Error()), nil
 	}
 	data, err := os.ReadFile(args.Path)
 	if err != nil {
@@ -149,6 +179,9 @@ func builtinListDir(ctx context.Context, raw json.RawMessage) (*mcp.CallToolResu
 	var args listDirArgs
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return errorResult("invalid args: " + err.Error()), nil
+	}
+	if err := safePath(args.Path); err != nil {
+		return errorResult(err.Error()), nil
 	}
 	entries, err := os.ReadDir(args.Path)
 	if err != nil {

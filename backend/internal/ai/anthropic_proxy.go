@@ -12,9 +12,45 @@ import (
 	"sync"
 	"time"
 
+	"arcspace/backend/internal/auth"
 	"arcspace/backend/internal/mcp"
 	"github.com/pkoukk/tiktoken-go"
 )
+
+// fsBuiltinTools — файловые инструменты, доступные только роли admin.
+var fsBuiltinTools = map[string]bool{
+	"read_file":   true,
+	"write_file":  true,
+	"list_dir":    true,
+	"grep_search": true,
+	"rename":      true,
+	"create_dir":  true,
+	"delete":      true,
+}
+
+// filterAdminTools оставляет не-admin пользователям только безопасные
+// builtin-инструменты чтения БД; файловые и внешние MCP-инструменты убирает.
+func filterAdminTools(tools []openaiTool, role auth.Role) []openaiTool {
+	if role.Level() >= auth.RoleAdmin.Level() {
+		return tools
+	}
+	var out []openaiTool
+	for _, t := range tools {
+		skillName, toolName := parseToolName(t.Function.Name)
+		if skillName != "builtin" || fsBuiltinTools[toolName] {
+			continue
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
+func toolAllowedFor(role auth.Role, skillName, toolName string) bool {
+	if role.Level() >= auth.RoleAdmin.Level() {
+		return true
+	}
+	return skillName == "builtin" && !fsBuiltinTools[toolName]
+}
 
 type anthropicRequest struct {
 	areq    *anthropicMsgReq
@@ -25,6 +61,7 @@ type anthropicRequest struct {
 	msgs    []openaiMsg
 	tools   []openaiTool
 	mcpHost *mcp.MCPHost
+	role    auth.Role
 }
 
 func AnthropicHandler(mr *ModelRouter, store *mcp.ProviderStore, mcpHost *mcp.MCPHost) http.HandlerFunc {
@@ -69,7 +106,7 @@ func AnthropicHandler(mr *ModelRouter, store *mcp.ProviderStore, mcpHost *mcp.MC
 			return
 		}
 
-		tools := convertTools(areq.Tools, mcpHost)
+		tools := filterAdminTools(convertTools(areq.Tools, mcpHost), auth.ContextRole(r.Context()))
 
 		req := &anthropicRequest{
 			areq:    &areq,
@@ -80,6 +117,7 @@ func AnthropicHandler(mr *ModelRouter, store *mcp.ProviderStore, mcpHost *mcp.MC
 			msgs:    msgs,
 			tools:   tools,
 			mcpHost: mcpHost,
+			role:    auth.ContextRole(r.Context()),
 		}
 
 		if areq.Stream {
@@ -276,6 +314,14 @@ func executeToolCalls(ctx context.Context, toolCalls []openaiToolCall, req *anth
 	msgs := make([]openaiMsg, 0, len(toolCalls))
 	for _, tc := range toolCalls {
 		skillName, toolName := parseToolName(tc.Function.Name)
+		if !toolAllowedFor(req.role, skillName, toolName) {
+			msgs = append(msgs, openaiMsg{
+				Role:       "tool",
+				ToolCallID: tc.ID,
+				Content:    "Error: tool " + tc.Function.Name + " is not allowed for your role",
+			})
+			continue
+		}
 		result, execErr := req.mcpHost.CallTool(ctx, skillName, toolName, json.RawMessage(tc.Function.Arguments))
 		resultText := ""
 		if execErr != nil {
