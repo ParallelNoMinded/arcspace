@@ -213,7 +213,23 @@ func (s *Server) Run() error {
 	return nil
 }
 
+// startBackgroundHealthChecks периодически проверяет провайдеров и обновляет их статус,
+// чтобы транзиентный сбой не выключал провайдера навсегда.
 func startBackgroundHealthChecks(ctx context.Context, router *ai.Router) {
+	runHealthChecks(ctx, router)
+	ticker := time.NewTicker(5 * time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			runHealthChecks(ctx, router)
+		}
+	}
+}
+
+func runHealthChecks(ctx context.Context, router *ai.Router) {
 	for _, providerName := range router.ListProviders() {
 		p, _ := router.GetProvider(providerName)
 		if p.IsConfigured() {
