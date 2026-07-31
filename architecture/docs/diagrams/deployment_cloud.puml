@@ -1,0 +1,32 @@
+@startuml
+!include <C4/C4_Deployment>
+LAYOUT_TOP_DOWN()
+
+title Deployment — Cloud Configuration
+
+Deployment_Node(cloud, "Облачная инфраструктура", "Docker / VPS") {
+    Deployment_Node(host, "Docker Host", "Linux, Docker 27+") {
+        Container(arcspace, "ArcSpace (Go API + React SPA)", "Docker образ, port 8080")
+        ContainerDb(pg, "PostgreSQL 16", "Managed DB или Docker-контейнер")
+    }
+}
+
+System_Ext(supabase, "Supabase Cloud (PostgreSQL)", "Нормативный WBS-каталог")
+System_Ext(nvidia, "NVIDIA NIM Cloud", "API")
+System_Ext(github, "GitHub Models", "API")
+System_Ext(openrouter, "OpenRouter", "API")
+System_Ext(groq, "Groq Cloud", "API")
+System_Ext(ollama, "Ollama (самостоятельно)", "API")
+System_Ext(claude, "Anthropic Claude API", "API")
+
+Rel(arcspace, supabase, "Читает нормативы", "TCP 5432 / TLS")
+Rel(arcspace, nvidia, "AI-запросы", "HTTPS")
+Rel(arcspace, github, "AI-запросы", "HTTPS")
+Rel(arcspace, openrouter, "AI-запросы", "HTTPS")
+Rel(arcspace, groq, "AI-запросы", "HTTPS")
+Rel(arcspace, ollama, "AI-запросы", "HTTPS")
+Rel(arcspace, claude, "AI-запросы", "HTTPS")
+Rel(arcspace, pg, "Читает/пишет", "TCP 5432 / TLS")
+
+SHOW_LEGEND()
+@enduml

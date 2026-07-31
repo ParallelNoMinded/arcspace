@@ -8,7 +8,6 @@ import { FrictionPage } from "./pages/FrictionPage";
 import { ProviderSelectPage } from "./pages/ProviderSelectPage";
 import { useAIStatus } from "./hooks/useAIStatus";
 import { useNorms } from "./hooks/useNorms";
-import { useBDDSimulator } from "./hooks/useBDDSimulator";
 import { useAnalyze } from "./hooks/useAnalyze";
 import { useDerivedData } from "./hooks/useDerivedData";
 import { useTheme } from "./context/ThemeContext";
@@ -70,10 +69,9 @@ export default function App() {
   // Navigation state
   const [activeSection, setActiveSection] = useState<SectionTab>("architecture");
   const [activeC4Tab, setActiveC4Tab] = useState<C4Tab>("c2");
-  const [dashboardTab, setDashboardTab] = useState<"schema" | "wbs" | "bdd" | "risks">("schema");
+  const [dashboardTab, setDashboardTab] = useState<"schema" | "wbs" | "risks">("schema");
   const { theme, isProductView, toggleTheme } = useTheme();
   const [selectedNormId, setSelectedNormId] = useState<string>("SEC-OP-01");
-  const { bddRunning, bddLog, runBddSimulation } = useBDDSimulator();
   const [copiedRecipe, setCopiedRecipe] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [backendSvg, setBackendSvg] = useState<string>("");
@@ -395,13 +393,6 @@ setActiveC4Tab("c1");
     }
   }, [openProjects, activeTabProjectId, saveCurrentProjectData, handleSwitchProject]);
 
-  const handleRunBdd = useCallback(() => {
-    const norm = activeSelectedNorm?.bdd
-      ? activeSelectedNorm
-      : { ...activeSelectedNorm, bdd: bddScenario };
-    runBddSimulation(norm);
-  }, [activeSelectedNorm, bddScenario, runBddSimulation]);
-
   const copyRecipeToClipboard = useCallback((recipeLines: string[]) => {
     const textToCopy = recipeLines.map((line, idx) => `${idx + 1}. ${line}`).join("\n");
     navigator.clipboard.writeText(textToCopy).catch(() => {
@@ -504,7 +495,6 @@ setActiveC4Tab("c1");
                 onSetSelectedNormId: setSelectedNormId,
                 onRegenerate: handleRegenerate,
                 onRegenerateFeedback: handleRegenerateWithFeedback,
-                onRunBdd: handleRunBdd,
                 onCopyRecipe: copyRecipeToClipboard,
               }}
             >
@@ -512,7 +502,7 @@ setActiveC4Tab("c1");
                 state={{
                   activeSection, dashboardTab, projectId: activeTabProjectId ?? "", requirementsInput,
                   isProductView, showHelp, isRegenerating,
-                  isSlidesOpen, currentSlideIdx, bddRunning, bddLog,
+                  isSlidesOpen, currentSlideIdx,
                   copiedRecipe, hasWorkingProvider: !!activeProvider,
                   activeProvider, aiLoading,
                   renderError: loadingError,

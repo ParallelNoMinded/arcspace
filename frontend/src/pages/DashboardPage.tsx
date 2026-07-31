@@ -6,7 +6,7 @@ import { SwaggerEditorPane } from "../components/SwaggerEditorPane";
 import { PresentationModal } from "../components/PresentationModal";
 import { Footer } from "../components/Footer";
 import { RiskPanel } from "../components/RiskPanel";
-import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, TestTube, FileText, ExternalLink, Wrench, Link as LinkIcon } from "lucide-react";
+import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, ExternalLink, Wrench, Link as LinkIcon } from "lucide-react";
 import { useUIState, useUIActions } from "../context/DashboardContext";
 import { useDiagramState, useDiagramActions } from "../context/DiagramContext";
 import { useNormsState, useNormsActions } from "../context/NormsContext";
@@ -143,17 +143,6 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
             MCP
           </button>
           <button
-            onClick={() => a.onSetActiveSection("tests")}
-            className={`px-5 py-3 text-xs font-mono uppercase tracking-wider transition-colors border-b-2 flex items-center gap-1.5 ${
-              s.activeSection === "tests"
-                ? "border-emerald-400 text-emerald-300 bg-emerald-950/20"
-                : "border-transparent text-secondary hover:text-primary"
-            }`}
-          >
-            <TestTube className="w-3.5 h-3.5" />
-            Тесты
-          </button>
-          <button
             onClick={a.onGoToProjects}
             className="px-5 py-3 text-xs font-mono uppercase tracking-wider transition-colors border-b-2 border-transparent text-secondary hover:text-accent flex items-center gap-1.5"
             title="Открыть список проектов"
@@ -214,7 +203,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
 
       {s.activeSection === "architecture" && (
         <div className="flex gap-0 border-b border-panel bg-panel/40 px-4">
-          {(["schema", "wbs", "bdd", "risks"] as const).map((tab) => (
+          {(["schema", "wbs", "risks"] as const).map((tab) => (
             <button
               key={tab}
               onClick={() => a.onSetDashboardTab(tab)}
@@ -224,7 +213,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                   : "border-transparent text-secondary hover:text-primary"
               }`}
             >
-              {tab === "schema" ? "Схема" : tab === "wbs" ? "WBS" : tab === "bdd" ? "BDD-тест" : "Риски"}
+              {tab === "schema" ? "Схема" : tab === "wbs" ? "WBS" : "Риски"}
             </button>
           ))}
           {s.activeC4Tab && (
@@ -298,50 +287,6 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
           </div>
         )}
 
-        {s.activeSection === "architecture" && s.dashboardTab === "bdd" && (
-          <div className="p-6 w-full">
-            <div className="mb-4">
-              <h2 className="text-sm font-bold text-primary font-mono">BDD-верификация норматива</h2>
-              <p className="text-[10px] text-secondary font-mono mt-1">
-                Выбран: {s.activeSelectedNorm.id} — {s.activeSelectedNorm.title}
-              </p>
-            </div>
-
-            <div className="p-4 bg-panel border border-subtle rounded-lg font-mono text-xs mb-4">
-              <span className="text-secondary uppercase tracking-widest text-[9px]">Сценарий:</span>
-              <pre className="text-cyan-300/80 mt-2 p-3 bg-page rounded border border-subtle overflow-x-auto whitespace-pre-wrap leading-relaxed select-all">
-                {s.activeSelectedNorm.bdd ?? "—"}
-              </pre>
-            </div>
-
-            {s.bddLog.length > 0 && (
-              <div className="p-3 border border-cyan-900/40 bg-panel rounded text-[10px] text-secondary flex flex-col gap-1 max-h-64 overflow-y-auto mb-4 leading-normal font-mono">
-                {s.bddLog.map((logLine, idx) => (
-                  <div key={idx} className={`${
-                    logLine.includes("SUCCESS") ? "text-emerald-400 font-bold" :
-                    logLine.includes("RESULT") ? "text-cyan-400" :
-                    logLine.includes("INIT") ? "text-secondary" : "text-muted"
-                  }`}>
-                    {logLine}
-                  </div>
-                ))}
-              </div>
-            )}
-
-            <button
-              onClick={a.onRunBdd}
-              disabled={s.bddRunning}
-              className={`px-8 py-4 rounded-lg font-bold transition-all border font-mono text-sm ${
-                s.bddRunning
-                  ? "bg-elevated border-panel text-muted cursor-not-allowed"
-                  : "bg-cyan-950 border-cyan-800/80 text-cyan-300 hover:bg-cyan-900 hover:border-cyan-700 hover:text-white"
-              }`}
-            >
-              {s.bddRunning ? "Тестирование..." : "Запустить BDD-тест"}
-            </button>
-          </div>
-        )}
-
         {s.activeSection === "gpucalc" && <GpuCalcPage />}
 
         {s.activeSection === "skills" && (
@@ -364,12 +309,6 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
 
         {s.activeSection === "norms" && (
           <NormsPage onBack={() => a.onSetActiveSection("architecture")} />
-        )}
-
-        {s.activeSection === "tests" && (
-          <div className="flex items-center justify-center h-full text-muted text-xs font-mono">
-            Тесты — в разработке
-          </div>
         )}
       </main>
 

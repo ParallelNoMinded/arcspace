@@ -1,0 +1,188 @@
+@startuml
+!include <C4/C4>
+
+title ER Diagram — ArcSpace Database Schema
+
+class "normative_tasks" as normative_tasks <<Table>> {
+  +id: TEXT [PK]
+  +title: TEXT [NOT NULL]
+  +category_id: TEXT [FK]
+  +difficulty_level_id: TEXT [FK]
+  +base_hours: NUMERIC
+  +dor: TEXT
+  +dod: TEXT
+  +risks_blockers: TEXT
+  +scale_description: TEXT
+  +support_hours_monthly: NUMERIC
+  +sheet_name: TEXT
+}
+
+class "categories" as categories <<Table>> {
+  +id: TEXT [PK]
+  +name: TEXT [NOT NULL]
+  +parent_id: TEXT [FK]
+}
+
+class "difficulty_levels" as difficulty_levels <<Table>> {
+  +id: TEXT [PK]
+  +name: TEXT [NOT NULL]
+  +sort_order: INTEGER
+}
+
+class "task_dor_items" as task_dor_items <<Table>> {
+  +id: TEXT [PK]
+  +task_id: TEXT [FK]
+  +item_number: INTEGER
+  +description: TEXT
+}
+
+class "task_dod_items" as task_dod_items <<Table>> {
+  +id: TEXT [PK]
+  +task_id: TEXT [FK]
+  +item_number: INTEGER
+  +description: TEXT
+}
+
+class "task_scaling_coefficients" as task_scaling <<Table>> {
+  +id: TEXT [PK]
+  +task_id: TEXT [FK]
+  +multiplier: NUMERIC
+  +description: TEXT
+  +sort_order: INTEGER
+}
+
+class "agent_sessions" as agent_sessions <<Table>> {
+  +id: UUID [PK]
+  +created_at: TIMESTAMPTZ
+  +updated_at: TIMESTAMPTZ
+}
+
+class "agent_messages" as agent_messages <<Table>> {
+  +id: BIGSERIAL [PK]
+  +session_id: UUID [FK]
+  +role: TEXT
+  +content: TEXT
+  +tool_calls: JSONB
+  +tool_result: TEXT
+  +model: TEXT
+  +tokens_in: INTEGER
+  +tokens_out: INTEGER
+  +created_at: TIMESTAMPTZ
+}
+
+class "saved_projects" as saved_projects <<Table>> {
+  +id: UUID [PK]
+  +author: TEXT
+  +requirements: TEXT
+  +result: JSONB
+  +created_at: TIMESTAMPTZ
+  +updated_at: TIMESTAMPTZ
+}
+
+class "wbs_projects" as wbs_projects <<Table>> {
+  +id: TEXT [PK]
+  +name: TEXT
+  +client_name: TEXT
+  +description: TEXT
+  +status: TEXT
+  +currency: TEXT
+  +pm_percentage: NUMERIC
+  +tl_percentage: NUMERIC
+  +comm_percentage: NUMERIC
+}
+
+class "wbs_phases" as wbs_phases <<Table>> {
+  +id: TEXT [PK]
+  +project_id: TEXT [FK]
+  +name: TEXT
+  +description: TEXT
+  +order_index: INTEGER
+}
+
+class "wbs_epics" as wbs_epics <<Table>> {
+  +id: TEXT [PK]
+  +phase_id: TEXT [FK]
+  +project_id: TEXT [FK]
+  +name: TEXT
+  +objective: TEXT
+  +order_index: INTEGER
+  +business_value: TEXT
+  +acceptance_criteria: JSONB
+  +priority: TEXT
+}
+
+class "wbs_stories" as wbs_stories <<Table>> {
+  +id: TEXT [PK]
+  +epic_id: TEXT [FK]
+  +project_id: TEXT [FK]
+  +role: TEXT
+  +goal: TEXT
+  +benefit: TEXT
+  +order_index: INTEGER
+  +acceptance_criteria: JSONB
+  +complexity_label: TEXT
+  +tech_mapping: JSONB
+}
+
+class "wbs_tasks" as wbs_tasks <<Table>> {
+  +id: TEXT [PK]
+  +story_id: TEXT [FK]
+  +epic_id: TEXT [FK]
+  +project_id: TEXT [FK]
+  +name: TEXT
+  +category: TEXT
+  +difficulty: TEXT
+  +estimated_hours: NUMERIC
+  +role_id: TEXT [FK]
+  +risk_multiplier: NUMERIC
+  +daily_hours: NUMERIC
+  +custom_rate: NUMERIC
+  +order_index: INTEGER
+  +norm_id: TEXT [FK]
+  +dor: JSONB
+  +dod: JSONB
+}
+
+class "wbs_roles" as wbs_roles <<Table>> {
+  +id: TEXT [PK]
+  +slug: TEXT
+  +name: TEXT
+  +label_ru: TEXT
+  +default_rate: NUMERIC
+  +unit: TEXT
+  +is_active: BOOLEAN
+}
+
+class "gpu_models" as gpu_models <<Table>> {
+  +id: UUID [PK]
+  +name: TEXT [UNIQUE]
+  +params: BIGINT
+  +layers: INTEGER
+  +kv_heads: INTEGER
+  +head_dim: INTEGER
+  +url: TEXT
+  +default_rps: REAL
+  +default_latency: REAL
+  +default_context_len: INTEGER
+}
+
+class "gpu_hardware" as gpu_hardware <<Table>> {
+  +id: UUID [PK]
+  +name: TEXT [UNIQUE]
+  +vram_gb: REAL
+}
+
+categories "1" -- "N" normative_tasks
+difficulty_levels "1" -- "N" normative_tasks
+normative_tasks "1" -- "N" task_dor_items
+normative_tasks "1" -- "N" task_dod_items
+normative_tasks "1" -- "N" task_scaling
+agent_sessions "1" -- "N" agent_messages
+wbs_projects "1" -- "N" wbs_phases
+wbs_phases "1" -- "N" wbs_epics
+wbs_epics "1" -- "N" wbs_stories
+wbs_stories "1" -- "N" wbs_tasks
+wbs_tasks "N" -- "1" wbs_roles
+
+SHOW_LEGEND()
+@enduml

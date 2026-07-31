@@ -8,7 +8,7 @@ stages:
 # 1. Go тесты и линтинг
 lint-and-test:
   stage: test
-  image: golang:1.23-alpine
+  image: golang:1.25-alpine
   script:
     - cd backend
     - go vet ./...
@@ -17,7 +17,7 @@ lint-and-test:
 # 2. Сборка Go-бэкенда
 build-go:
   stage: build-backend
-  image: golang:1.23-alpine
+  image: golang:1.25-alpine
   script:
     - cd backend && go build -o arcspace-server ./cmd/server
   artifacts:
@@ -25,23 +25,23 @@ build-go:
       - backend/arcspace-server
     expire_in: 1 week
 
-# 3. Рендеринг PlantUML-диаграмм в SVG (через Docker)
+# 3. Рендеринг PlantUML-диаграмм в SVG
 render-diagrams:
   stage: build-diagrams
   image:
     name: plantuml/plantuml-server:jetty
     entrypoint: [""]
   script:
-    - mkdir -p docs/images
+    - mkdir -p architecture/docs/images
     - |
-      for file in docs/diagrams/*.puml; do
+      for file in architecture/docs/diagrams/*.puml; do
         filename=$(basename "$file" .puml)
         echo "Rendering $file..."
         java -jar /plantuml.jar -tsvg "$file" -o "../images/"
       done
   artifacts:
     paths:
-      - docs/images/
+      - architecture/docs/images/
     expire_in: 1 week
 
 # 4. Сборка отчётов
@@ -55,11 +55,11 @@ build-report:
   before_script:
     - apk update && apk add font-dejavu make chromium
   script:
-    - cd report && make pdf html
+    - cd architecture/report && make pdf html
   artifacts:
     paths:
-      - report/report.pdf
-      - report/report.html
+      - architecture/report/report.pdf
+      - architecture/report/report.html
     expire_in: 4 weeks
 
 # 5. Публикация GitLab Pages
@@ -73,9 +73,9 @@ pages:
     - build-report
   script:
     - mkdir -p public
-    - cp report/report.pdf public/architecture_report.pdf
-    - cp report/report.html public/report.html
-    - redocly build-docs api/openapi.yaml -o public/api.html
+    - cp architecture/report/report.pdf public/architecture_report.pdf
+    - cp architecture/report/report.html public/report.html
+    - redocly build-docs architecture/api/openapi.yaml -o public/api.html
     - |
       echo '<html>
       <head>
@@ -103,3 +103,4 @@ pages:
       - public
   only:
     - main
+

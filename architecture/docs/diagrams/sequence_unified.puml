@@ -1,0 +1,54 @@
+@startuml
+title Sequence — Полный поток анализа требований
+
+actor "Системный Архитектор" as user
+participant "React SPA" as frontend
+participant "Go API Server" as api
+participant "AI Router" as ai
+participant "Supabase DB" as supabase
+participant "PlantUML CLI" as plantuml
+participant "Estimator" as estimator
+
+== 1. Ввод требований ==
+user -> frontend: Вводит requirements, выбирает AI-провайдера
+frontend -> api: POST /api/analyze-stream
+
+== 2. Анализ (concurrent pipeline) ==
+
+api -> ai: C1 — генерация контекстной диаграммы
+ai --> api: C1 PlantUML code
+
+api -> ai: C2 — генерация контейнерной диаграммы
+ai --> api: C2 PlantUML code
+
+api -> ai: C1 + C2 + WBS + слайды + риски
+ai --> api: Полный анализ (JSON)
+
+api -> ai: WBS extraction (Epics / Stories)
+ai --> api: WBS структура
+
+api -> ai: Генерация задач из историй
+ai --> api: WBSTasks
+
+== 3. Обогащение нормативами ==
+api -> supabase: SELECT normative_tasks + JOIN task_recipes
+supabase --> api: Нормативные задачи с DOR/DOD
+
+api -> api: enrichWithMatchedTasks — маппинг технологий на нормативы
+
+== 4. Рендеринг ==
+api -> plantuml: Рендер PUML кода
+plantuml --> api: SVG диаграммы
+
+== 5. Результат ==
+api -> frontend: SSE stream (thought → c1 → c2 → other → done)
+frontend -> user: Показывает C4-диаграммы, WBS, риски, слайды
+
+== 6. Экспорт (опционально) ==
+user -> frontend: Нажимает «Экспорт CSV»
+frontend -> api: GET/POST на estimator
+api -> estimator: POST WBS данные
+estimator --> api: Подтверждение
+frontend -> user: CSV-файл / ссылка на «Доля»
+
+@enduml

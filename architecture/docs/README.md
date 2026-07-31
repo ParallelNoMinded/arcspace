@@ -2,26 +2,33 @@
 
 C4-диаграммы ArcSpace, выполненные в PlantUML (C4-PlantUML).
 
-## Diagram List
+## Состав диаграмм
 
-| File | Description |
-|------|-------------|
-| `images/c1_context` | C1 Context — System Context диаграмма (ArcSpace и внешние системы) |
-| `images/c2_container` | C2 Container — Backend API, Frontend, Supabase, PlantUML CLI |
-| `images/er_diagram` | ER-модель PostgreSQL (domains, normative_tasks, task_recipes, task_bdd_scenarios) |
-| `images/deployment_onprem` | Deployment — On-premise Kubernetes с air-gapped контуром |
-| `images/deployment_cloud` | Deployment — Облачная конфигурация с внешними AI-провайдерами |
-| `images/sequence_unified` | Sequence — Полный flow анализа требований до CSV-экспорта |
+| Файл | Описание |
+|------|----------|
+| `diagrams/c1_context.puml` | C1 Context — System Context диаграмма (ArcSpace и внешние системы: AI-провайдеры, Supabase, PlantUML CLI, Kubernetes) |
+| `diagrams/c2_container.puml` | C2 Container — Backend API (Go), Frontend (React), PostgreSQL, AI Router, PlantUML CLI |
+| `diagrams/er_diagram.puml` | ER-модель PostgreSQL (normative_tasks, WBS-структура, agent sessions, GPU models) |
+| `diagrams/deployment_onprem.puml` | Deployment — On-premise Kubernetes с air-gapped контуром (vLLM, Ollama, Vault) |
+| `diagrams/deployment_cloud.puml` | Deployment — Облачная конфигурация с внешними AI-провайдерами |
+| `diagrams/sequence_unified.puml` | Sequence — Полный flow анализа требований до CSV-экспорта |
 
-## Formats
+## Форматы
 
-- `.svg` — векторный (для просмотра в браузере)
-- `.png` — растровый (для вставки в документацию)
-- `.puml` — исходный код на PlantUML (если доступен)
+- `.puml` — исходный код на PlantUML C4 (основной формат, версионируется в git)
+- `.svg` — векторный рендер (генерируется CI/CD)
+- `.png` — растровый рендер (для вставки в документацию)
 
-## Regenerating Diagrams
+## Регенерация диаграмм
 
+### Локально (требуется Java + PlantUML)
 ```bash
-# Требуется: PlantUML (java -jar plantuml.jar)
-plantuml images/c1_context.puml
+# Установка PlantUML (однократно)
+java -jar plantuml.jar diagrams/*.puml
+
+# Рендер конкретной диаграммы
+java -jar plantuml.jar diagrams/c1_context.puml
 ```
+
+### В CI/CD
+Рендер выполняется автоматически на этапе `render-diagrams` (см. `.gitlab-ci.yml`).
