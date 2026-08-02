@@ -51,6 +51,22 @@ export async function pushWBSToEstimator(projectId: string, body?: { estimatorPr
   });
 }
 
+export interface GitLabExportResult {
+  status: string;
+  gitlabProjectId?: number;
+  gitlabProjectUrl?: string;
+  filesCount?: number;
+  warnings?: string[];
+  error?: string;
+}
+
+export async function exportToGitLab(projectId: string, body?: { projectName?: string; displayName?: string; namespace?: string }): Promise<GitLabExportResult> {
+  return request<GitLabExportResult>(`${BASE}/${projectId}/wbs-flat/export-to-gitlab`, {
+    method: "POST",
+    body: JSON.stringify(body || {}),
+  });
+}
+
 export async function generateTasks(projectId: string): Promise<WBSFlatData> {
   return request<WBSFlatData>(`${BASE}/${projectId}/wbs-flat/generate-tasks`, {
     method: "POST",

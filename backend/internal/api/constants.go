@@ -5,9 +5,10 @@ import "time"
 const (
 	MaxRequirementsLength = 200000
 
-	AnalyzeTimeout   = 1200 * time.Second
-	C4Timeout        = 300 * time.Second
-	ReAnalyzeTimeout = 600 * time.Second
+	AnalyzeTimeout   = 1800 * time.Second
+	C4Timeout        = 900 * time.Second
+	ReAnalyzeTimeout = 1200 * time.Second
+	GenerateTasksTimeout = 1800 * time.Second
 	NormsQueryTimeout = 30 * time.Second
 	NormsHTTPTimeout  = 15 * time.Second
 

@@ -4,9 +4,9 @@ import "time"
 
 const (
 	DefaultMaxTokens    = 4096
-	HTTPClientTimeout   = 600 * time.Second
-	MaxToolCallRounds   = 3
-	TimeoutPerProvider  = 360
+	HTTPClientTimeout   = 1200 * time.Second
+	MaxToolCallRounds   = 12
+	TimeoutPerProvider  = 900
 
 	HealthCheckQuickTimeout = 15 * time.Second
 	HealthCheckSlowTimeout  = 300 * time.Second

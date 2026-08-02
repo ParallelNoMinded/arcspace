@@ -1,17 +1,19 @@
 import { useState, useEffect } from "react";
 import { Modal } from "../ui/Modal";
-import type { WBSTask } from "../../types";
+import { MultiSelectDropdown } from "../ui/MultiSelectDropdown";
+import type { WBSTask, NormItem } from "../../types";
 import { DEFAULT_ROLES } from "../../domain/roles";
 import { calculateTaskCost } from "../../domain/calculations";
 
 interface TaskDialogProps {
   open: boolean;
   initial?: Partial<WBSTask>;
+  norms: NormItem[];
   onSave: (data: Partial<WBSTask>) => void;
   onClose: () => void;
 }
 
-export function TaskDialog({ open, initial, onSave, onClose }: TaskDialogProps) {
+export function TaskDialog({ open, initial, norms, onSave, onClose }: TaskDialogProps) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [estimatedHours, setEstimatedHours] = useState(0);
@@ -23,6 +25,7 @@ export function TaskDialog({ open, initial, onSave, onClose }: TaskDialogProps) 
   const [constraints, setConstraints] = useState("");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
+  const [normId, setNormId] = useState("");
 
   useEffect(() => {
     if (open) {
@@ -37,14 +40,36 @@ export function TaskDialog({ open, initial, onSave, onClose }: TaskDialogProps) 
       setConstraints(initial?.constraints ?? "");
       setStartDate(initial?.startDate ?? "");
       setEndDate(initial?.endDate ?? "");
+      setNormId(initial?.normId ?? "");
     }
   }, [open, initial]);
 
   const role = DEFAULT_ROLES.find(r => r.name === roleName);
   const effectiveRate = customRate > 0 ? customRate : (role?.defaultRate ?? 3000);
 
+  const bindNorm = (id: string) => {
+    if (id === "") {
+      setNormId("");
+      return;
+    }
+    const norm = norms.find(n => n.id === id);
+    if (!norm) return;
+    setNormId(id);
+    setEstimatedHours(norm.baseHours);
+    const dod = norm.dodItems.length > 0 ? norm.dodItems.join("\n") : norm.dod;
+    const dor = norm.dorItems.length > 0 ? norm.dorItems.join("\n") : norm.dor;
+    if (dod) setAcceptanceCriteria(dod);
+    if (dor) setConstraints(dor);
+  };
+
+  const normOptions = [
+    { value: "", label: "— без норматива —" },
+    ...norms.map(n => ({ value: n.id, label: n.title, sub: n.id })),
+  ];
+
   const handleSave = () => {
     if (!name.trim()) return;
+    const bound = normId ? norms.find(n => n.id === normId) : undefined;
     onSave({
       name: name.trim(),
       description: description.trim() || undefined,
@@ -58,6 +83,8 @@ export function TaskDialog({ open, initial, onSave, onClose }: TaskDialogProps) 
       constraints: constraints.trim() || undefined,
       startDate: startDate || undefined,
       endDate: endDate || undefined,
+      normId: bound ? bound.id : undefined,
+      normTitle: bound ? bound.title : undefined,
     });
   };
 
@@ -71,6 +98,24 @@ export function TaskDialog({ open, initial, onSave, onClose }: TaskDialogProps) 
         <div>
           <label className="text-[10px] font-mono text-secondary block mb-1">Описание</label>
           <textarea value={description} onChange={e => setDescription(e.target.value)} className="w-full bg-page border border-subtle rounded px-3 py-1.5 text-[12px] font-mono text-primary outline-none focus:border-cyan-600 resize-none h-16" placeholder="Что нужно сделать" />
+        </div>
+        <div>
+          <label className="text-[10px] font-mono text-secondary block mb-1">Норматив</label>
+          <div className="border border-subtle rounded overflow-hidden">
+            <MultiSelectDropdown
+              label={normId ? (norms.find(n => n.id === normId)?.title ?? normId) : "Выбрать норматив"}
+              options={normOptions}
+              selected={normId ? [normId] : []}
+              single
+              onSelectSingle={bindNorm}
+              emptyText="Нормативов нет"
+            />
+          </div>
+          {normId && (
+            <div className="mt-1 text-[9px] font-mono text-amber-400">
+              NORM {normId} — часы и критерии приёмки подставлены из норматива
+            </div>
+          )}
         </div>
         <div className="grid grid-cols-3 gap-3">
           <div>

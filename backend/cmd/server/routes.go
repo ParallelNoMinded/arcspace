@@ -12,6 +12,7 @@ import (
 	"arcspace/backend/internal/db"
 	"arcspace/backend/internal/gpucalc"
 	"arcspace/backend/internal/mcp"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type staticFS struct {
@@ -61,6 +62,14 @@ func registerRoutes(
 ) {
 	authn := auth.Authenticate(auth.Mode(cfg.AuthMode), authStore)
 
+	var agentClient *db.AgentClient
+	var pool *pgxpool.Pool
+	if dbConn != nil {
+		agentClient = db.NewAgentClient(dbConn.Pool)
+		pool = dbConn.Pool
+	}
+	claudeDir := api.EnsureClaudeDir(skillsDir)
+
 	// gate — CORS → аутентификация → проверка роли.
 	gate := func(min auth.Role, h http.HandlerFunc) http.HandlerFunc {
 		return api.CORS(cfg.CORSOrigin, authn(checkRole(min, h)))
@@ -108,7 +117,15 @@ func registerRoutes(
 	mux.HandleFunc("/api/tools/delete", gate(auth.RoleAdmin, handleDelete()))
 
 	// FCC-совместимый API: чат — architect+, чтение — viewer, управление — admin
-	mux.HandleFunc("/api/fcc/v1/messages", gate(auth.RoleArchitect, ai.AnthropicHandler(mr, providers, mcpHost)))
+	mux.HandleFunc("/api/fcc/v1/messages", gate(auth.RoleArchitect, ai.AnthropicHandler(ai.AnthropicDeps{
+		MR:         mr,
+		Store:      providers,
+		MCPHost:    mcpHost,
+		Agent:      agentClient,
+		SkillStore: skillStore,
+		ClaudeDir:  claudeDir,
+		Pool:       pool,
+	})))
 	mux.HandleFunc("/api/fcc/v1/messages/count_tokens", gate(auth.RoleArchitect, ai.AnthropicTokenCountHandler()))
 	mux.HandleFunc("/api/fcc/v1/models", gate(auth.RoleViewer, ai.AnthropicModelsHandler(providers)))
 	mux.HandleFunc("/api/fcc/health", gate(auth.RoleViewer, api.JSONHandler(map[string]string{"status": "healthy"})))
@@ -136,20 +153,24 @@ func registerRoutes(
 			return api.CORS(cfg.CORSOrigin, authn(checkRoleFunc(gpuMin, h)))
 		}, cfg.CORSOrigin, gpuCalcHandler)
 
-		agentClient := db.NewAgentClient(dbConn.Pool)
-		mux.HandleFunc("/api/agent/sessions", gate(auth.RoleArchitect, api.AgentSessionHandler(agentClient)))
-		mux.HandleFunc("/api/agent/sessions/", gate(auth.RoleArchitect, api.AgentSessionHandler(agentClient)))
-
 		ph := &api.ProjectHandler{
 			Pool:             dbConn.Pool,
 			Router:           router,
 			Queue:            queue,
 			EstimatorBaseURL: cfg.EstimatorBaseURL,
 			EstimatorAPIKey:  cfg.EstimatorAPIKey,
+			GitLabURL:        cfg.GitLabURL,
+			GitLabToken:      cfg.GitLabToken,
 		}
 		mux.HandleFunc("/api/projects", gateRW(auth.RoleViewer, auth.RoleArchitect, ph.ServeHTTP))
 		mux.HandleFunc("/api/projects/", gateRW(auth.RoleViewer, auth.RoleArchitect, ph.ServeHTTP))
+
+		mux.HandleFunc("/api/agent/sessions", gate(auth.RoleArchitect, api.AgentSessionHandler(agentClient)))
+		mux.HandleFunc("/api/agent/sessions/", gate(auth.RoleArchitect, api.AgentSessionHandler(agentClient)))
 	}
+
+	mux.HandleFunc("/api/agent/claude-md", gate(auth.RoleArchitect, api.ClaudeMdHandler(claudeDir)))
+	mux.HandleFunc("/api/agent/claude-md/", gate(auth.RoleArchitect, api.ClaudeMdHandler(claudeDir)))
 
 	mux.Handle("/", http.FileServer(http.FS(sfs.sub)))
 }

@@ -18,8 +18,9 @@ var (
 )
 
 type providerEntry struct {
-	name string
-	p    Provider
+	name     string
+	p        Provider
+	fallback Provider // запасная модель (Model2) того же провайдера, nil если нет
 }
 
 type Router struct {
@@ -49,8 +50,12 @@ func (r *Router) SyncFromStore() {
 			continue
 		}
 		prov := NewOpenAICompatibleProvider(p.BaseURL, p.APIKey, p.Model)
-		r.providers = append(r.providers, providerEntry{name: p.Name, p: prov})
-		slog.Info("ai provider synced", "provider", p.Name, "model", p.Model)
+		entry := providerEntry{name: p.Name, p: prov}
+		if p.Model2 != "" && p.Model2 != p.Model {
+			entry.fallback = NewOpenAICompatibleProvider(p.BaseURL, p.APIKey, p.Model2)
+		}
+		r.providers = append(r.providers, entry)
+		slog.Info("ai provider synced", "provider", p.Name, "model", p.Model, "model2", p.Model2)
 	}
 }
 
@@ -75,19 +80,61 @@ func (r *Router) GetProvider(name string) (Provider, error) {
 }
 
 func (r *Router) Complete(ctx context.Context, providerName string, req CompletionRequest) (*CompletionResponse, error) {
-	var p Provider
-	var err error
-
-	if providerName == "" {
-		p, err = r.DefaultProvider()
-	} else {
-		p, err = r.GetProvider(providerName)
-	}
+	entry, err := r.findEntry(providerName)
 	if err != nil {
 		return nil, err
 	}
 
-	return p.Complete(ctx, req)
+	resp, err := entry.p.Complete(ctx, req)
+	if err != nil && entry.fallback != nil && isRetryableUpstreamError(err) && ctx.Err() == nil {
+		slog.Warn("ai model fallback", "provider", entry.name, "from", entry.p.Models()[0], "to", entry.fallback.Models()[0], "error", err)
+		resp, err = entry.fallback.Complete(ctx, req)
+	}
+	return resp, err
+}
+
+func (r *Router) findEntry(providerName string) (providerEntry, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if providerName == "" {
+		if len(r.providers) == 0 {
+			return providerEntry{}, ErrNoProviderConfigured
+		}
+		return r.providers[0], nil
+	}
+	for _, entry := range r.providers {
+		if entry.name == providerName {
+			return entry, nil
+		}
+	}
+	return providerEntry{}, fmt.Errorf("%w: %s", ErrNoProviderConfigured, providerName)
+}
+
+// completeWithRetries выполняет запрос к провайдеру с повторами на
+// перегрузку (429/503/504) и собственным таймаутом TimeoutPerProvider.
+func completeWithRetries(ctx context.Context, p Provider, req CompletionRequest) (*CompletionResponse, error) {
+	const maxRetries = 3
+	var resp *CompletionResponse
+	var err error
+	for attempt := 0; attempt < maxRetries; attempt++ {
+		pCtx, cancel := context.WithTimeout(ctx, time.Duration(TimeoutPerProvider)*time.Second)
+		resp, err = p.Complete(pCtx, req)
+		cancel()
+		if err == nil {
+			return resp, nil
+		}
+		errStr := err.Error()
+		if !strings.Contains(errStr, "503") && !strings.Contains(errStr, "504") && !strings.Contains(errStr, "429") && !strings.Contains(errStr, "ResourceExhausted") {
+			return nil, err
+		}
+		slog.Warn("ai provider retry", "provider", p.Models()[0], "attempt", attempt+1, "error", err)
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(providerRetryDelay):
+		}
+	}
+	return nil, err
 }
 
 func (r *Router) CompleteWithFallback(ctx context.Context, req CompletionRequest) (*CompletionResponse, error) {
@@ -107,33 +154,22 @@ func (r *Router) CompleteWithFallback(ctx context.Context, req CompletionRequest
 			continue
 		}
 
-		// Retry on rate limit / resource exhaustion (503, 429)
-		const maxRetries = 3
-		const retryDelay = 15 * time.Second
-		var resp *CompletionResponse
-		var err error
-		for attempt := 0; attempt < maxRetries; attempt++ {
-			pCtx, cancel := context.WithTimeout(ctx, time.Duration(TimeoutPerProvider)*time.Second)
-			resp, err = entry.p.Complete(pCtx, req)
-			cancel()
-			if err == nil {
-				break
-			}
-			errStr := err.Error()
-			if !strings.Contains(errStr, "503") && !strings.Contains(errStr, "504") && !strings.Contains(errStr, "429") && !strings.Contains(errStr, "ResourceExhausted") {
-				break
-			}
-			slog.Warn("ai provider retry", "provider", entry.name, "attempt", attempt+1, "error", err)
-			select {
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			case <-time.After(retryDelay):
-			}
-		}
+		resp, err := completeWithRetries(ctx, entry.p, req)
 		if err == nil {
 			slog.Info("ai provider success", "provider", entry.name)
 			return resp, nil
 		}
+
+		// Фолбэк на запасную модель того же провайдера (со свежим таймаутом)
+		if entry.fallback != nil && isRetryableUpstreamError(err) && ctx.Err() == nil {
+			slog.Warn("ai model fallback", "provider", entry.name, "from", entry.p.Models()[0], "to", entry.fallback.Models()[0], "error", err)
+			resp, err = completeWithRetries(ctx, entry.fallback, req)
+			if err == nil {
+				slog.Info("ai provider success", "provider", entry.name, "model", entry.fallback.Models()[0])
+				return resp, nil
+			}
+		}
+
 		slog.Warn("ai provider error", "provider", entry.name, "error", err)
 		lastErr = err
 	}

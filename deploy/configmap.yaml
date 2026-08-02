@@ -30,3 +30,6 @@ data:
 
   # Supabase
   SUPABASE_URL: "https://your-project.supabase.co/rest/v1/"
+
+  # GitLab export
+  GITLAB_URL: "https://gitlab.raftds.com/"

@@ -1,24 +1,10 @@
 import { useState, useEffect, useCallback } from "react";
 import { fetchFrictionConfig, saveFrictionConfig } from "../services/api";
-import { FrictionConfig, DomainConfig, FrictionParam } from "../types";
+import { FrictionConfig, FrictionParam } from "../types";
+import { icorpForCategory } from "../domain/friction";
 import { ChevronDown, ChevronRight, Settings, Save, ArrowLeft } from "lucide-react";
 
 const categories = ["Backend", "Frontend", "DevOps", "Data", "Security", "Integration"];
-
-function calcIcorp(domains: DomainConfig[], category: string): number {
-  let sum = 0;
-  for (const d of domains) {
-    let domainSum = 0;
-    for (const p of d.params) {
-      if (p.selectedIdx >= 0 && p.selectedIdx < p.options.length) {
-        domainSum += p.options[p.selectedIdx].value;
-      }
-    }
-    const relevance = d.relevance[category] ?? 1;
-    sum += domainSum * relevance;
-  }
-  return Math.round((1 + sum) * 100) / 100;
-}
 
 export function FrictionPage({ onBack }: { onBack: () => void }) {
   const [config, setConfig] = useState<FrictionConfig | null>(null);
@@ -115,7 +101,7 @@ export function FrictionPage({ onBack }: { onBack: () => void }) {
 
   const icorpPreview = categories.map((cat) => ({
     category: cat,
-    value: config ? calcIcorp(config.domains, cat) : 1,
+    value: config ? icorpForCategory(config, cat) : 1,
   }));
 
   return (

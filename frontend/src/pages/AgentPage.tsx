@@ -1,62 +1,26 @@
-import { useState, useEffect, useRef, useCallback } from "react";
-import { Bot, Send, RefreshCw, User, Trash2, ChevronDown, ChevronRight, Wrench, Cpu, FolderTree, ArrowLeft, Plus, History, Link, Code, X } from "lucide-react";
+import { useState, useRef } from "react";
+import { Bot, Send, RefreshCw, User, Trash2, FolderTree, ArrowLeft, Plus, History, Link, Code, X, Cpu, Wrench, FileText } from "lucide-react";
 import { FileTree } from "../components/FileTree";
 import { FilePreview } from "../components/FilePreview";
-import { useAgentChat, type ChatMsg } from "../hooks/useAgentChat";
+import { MultiSelectDropdown, type DropdownOption } from "../components/ui/MultiSelectDropdown";
+import { useAgentChat } from "../hooks/useAgentChat";
 import { useAuth } from "../hooks/useAuth";
-import { createSkill, createMCPServer, updateMCPServer, toggleMCPServer, fetchMCPServers, listProjects, getProject, type MCPServerEntry } from "../services/api";
+import { useUIActions } from "../context/DashboardContext";
+import { createSkill, createMCPServer, updateMCPServer, getSkill, updateSkill, getClaudeMdFile, saveClaudeMdFile, type MCPServerEntry } from "../services/api";
 import { logger } from "../utils/logger";
 
 interface Props {
   onGoToArchitecture: () => void;
 }
 
-async function createSession(): Promise<string> {
-  const res = await fetch("/api/agent/sessions", { method: "POST", headers: { "Content-Type": "application/json" } });
-  const data = await res.json();
-  return data.id;
-}
-
-interface SessionMessage {
-  role: string;
-  content?: string;
-  model?: string;
-  tokensIn?: number;
-  tokensOut?: number;
-}
-
-async function loadSession(sessionId: string): Promise<ChatMsg[]> {
-  const res = await fetch(`/api/agent/sessions/${sessionId}`, { headers: { "Content-Type": "application/json" } });
-  const data = await res.json();
-  if (!data.messages) return [];
-  return data.messages.map((m: SessionMessage) => ({
-    role: m.role === "assistant" ? "assistant" : "user",
-    content: m.content || "",
-    model: m.model,
-    tokens: m.tokensIn || m.tokensOut ? { in: m.tokensIn || 0, out: m.tokensOut || 0 } : undefined,
-  }));
-}
-
-async function deleteSession(sessionId: string) {
-  await fetch(`/api/agent/sessions/${sessionId}`, { method: "DELETE" });
-}
-
-async function listSessions(): Promise<{ id: string; createdAt: string }[]> {
-  const res = await fetch("/api/agent/sessions", { headers: { "Content-Type": "application/json" } });
-  const data = await res.json();
-  return Array.isArray(data) ? data : [];
-}
-
 export function AgentPage({ onGoToArchitecture }: Props) {
   const {
-    msgs, setMsgs, input, setInput, busy, status,
-    providers, skills, mcpServers, setMcpServers,
-    toggleProvider, toggleSkill, send, bottomRef,
+    msgs, input, setInput, busy, status,
+    models, providers, skills, mcpServers, claudeMdFiles, projects,
+    threads, thread, selectedProvider, selectedModel,
+    send, newThread, switchThread, deleteThread, updateThreadConfig, reloadData, bottomRef,
   } = useAgentChat();
 
-  const [showSkillsPanel, setShowSkillsPanel] = useState(false);
-  const [showMCPPanel, setShowMCPPanel] = useState(false);
-  const [showProvidersPanel, setShowProvidersPanel] = useState(false);
   const [showAddSkill, setShowAddSkill] = useState(false);
   const [showAddMCP, setShowAddMCP] = useState(false);
   const [editMCP, setEditMCP] = useState<MCPServerEntry | null>(null);
@@ -73,85 +37,52 @@ export function AgentPage({ onGoToArchitecture }: Props) {
   const [mcpEnv, setMcpEnv] = useState("");
   const [mcpRawJson, setMcpRawJson] = useState("");
   const [showFileTree, setShowFileTree] = useState(false);
-  const { isAdmin } = useAuth();
+  const [showThreads, setShowThreads] = useState(true);
+  const { isAdmin, auth } = useAuth();
+  const canEditMd = auth?.role === "admin" || auth?.role === "architect";
+  const uiActions = useUIActions();
   const [previewFile, setPreviewFile] = useState<{ path: string; content: string } | null>(null);
-  const [sessionId, setSessionId] = useState<string | null>(null);
-  const [sessions, setSessions] = useState<{ id: string; createdAt: string }[]>([]);
-  const [showSessionList, setShowSessionList] = useState(false);
-  const [showPMList, setShowPMList] = useState(false);
-  const [projects, setProjects] = useState<{ id: string; requirements: string; created_at: string }[]>([]);
-  const loadingSession = useRef(false);
+  const [editSkillName, setEditSkillName] = useState<string | null>(null);
+  const [editSkillBody, setEditSkillBody] = useState("");
+  const [editClaudeMdPath, setEditClaudeMdPath] = useState<string | null>(null);
+  const [editClaudeMdBody, setEditClaudeMdBody] = useState("");
+  const [editSaving, setEditSaving] = useState(false);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
 
-  const switchSession = useCallback(async (id: string) => {
-    if (id === sessionId) return;
-    setSessionId(id);
-    setShowSessionList(false);
-    try {
-      const history = await loadSession(id);
-      setMsgs(history);
-    } catch {
-      setMsgs([]);
-    }
-  }, [sessionId, setMsgs]);
+  const providerGroups = providers
+    .filter((p) => p.enabled)
+    .map((p) => {
+      const list = models.filter((m) => m.id.startsWith(`${p.name}/`));
+      const opts = list.length > 0
+        ? list.map((m) => ({ value: m.id, label: m.id.replace(`${p.name}/`, "") }))
+        : [{ value: `${p.name}/${p.model}`, label: p.model }];
+      return {
+        label: p.name,
+        onSelectGroup: () => selectProvider(p.name),
+        options: opts,
+      };
+    });
 
-  const handleNewSession = useCallback(async () => {
-    try {
-      const id = await createSession();
-      setSessionId(id);
-      setMsgs([]);
-      setShowSessionList(false);
-      const list = await listSessions();
-      setSessions(list);
-    } catch {
-      logger.warn("Failed to create session (offline)");
-    }
-  }, [setMsgs]);
-
-  const handleDeleteSession = useCallback(async (id: string) => {
-    try {
-      await deleteSession(id);
-      const list = await listSessions();
-      setSessions(list);
-      if (id === sessionId) {
-        if (list.length > 0) {
-          switchSession(list[0].id);
-        } else {
-          handleNewSession();
-        }
-      }
-    } catch {
-      logger.error("Failed to delete session");
-    }
-  }, [sessionId, switchSession, handleNewSession]);
-
-  useEffect(() => {
-    const init = async () => {
-      if (loadingSession.current) return;
-      loadingSession.current = true;
-      try {
-        const list = await listSessions();
-        setSessions(list);
-        if (list.length > 0) {
-          setSessionId(list[0].id);
-          const history = await loadSession(list[0].id);
-          if (history.length > 0) setMsgs(history);
-        } else {
-          const id = await createSession();
-          setSessionId(id);
-          setSessions([{ id, createdAt: new Date().toISOString() }]);
-        }
-      } catch {
-        logger.warn("Failed to init session (offline)");
-      }
-      loadingSession.current = false;
-    };
-    init();
-  }, [setMsgs]);
+  const mcpOptions: DropdownOption[] = mcpServers.map((s) => ({ value: s.name, label: s.name, sub: s.url || s.config?.command, edit: isAdmin }));
+  const claudeMdOptions: DropdownOption[] = claudeMdFiles.map((f) => ({ value: f.name, label: f.name, sub: `${f.size} b`, edit: canEditMd }));
+  const skillOptions: DropdownOption[] = skills.map((s) => ({ value: s.name, label: s.title || s.name, sub: s.description?.slice(0, 60), edit: isAdmin }));
+  const projectOptions: DropdownOption[] = projects.map((p) => ({ value: p.id, label: p.requirements.slice(0, 40), sub: p.created_at }));
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       send();
+    }
+  };
+
+  const selectProvider = (value: string) => {
+    const p = providers.find((x) => x.name === value);
+    updateThreadConfig({ provider: value, model: p ? `${p.name}/${p.model}` : value });
+  };
+
+  const handleDeleteThread = (id: string) => {
+    if (window.confirm("Удалить этот диалог? История будет удалена навсегда.")) {
+      deleteThread(id);
     }
   };
 
@@ -167,50 +98,16 @@ export function AgentPage({ onGoToArchitecture }: Props) {
             Архитектура
           </button>
 
-          <div className="relative">
-            <button
-              onClick={() => setShowSessionList(!showSessionList)}
-              className="flex items-center gap-1.5 px-2 py-1 text-[10px] font-mono text-muted hover:text-primary transition-colors cursor-pointer"
-            >
-              <History className="w-3 h-3" />
-              {sessions.length > 0 && <span className="text-muted">{sessions.length}</span>}
-            </button>
-            {showSessionList && (
-              <div className="absolute top-full left-0 mt-1 w-64 bg-elevated border border-panel rounded-lg shadow-xl z-50 max-h-64 overflow-y-auto">
-                <div className="p-2 border-b border-panel flex items-center justify-between">
-                  <span className="text-[10px] font-mono text-muted">Sessions</span>
-                  <button
-                    onClick={handleNewSession}
-                    className="flex items-center gap-1 px-2 py-0.5 text-[10px] font-mono text-cyan-400 hover:text-white transition-colors cursor-pointer"
-                  >
-                    <Plus className="w-3 h-3" /> New
-                  </button>
-                </div>
-                {sessions.map((s) => (
-                  <div
-                    key={s.id}
-                    className={`flex items-center gap-2 px-3 py-1.5 text-[10px] font-mono cursor-pointer hover:bg-elevated transition-colors ${
-                      s.id === sessionId ? "bg-elevated text-cyan-400" : "text-secondary"
-                    }`}
-                    onClick={() => switchSession(s.id)}
-                  >
-                    <span className="flex-1 truncate">
-                      {new Date(s.createdAt).toLocaleString("ru-RU", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
-                    </span>
-                    <button
-                      onClick={(e) => { e.stopPropagation(); handleDeleteSession(s.id); }}
-                      className="text-muted hover:text-red-400 transition-colors cursor-pointer"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
-                  </div>
-                ))}
-                {sessions.length === 0 && (
-                  <div className="px-3 py-4 text-[10px] font-mono text-muted text-center">No sessions</div>
-                )}
-              </div>
-            )}
-          </div>
+          <button
+            onClick={() => setShowThreads(!showThreads)}
+            className={`flex items-center gap-1.5 px-2 py-1 text-[10px] font-mono transition-colors cursor-pointer ${
+              showThreads ? "text-cyan-400" : "text-muted hover:text-primary"
+            }`}
+          >
+            <History className="w-3 h-3" />
+            Диалоги
+            {threads.length > 0 && <span className="text-muted">{threads.length}</span>}
+          </button>
 
           <div className={`w-2 h-2 rounded-full ml-1 ${
             status === "online" ? "bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.6)]"
@@ -220,6 +117,13 @@ export function AgentPage({ onGoToArchitecture }: Props) {
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            onClick={newThread}
+            className="flex items-center gap-1.5 px-2 py-1 text-[10px] font-mono text-cyan-400 border border-cyan-800/40 rounded hover:bg-cyan-950/40 transition-colors cursor-pointer"
+          >
+            <Plus className="w-3 h-3" />
+            Новый диалог
+          </button>
           {isAdmin && (
             <button
               onClick={() => setShowFileTree(!showFileTree)}
@@ -230,153 +134,122 @@ export function AgentPage({ onGoToArchitecture }: Props) {
               <FolderTree className="w-3 h-3" />
             </button>
           )}
-          {msgs.length > 0 && (
-            <button
-              onClick={handleNewSession}
-              className="flex items-center gap-1 px-2 py-1 text-[10px] font-mono text-muted hover:text-red-400 transition-colors cursor-pointer"
-            >
-              <Plus className="w-3 h-3" />
-              New
-            </button>
-          )}
         </div>
       </div>
 
       <div className="flex-1 flex overflow-hidden">
-      {isAdmin && showFileTree && (
-        <div className="w-64 border-r border-panel bg-panel/40 overflow-y-auto shrink-0">
+        {/* Левая панель — подключения агента */}
+        <div className="w-60 border-r border-panel bg-panel/40 overflow-y-auto shrink-0">
           <div className="h-7 bg-panel/80 border-b border-panel flex items-center px-3">
-            <FolderTree className="w-3 h-3 text-amber-500 mr-2" />
-            <span className="text-[9px] font-mono text-secondary uppercase tracking-wider">Files</span>
-          </div>
-          <FileTree exclude={["mcp", "skills", "spec"]} onSelectFile={(path, content) => setPreviewFile({ path, content })} />
-
-          <div className="border-t border-panel mt-2">
-            <button
-              onClick={() => setShowProvidersPanel(!showProvidersPanel)}
-              className="flex items-center gap-2 w-full px-3 py-1.5 text-[9px] font-mono text-muted hover:text-primary transition-colors cursor-pointer"
-            >
-              {showProvidersPanel ? <ChevronDown className="w-2.5 h-2.5" /> : <ChevronRight className="w-2.5 h-2.5" />}
-              <Cpu className="w-2.5 h-2.5 text-cyan-400" />
-              Providers ({providers.length})
-            </button>
-            {showProvidersPanel && (
-              <div className="px-3 pb-2 space-y-1">
-                {providers.length === 0 && <div className="text-[8px] font-mono text-muted py-1">No providers</div>}
-                {providers.map((p) => (
-                  <label key={p.name} className="flex items-center gap-2 py-0.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={p.enabled}
-                      onChange={(e) => toggleProvider(p.name, e.target.checked)}
-                      className="w-2 h-2 accent-cyan-600 shrink-0"
-                    />
-                    <span className="text-[9px] font-mono text-secondary truncate">{p.name}</span>
-                    <span className="text-[7px] font-mono text-muted ml-auto truncate">{p.model}</span>
-                  </label>
-                ))}
-              </div>
-            )}
+            <span className="text-[9px] font-mono text-secondary uppercase tracking-wider">Подключения</span>
           </div>
 
-          <div className="border-t border-panel">
-            <button
-              onClick={() => setShowSkillsPanel(!showSkillsPanel)}
-              className="flex items-center gap-2 w-full px-3 py-1.5 text-[9px] font-mono text-muted hover:text-primary transition-colors cursor-pointer"
-            >
-              {showSkillsPanel ? <ChevronDown className="w-2.5 h-2.5" /> : <ChevronRight className="w-2.5 h-2.5" />}
-              <Wrench className="w-2.5 h-2.5 text-amber-400" />
-              Skills ({skills.length})
-            </button>
-            {showSkillsPanel && (
-              <div className="px-3 pb-2 space-y-1">
-                {skills.length === 0 && <div className="text-[8px] font-mono text-muted py-1">No skills</div>}
-                {skills.map((s) => (
-                  <label key={s.name} className="flex items-center gap-2 py-0.5 cursor-pointer">
-                    <input type="checkbox" checked={s.enabled} onChange={(e) => toggleSkill(s.name, e.target.checked)} className="w-2 h-2 accent-cyan-600 shrink-0" />
-                    <span className="text-[9px] font-mono text-secondary truncate">{s.title || s.name}</span>
-                  </label>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="border-t border-panel">
-            <button
-              onClick={() => setShowMCPPanel(!showMCPPanel)}
-              className="flex items-center gap-2 w-full px-3 py-1.5 text-[9px] font-mono text-muted hover:text-primary transition-colors cursor-pointer"
-            >
-              {showMCPPanel ? <ChevronDown className="w-2.5 h-2.5" /> : <ChevronRight className="w-2.5 h-2.5" />}
-              <Link className="w-2.5 h-2.5 text-cyan-400" />
-              MCP Servers ({mcpServers.length})
-            </button>
-            {showMCPPanel && (
-              <div className="px-3 pb-2 space-y-1">
-                {mcpServers.length === 0 && <div className="text-[8px] font-mono text-muted py-1">No servers</div>}
-                {mcpServers.map((s) => (
-                  <label key={s.name} className="flex items-center gap-2 py-0.5 cursor-pointer">
-                    <input type="checkbox" checked={s.enabled !== false} onChange={async (e) => { await toggleMCPServer(s.name, e.target.checked); setMcpServers((prev) => prev.map((x) => x.name === s.name ? { ...x, enabled: e.target.checked } : x)); }} className="w-2 h-2 accent-cyan-600 shrink-0" />
-                    <span className="text-[9px] font-mono text-secondary truncate flex-1">{s.name}</span>
-                    <button onClick={(e) => { e.preventDefault(); setEditMCP(s); }} className="text-muted hover:text-cyan-400 transition-colors shrink-0 cursor-pointer" title="Edit">
-                      <Code className="w-2 h-2" />
-                    </button>
-                  </label>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="border-t border-panel">
-            <button
-              onClick={async () => {
-                setShowPMList(!showPMList);
-                if (!showPMList && projects.length === 0) {
-                  try { const list = await listProjects(); setProjects(list); } catch { setProjects([]); }
-                }
+          <div className="py-1.5">
+            <MultiSelectDropdown
+              label="Провайдеры"
+              icon={<Cpu className="w-2.5 h-2.5 text-cyan-400" />}
+              groups={providerGroups}
+              selected={selectedModel ? [selectedModel] : selectedProvider ? [selectedProvider] : []}
+              single
+              onSelectSingle={(v) => {
+                updateThreadConfig({ model: v, provider: v.split("/")[0] || selectedProvider });
               }}
-              className="flex items-center gap-2 w-full px-3 py-1.5 text-[9px] font-mono text-muted hover:text-primary transition-colors cursor-pointer"
-            >
-              {showPMList ? <ChevronDown className="w-2.5 h-2.5" /> : <ChevronRight className="w-2.5 h-2.5" />}
-              <History className="w-2.5 h-2.5 text-emerald-400" />
-              PM Specs ({projects.length})
-            </button>
-            {showPMList && (
-              <div className="px-3 pb-2 space-y-1">
-                {projects.length === 0 && <div className="text-[8px] font-mono text-muted py-1">No saved projects</div>}
-                {projects.map((p) => (
-                  <div
-                    key={p.id}
-                    className="flex items-center gap-2 py-0.5 cursor-pointer text-[9px] font-mono text-secondary hover:text-heading transition-colors"
-                    onClick={async () => {
-                      try {
-                        const full = await getProject(p.id);
-                        setMsgs([{ role: "user", content: full.requirements }]);
-                      } catch { logger.warn("Failed to load project", p.id); }
-                    }}
-                  >
-                    <FolderTree className="w-2.5 h-2.5 text-amber-500 shrink-0" />
-                    <span className="truncate flex-1">{p.requirements.slice(0, 50)}</span>
-                  </div>
-                ))}
-              </div>
-            )}
+              emptyText="Нет провайдеров"
+            />
+            <MultiSelectDropdown
+              label="MCP серверы"
+              icon={<Link className="w-2.5 h-2.5 text-cyan-400" />}
+              options={mcpOptions}
+              selected={thread?.mcpNames ?? []}
+              onToggle={(v, checked) => updateThreadConfig({ mcpNames: checked ? [...(thread?.mcpNames ?? []), v] : (thread?.mcpNames ?? []).filter((x) => x !== v) })}
+              onEditOption={isAdmin ? (v) => { const s = mcpServers.find((x) => x.name === v); if (s) { setMcpRawJson(""); setEditMCP(s); } } : undefined}
+              emptyText="Нет серверов"
+            />
+            <MultiSelectDropdown
+              label="Claude.md"
+              icon={<FileText className="w-2.5 h-2.5 text-emerald-400" />}
+              options={claudeMdOptions}
+              selected={thread?.claudeMdPaths ?? []}
+              onToggle={(v, checked) => updateThreadConfig({ claudeMdPaths: checked ? [...(thread?.claudeMdPaths ?? []), v] : (thread?.claudeMdPaths ?? []).filter((x) => x !== v) })}
+              onEditOption={(v) => {
+                getClaudeMdFile(v)
+                  .then((f) => { setEditClaudeMdPath(f.name); setEditClaudeMdBody(f.body); })
+                  .catch(() => logger.warn("Failed to load claude.md file", v));
+              }}
+              emptyText="Нет файлов"
+            />
+            <MultiSelectDropdown
+              label="Скиллы"
+              icon={<Wrench className="w-2.5 h-2.5 text-amber-400" />}
+              options={skillOptions}
+              selected={thread?.skillNames ?? []}
+              onToggle={(v, checked) => updateThreadConfig({ skillNames: checked ? [...(thread?.skillNames ?? []), v] : (thread?.skillNames ?? []).filter((x) => x !== v) })}
+              onEditOption={(v) => {
+                getSkill(v)
+                  .then((s) => { setEditSkillName(s.name); setEditSkillBody(s.body); })
+                  .catch(() => logger.warn("Failed to load skill", v));
+              }}
+              emptyText="Нет скиллов"
+            />
+            <MultiSelectDropdown
+              label="Проекты"
+              icon={<FolderTree className="w-2.5 h-2.5 text-emerald-400" />}
+              options={projectOptions}
+              selected={thread?.projectIds ?? []}
+              onToggle={(v, checked) => updateThreadConfig({ projectIds: checked ? [...(thread?.projectIds ?? []), v] : (thread?.projectIds ?? []).filter((x) => x !== v) })}
+              emptyText="Нет проектов"
+            />
           </div>
-        </div>
-      )}
 
+          {(isAdmin || canEditMd) && (
+            <>
+              <div className="border-t border-panel p-2 space-y-1">
+                {isAdmin && (
+                  <button
+                    onClick={() => setShowAddSkill(true)}
+                    className="flex items-center gap-2 w-full px-3 py-1.5 text-[9px] font-mono text-muted hover:text-primary border border-panel rounded transition-colors cursor-pointer"
+                  >
+                    <Plus className="w-2.5 h-2.5" /> Добавить скилл
+                  </button>
+                )}
+                {isAdmin && (
+                  <button
+                    onClick={() => setShowAddMCP(true)}
+                    className="flex items-center gap-2 w-full px-3 py-1.5 text-[9px] font-mono text-muted hover:text-primary border border-panel rounded transition-colors cursor-pointer"
+                  >
+                    <Plus className="w-2.5 h-2.5" /> Добавить MCP
+                  </button>
+                )}
+                <button
+                  onClick={() => uiActions.onSetActiveSection("claude-md")}
+                  className="flex items-center gap-2 w-full px-3 py-1.5 text-[9px] font-mono text-muted hover:text-primary border border-panel rounded transition-colors cursor-pointer"
+                >
+                  <Plus className="w-2.5 h-2.5" /> Добавить .md
+                </button>
+              </div>
+              {showFileTree && (
+                <div className="border-t border-panel">
+                  <FileTree exclude={["mcp", "skills", "spec"]} onSelectFile={(path, content) => setPreviewFile({ path, content })} />
+                </div>
+              )}
+            </>
+          )}
+        </div>
+
+        {/* Центр — чат */}
         <div className="flex-1 flex flex-col min-w-0">
           <div className="flex-1 overflow-y-auto">
             {msgs.length === 0 ? (
               <div className="h-full flex flex-col items-center justify-center text-center px-6">
                 <Bot className="w-12 h-12 text-muted mb-4" />
                 <p className="text-[12px] font-mono text-muted max-w-md leading-relaxed">
-                  Чат с AI-агентом. Выбери модель, включи провайдеры и скиллы.
+                  Чат с AI-агентом. Подключи провайдера, модель, скиллы и проекты в левой панели.
                 </p>
                 <div className="mt-6 flex flex-wrap gap-2 justify-center">
                   {["Напиши код REST API на Go", "Сгенерируй C4-схему микросервисов", "Что такое SEC-OP-01?"].map((hint) => (
                     <button
                       key={hint}
-                      onClick={() => { setInput(hint); }}
+                      onClick={() => { setInput(hint); inputRef.current?.focus(); }}
                       className="px-3 py-1.5 text-[10px] font-mono text-muted border border-panel rounded hover:border-cyan-800 hover:text-cyan-400 transition-colors cursor-pointer"
                     >
                       {hint}
@@ -422,6 +295,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
           <div className="border-t border-panel p-4 bg-panel/50">
             <div className="max-w-3xl mx-auto flex gap-2">
               <textarea
+                ref={inputRef}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={handleKeyDown}
@@ -446,6 +320,50 @@ export function AgentPage({ onGoToArchitecture }: Props) {
             </div>
           </div>
         </div>
+
+        {/* Правая панель — треды */}
+        {showThreads && (
+          <div className="w-64 border-l border-panel bg-panel/40 overflow-y-auto shrink-0">
+            <div className="h-7 bg-panel/80 border-b border-panel flex items-center justify-between px-3">
+              <span className="text-[9px] font-mono text-secondary uppercase tracking-wider">Диалоги</span>
+              <button
+                onClick={newThread}
+                className="flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-mono text-cyan-400 hover:text-white transition-colors cursor-pointer"
+                title="Новый диалог"
+              >
+                <Plus className="w-2.5 h-2.5" /> New
+              </button>
+            </div>
+            {threads.length === 0 && (
+              <div className="px-3 py-6 text-[10px] font-mono text-muted text-center">Нет диалогов</div>
+            )}
+            {threads.map((t) => (
+              <div
+                key={t.id}
+                className={`flex items-center gap-2 px-3 py-2 text-[10px] font-mono cursor-pointer transition-colors ${
+                  t.id === thread?.id ? "bg-elevated text-cyan-400" : "text-secondary hover:bg-elevated"
+                }`}
+                onClick={() => switchThread(t.id)}
+              >
+                <div className="flex-1 min-w-0">
+                  <div className="truncate">
+                    {t.title || "Новый диалог"}
+                  </div>
+                  <div className="text-[8px] text-muted">
+                    {new Date(t.updatedAt).toLocaleString("ru-RU", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+                  </div>
+                </div>
+                <button
+                  onClick={(e) => { e.stopPropagation(); handleDeleteThread(t.id); }}
+                  className="text-muted hover:text-red-400 transition-colors cursor-pointer shrink-0"
+                  title="Удалить диалог"
+                >
+                  <Trash2 className="w-3 h-3" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
 
         {previewFile && (
           <div className="w-72 border-l border-panel bg-panel/80 overflow-y-auto shrink-0">
@@ -543,7 +461,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
                     setAddSkillName("");
                     setAddSkillBody("");
                     setAddSkillGithubUrl("");
-                    location.reload();
+                    reloadData();
                   } catch (e) {
                     logger.error("Failed to create skill", e);
                   }
@@ -690,8 +608,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
                     }
                     setShowAddMCP(false);
                     setMcpName(""); setMcpUrl(""); setMcpCommand(""); setMcpArgs(""); setMcpEnv(""); setMcpGithubUrl("");
-                    const list = await fetchMCPServers();
-                    setMcpServers(list);
+                    reloadData();
                   } catch (e) {
                     logger.error("Failed to add MCP server", e);
                   }
@@ -737,13 +654,108 @@ export function AgentPage({ onGoToArchitecture }: Props) {
                     await updateMCPServer(editMCP.name, parsed);
                     setEditMCP(null);
                     setMcpRawJson("");
-                    const list = await fetchMCPServers();
-                    setMcpServers(list);
+                    reloadData();
                   } catch (e) {
                     logger.error("Failed to update MCP server", e);
                   }
                 }}
                 className="px-3 py-1.5 text-[10px] font-mono text-cyan-400 bg-cyan-950 border border-cyan-800/60 rounded hover:bg-cyan-900 transition-colors"
+              >
+                Save
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Skill modal */}
+      {editSkillName && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60">
+          <div className="bg-elevated border border-panel rounded-xl w-[600px] max-h-[80vh] flex flex-col shadow-2xl">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-panel">
+              <span className="text-[11px] font-mono text-primary font-semibold">Edit Skill: {editSkillName}</span>
+              <button onClick={() => setEditSkillName(null)} className="text-muted hover:text-primary">
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="p-4 overflow-y-auto">
+              <textarea
+                value={editSkillBody}
+                onChange={(e) => setEditSkillBody(e.target.value)}
+                rows={18}
+                className="w-full bg-panel border border-panel rounded px-3 py-2 text-[10px] font-mono text-primary placeholder-muted outline-none focus:border-cyan-800/60 resize-none"
+              />
+            </div>
+            <div className="flex justify-end gap-2 px-4 py-3 border-t border-panel">
+              <button
+                onClick={() => setEditSkillName(null)}
+                className="px-3 py-1.5 text-[10px] font-mono text-muted hover:text-primary border border-panel rounded transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={async () => {
+                  setEditSaving(true);
+                  try {
+                    await updateSkill(editSkillName, editSkillBody);
+                    setEditSkillName(null);
+                    reloadData();
+                  } catch (e) {
+                    logger.error("Failed to update skill", e);
+                  } finally {
+                    setEditSaving(false);
+                  }
+                }}
+                disabled={editSaving}
+                className="px-3 py-1.5 text-[10px] font-mono text-cyan-400 bg-cyan-950 border border-cyan-800/60 rounded hover:bg-cyan-900 transition-colors disabled:opacity-50"
+              >
+                Save
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Claude.md modal */}
+      {editClaudeMdPath && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60">
+          <div className="bg-elevated border border-panel rounded-xl w-[600px] max-h-[80vh] flex flex-col shadow-2xl">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-panel">
+              <span className="text-[11px] font-mono text-primary font-semibold">Edit Claude.md: {editClaudeMdPath}</span>
+              <button onClick={() => setEditClaudeMdPath(null)} className="text-muted hover:text-primary">
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="p-4 overflow-y-auto">
+              <textarea
+                value={editClaudeMdBody}
+                onChange={(e) => setEditClaudeMdBody(e.target.value)}
+                rows={18}
+                className="w-full bg-panel border border-panel rounded px-3 py-2 text-[10px] font-mono text-primary placeholder-muted outline-none focus:border-cyan-800/60 resize-none"
+              />
+            </div>
+            <div className="flex justify-end gap-2 px-4 py-3 border-t border-panel">
+              <button
+                onClick={() => setEditClaudeMdPath(null)}
+                className="px-3 py-1.5 text-[10px] font-mono text-muted hover:text-primary border border-panel rounded transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={async () => {
+                  setEditSaving(true);
+                  try {
+                    await saveClaudeMdFile(editClaudeMdPath, editClaudeMdBody);
+                    setEditClaudeMdPath(null);
+                    reloadData();
+                  } catch (e) {
+                    logger.error("Failed to update claude.md file", e);
+                  } finally {
+                    setEditSaving(false);
+                  }
+                }}
+                disabled={editSaving}
+                className="px-3 py-1.5 text-[10px] font-mono text-cyan-400 bg-cyan-950 border border-cyan-800/60 rounded hover:bg-cyan-900 transition-colors disabled:opacity-50"
               >
                 Save
               </button>

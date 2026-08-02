@@ -49,6 +49,9 @@ services:
       # Используйте заголовок: Authorization: Bearer
       - ESTIMATOR_BASE_URL=${ESTIMATOR_BASE_URL:-https://dolya.raftds.com/}
       - ESTIMATOR_API_KEY=${ESTIMATOR_API_KEY:-}
+      # GitLab (экспорт архитектуры из WBS в GitLab)
+      - GITLAB_TOKEN=${GITLAB_TOKEN:-}
+      - GITLAB_URL=${GITLAB_URL:-https://gitlab.raftds.com/}
       # Auth: "oidc" (заголовок X-Auth-Request-Email от oauth2-proxy) или "dev" (X-Dev-Email)
       - AUTH_MODE=${AUTH_MODE:-oidc}
       - ADMIN_EMAILS=${ADMIN_EMAILS:-}
@@ -74,6 +77,7 @@ services:
       - OAUTH2_PROXY_OIDC_ISSUER_URL=${OAUTH2_ISSUER_URL:-https://gitlab.raftds.com}
       - OAUTH2_PROXY_EMAIL_DOMAINS=${OAUTH2_EMAIL_DOMAINS:-raftds.com}
       - OAUTH2_PROXY_UPSTREAMS=http://arcspace:8080
+      - OAUTH2_PROXY_UPSTREAM_TIMEOUT=30m
       - OAUTH2_PROXY_HTTP_ADDRESS=0.0.0.0:4180
       - OAUTH2_PROXY_COOKIE_SECURE=${OAUTH2_COOKIE_SECURE:-true}
       - OAUTH2_PROXY_REDIRECT_URL=${OAUTH2_REDIRECT_URL:-}

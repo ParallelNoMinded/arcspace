@@ -49,8 +49,8 @@ func generateTasksFromStories(ctx context.Context, queue *ai.RequestQueue, route
 
 	resp, err := callAIWithChunking(ctx, queue, router, prompt, providerName...)
 	if err != nil || resp == nil {
-		slog.Warn("task generation from post-processing failed", "error", err)
-		return nil
+		slog.Warn("task generation from post-processing failed, using placeholders", "error", err)
+		return ensureTasksPerStory(ctx, queue, router, stories, nil, 2, nil)
 	}
 
 	parsed := parseArrayResponse[AIGeneratedTask](resp.Content, "tasks")
@@ -80,6 +80,7 @@ func generateTasksFromStories(ctx context.Context, queue *ai.RequestQueue, route
 		if riskMul <= 0 {
 			riskMul = 1
 		}
+		normID, normTitle := resolveNorm(t.NormID, nil)
 		tasks = append(tasks, WBSTask{
 			ID:                 taskID,
 			StoryID:            storyID,
@@ -93,7 +94,12 @@ func generateTasksFromStories(ctx context.Context, queue *ai.RequestQueue, route
 			AcceptanceCriteria: t.AcceptanceCriteria,
 			Constraints:        t.Constraints,
 			OrderIndex:         t.OrderIndex,
+			NormID:             normID,
+			NormTitle:          normTitle,
 		})
+	}
+	if len(tasks) > 0 {
+		tasks = ensureTasksPerStory(ctx, queue, router, stories, tasks, 2, nil)
 	}
 	return tasks
 }

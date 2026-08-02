@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"regexp"
 	"strings"
 
 	"arcspace/backend/internal/ai"
@@ -9,12 +10,20 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+var uuidRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+
+func isUUID(s string) bool {
+	return uuidRe.MatchString(s)
+}
+
 type ProjectHandler struct {
 	Pool             *pgxpool.Pool
 	Router           *ai.Router
 	Queue            *ai.RequestQueue
 	EstimatorBaseURL string
 	EstimatorAPIKey  string
+	GitLabURL        string
+	GitLabToken      string
 }
 
 func (h *ProjectHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -42,6 +51,10 @@ func (h *ProjectHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	projectID := parts[0]
+	if !isUUID(projectID) {
+		JSONError(w, "project not found", http.StatusNotFound)
+		return
+	}
 
 	if len(parts) >= 2 && parts[1] == "wbs-flat" {
 		h.handleWBSFlat(w, r, projectID, parts)
@@ -84,6 +97,12 @@ func (h *ProjectHandler) handleWBSFlat(w http.ResponseWriter, r *http.Request, p
 			return
 		}
 		PushWBSToEstimator(w, r, h.Pool, projectID, h.EstimatorBaseURL, h.EstimatorAPIKey)
+	case "export-to-gitlab":
+		if r.Method != http.MethodPost {
+			JSONError(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		ExportToGitLab(w, r, h.Pool, projectID, h.GitLabURL, h.GitLabToken)
 	case "generate-tasks":
 		if r.Method != http.MethodPost {
 			JSONError(w, "method not allowed", http.StatusMethodNotAllowed)

@@ -144,6 +144,7 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 	migrations := []struct{ label, sql string }{
 		{"002_task_extras", taskExtrasSQL},
 		{"004_agent_sessions", agentSessionsSQL},
+		{"005_agent_thread_config", agentThreadConfigSQL},
 		{"004_friction_config", frictionConfigSQL},
 		{"005_gpu_calc", gpuCalcSQL},
 		{"007_gpu_calc_defaults", gpuCalcDefaultsSQL},
@@ -199,6 +200,18 @@ CREATE TABLE IF NOT EXISTS agent_messages (
 CREATE INDEX IF NOT EXISTS idx_agent_messages_session_id ON agent_messages(session_id);
 CREATE INDEX IF NOT EXISTS idx_agent_messages_created_at ON agent_messages(created_at);
 CREATE INDEX IF NOT EXISTS idx_agent_sessions_updated_at ON agent_sessions(updated_at);
+`
+
+const agentThreadConfigSQL = `
+ALTER TABLE agent_sessions ADD COLUMN IF NOT EXISTS title TEXT NOT NULL DEFAULT '';
+ALTER TABLE agent_sessions ADD COLUMN IF NOT EXISTS user_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE agent_sessions ADD COLUMN IF NOT EXISTS provider TEXT NOT NULL DEFAULT '';
+ALTER TABLE agent_sessions ADD COLUMN IF NOT EXISTS model TEXT NOT NULL DEFAULT '';
+ALTER TABLE agent_sessions ADD COLUMN IF NOT EXISTS skill_names JSONB NOT NULL DEFAULT '[]';
+ALTER TABLE agent_sessions ADD COLUMN IF NOT EXISTS mcp_names JSONB NOT NULL DEFAULT '[]';
+ALTER TABLE agent_sessions ADD COLUMN IF NOT EXISTS claude_md_paths JSONB NOT NULL DEFAULT '[]';
+ALTER TABLE agent_sessions ADD COLUMN IF NOT EXISTS project_ids JSONB NOT NULL DEFAULT '[]';
+CREATE INDEX IF NOT EXISTS idx_agent_sessions_user_id ON agent_sessions(user_id);
 `
 
 const frictionConfigSQL = `

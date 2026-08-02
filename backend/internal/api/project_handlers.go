@@ -22,9 +22,32 @@ type ProjectItem struct {
 }
 
 type SaveProjectReq struct {
-	Author       string            `json:"author"`
-	Requirements string            `json:"requirements"`
-	Result       *AnalysisResponse `json:"result,omitempty"`
+	Author       string          `json:"author"`
+	Requirements string          `json:"requirements"`
+	Result       json.RawMessage `json:"result,omitempty"`
+}
+
+// mergeResultJSON overlays incoming result fields on top of existing stored
+// result JSON (top-level merge), so partial saves never wipe untouched parts
+// (WBS, C4 diagrams, etc.).
+func mergeResultJSON(existing []byte, incoming json.RawMessage) ([]byte, error) {
+	if len(incoming) == 0 || string(incoming) == "null" {
+		return existing, nil
+	}
+	base := make(map[string]json.RawMessage)
+	if len(existing) > 0 && string(existing) != "null" {
+		if err := json.Unmarshal(existing, &base); err != nil {
+			return nil, err
+		}
+	}
+	var patch map[string]json.RawMessage
+	if err := json.Unmarshal(incoming, &patch); err != nil {
+		return nil, err
+	}
+	for k, v := range patch {
+		base[k] = v
+	}
+	return json.Marshal(base)
 }
 
 func ListProjectsHandler(pool *pgxpool.Pool) http.HandlerFunc {
@@ -167,14 +190,28 @@ func UpdateProjectHandler(pool *pgxpool.Pool) http.HandlerFunc {
 			return
 		}
 
-		resultJSON, err := json.Marshal(req.Result)
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		defer cancel()
+
+		var existingResultJSON []byte
+		err := pool.QueryRow(ctx,
+			`SELECT result FROM saved_projects WHERE id=$1`, id).Scan(&existingResultJSON)
+		if err == pgx.ErrNoRows {
+			JSONError(w, "project not found", http.StatusNotFound)
+			return
+		}
 		if err != nil {
-			JSONError(w, "failed to serialize result", http.StatusInternalServerError)
+			slog.Error("get project result", "error", err)
+			JSONError(w, "database error", http.StatusInternalServerError)
 			return
 		}
 
-		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-		defer cancel()
+		resultJSON, err := mergeResultJSON(existingResultJSON, req.Result)
+		if err != nil {
+			slog.Error("merge result", "error", err)
+			JSONError(w, "failed to serialize result", http.StatusInternalServerError)
+			return
+		}
 
 		_, err = pool.Exec(ctx,
 			`UPDATE saved_projects SET author=$1, requirements=$2, result=$3, updated_at=NOW() WHERE id=$4`,

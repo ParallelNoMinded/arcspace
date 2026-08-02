@@ -6,20 +6,25 @@ import { SwaggerEditorPane } from "../components/SwaggerEditorPane";
 import { PresentationModal } from "../components/PresentationModal";
 import { Footer } from "../components/Footer";
 import { RiskPanel } from "../components/RiskPanel";
-import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, ExternalLink, Wrench, Link as LinkIcon } from "lucide-react";
+import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, ExternalLink, Wrench, Link as LinkIcon, MessageSquare } from "lucide-react";
 import { useUIState, useUIActions } from "../context/DashboardContext";
 import { useDiagramState, useDiagramActions } from "../context/DiagramContext";
 import { useNormsState, useNormsActions } from "../context/NormsContext";
 import type { C4Tab } from "../types";
+import type { Slide } from "../types";
 import { WBSTreeEditor } from "../components/wbs/WBSTreeEditor";
 import { GpuCalcPage } from "./GpuCalcPage";
 import { AgentPage } from "./AgentPage";
+import { AgentChatProvider } from "../context/AgentChatContext";
 import { NormsPage } from "./NormsPage";
 import { SkillsPage } from "./SkillsPage";
 import { MCPPage } from "./MCPPage";
+import { ClaudeMdPage } from "./ClaudeMdPage";
 import { ProviderSelectPage } from "./ProviderSelectPage";
+import { NavDropdown } from "../components/NavDropdown";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../hooks/useAuth";
+import { useSlidesWithDiagrams } from "../hooks/useSlidesWithDiagrams";
 
 const C4_TABS: { id: C4Tab; label: string; description: string }[] = [
   { id: "c1", label: "C1", description: "System Context" },
@@ -49,8 +54,19 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
   const s = { ...useUIState(), ...useDiagramState(), ...useNormsState() };
   const a = { ...useUIActions(), ...useDiagramActions(), ...useNormsActions() };
   const { theme } = useTheme();
-  const { isAdmin } = useAuth();
+  const { isAdmin, auth } = useAuth();
+  const canEditMd = auth?.role === "admin" || auth?.role === "architect";
   const presentationSlides = s.presentationSlides ?? [];
+  const costSlide: Slide | null = s.totalTraditional > 0 ? {
+    title: "Стоимость внедрения",
+    points: [
+      `Традиционная разработка: ${s.totalTraditional} ч`,
+      `Vibe-конфигураторы: ${s.totalVibecoding} ч`,
+      `Экономия бюджета: ${s.savingsPercent}%`,
+      `Сроки внедрения: в ${s.speedMultiplier} раза быстрее`,
+    ],
+  } : null;
+  const { slides: slideDeck, ensureSvg } = useSlidesWithDiagrams(presentationSlides, s.diagrams, theme, costSlide);
   const [isCodeCollapsed, setIsCodeCollapsed] = useState(false);
 
   return (
@@ -78,101 +94,100 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
             <Layers className="w-3.5 h-3.5" />
             Архитектура
           </button>
-          <button
-            onClick={() => a.onSetActiveSection("agents")}
-            className={`px-5 py-3 text-xs font-mono uppercase tracking-wider transition-colors border-b-2 flex items-center gap-1.5 ${
-              s.activeSection === "agents"
-                ? "border-purple-400 text-purple-300 bg-purple-950/20"
-                : "border-transparent text-secondary hover:text-primary"
-            }`}
-          >
-            <Bot className="w-3.5 h-3.5" />
-            Агенты
-          </button>
-          <button
-            onClick={() => a.onSetActiveSection("gpucalc")}
-            className={`px-5 py-3 text-xs font-mono uppercase tracking-wider transition-colors border-b-2 flex items-center gap-1.5 ${
-              s.activeSection === "gpucalc"
-                ? "border-emerald-400 text-emerald-300 bg-emerald-950/20"
-                : "border-transparent text-secondary hover:text-primary"
-            }`}
-          >
-            <Calculator className="w-3.5 h-3.5" />
-            GPU калькулятор
-          </button>
-          {isAdmin && (
-            <button
-              onClick={() => a.onSetActiveSection("providers")}
-              className={`px-5 py-3 text-xs font-mono uppercase tracking-wider transition-colors border-b-2 flex items-center gap-1.5 ${
-                s.activeSection === "providers"
-                  ? "border-cyan-400 text-cyan-300 bg-cyan-950/20"
-                  : "border-transparent text-secondary hover:text-primary"
-              }`}
-            >
-              <Cpu className="w-3.5 h-3.5" />
-              Providers
-            </button>
-          )}
-          <button
-            onClick={() => a.onSetActiveSection("norms")}
-            className={`px-5 py-3 text-xs font-mono uppercase tracking-wider transition-colors border-b-2 flex items-center gap-1.5 ${
-              s.activeSection === "norms"
-                ? "border-amber-400 text-amber-300 bg-amber-950/20"
-                : "border-transparent text-secondary hover:text-primary"
-            }`}
-          >
-            <FileText className="w-3.5 h-3.5" />
-            Нормативы
-          </button>
-          {isAdmin && (
-            <button
-              onClick={() => a.onSetActiveSection("skills")}
-              className={`px-5 py-3 text-xs font-mono uppercase tracking-wider transition-colors border-b-2 flex items-center gap-1.5 ${
-                s.activeSection === "skills"
-                  ? "border-amber-400 text-amber-300 bg-amber-950/20"
-                  : "border-transparent text-secondary hover:text-primary"
-              }`}
-            >
-              <Wrench className="w-3.5 h-3.5" />
-              Skills
-            </button>
-          )}
-          {isAdmin && (
-            <button
-              onClick={() => a.onSetActiveSection("mcp")}
-              className={`px-5 py-3 text-xs font-mono uppercase tracking-wider transition-colors border-b-2 flex items-center gap-1.5 ${
-                s.activeSection === "mcp"
-                  ? "border-cyan-400 text-cyan-300 bg-cyan-950/20"
-                  : "border-transparent text-secondary hover:text-primary"
-              }`}
-            >
-              <LinkIcon className="w-3.5 h-3.5" />
-              MCP
-            </button>
-          )}
-          <button
-            onClick={a.onGoToProjects}
-            className="px-5 py-3 text-xs font-mono uppercase tracking-wider transition-colors border-b-2 border-transparent text-secondary hover:text-accent flex items-center gap-1.5"
-            title="Открыть список проектов"
-          >
-            <FolderOpen className="w-3.5 h-3.5" /> Проекты
-          </button>
-          <button
-            onClick={a.onGoToLanding}
-            className="px-5 py-3 text-xs font-mono uppercase tracking-wider transition-colors border-b-2 border-transparent text-secondary hover:text-accent flex items-center gap-1.5"
-          >
-            <ExternalLink className="w-3.5 h-3.5" /> Изменить требования
-          </button>
-          {isAdmin && (
-            <button
-              onClick={a.onOpenFriction}
-              className="px-5 py-3 text-xs font-mono uppercase tracking-wider transition-colors border-b-2 border-transparent text-secondary hover:text-cyan-300 flex items-center gap-1.5"
-              title="Enterprise Friction Matrix"
-            >
-              <SettingsIcon className="w-3.5 h-3.5" />
-              Friction
-            </button>
-          )}
+          <NavDropdown
+            label="Агенты"
+            icon={<Bot className="w-3.5 h-3.5" />}
+            active={["agents", "skills", "mcp", "providers"].includes(s.activeSection)}
+            activeClass="border-purple-400 text-purple-300 bg-purple-950/20"
+            items={[
+              {
+                id: "agents-chat",
+                label: "Чат",
+                icon: <MessageSquare className="w-3.5 h-3.5 text-purple-400" />,
+                onClick: () => a.onSetActiveSection("agents"),
+                active: s.activeSection === "agents",
+              },
+              ...(isAdmin
+                ? [
+                    {
+                      id: "agents-skills",
+                      label: "Skills",
+                      icon: <Wrench className="w-3.5 h-3.5 text-amber-400" />,
+                      onClick: () => a.onSetActiveSection("skills"),
+                      active: s.activeSection === "skills",
+                    },
+                    {
+                      id: "agents-mcp",
+                      label: "MCP",
+                      icon: <LinkIcon className="w-3.5 h-3.5 text-cyan-400" />,
+                      onClick: () => a.onSetActiveSection("mcp"),
+                      active: s.activeSection === "mcp",
+                    },
+                    {
+                      id: "agents-providers",
+                      label: "Providers",
+                      icon: <Cpu className="w-3.5 h-3.5 text-cyan-400" />,
+                      onClick: () => a.onSetActiveSection("providers"),
+                      active: s.activeSection === "providers",
+                    },
+                  ]
+                : []),
+            ]}
+          />
+          <NavDropdown
+            label="Инструменты"
+            icon={<Calculator className="w-3.5 h-3.5" />}
+            active={s.activeSection === "gpucalc"}
+            activeClass="border-emerald-400 text-emerald-300 bg-emerald-950/20"
+            items={[
+              {
+                id: "tools-gpucalc",
+                label: "GPU калькулятор",
+                icon: <Calculator className="w-3.5 h-3.5 text-emerald-400" />,
+                onClick: () => a.onSetActiveSection("gpucalc"),
+                active: s.activeSection === "gpucalc",
+              },
+            ]}
+          />
+          <NavDropdown
+            label="Проекты"
+            icon={<FolderOpen className="w-3.5 h-3.5" />}
+            active={s.activeSection === "norms"}
+            activeClass="border-amber-400 text-amber-300 bg-amber-950/20"
+            items={[
+              {
+                id: "projects-list",
+                label: "Список проектов",
+                icon: <FolderOpen className="w-3.5 h-3.5 text-cyan-400" />,
+                onClick: a.onGoToProjects,
+                title: "Открыть список проектов",
+              },
+              {
+                id: "projects-norms",
+                label: "Нормативы",
+                icon: <FileText className="w-3.5 h-3.5 text-amber-400" />,
+                onClick: () => a.onSetActiveSection("norms"),
+                active: s.activeSection === "norms",
+              },
+              ...(isAdmin
+                ? [
+                    {
+                      id: "projects-friction",
+                      label: "Friction",
+                      icon: <SettingsIcon className="w-3.5 h-3.5 text-cyan-400" />,
+                      onClick: a.onOpenFriction,
+                      title: "Enterprise Friction Matrix",
+                    },
+                  ]
+                : []),
+              {
+                id: "projects-landing",
+                label: "Изменить требования",
+                icon: <ExternalLink className="w-3.5 h-3.5 text-secondary" />,
+                onClick: a.onGoToLanding,
+              },
+            ]}
+          />
         </div>
 
         {s.activeSection === "architecture" && (
@@ -308,9 +323,11 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
         )}
 
         {s.activeSection === "agents" && (
-          <AgentPage
-            onGoToArchitecture={() => a.onSetActiveSection("architecture")}
-          />
+          <AgentChatProvider>
+            <AgentPage
+              onGoToArchitecture={() => a.onSetActiveSection("architecture")}
+            />
+          </AgentChatProvider>
         )}
 
         {isAdmin && s.activeSection === "providers" && (
@@ -319,6 +336,10 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
 
         {s.activeSection === "norms" && (
           <NormsPage onBack={() => a.onSetActiveSection("architecture")} />
+        )}
+
+        {canEditMd && s.activeSection === "claude-md" && (
+          <ClaudeMdPage onBack={() => a.onSetActiveSection("agents")} />
         )}
       </main>
 
@@ -329,7 +350,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
 
       <PresentationModal
         isSlidesOpen={s.isSlidesOpen}
-        slides={presentationSlides}
+        slides={slideDeck}
         currentSlideIdx={s.currentSlideIdx}
         totalTraditional={s.totalTraditional}
         totalVibecoding={s.totalVibecoding}
@@ -337,8 +358,9 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
         speedMultiplier={s.speedMultiplier}
         onClose={() => a.onSetIsSlidesOpen(false)}
         onPrevSlide={() => a.onSetCurrentSlideIdx(Math.max(0, s.currentSlideIdx - 1))}
-        onNextSlide={() => a.onSetCurrentSlideIdx(Math.min(Math.max(presentationSlides.length, 1) - 1, s.currentSlideIdx + 1))}
+        onNextSlide={() => a.onSetCurrentSlideIdx(Math.min(Math.max(slideDeck.length, 1) - 1, s.currentSlideIdx + 1))}
         onSelectSlide={a.onSelectSlide}
+        ensureSvg={ensureSvg}
       />
     </div>
   );

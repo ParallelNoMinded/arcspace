@@ -14,7 +14,8 @@ type AIProvider struct {
 	Name     string `json:"name"`
 	BaseURL  string `json:"baseUrl"`
 	Model    string `json:"model"`
-	APIKey   string `json:"-"` // never exposed in JSON responses
+	Model2   string `json:"model2,omitempty"` // запасная модель для фолбэка (например NVIDIA 550b -> 120b)
+	APIKey   string `json:"-"`                // never exposed in JSON responses
 	Enabled  bool   `json:"enabled"`
 	BuiltIn  bool   `json:"builtIn"`
 }
@@ -61,7 +62,20 @@ func LoadProviders(skillsDir string) *ProviderStore {
 	// Merge built-in providers from env
 	store.mergeBuiltIn()
 
+	for i := range store.Providers {
+		store.Providers[i].Model2 = normalizeNvidiaModel2(store.Providers[i].Name, store.Providers[i].Model2)
+	}
+
 	return store
+}
+
+// normalizeNvidiaModel2 ensures the NVIDIA fallback model carries the "nvidia/"
+// prefix — the API answers 404 for bare model names (see .env MODEL comment).
+func normalizeNvidiaModel2(name, model2 string) string {
+	if name != "nvidia" || model2 == "" || strings.HasPrefix(model2, "nvidia/") {
+		return model2
+	}
+	return "nvidia/" + model2
 }
 
 func (ps *ProviderStore) mergeBuiltIn() {
@@ -70,6 +84,7 @@ func (ps *ProviderStore) mergeBuiltIn() {
 			Name:    "nvidia",
 			BaseURL: strings.TrimSuffix(getEnvDefault("NVIDIA_BASE_URL", "https://integrate.api.nvidia.com/v1"), ","),
 			Model:   getEnvDefault("NVIDIA_MODEL", "meta/llama-3.1-8b-instruct"),
+			Model2:  os.Getenv("NVIDIA_MODEL2"),
 			APIKey:  os.Getenv("NVIDIA_API_KEY"),
 			Enabled: os.Getenv("NVIDIA_API_KEY") != "",
 			BuiltIn: true,
@@ -219,6 +234,7 @@ func (ps *ProviderStore) Add(p AIProvider) error {
 	}
 
 	p.BuiltIn = false
+	p.Model2 = normalizeNvidiaModel2(p.Name, p.Model2)
 	ps.Providers = append(ps.Providers, p)
 	return ps.save()
 }
@@ -230,6 +246,10 @@ func (ps *ProviderStore) Update(name string, p AIProvider) error {
 	for i, existing := range ps.Providers {
 		if existing.Name == name {
 			p.BuiltIn = existing.BuiltIn
+			if p.Model2 == "" {
+				p.Model2 = existing.Model2
+			}
+			p.Model2 = normalizeNvidiaModel2(p.Name, p.Model2)
 			ps.Providers[i] = p
 			return ps.save()
 		}

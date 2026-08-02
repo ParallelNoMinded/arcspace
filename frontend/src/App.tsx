@@ -307,7 +307,7 @@ setActiveC4Tab("c1");
       _sequence: diagrams.sequence,
       _er: diagrams.er,
       _api: diagrams.api,
-    } as any as AnalysisData;
+    };
     let savedEntry: OpenProjectEntry | undefined;
     setOpenProjects(prev => {
       savedEntry = prev.find(p => p.id === activeTabProjectId);
