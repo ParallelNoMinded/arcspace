@@ -1,0 +1,13 @@
+#!/bin/sh
+# Блокирует push в main/master. Разрешён только push feature-веток.
+# Подключение: git config core.hooksPath scripts/git-hooks
+while read local_ref local_sha remote_ref remote_sha; do
+    case "$remote_ref" in
+        refs/heads/main|refs/heads/master)
+            echo "ERROR: push в $remote_ref запрещён (Protected branch: push = No one)."
+            echo "Работайте через ветку -> Merge Request -> merge."
+            exit 1
+            ;;
+    esac
+done
+exit 0
