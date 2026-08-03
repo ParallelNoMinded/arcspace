@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /* ===== Base Sizing ===== */
-html { font-size: 15px; }
+html { font-size: 18.75px; }
 
 /* ===== Theme Colors ===== */
 :root,

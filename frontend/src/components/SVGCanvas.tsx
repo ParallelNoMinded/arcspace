@@ -378,11 +378,11 @@ export function SVGCanvas({
 
       {renderError && (
         <div className="bg-red-950/40 border-b border-red-900/40 px-4 py-2">
-          <p className="text-[10px] font-mono text-red-400">{renderError}</p>
+          <p className="text-[12.5px] font-mono text-red-400">{renderError}</p>
         </div>
       )}
       <div className="h-7 bg-panel/90 border-b border-panel flex justify-between items-center px-4 z-10">
-        <span className="text-[9px] font-mono text-secondary">
+        <span className="text-[11.25px] font-mono text-secondary">
           ПОТОКОВЫЙ SVG ВЕРИФИКАТОР (ПЕРЕТАСКИВАЙТЕ УЗЛЫ МЫШКОЙ):
         </span>
         <div className="flex items-center gap-2">
@@ -390,14 +390,14 @@ export function SVGCanvas({
             <button onClick={() => setZoom((z) => Math.max(0.3, z * 0.8))} className="text-muted hover:text-primary p-0.5">
               <ZoomOut className="w-3 h-3" />
             </button>
-            <span className="text-[9px] font-mono text-muted w-8 text-center">{Math.round(zoom * 100)}%</span>
+            <span className="text-[11.25px] font-mono text-muted w-8 text-center">{Math.round(zoom * 100)}%</span>
             <button onClick={() => setZoom((z) => Math.min(3, z * 1.25))} className="text-muted hover:text-primary p-0.5">
               <ZoomIn className="w-3 h-3" />
             </button>
           </div>
           <button
             onClick={() => setStraightEdges(s => !s)}
-            className={`text-[10px] font-mono transition-colors px-2 py-1 border rounded ${straightEdges ? "text-accent border-accent" : "text-muted border-subtle hover:text-primary"}`}
+            className={`text-[12.5px] font-mono transition-colors px-2 py-1 border rounded ${straightEdges ? "text-accent border-accent" : "text-muted border-subtle hover:text-primary"}`}
             title={straightEdges ? "Прямые линии (вкл)" : "Прямые линии (выкл)"}
           >
             ──
@@ -405,14 +405,14 @@ export function SVGCanvas({
           <button
               onClick={exportSvg}
               title="Экспорт SVG"
-              className="text-[10px] text-muted hover:text-accent font-mono transition-colors px-2 py-1 border border-subtle rounded"
+              className="text-[12.5px] text-muted hover:text-accent font-mono transition-colors px-2 py-1 border border-subtle rounded"
             >
               SVG
             </button>
           <button
             onClick={exportPng}
             title="Экспорт PNG"
-             className="text-[10px] text-muted hover:text-accent font-mono transition-colors px-2 py-1 border border-subtle rounded"
+             className="text-[12.5px] text-muted hover:text-accent font-mono transition-colors px-2 py-1 border border-subtle rounded"
            >
              PNG
            </button>
@@ -427,7 +427,7 @@ export function SVGCanvas({
                 }}
                 disabled={isRegenerating}
                 title="Перегенерировать схему"
-                className="text-[10px] text-muted hover:text-accent font-mono transition-colors px-2 py-1 border border-subtle rounded flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="text-[12.5px] text-muted hover:text-accent font-mono transition-colors px-2 py-1 border border-subtle rounded flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
              >
                 <RefreshCw className={`w-2.5 h-2.5 ${isRegenerating ? "animate-spin" : ""}`} />
                 {isRegenerating ? "..." : "Regen"}
@@ -435,21 +435,21 @@ export function SVGCanvas({
             )}
           <button
             onClick={() => setShowHelp(s => !s)}
-            className="text-[10px] text-muted hover:text-primary flex items-center gap-1 font-mono transition-colors"
+            className="text-[12.5px] text-muted hover:text-primary flex items-center gap-1 font-mono transition-colors"
           >
             <HelpCircle className="w-3 h-3" /> Справка
           </button>
           {onResetDefault && (
             <button
               onClick={onResetDefault}
-              className="text-[10px] text-muted hover:text-accent font-mono px-2 py-1 border border-subtle rounded transition-colors"
+              className="text-[12.5px] text-muted hover:text-accent font-mono px-2 py-1 border border-subtle rounded transition-colors"
               title="Сбросить к стандартной схеме"
             >
               Сброс
             </button>
           )}
           <div className="w-2 h-2 rounded-full bg-green-400 animate-pulse"></div>
-          <span className="text-[9px] font-mono text-muted uppercase">
+          <span className="text-[11.25px] font-mono text-muted uppercase">
             PlantUML Engine
           </span>
         </div>
@@ -477,12 +477,12 @@ export function SVGCanvas({
           </div>
         ) : renderError ? (
           <div className="text-center z-10 py-10 max-w-lg mx-auto">
-            <p className="text-[11px] font-mono text-red-400 mb-2">Синтаксическая ошибка в PlantUML коде:</p>
-            <pre className="text-[10px] font-mono text-red-300/80 bg-red-950/30 border border-red-900/40 rounded p-3 text-left whitespace-pre-wrap break-all leading-relaxed">{renderError}</pre>
-            <p className="text-[10px] font-mono text-muted mt-3">Проверьте синтаксис PlantUML в редакторе слева.</p>
-            <p className="text-[10px] font-mono text-muted mt-1">Убедитесь что код начинается с @startuml и заканчивается @enduml.</p>
+            <p className="text-[13.75px] font-mono text-red-400 mb-2">Синтаксическая ошибка в PlantUML коде:</p>
+            <pre className="text-[12.5px] font-mono text-red-300/80 bg-red-950/30 border border-red-900/40 rounded p-3 text-left whitespace-pre-wrap break-all leading-relaxed">{renderError}</pre>
+            <p className="text-[12.5px] font-mono text-muted mt-3">Проверьте синтаксис PlantUML в редакторе слева.</p>
+            <p className="text-[12.5px] font-mono text-muted mt-1">Убедитесь что код начинается с @startuml и заканчивается @enduml.</p>
             {onResetDefault && (
-              <button onClick={onResetDefault} className="mt-3 text-[10px] font-mono text-accent border border-accent/30 rounded px-3 py-1 hover:bg-accent/10 transition-colors">
+              <button onClick={onResetDefault} className="mt-3 text-[12.5px] font-mono text-accent border border-accent/30 rounded px-3 py-1 hover:bg-accent/10 transition-colors">
                 Сбросить к стандартной схеме
               </button>
             )}
@@ -510,7 +510,7 @@ export function SVGCanvas({
             для узла, добавьте технологию в комментарий{" "}
             <code className="text-teal-400">/' technology: "ID" '/</code>.
           </p>
-          <pre className="p-2 bg-[var(--svg-help-bg)] rounded border border-panel text-[10px] leading-relaxed">
+          <pre className="p-2 bg-[var(--svg-help-bg)] rounded border border-panel text-[12.5px] leading-relaxed">
 {`Container(pg, "PostgreSQL", "PostgreSQL 16", "Хранилище данных") { 
   /' technology: "SEC-OP-08" '/
 }`}

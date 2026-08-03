@@ -33,13 +33,13 @@ export function Header({
           <h1 className="text-sm font-semibold tracking-wider text-heading">
             ARC<span className="text-accent">SPACE</span>
           </h1>
-          <p className="text-[9px] text-muted font-mono tracking-tighter uppercase sm:block hidden">
+          <p className="text-[11.25px] text-muted font-mono tracking-tighter uppercase sm:block hidden">
             Пространство Архитектора
           </p>
         </div>
       </div>
 
-        <div className="hidden lg:flex items-center gap-8 text-[11px] font-mono">
+        <div className="hidden lg:flex items-center gap-8 text-[13.75px] font-mono">
         <div className="flex items-center gap-2">
           <span className="text-muted">Оценка контура:</span>
           <span className="text-primary font-semibold">
@@ -55,8 +55,8 @@ export function Header({
             title={auth.email}
           >
             <User className="w-3 h-3 text-cyan-400" />
-            <span className="text-[10px] font-mono text-secondary max-w-[160px] truncate">{auth.email}</span>
-            <span className={`text-[9px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded ${
+            <span className="text-[12.5px] font-mono text-secondary max-w-[160px] truncate">{auth.email}</span>
+            <span className={`text-[11.25px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded ${
               auth.role === "admin"
                 ? "bg-red-950/50 text-red-400"
                 : auth.role === "catalog_editor"

@@ -598,21 +598,38 @@ func toTaskStories(stories []WBSStory) []taskStory {
 	return out
 }
 
+// GenerateTasks — синхронный HTTP-handler генерации WBS-задач.
 func GenerateTasks(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, projectID string, queue *ai.RequestQueue, router *ai.Router) {
 	ctx, cancel := context.WithTimeout(r.Context(), GenerateTasksTimeout)
 	defer cancel()
 
+	out, err := generateTasksCore(ctx, pool, projectID, queue, router)
+	if err != nil {
+		code := http.StatusInternalServerError
+		if strings.Contains(err.Error(), "not found") {
+			code = http.StatusNotFound
+		} else if strings.Contains(err.Error(), "no stories") {
+			code = http.StatusBadRequest
+		}
+		JSONError(w, err.Error(), code)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(json.RawMessage(out))
+}
+
+// generateTasksCore выполняет генерацию задач WBS по stories проекта,
+// обновляет saved_projects и возвращает сериализованный WBSFlatPayload.
+func generateTasksCore(ctx context.Context, pool *pgxpool.Pool, projectID string, queue *ai.RequestQueue, router *ai.Router) ([]byte, error) {
 	var resultJSON []byte
 	err := pool.QueryRow(ctx,
 		`SELECT result FROM saved_projects WHERE id=$1`, projectID).Scan(&resultJSON)
 	if err == pgx.ErrNoRows {
-		JSONError(w, "project not found", http.StatusNotFound)
-		return
+		return nil, fmt.Errorf("project not found")
 	}
 	if err != nil {
 		slog.Error("get project result", "error", err)
-		JSONError(w, "database error", http.StatusInternalServerError)
-		return
+		return nil, fmt.Errorf("database error")
 	}
 
 	var resp AnalysisResponse
@@ -623,8 +640,7 @@ func GenerateTasks(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, p
 	stories := resp.WBSStories
 	epics := resp.WBSEpics
 	if len(stories) == 0 {
-		JSONError(w, "no stories found — extract WBS from PRD first", http.StatusBadRequest)
-		return
+		return nil, fmt.Errorf("no stories found — extract WBS from PRD first")
 	}
 
 	storiesByEpic := make(map[string][]WBSStory)
@@ -756,8 +772,7 @@ func GenerateTasks(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, p
 			msg = "AI failed to generate tasks: " + strings.Join(groupErrs, "; ")
 		}
 		slog.Error("GenerateTasks produced no tasks", "error", msg)
-		JSONError(w, msg, http.StatusInternalServerError)
-		return
+		return nil, fmt.Errorf("%s", msg)
 	}
 
 	storiesByEpicMap := make(map[string][]string)
@@ -822,8 +837,7 @@ func GenerateTasks(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, p
 	updatedJSON, err := json.Marshal(resp)
 	if err != nil {
 		slog.Error("marshal generated result", "error", err)
-		JSONError(w, "serialization error", http.StatusInternalServerError)
-		return
+		return nil, fmt.Errorf("serialization error")
 	}
 
 	_, err = pool.Exec(ctx,
@@ -831,8 +845,7 @@ func GenerateTasks(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, p
 		string(updatedJSON), projectID)
 	if err != nil {
 		slog.Error("save generated tasks", "error", err)
-		JSONError(w, "database error", http.StatusInternalServerError)
-		return
+		return nil, fmt.Errorf("database error")
 	}
 	slog.Info("GenerateTasks saved to DB", "projectID", projectID, "task_count", len(wbsTasks))
 
@@ -842,8 +855,7 @@ func GenerateTasks(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, p
 		Stories: resp.WBSStories,
 		Tasks:   resp.WBSTasks,
 	}
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(payload)
+	return json.Marshal(payload)
 }
 
 func storyIDExists(stories []WBSStory, id string) bool {

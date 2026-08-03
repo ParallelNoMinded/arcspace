@@ -11,6 +11,7 @@ import (
 	"arcspace/backend/internal/config"
 	"arcspace/backend/internal/db"
 	"arcspace/backend/internal/gpucalc"
+	"arcspace/backend/internal/jobs"
 	"arcspace/backend/internal/mcp"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -59,6 +60,7 @@ func registerRoutes(
 	sfs staticFS,
 	skillsDir string,
 	authStore *auth.Store,
+	jobManager *jobs.Manager,
 ) {
 	authn := auth.Authenticate(auth.Mode(cfg.AuthMode), authStore)
 
@@ -89,9 +91,19 @@ func registerRoutes(
 
 	// Анализ и диаграммы (architect+)
 	mux.HandleFunc("/api/analyze", gate(auth.RoleArchitect, api.AnalyzeHandler(router, queue, dbConn)))
-	mux.HandleFunc("/api/analyze/stream", gate(auth.RoleArchitect, api.StreamAnalyzeHandler(router, queue, dbConn)))
-	mux.HandleFunc("/api/re-analyze", gate(auth.RoleArchitect, api.ReAnalyzeHandler(router, queue, dbConn)))
-	mux.HandleFunc("/api/diagram/", gate(auth.RoleArchitect, api.DiagramHandler(router, queue)))
+	var jh *api.JobHandlers
+	if jobManager != nil {
+		jh = api.NewJobHandlers(jobManager)
+		mux.HandleFunc("/api/analyze/stream", gate(auth.RoleArchitect, api.EnqueueAnalysisHandler(jh)))
+		mux.HandleFunc("/api/re-analyze", gate(auth.RoleArchitect, api.EnqueueReanalyzeHandler(jh)))
+		mux.HandleFunc("/api/diagram/", gate(auth.RoleArchitect, api.EnqueueDiagramHandler(jh)))
+		mux.HandleFunc("/api/jobs/", gate(auth.RoleArchitect, api.JobHandler(jh)))
+		mux.HandleFunc("/api/jobs", gate(auth.RoleArchitect, api.JobHandler(jh)))
+	} else {
+		mux.HandleFunc("/api/analyze/stream", gate(auth.RoleArchitect, api.StreamAnalyzeHandler(router, queue, dbConn)))
+		mux.HandleFunc("/api/re-analyze", gate(auth.RoleArchitect, api.ReAnalyzeHandler(router, queue, dbConn)))
+		mux.HandleFunc("/api/diagram/", gate(auth.RoleArchitect, api.DiagramHandler(router, queue)))
+	}
 	mux.HandleFunc("/api/render-puml", gate(auth.RoleArchitect, api.RenderHandler()))
 
 	// Каталог нормативов: чтение — viewer, изменение — catalog_editor
@@ -157,6 +169,7 @@ func registerRoutes(
 			Pool:             dbConn.Pool,
 			Router:           router,
 			Queue:            queue,
+			JobManager:       jobManager,
 			EstimatorBaseURL: cfg.EstimatorBaseURL,
 			EstimatorAPIKey:  cfg.EstimatorAPIKey,
 			GitLabURL:        cfg.GitLabURL,

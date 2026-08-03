@@ -92,7 +92,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
         <div className="flex items-center gap-3">
           <button
             onClick={onGoToArchitecture}
-            className="flex items-center gap-1.5 px-2 py-1 text-[10px] font-mono text-muted hover:text-cyan-400 transition-colors cursor-pointer"
+            className="flex items-center gap-1.5 px-2 py-1 text-[12.5px] font-mono text-muted hover:text-cyan-400 transition-colors cursor-pointer"
           >
             <ArrowLeft className="w-3 h-3" />
             Архитектура
@@ -100,7 +100,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
 
           <button
             onClick={() => setShowThreads(!showThreads)}
-            className={`flex items-center gap-1.5 px-2 py-1 text-[10px] font-mono transition-colors cursor-pointer ${
+            className={`flex items-center gap-1.5 px-2 py-1 text-[12.5px] font-mono transition-colors cursor-pointer ${
               showThreads ? "text-cyan-400" : "text-muted hover:text-primary"
             }`}
           >
@@ -119,7 +119,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
         <div className="flex items-center gap-2">
           <button
             onClick={newThread}
-            className="flex items-center gap-1.5 px-2 py-1 text-[10px] font-mono text-cyan-400 border border-cyan-800/40 rounded hover:bg-cyan-950/40 transition-colors cursor-pointer"
+            className="flex items-center gap-1.5 px-2 py-1 text-[12.5px] font-mono text-cyan-400 border border-cyan-800/40 rounded hover:bg-cyan-950/40 transition-colors cursor-pointer"
           >
             <Plus className="w-3 h-3" />
             Новый диалог
@@ -127,7 +127,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
           {isAdmin && (
             <button
               onClick={() => setShowFileTree(!showFileTree)}
-              className={`px-2 py-1 text-[10px] font-mono rounded border transition-colors cursor-pointer ${
+              className={`px-2 py-1 text-[12.5px] font-mono rounded border transition-colors cursor-pointer ${
                 showFileTree ? "bg-cyan-950/30 border-cyan-800/40 text-cyan-400" : "bg-elevated border-panel text-muted hover:text-primary"
               }`}
             >
@@ -141,7 +141,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
         {/* Левая панель — подключения агента */}
         <div className="w-60 border-r border-panel bg-panel/40 overflow-y-auto shrink-0">
           <div className="h-7 bg-panel/80 border-b border-panel flex items-center px-3">
-            <span className="text-[9px] font-mono text-secondary uppercase tracking-wider">Подключения</span>
+            <span className="text-[11.25px] font-mono text-secondary uppercase tracking-wider">Подключения</span>
           </div>
 
           <div className="py-1.5">
@@ -207,7 +207,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
                 {isAdmin && (
                   <button
                     onClick={() => setShowAddSkill(true)}
-                    className="flex items-center gap-2 w-full px-3 py-1.5 text-[9px] font-mono text-muted hover:text-primary border border-panel rounded transition-colors cursor-pointer"
+                    className="flex items-center gap-2 w-full px-3 py-1.5 text-[11.25px] font-mono text-muted hover:text-primary border border-panel rounded transition-colors cursor-pointer"
                   >
                     <Plus className="w-2.5 h-2.5" /> Добавить скилл
                   </button>
@@ -215,14 +215,14 @@ export function AgentPage({ onGoToArchitecture }: Props) {
                 {isAdmin && (
                   <button
                     onClick={() => setShowAddMCP(true)}
-                    className="flex items-center gap-2 w-full px-3 py-1.5 text-[9px] font-mono text-muted hover:text-primary border border-panel rounded transition-colors cursor-pointer"
+                    className="flex items-center gap-2 w-full px-3 py-1.5 text-[11.25px] font-mono text-muted hover:text-primary border border-panel rounded transition-colors cursor-pointer"
                   >
                     <Plus className="w-2.5 h-2.5" /> Добавить MCP
                   </button>
                 )}
                 <button
                   onClick={() => uiActions.onSetActiveSection("claude-md")}
-                  className="flex items-center gap-2 w-full px-3 py-1.5 text-[9px] font-mono text-muted hover:text-primary border border-panel rounded transition-colors cursor-pointer"
+                  className="flex items-center gap-2 w-full px-3 py-1.5 text-[11.25px] font-mono text-muted hover:text-primary border border-panel rounded transition-colors cursor-pointer"
                 >
                   <Plus className="w-2.5 h-2.5" /> Добавить .md
                 </button>
@@ -242,7 +242,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
             {msgs.length === 0 ? (
               <div className="h-full flex flex-col items-center justify-center text-center px-6">
                 <Bot className="w-12 h-12 text-muted mb-4" />
-                <p className="text-[12px] font-mono text-muted max-w-md leading-relaxed">
+                <p className="text-[15px] font-mono text-muted max-w-md leading-relaxed">
                   Чат с AI-агентом. Подключи провайдера, модель, скиллы и проекты в левой панели.
                 </p>
                 <div className="mt-6 flex flex-wrap gap-2 justify-center">
@@ -250,7 +250,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
                     <button
                       key={hint}
                       onClick={() => { setInput(hint); inputRef.current?.focus(); }}
-                      className="px-3 py-1.5 text-[10px] font-mono text-muted border border-panel rounded hover:border-cyan-800 hover:text-cyan-400 transition-colors cursor-pointer"
+                      className="px-3 py-1.5 text-[12.5px] font-mono text-muted border border-panel rounded hover:border-cyan-800 hover:text-cyan-400 transition-colors cursor-pointer"
                     >
                       {hint}
                     </button>
@@ -271,13 +271,13 @@ export function AgentPage({ onGoToArchitecture }: Props) {
                       )}
                     </div>
                     <div className="flex-1 min-w-0">
-                      <div className={`font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words ${
+                      <div className={`font-mono text-[13.75px] leading-relaxed whitespace-pre-wrap break-words ${
                         m.role === "user" ? "text-heading" : "text-secondary"
                       }`}>
                         {m.content}
                       </div>
                       {m.role === "assistant" && m.model && (
-                        <div className="mt-1.5 flex items-center gap-2 text-[8px] font-mono text-muted">
+                        <div className="mt-1.5 flex items-center gap-2 text-[12.5px] font-mono text-muted">
                           <span>{m.model}</span>
                           {m.tokens && (
                             <span>∙ {m.tokens.in}→{m.tokens.out} tokens</span>
@@ -305,7 +305,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
               <button
                 onClick={send}
                 disabled={busy || !input.trim()}
-                className={`px-4 py-2 rounded-lg border transition-colors font-mono text-[11px] cursor-pointer ${
+                className={`px-4 py-2 rounded-lg border transition-colors font-mono text-[13.75px] cursor-pointer ${
                   busy || !input.trim()
                     ? "bg-elevated border-panel text-muted cursor-not-allowed"
                     : "bg-cyan-950 border-cyan-800/60 text-cyan-400 hover:bg-cyan-900 hover:text-white"
@@ -325,22 +325,22 @@ export function AgentPage({ onGoToArchitecture }: Props) {
         {showThreads && (
           <div className="w-64 border-l border-panel bg-panel/40 overflow-y-auto shrink-0">
             <div className="h-7 bg-panel/80 border-b border-panel flex items-center justify-between px-3">
-              <span className="text-[9px] font-mono text-secondary uppercase tracking-wider">Диалоги</span>
+              <span className="text-[11.25px] font-mono text-secondary uppercase tracking-wider">Диалоги</span>
               <button
                 onClick={newThread}
-                className="flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-mono text-cyan-400 hover:text-white transition-colors cursor-pointer"
+                className="flex items-center gap-1 px-1.5 py-0.5 text-[11.25px] font-mono text-cyan-400 hover:text-white transition-colors cursor-pointer"
                 title="Новый диалог"
               >
                 <Plus className="w-2.5 h-2.5" /> New
               </button>
             </div>
             {threads.length === 0 && (
-              <div className="px-3 py-6 text-[10px] font-mono text-muted text-center">Нет диалогов</div>
+              <div className="px-3 py-6 text-[12.5px] font-mono text-muted text-center">Нет диалогов</div>
             )}
             {threads.map((t) => (
               <div
                 key={t.id}
-                className={`flex items-center gap-2 px-3 py-2 text-[10px] font-mono cursor-pointer transition-colors ${
+                className={`flex items-center gap-2 px-3 py-2 text-[12.5px] font-mono cursor-pointer transition-colors ${
                   t.id === thread?.id ? "bg-elevated text-cyan-400" : "text-secondary hover:bg-elevated"
                 }`}
                 onClick={() => switchThread(t.id)}
@@ -349,7 +349,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
                   <div className="truncate">
                     {t.title || "Новый диалог"}
                   </div>
-                  <div className="text-[8px] text-muted">
+                  <div className="text-[12.5px] text-muted">
                     {new Date(t.updatedAt).toLocaleString("ru-RU", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
                   </div>
                 </div>
@@ -381,7 +381,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60">
           <div className="bg-elevated border border-panel rounded-xl w-[500px] max-h-[80vh] flex flex-col shadow-2xl">
             <div className="flex items-center justify-between px-4 py-3 border-b border-panel">
-              <span className="text-[11px] font-mono text-primary font-semibold">Add Skill</span>
+              <span className="text-[13.75px] font-mono text-primary font-semibold">Add Skill</span>
               <button onClick={() => setShowAddSkill(false)} className="text-muted hover:text-primary">
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -389,7 +389,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
             <div className="flex border-b border-panel">
               <button
                 onClick={() => setAddSkillTab("text")}
-                className={`flex-1 px-3 py-2 text-[10px] font-mono text-center transition-colors ${
+                className={`flex-1 px-3 py-2 text-[12.5px] font-mono text-center transition-colors ${
                   addSkillTab === "text" ? "text-cyan-400 border-b border-cyan-800" : "text-muted hover:text-primary"
                 }`}
               >
@@ -397,7 +397,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
               </button>
               <button
                 onClick={() => setAddSkillTab("github")}
-                className={`flex-1 px-3 py-2 text-[10px] font-mono text-center transition-colors ${
+                className={`flex-1 px-3 py-2 text-[12.5px] font-mono text-center transition-colors ${
                   addSkillTab === "github" ? "text-cyan-400 border-b border-cyan-800" : "text-muted hover:text-primary"
                 }`}
               >
@@ -409,7 +409,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
                 value={addSkillName}
                 onChange={(e) => setAddSkillName(e.target.value)}
                 placeholder="Skill name (e.g. my-custom-skill)"
-                className="w-full bg-panel border border-panel rounded px-3 py-2 text-[10px] font-mono text-primary placeholder-muted outline-none focus:border-cyan-800/60"
+                className="w-full bg-panel border border-panel rounded px-3 py-2 text-[12.5px] font-mono text-primary placeholder-muted outline-none focus:border-cyan-800/60"
               />
               {addSkillTab === "text" ? (
                 <textarea
@@ -417,7 +417,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
                   onChange={(e) => setAddSkillBody(e.target.value)}
                   placeholder="Paste SKILL.md content here..."
                   rows={14}
-                  className="w-full bg-panel border border-panel rounded px-3 py-2 text-[10px] font-mono text-primary placeholder-muted outline-none focus:border-cyan-800/60 resize-none"
+                  className="w-full bg-panel border border-panel rounded px-3 py-2 text-[12.5px] font-mono text-primary placeholder-muted outline-none focus:border-cyan-800/60 resize-none"
                 />
               ) : (
                 <div className="space-y-2">
@@ -425,7 +425,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
                     value={addSkillGithubUrl}
                     onChange={(e) => setAddSkillGithubUrl(e.target.value)}
                     placeholder="Raw GitHub URL (e.g. https://raw.githubusercontent.com/.../SKILL.md)"
-                    className="w-full bg-panel border border-panel rounded px-3 py-2 text-[10px] font-mono text-primary placeholder-muted outline-none focus:border-cyan-800/60"
+                    className="w-full bg-panel border border-panel rounded px-3 py-2 text-[12.5px] font-mono text-primary placeholder-muted outline-none focus:border-cyan-800/60"
                   />
                   <button
                     onClick={async () => {
@@ -439,7 +439,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
                         logger.error("Failed to fetch from GitHub", e);
                       }
                     }}
-                    className="px-3 py-1.5 text-[10px] font-mono text-cyan-400 bg-cyan-950 border border-cyan-800/60 rounded hover:bg-cyan-900 transition-colors"
+                    className="px-3 py-1.5 text-[12.5px] font-mono text-cyan-400 bg-cyan-950 border border-cyan-800/60 rounded hover:bg-cyan-900 transition-colors"
                   >
                     Fetch
                   </button>
@@ -449,7 +449,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
             <div className="flex justify-end gap-2 px-4 py-3 border-t border-panel">
               <button
                 onClick={() => setShowAddSkill(false)}
-                className="px-3 py-1.5 text-[10px] font-mono text-muted hover:text-primary border border-panel rounded transition-colors"
+                className="px-3 py-1.5 text-[12.5px] font-mono text-muted hover:text-primary border border-panel rounded transition-colors"
               >
                 Cancel
               </button>
@@ -466,7 +466,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
                     logger.error("Failed to create skill", e);
                   }
                 }}
-                className="px-3 py-1.5 text-[10px] font-mono text-cyan-400 bg-cyan-950 border border-cyan-800/60 rounded hover:bg-cyan-900 transition-colors"
+                className="px-3 py-1.5 text-[12.5px] font-mono text-cyan-400 bg-cyan-950 border border-cyan-800/60 rounded hover:bg-cyan-900 transition-colors"
               >
                 Create
               </button>
@@ -480,7 +480,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60">
           <div className="bg-elevated border border-panel rounded-xl w-[500px] max-h-[80vh] flex flex-col shadow-2xl">
             <div className="flex items-center justify-between px-4 py-3 border-b border-panel">
-              <span className="text-[11px] font-mono text-primary font-semibold">Add MCP Server</span>
+              <span className="text-[13.75px] font-mono text-primary font-semibold">Add MCP Server</span>
               <button onClick={() => setShowAddMCP(false)} className="text-muted hover:text-primary">
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -488,7 +488,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
             <div className="flex border-b border-panel">
               <button
                 onClick={() => setMcpTab("url")}
-                className={`flex-1 px-3 py-2 text-[10px] font-mono text-center transition-colors ${
+                className={`flex-1 px-3 py-2 text-[12.5px] font-mono text-center transition-colors ${
                   mcpTab === "url" ? "text-cyan-400 border-b border-cyan-800" : "text-muted hover:text-primary"
                 }`}
               >
@@ -496,7 +496,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
               </button>
               <button
                 onClick={() => setMcpTab("config")}
-                className={`flex-1 px-3 py-2 text-[10px] font-mono text-center transition-colors ${
+                className={`flex-1 px-3 py-2 text-[12.5px] font-mono text-center transition-colors ${
                   mcpTab === "config" ? "text-cyan-400 border-b border-cyan-800" : "text-muted hover:text-primary"
                 }`}
               >
@@ -504,7 +504,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
               </button>
               <button
                 onClick={() => setMcpTab("github")}
-                className={`flex-1 px-3 py-2 text-[10px] font-mono text-center transition-colors ${
+                className={`flex-1 px-3 py-2 text-[12.5px] font-mono text-center transition-colors ${
                   mcpTab === "github" ? "text-cyan-400 border-b border-cyan-800" : "text-muted hover:text-primary"
                 }`}
               >
@@ -516,14 +516,14 @@ export function AgentPage({ onGoToArchitecture }: Props) {
                 value={mcpName}
                 onChange={(e) => setMcpName(e.target.value)}
                 placeholder="Server name"
-                className="w-full bg-panel border border-panel rounded px-3 py-2 text-[10px] font-mono text-primary placeholder-muted outline-none focus:border-cyan-800/60"
+                className="w-full bg-panel border border-panel rounded px-3 py-2 text-[12.5px] font-mono text-primary placeholder-muted outline-none focus:border-cyan-800/60"
               />
               {mcpTab === "url" ? (
                 <input
                   value={mcpUrl}
                   onChange={(e) => setMcpUrl(e.target.value)}
                   placeholder="MCP SSE URL (e.g. https://mcp.example.com/sse)"
-                  className="w-full bg-panel border border-panel rounded px-3 py-2 text-[10px] font-mono text-primary placeholder-muted outline-none focus:border-cyan-800/60"
+                  className="w-full bg-panel border border-panel rounded px-3 py-2 text-[12.5px] font-mono text-primary placeholder-muted outline-none focus:border-cyan-800/60"
                 />
               ) : mcpTab === "config" ? (
                 <div className="space-y-2">
@@ -531,20 +531,20 @@ export function AgentPage({ onGoToArchitecture }: Props) {
                     value={mcpCommand}
                     onChange={(e) => setMcpCommand(e.target.value)}
                     placeholder="Command (e.g. npx)"
-                    className="w-full bg-panel border border-panel rounded px-3 py-2 text-[10px] font-mono text-primary placeholder-muted outline-none focus:border-cyan-800/60"
+                    className="w-full bg-panel border border-panel rounded px-3 py-2 text-[12.5px] font-mono text-primary placeholder-muted outline-none focus:border-cyan-800/60"
                   />
                   <input
                     value={mcpArgs}
                     onChange={(e) => setMcpArgs(e.target.value)}
                     placeholder="Args (comma-separated, e.g. -y, @modelcontextprotocol/server-filesystem, /path)"
-                    className="w-full bg-panel border border-panel rounded px-3 py-2 text-[10px] font-mono text-primary placeholder-muted outline-none focus:border-cyan-800/60"
+                    className="w-full bg-panel border border-panel rounded px-3 py-2 text-[12.5px] font-mono text-primary placeholder-muted outline-none focus:border-cyan-800/60"
                   />
                   <textarea
                     value={mcpEnv}
                     onChange={(e) => setMcpEnv(e.target.value)}
                     placeholder='Env vars as JSON (optional, e.g. {"TOKEN": "abc"})'
                     rows={3}
-                    className="w-full bg-panel border border-panel rounded px-3 py-2 text-[10px] font-mono text-primary placeholder-muted outline-none focus:border-cyan-800/60 resize-none"
+                    className="w-full bg-panel border border-panel rounded px-3 py-2 text-[12.5px] font-mono text-primary placeholder-muted outline-none focus:border-cyan-800/60 resize-none"
                   />
                 </div>
               ) : (
@@ -553,7 +553,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
                     value={mcpGithubUrl}
                     onChange={(e) => setMcpGithubUrl(e.target.value)}
                     placeholder="Raw GitHub URL (e.g. https://raw.githubusercontent.com/.../MCP config)"
-                    className="w-full bg-panel border border-panel rounded px-3 py-2 text-[10px] font-mono text-primary placeholder-muted outline-none focus:border-cyan-800/60"
+                    className="w-full bg-panel border border-panel rounded px-3 py-2 text-[12.5px] font-mono text-primary placeholder-muted outline-none focus:border-cyan-800/60"
                   />
                   <button
                     onClick={async () => {
@@ -579,7 +579,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
                         logger.error("Failed to fetch from GitHub", e);
                       }
                     }}
-                    className="px-3 py-1.5 text-[10px] font-mono text-cyan-400 bg-cyan-950 border border-cyan-800/60 rounded hover:bg-cyan-900 transition-colors"
+                    className="px-3 py-1.5 text-[12.5px] font-mono text-cyan-400 bg-cyan-950 border border-cyan-800/60 rounded hover:bg-cyan-900 transition-colors"
                   >
                     Fetch
                   </button>
@@ -589,7 +589,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
             <div className="flex justify-end gap-2 px-4 py-3 border-t border-panel">
               <button
                 onClick={() => setShowAddMCP(false)}
-                className="px-3 py-1.5 text-[10px] font-mono text-muted hover:text-primary border border-panel rounded transition-colors"
+                className="px-3 py-1.5 text-[12.5px] font-mono text-muted hover:text-primary border border-panel rounded transition-colors"
               >
                 Cancel
               </button>
@@ -613,7 +613,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
                     logger.error("Failed to add MCP server", e);
                   }
                 }}
-                className="px-3 py-1.5 text-[10px] font-mono text-cyan-400 bg-cyan-950 border border-cyan-800/60 rounded hover:bg-cyan-900 transition-colors"
+                className="px-3 py-1.5 text-[12.5px] font-mono text-cyan-400 bg-cyan-950 border border-cyan-800/60 rounded hover:bg-cyan-900 transition-colors"
               >
                 Add
               </button>
@@ -627,7 +627,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60">
           <div className="bg-elevated border border-panel rounded-xl w-[500px] max-h-[80vh] flex flex-col shadow-2xl">
             <div className="flex items-center justify-between px-4 py-3 border-b border-panel">
-              <span className="text-[11px] font-mono text-primary font-semibold">Edit MCP Server: {editMCP.name}</span>
+              <span className="text-[13.75px] font-mono text-primary font-semibold">Edit MCP Server: {editMCP.name}</span>
               <button onClick={() => setEditMCP(null)} className="text-muted hover:text-primary">
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -637,13 +637,13 @@ export function AgentPage({ onGoToArchitecture }: Props) {
                 value={mcpRawJson || JSON.stringify(editMCP, null, 2)}
                 onChange={(e) => setMcpRawJson(e.target.value)}
                 rows={16}
-                className="w-full bg-panel border border-panel rounded px-3 py-2 text-[10px] font-mono text-primary placeholder-muted outline-none focus:border-cyan-800/60 resize-none"
+                className="w-full bg-panel border border-panel rounded px-3 py-2 text-[12.5px] font-mono text-primary placeholder-muted outline-none focus:border-cyan-800/60 resize-none"
               />
             </div>
             <div className="flex justify-end gap-2 px-4 py-3 border-t border-panel">
               <button
                 onClick={() => setEditMCP(null)}
-                className="px-3 py-1.5 text-[10px] font-mono text-muted hover:text-primary border border-panel rounded transition-colors"
+                className="px-3 py-1.5 text-[12.5px] font-mono text-muted hover:text-primary border border-panel rounded transition-colors"
               >
                 Cancel
               </button>
@@ -659,7 +659,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
                     logger.error("Failed to update MCP server", e);
                   }
                 }}
-                className="px-3 py-1.5 text-[10px] font-mono text-cyan-400 bg-cyan-950 border border-cyan-800/60 rounded hover:bg-cyan-900 transition-colors"
+                className="px-3 py-1.5 text-[12.5px] font-mono text-cyan-400 bg-cyan-950 border border-cyan-800/60 rounded hover:bg-cyan-900 transition-colors"
               >
                 Save
               </button>
@@ -673,7 +673,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60">
           <div className="bg-elevated border border-panel rounded-xl w-[600px] max-h-[80vh] flex flex-col shadow-2xl">
             <div className="flex items-center justify-between px-4 py-3 border-b border-panel">
-              <span className="text-[11px] font-mono text-primary font-semibold">Edit Skill: {editSkillName}</span>
+              <span className="text-[13.75px] font-mono text-primary font-semibold">Edit Skill: {editSkillName}</span>
               <button onClick={() => setEditSkillName(null)} className="text-muted hover:text-primary">
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -683,13 +683,13 @@ export function AgentPage({ onGoToArchitecture }: Props) {
                 value={editSkillBody}
                 onChange={(e) => setEditSkillBody(e.target.value)}
                 rows={18}
-                className="w-full bg-panel border border-panel rounded px-3 py-2 text-[10px] font-mono text-primary placeholder-muted outline-none focus:border-cyan-800/60 resize-none"
+                className="w-full bg-panel border border-panel rounded px-3 py-2 text-[12.5px] font-mono text-primary placeholder-muted outline-none focus:border-cyan-800/60 resize-none"
               />
             </div>
             <div className="flex justify-end gap-2 px-4 py-3 border-t border-panel">
               <button
                 onClick={() => setEditSkillName(null)}
-                className="px-3 py-1.5 text-[10px] font-mono text-muted hover:text-primary border border-panel rounded transition-colors"
+                className="px-3 py-1.5 text-[12.5px] font-mono text-muted hover:text-primary border border-panel rounded transition-colors"
               >
                 Cancel
               </button>
@@ -707,7 +707,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
                   }
                 }}
                 disabled={editSaving}
-                className="px-3 py-1.5 text-[10px] font-mono text-cyan-400 bg-cyan-950 border border-cyan-800/60 rounded hover:bg-cyan-900 transition-colors disabled:opacity-50"
+                className="px-3 py-1.5 text-[12.5px] font-mono text-cyan-400 bg-cyan-950 border border-cyan-800/60 rounded hover:bg-cyan-900 transition-colors disabled:opacity-50"
               >
                 Save
               </button>
@@ -721,7 +721,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60">
           <div className="bg-elevated border border-panel rounded-xl w-[600px] max-h-[80vh] flex flex-col shadow-2xl">
             <div className="flex items-center justify-between px-4 py-3 border-b border-panel">
-              <span className="text-[11px] font-mono text-primary font-semibold">Edit Claude.md: {editClaudeMdPath}</span>
+              <span className="text-[13.75px] font-mono text-primary font-semibold">Edit Claude.md: {editClaudeMdPath}</span>
               <button onClick={() => setEditClaudeMdPath(null)} className="text-muted hover:text-primary">
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -731,13 +731,13 @@ export function AgentPage({ onGoToArchitecture }: Props) {
                 value={editClaudeMdBody}
                 onChange={(e) => setEditClaudeMdBody(e.target.value)}
                 rows={18}
-                className="w-full bg-panel border border-panel rounded px-3 py-2 text-[10px] font-mono text-primary placeholder-muted outline-none focus:border-cyan-800/60 resize-none"
+                className="w-full bg-panel border border-panel rounded px-3 py-2 text-[12.5px] font-mono text-primary placeholder-muted outline-none focus:border-cyan-800/60 resize-none"
               />
             </div>
             <div className="flex justify-end gap-2 px-4 py-3 border-t border-panel">
               <button
                 onClick={() => setEditClaudeMdPath(null)}
-                className="px-3 py-1.5 text-[10px] font-mono text-muted hover:text-primary border border-panel rounded transition-colors"
+                className="px-3 py-1.5 text-[12.5px] font-mono text-muted hover:text-primary border border-panel rounded transition-colors"
               >
                 Cancel
               </button>
@@ -755,7 +755,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
                   }
                 }}
                 disabled={editSaving}
-                className="px-3 py-1.5 text-[10px] font-mono text-cyan-400 bg-cyan-950 border border-cyan-800/60 rounded hover:bg-cyan-900 transition-colors disabled:opacity-50"
+                className="px-3 py-1.5 text-[12.5px] font-mono text-cyan-400 bg-cyan-950 border border-cyan-800/60 rounded hover:bg-cyan-900 transition-colors disabled:opacity-50"
               >
                 Save
               </button>

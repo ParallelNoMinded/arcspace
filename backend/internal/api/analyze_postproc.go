@@ -55,8 +55,12 @@ func generateTasksFromStories(ctx context.Context, queue *ai.RequestQueue, route
 
 	parsed := parseArrayResponse[AIGeneratedTask](resp.Content, "tasks")
 	if len(parsed) == 0 {
-		slog.Warn("task generation returned empty", "resp_preview", truncate(resp.Content, 300))
-		return nil
+		slog.Warn("task generation returned empty, retrying with truncated stories", "resp_preview", truncate(resp.Content, 300))
+		parsed = retryTasksWithTruncatedStories(ctx, queue, router, stories, providerName...)
+	}
+	if len(parsed) == 0 {
+		slog.Warn("task generation failed, using placeholders")
+		return ensureTasksPerStory(ctx, queue, router, stories, nil, 2, nil)
 	}
 
 	var tasks []WBSTask
@@ -102,4 +106,30 @@ func generateTasksFromStories(ctx context.Context, queue *ai.RequestQueue, route
 		tasks = ensureTasksPerStory(ctx, queue, router, stories, tasks, 2, nil)
 	}
 	return tasks
+}
+
+// retryTasksWithTruncatedStories повторяет генерацию задач с усечёнными
+// описаниями стори (≤100 символов): длинный контекст часто заставляет модель
+// отвечать пояснениями вместо JSON.
+func retryTasksWithTruncatedStories(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, stories []WBSStory, providerName ...string) []AIGeneratedTask {
+	truncated := make([]WBSStory, 0, len(stories))
+	for _, s := range stories {
+		runes := []rune(s.Description)
+		if len(runes) > 100 {
+			s.Description = string(runes[:100]) + "..."
+		}
+		truncated = append(truncated, s)
+	}
+	b, _ := json.Marshal(truncated)
+	prompt := buildTasksPrompt("", string(b))
+	resp, err := callAIWithChunking(ctx, queue, router, prompt, providerName...)
+	if err != nil || resp == nil {
+		slog.Warn("task retry with truncated stories failed", "error", err)
+		return nil
+	}
+	parsed := parseArrayResponse[AIGeneratedTask](resp.Content, "tasks")
+	if len(parsed) == 0 {
+		slog.Warn("task retry with truncated stories still empty", "resp_preview", truncate(resp.Content, 300))
+	}
+	return parsed
 }

@@ -31,10 +31,10 @@ export class ErrorBoundary extends React.Component<Props, State> {
         <div className="flex items-center justify-center min-h-screen bg-page text-secondary font-mono text-xs p-8">
           <div className="max-w-md text-center space-y-4">
             <div className="text-red-400 text-lg font-bold">Something went wrong</div>
-            <pre className="text-muted text-[10px] whitespace-pre-wrap">{this.state.error?.message}</pre>
+            <pre className="text-muted text-[12.5px] whitespace-pre-wrap">{this.state.error?.message}</pre>
             <button
               onClick={() => { this.setState({ hasError: false, error: null }); window.location.reload(); }}
-              className="px-4 py-2 bg-cyan-950 border border-cyan-800/60 rounded text-cyan-400 text-[11px] cursor-pointer hover:bg-cyan-900 transition-colors"
+              className="px-4 py-2 bg-cyan-950 border border-cyan-800/60 rounded text-cyan-400 text-[13.75px] cursor-pointer hover:bg-cyan-900 transition-colors"
             >
               Reload
             </button>

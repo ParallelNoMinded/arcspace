@@ -69,10 +69,10 @@ export function RiskPanel({
     <>
       <div className="h-full flex flex-col">
         <div className="h-9 bg-panel border-b border-panel/80 flex items-center justify-between px-4">
-          <span className="text-[10px] uppercase tracking-wider text-secondary font-mono font-bold flex items-center gap-2">
+          <span className="text-[12.5px] uppercase tracking-wider text-secondary font-mono font-bold flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-orange-400" /> Риски и непокрытые технологии
           </span>
-          <span className="text-[9px] text-orange-400 font-mono">
+          <span className="text-[11.25px] text-orange-400 font-mono">
             {risks.length} рисков · {unrecognizedTech.length} технологий
           </span>
         </div>
@@ -85,7 +85,7 @@ export function RiskPanel({
             </div>
           ) : (
             <>
-              <div className="text-[10px] text-muted font-mono leading-relaxed p-3 bg-panel/60 border border-panel rounded-lg">
+              <div className="text-[12.5px] text-muted font-mono leading-relaxed p-3 bg-panel/60 border border-panel rounded-lg">
                 Эти технологии из PRD не найдены в таблице нормирования (SEC-OP / RAG-OP).
                 Вы можете <span className="text-cyan-400">добавить норматив</span> для каждой
                 или <span className="text-orange-400">перевести в риски клиента</span>.
@@ -117,13 +117,13 @@ export function RiskPanel({
                               {tech}
                             </span>
                             {isResolved && (
-                              <span className="text-[9px] text-emerald-400 font-mono flex items-center gap-1">
+                              <span className="text-[11.25px] text-emerald-400 font-mono flex items-center gap-1">
                                 <Check className="w-3 h-3" /> Решён
                               </span>
                             )}
                           </div>
                           {existingRisk && (
-                            <p className="text-[10px] text-muted font-mono mt-1 line-clamp-2">
+                            <p className="text-[12.5px] text-muted font-mono mt-1 line-clamp-2">
                               {existingRisk.description}
                             </p>
                           )}
@@ -135,7 +135,7 @@ export function RiskPanel({
                               updateMapping(tech, "norm");
                               setShowAddNorm(tech);
                             }}
-                            className={`px-2.5 py-1.5 rounded text-[9px] font-mono font-bold transition-all border cursor-pointer ${
+                            className={`px-2.5 py-1.5 rounded text-[11.25px] font-mono font-bold transition-all border cursor-pointer ${
                               isNorm
                                 ? "bg-cyan-950 border-cyan-700 text-cyan-300"
                                 : "bg-elevated border-subtle text-muted hover:bg-cyan-950/50 hover:border-cyan-800 hover:text-cyan-300"
@@ -146,7 +146,7 @@ export function RiskPanel({
                           </button>
                           <button
                             onClick={() => updateMapping(tech, "client_risk")}
-                            className={`px-2.5 py-1.5 rounded text-[9px] font-mono font-bold transition-all border cursor-pointer ${
+                            className={`px-2.5 py-1.5 rounded text-[11.25px] font-mono font-bold transition-all border cursor-pointer ${
                               !isNorm
                                 ? "bg-orange-950 border-orange-700 text-orange-300"
                                 : "bg-elevated border-subtle text-muted hover:bg-orange-950/50 hover:border-orange-800 hover:text-orange-300"
@@ -158,7 +158,7 @@ export function RiskPanel({
                       </div>
 
                       {existingRisk && existingRisk.resolvedTo && (
-                        <div className="mt-2 text-[9px] text-muted font-mono">
+                        <div className="mt-2 text-[11.25px] text-muted font-mono">
                           Привязан к нормативу:{" "}
                           <span className="text-cyan-400">{existingRisk.resolvedTo}</span>
                         </div>

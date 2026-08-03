@@ -1,0 +1,280 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+
+	"arcspace/backend/internal/ai"
+	"arcspace/backend/internal/db"
+	"arcspace/backend/internal/jobs"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// JobProcessorSet — набор процессоров AI-операций для menеджера очереди.
+type JobProcessorSet struct {
+	Router *ai.Router
+	Queue  *ai.RequestQueue
+	DB     *db.Client
+	Pool   *pgxpool.Pool
+}
+
+// Processors возвращает map процессоров для jobs.Manager.
+func (s *JobProcessorSet) Processors() map[jobs.JobType]jobs.Processor {
+	return map[jobs.JobType]jobs.Processor{
+		jobs.JobAnalyze:   s.analyzeProcessor,
+		jobs.JobReanalyze: s.reanalyzeProcessor,
+		jobs.JobDiagram:   s.diagramProcessor,
+		jobs.JobWBSTasks:  s.wbsProcessor,
+	}
+}
+
+// analyzeProcessor — фоновый анализ: pipeline + post-processing + авто-сейв.
+func (s *JobProcessorSet) analyzeProcessor(ctx context.Context, job *jobs.Job, emit func(string, interface{})) ([]byte, string, error) {
+	var req EnqueueAnalysisReq
+	if err := json.Unmarshal(job.Payload, &req); err != nil {
+		return nil, "", fmt.Errorf("invalid analyze payload: %w", err)
+	}
+	req.Requirements = strings.TrimSpace(req.Requirements)
+	if req.Requirements == "" {
+		return nil, "", fmt.Errorf("requirements required")
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, AnalyzeTimeout)
+	defer cancel()
+
+	result := AnalysisResponse{
+		Thoughts:           []string{},
+		PresentationSlides: []Slide{},
+		Risks:              []RiskItem{},
+		UnrecognizedTech:   []string{},
+		RecipeSteps:        []string{},
+	}
+	pr := newPhaseResult(&result)
+
+	sink := func(event string, data interface{}) bool {
+		emit(event, data)
+		return true
+	}
+
+	runPipeline(ctx, s.Queue, s.Router, req.Requirements, pr, sink, req.Provider)
+	runPostProcessing(ctx, s.DB, s.Queue, s.Router, pr, req.Provider)
+
+	resultJSON, err := json.Marshal(result)
+	if err != nil {
+		return nil, "", fmt.Errorf("encode analyze result: %w", err)
+	}
+
+	// Авто-сейв в saved_projects: воркер сохраняет результат за клиента.
+	projectName := job.ProjectName
+	if projectName == "" {
+		projectName = req.ProjectName
+	}
+	projectID := ""
+	if s.Pool != nil {
+		if pid, saveErr := autoSaveProject(ctx, s.Pool, job.Author, projectName, req.Requirements, resultJSON); saveErr == nil {
+			projectID = pid
+			slog.Info("analyze job auto-saved", "job", job.ID, "project", pid)
+		} else {
+			slog.Warn("auto-save failed", "job", job.ID, "error", saveErr)
+		}
+	}
+	return resultJSON, projectID, nil
+}
+
+// reanalyzeProcessor — перегенерация архитектуры по маппингам технологий.
+func (s *JobProcessorSet) reanalyzeProcessor(ctx context.Context, job *jobs.Job, emit func(string, interface{})) ([]byte, string, error) {
+	var req EnqueueAnalysisReq
+	if err := json.Unmarshal(job.Payload, &req); err != nil {
+		return nil, "", err
+	}
+	req.Requirements = strings.TrimSpace(req.Requirements)
+	if req.Requirements == "" {
+		return nil, "", fmt.Errorf("requirements required")
+	}
+
+	feedback := buildFeedbackBlock(req.TechMappings)
+
+	ctx, cancel := context.WithTimeout(ctx, ReAnalyzeTimeout)
+	defer cancel()
+
+	var c1Diagram *C4Diagram
+	c1Prompt := BuildPrompt(PTC1Context, req.Requirements, "") + feedback
+	if resp, err := callAIWithChunking(ctx, s.Queue, s.Router, c1Prompt); err == nil {
+		c1Diagram = parseC4Response(resp.Content)
+		if c1Diagram == nil {
+			slog.Warn("C1 re-gen parse failed", "preview", truncate(resp.Content, 200))
+		}
+	} else {
+		slog.Warn("C1 re-gen failed", "error", err)
+	}
+
+	var c2Diagram *C4Diagram
+	c1PumlCode := ""
+	if c1Diagram != nil {
+		c1PumlCode = c1Diagram.PumlCode
+	}
+	c2Prompt := BuildPrompt(PTC2Containers, req.Requirements, c1PumlCode) + feedback
+	if resp, err := callAIWithChunking(ctx, s.Queue, s.Router, c2Prompt); err == nil {
+		c2Diagram = parseC4Response(resp.Content)
+		if c2Diagram == nil {
+			slog.Warn("C2 re-gen parse failed", "err", truncate(resp.Content, 200))
+		}
+	} else {
+		slog.Warn("C2 re-gen failed", "error", err)
+	}
+
+	parsed := &AnalysisResponse{Thoughts: []string{"Re-analysis complete"}}
+	if c1Diagram != nil {
+		parsed.C1Context = c1Diagram
+	}
+	if c2Diagram != nil {
+		parsed.C2Containers = c2Diagram
+		parsed.PumlCode = c2Diagram.PumlCode
+		parsed.AnalysisSummary = c2Diagram.Summary
+	} else if c1Diagram != nil {
+		parsed.PumlCode = c1Diagram.PumlCode
+		parsed.AnalysisSummary = c1Diagram.Summary
+	}
+
+	if parsed.PumlCode != "" && s.DB != nil {
+		enrichWithMatchedTasks(ctx, s.DB.Pool, parsed)
+		parsed.PumlCode = injectNormativeAnnotations(parsed.PumlCode, parsed.MatchedTasks)
+	}
+	if parsed.PumlCode == "" {
+		parsed.Thoughts = append(parsed.Thoughts, "Не удалось сгенерировать C1 и C2. Проверьте AI-провайдер.")
+	}
+
+	resultJSON, err := json.Marshal(parsed)
+	if err != nil {
+		return nil, "", err
+	}
+
+	// Авто-сейв: если клиент указал проект — обновляем существующий.
+	projectID := ""
+	if req.ProjectID != "" && s.Pool != nil {
+		if pid, saveErr := updateProjectResult(ctx, s.Pool, req.ProjectID, job.Author, req.Requirements, resultJSON); saveErr == nil {
+			projectID = pid
+		} else {
+			slog.Warn("reanalyze auto-update failed", "job", job.ID, "error", saveErr)
+		}
+	}
+	return resultJSON, projectID, nil
+}
+
+// diagramProcessor — генерация отдельной C4-диаграммы.
+func (s *JobProcessorSet) diagramProcessor(ctx context.Context, job *jobs.Job, emit func(string, interface{})) ([]byte, string, error) {
+	var req EnqueueAnalysisReq
+	if err := json.Unmarshal(job.Payload, &req); err != nil {
+		return nil, "", err
+	}
+	req.Requirements = strings.TrimSpace(req.Requirements)
+
+	validTypes := map[string]PromptType{
+		"c1": PTC1Context, "c2": PTC2Containers, "c3": PTC3Components,
+		"deploy": PTDeploy, "sequence": PTSequence, "er": PTER, "api": PTAPIMap,
+	}
+	pt, ok := validTypes[req.Type]
+	if !ok {
+		return nil, "", fmt.Errorf("invalid diagram type: %s", req.Type)
+	}
+
+	emit("start", map[string]string{"status": "running", "diagram": req.Type})
+	if req.Requirements == "" {
+		return nil, "", fmt.Errorf("requirements required")
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, C4Timeout)
+	defer cancel()
+
+	promptText := BuildPrompt(pt, req.Requirements, req.Context)
+	resp, err := callAIWithChunking(ctx, s.Queue, s.Router, promptText)
+	if err != nil {
+		return nil, "", fmt.Errorf("diagram generation failed: %w", err)
+	}
+
+	d := parseC4Response(resp.Content)
+	if d == nil {
+		return nil, "", fmt.Errorf("failed to parse AI response: %s", truncate(resp.Content, 200))
+	}
+
+	resultJSON, err := json.Marshal(d)
+	if err != nil {
+		return nil, "", err
+	}
+	return resultJSON, "", nil
+}
+
+// wbsProcessor — генерация задач WBS из stories проекта.
+func (s *JobProcessorSet) wbsProcessor(ctx context.Context, job *jobs.Job, emit func(string, interface{})) ([]byte, string, error) {
+	var payload struct {
+		ProjectID string `json:"projectId"`
+	}
+	if err := json.Unmarshal(job.Payload, &payload); err != nil {
+		return nil, "", err
+	}
+	if payload.ProjectID == "" {
+		return nil, "", fmt.Errorf("projectId required")
+	}
+
+	// GenerateTasks обновляет saved_projects сам и возвращает payload.
+	resultJSON, err := generateTasksCore(ctx, s.Pool, payload.ProjectID, s.Queue, s.Router)
+	if err != nil {
+		return nil, "", err
+	}
+	return resultJSON, payload.ProjectID, nil
+}
+
+// autoSaveProject создаёт проект в saved_projects и возвращает его id.
+func autoSaveProject(ctx context.Context, pool *pgxpool.Pool, author, projectName, requirements string, result []byte) (string, error) {
+	author = strings.TrimSpace(author)
+	requirements = strings.TrimSpace(requirements)
+	if requirements == "" {
+		return "", fmt.Errorf("requirements required")
+	}
+	var id string
+	err := pool.QueryRow(ctx,
+		`INSERT INTO saved_projects (author, requirements, result) VALUES ($1, $2, $3)
+		 RETURNING id`, author, requirements, string(result)).Scan(&id)
+	if err != nil {
+		return "", err
+	}
+	return id, nil
+}
+
+// updateProjectResult обновляет существующий проект результатом job.
+func updateProjectResult(ctx context.Context, pool *pgxpool.Pool, projectID, author, requirements string, result []byte) (string, error) {
+	if _, err := pool.Exec(ctx,
+		`UPDATE saved_projects SET author=$1, requirements=$2, result=$3, updated_at=NOW() WHERE id=$4`,
+		author, requirements, string(result), projectID); err != nil {
+		return "", err
+	}
+	return projectID, nil
+}
+
+// buildFeedbackBlock собирает блок обратной связи по маппингам технологий.
+func buildFeedbackBlock(techMappings []TechMappingItem) string {
+	var normContext, riskContext string
+	for _, m := range techMappings {
+		if m.Action == "norm" && m.NewNorm != nil {
+			normContext += "- " + m.Tech + " -> новый норматив: " + m.NewNorm.Title + " (" + m.NewNorm.Category + ")\n"
+		} else if m.Action == "client_risk" {
+			riskContext += "- " + m.Tech + " -> риск клиента\n"
+		}
+	}
+	block := "\n\nДополнительные инструкции по маппингу технологий:\n\n"
+	if normContext != "" {
+		block += "Новые нормативы (добавлены в каталог):\n" + normContext + "\n"
+	}
+	if riskContext != "" {
+		block += "Эти технологии переведены в риски клиента (добавь на диаграмму компонент с тегом technology: \"RISK\"):\n" + riskContext + "\n"
+	}
+	block += "Учти эти маппинги при перегенерации архитектуры."
+	return block
+}
+
+var _ = time.Second

@@ -201,7 +201,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                   key={tab.id}
                   onClick={() => a.onSetActiveC4Tab(tab.id)}
                   title={tab.description}
-                  className={`px-3 py-1.5 text-[10px] font-mono rounded transition-colors ${
+                  className={`px-3 py-1.5 text-[12.5px] font-mono rounded transition-colors ${
                     isActive
                       ? "accent-bg text-accent border border-accent/30"
                       : isLoaded
@@ -214,7 +214,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
               );
             })}
             </div>
-            <div className="text-[10px] font-mono text-muted">
+            <div className="text-[12.5px] font-mono text-muted">
               {s.activeC4Tab === "c1" && "C1 — System Context: система и её внешние зависимости."}
               {s.activeC4Tab === "c2" && "C2 — Container: высокоуровневые модули/сервисы."}
               {s.activeC4Tab === "deploy" && "Deployment: физическое развёртывание (ноды, окружения)."}
@@ -242,7 +242,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
             </button>
           ))}
           {s.activeC4Tab && (
-            <div className="flex items-center px-2 text-[8px] font-mono text-muted">
+            <div className="flex items-center px-2 text-[12.5px] font-mono text-muted">
               <Cpu className="w-2.5 h-2.5 mr-1" />
               {C4_DESC[s.activeC4Tab]}
             </div>
@@ -257,7 +257,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
               <div className="flex flex-col border-r border-panel/80 min-w-[0] w-2/5 max-w-[50%] overflow-y-auto">
                 <div className="h-7 bg-panel/90 border-b border-subtle flex items-center px-4 flex-shrink-0">
                   <Layers className="w-3 h-3 text-cyan-400 mr-2" />
-                  <span className="text-[9px] font-mono text-secondary uppercase tracking-wider">PUML Editor — {s.activeC4Tab?.toUpperCase()}</span>
+                  <span className="text-[11.25px] font-mono text-secondary uppercase tracking-wider">PUML Editor — {s.activeC4Tab?.toUpperCase()}</span>
                 </div>
                 <DiagramEditor
                   code={s.pumlCode}

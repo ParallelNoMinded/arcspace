@@ -1,4 +1,5 @@
 import type { WBSFlatData } from "../types";
+import { waitForJobResult } from "./api";
 
 const BASE = "/api/projects";
 
@@ -68,7 +69,17 @@ export async function exportToGitLab(projectId: string, body?: { projectName?: s
 }
 
 export async function generateTasks(projectId: string): Promise<WBSFlatData> {
-  return request<WBSFlatData>(`${BASE}/${projectId}/wbs-flat/generate-tasks`, {
+  const res = await fetch(`${BASE}/${projectId}/wbs-flat/generate-tasks`, {
     method: "POST",
+    headers: { "Content-Type": "application/json" },
   });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`WBS API ${res.status}: ${text}`);
+  }
+  const created = await res.json();
+  if (!created.jobId) {
+    throw new Error("no jobId returned");
+  }
+  return waitForJobResult<WBSFlatData>(created.jobId);
 }

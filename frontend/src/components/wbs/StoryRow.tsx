@@ -36,12 +36,12 @@ export function StoryRow({ story, expanded, onToggle, onAddTask, onEdit, onDelet
         <button onClick={onToggle} className="p-0.5 text-muted hover:text-primary flex-shrink-0">
           {expanded ? <ChevronDown className="w-2.5 h-2.5" /> : <ChevronRight className="w-2.5 h-2.5" />}
         </button>
-        <span className="text-[9px] font-mono text-muted w-14 flex-shrink-0">История</span>
-        <span className="text-[10px] font-mono text-primary truncate flex-1">{story.name || <span className="text-muted italic">без названия</span>}</span>
+        <span className="text-[11.25px] font-mono text-muted w-14 flex-shrink-0">История</span>
+        <span className="text-[12.5px] font-mono text-primary truncate flex-1">{story.name || <span className="text-muted italic">без названия</span>}</span>
         {story.complexityLabel && (
-          <span className="text-[9px] font-mono px-1 rounded bg-amber-900/30 text-amber-400 flex-shrink-0">{story.complexityLabel}</span>
+          <span className="text-[11.25px] font-mono px-1 rounded bg-amber-900/30 text-amber-400 flex-shrink-0">{story.complexityLabel}</span>
         )}
-        {taskCount > 0 && <span className="text-[9px] font-mono text-muted whitespace-nowrap">{taskCount} задач</span>}
+        {taskCount > 0 && <span className="text-[11.25px] font-mono text-muted whitespace-nowrap">{taskCount} задач</span>}
         <button onClick={onAddTask} className="p-0.5 text-muted hover:text-emerald-400 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0" title="Добавить задачу">
           <Plus className="w-3 h-3" />
         </button>

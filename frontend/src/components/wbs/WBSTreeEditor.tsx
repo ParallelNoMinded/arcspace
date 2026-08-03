@@ -1,7 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import type { WBSFlatData, WBSPhase, WBSEpic, WBSStory, WBSTask, FrictionConfig } from "../../types";
-import type { ProjectListItem } from "../../services/api";
-import { listProjects, fetchFrictionConfig } from "../../services/api";
+import { fetchFrictionConfig } from "../../services/api";
 import * as wbsFlatApi from "../../services/wbsFlatApi";
 import { useNorms } from "../../hooks/useNorms";
 import { buildTree } from "../../domain/tree-builder";
@@ -50,7 +49,6 @@ export function WBSTreeEditor({ projectId, projectName }: WBSTreeEditorProps) {
   const [data, setData] = useState<WBSFlatData>({ phases: [], epics: [], stories: [], tasks: [] });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [syncing, setSyncing] = useState(false);
   const [pushing, setPushing] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [gitlabOpen, setGitlabOpen] = useState(false);
@@ -58,10 +56,7 @@ export function WBSTreeEditor({ projectId, projectName }: WBSTreeEditorProps) {
   const [gitlabNamespace, setGitlabNamespace] = useState("");
   const [pushingGitlab, setPushingGitlab] = useState(false);
   const [gitlabError, setGitlabError] = useState<string | null>(null);
-  const [projects, setProjects] = useState<ProjectListItem[]>([]);
-  const [showProjectDropdown, setShowProjectDropdown] = useState(false);
   const [showExportDropdown, setShowExportDropdown] = useState(false);
-  const [loadingProjects, setLoadingProjects] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -134,74 +129,7 @@ export function WBSTreeEditor({ projectId, projectName }: WBSTreeEditorProps) {
     }
   }, [projectId, data]);
 
-  const loadFromProject = useCallback(async (sourceProjectId: string) => {
-    setSyncing(true);
-    setError(null);
-    setShowProjectDropdown(false);
-    try {
-      const d = await wbsFlatApi.getWBSFlat(sourceProjectId);
-      setData(d);
-      const allIds = new Set<string>();
-      d.phases.forEach(p => allIds.add(p.id));
-      d.epics.forEach(e => allIds.add(e.id));
-      d.stories.forEach(s => allIds.add(s.id));
-      setExpanded(allIds);
-    } catch (e: any) {
-      setError(e.message);
-    } finally {
-      setSyncing(false);
-    }
-  }, []);
-
-  const syncFromAnalysis = useCallback(async () => {
-    setSyncing(true);
-    setError(null);
-    setShowProjectDropdown(false);
-    try {
-      const d = await wbsFlatApi.syncWBSFromAnalysis(projectId);
-      setData(d);
-      const allIds = new Set<string>();
-      d.phases.forEach(p => allIds.add(p.id));
-      d.epics.forEach(e => allIds.add(e.id));
-      d.stories.forEach(s => allIds.add(s.id));
-      setExpanded(allIds);
-    } catch (e: any) {
-      setError(e.message);
-    } finally {
-      setSyncing(false);
-    }
-  }, [projectId]);
-
-  const openProjectDropdown = useCallback(async () => {
-    if (showProjectDropdown) {
-      setShowProjectDropdown(false);
-      return;
-    }
-    setLoadingProjects(true);
-    try {
-      const list = await listProjects();
-      setProjects(list);
-      setShowProjectDropdown(true);
-    } catch (e: any) {
-      setError(e.message);
-    } finally {
-      setLoadingProjects(false);
-    }
-  }, [showProjectDropdown]);
-
-  const dropdownRef = useRef<HTMLDivElement>(null);
   const exportDropdownRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!showProjectDropdown) return;
-    const handler = (e: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
-        setShowProjectDropdown(false);
-      }
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [showProjectDropdown]);
 
   useEffect(() => {
     if (!showExportDropdown) return;
@@ -553,7 +481,7 @@ export function WBSTreeEditor({ projectId, projectName }: WBSTreeEditorProps) {
     return <div className="flex items-center justify-center h-full">
       <div className="flex items-center gap-2 text-muted">
         <RefreshCw className="w-4 h-4 animate-spin" />
-        <span className="text-[11px] font-mono">Загрузка WBS...</span>
+        <span className="text-[13.75px] font-mono">Загрузка WBS...</span>
       </div>
     </div>;
   }
@@ -563,9 +491,9 @@ export function WBSTreeEditor({ projectId, projectName }: WBSTreeEditorProps) {
       {/* Header */}
       <div className="flex items-center gap-3 px-4 py-2.5 border-b border-panel bg-panel/40">
         <FolderKanban className="w-4 h-4 text-cyan-400" />
-        <span className="text-[10px] font-mono text-secondary uppercase tracking-wider">Структура / WBS</span>
+        <span className="text-[12.5px] font-mono text-secondary uppercase tracking-wider">Состав</span>
 
-        <div className="flex items-center gap-2 text-[9px] font-mono text-muted">
+        <div className="flex items-center gap-2 text-[11.25px] font-mono text-muted">
           <span>{summary.phaseCount} фаз</span>
           <span className="text-subtle">·</span>
           <span>{summary.epicCount} эпиков</span>
@@ -581,7 +509,7 @@ export function WBSTreeEditor({ projectId, projectName }: WBSTreeEditorProps) {
           )}
         </div>
 
-        <div className="flex items-center gap-2 text-[9px] font-mono border-l border-panel pl-3">
+        <div className="flex items-center gap-2 text-[11.25px] font-mono border-l border-panel pl-3">
           <span className="text-muted">Всего часов:</span>
           <span className="text-primary font-semibold">{summary.totalHours}</span>
           <span className="text-muted">Базовая стоимость:</span>
@@ -597,99 +525,73 @@ export function WBSTreeEditor({ projectId, projectName }: WBSTreeEditorProps) {
 
         <div className="flex-1" />
 
-        <button onClick={() => addEntity("phases")} className="px-2.5 py-1.5 text-[9px] font-mono rounded bg-accent/10 text-accent hover:bg-accent/20 border border-accent/20 transition-colors flex items-center gap-1">
+        <button onClick={() => addEntity("phases")} className="px-2.5 py-1.5 text-[11.25px] font-mono rounded bg-accent/10 text-accent hover:bg-accent/20 border border-accent/20 transition-colors flex items-center gap-1">
           <Plus className="w-3 h-3" /> Фазу
         </button>
-        <div className="relative" ref={dropdownRef}>
-          <button onClick={openProjectDropdown} disabled={syncing} className="px-2.5 py-1.5 text-[9px] font-mono rounded bg-amber-900/20 text-amber-400 hover:bg-amber-900/30 border border-amber-800/30 transition-colors flex items-center gap-1 disabled:opacity-50">
-            <RefreshCw className={`w-3 h-3 ${syncing ? "animate-spin" : ""}`} />
-            {syncing ? "..." : "Извлечь"}
-            <ChevronDown className="w-2.5 h-2.5" />
-          </button>
-          {showProjectDropdown && (
-            <div className="absolute top-full left-0 mt-1 w-72 max-h-64 overflow-y-auto bg-panel border border-border rounded-lg shadow-xl z-50 py-1">
-              <button onClick={syncFromAnalysis} className="w-full px-3 py-2 text-[10px] font-mono text-amber-400 hover:bg-amber-900/20 text-left flex items-center gap-2 border-b border-border/50">
-                <RefreshCw className="w-3 h-3" />
-                Извлечь из анализа
-              </button>
-              {projects.length === 0 && !loadingProjects && (
-                <div className="px-3 py-2 text-[9px] font-mono text-muted">Нет сохранённых проектов</div>
-              )}
-              {loadingProjects && (
-                <div className="px-3 py-2 text-[9px] font-mono text-muted">Загрузка...</div>
-              )}
-              {projects.map(p => (
-                <button key={p.id} onClick={() => loadFromProject(p.id)} className="w-full px-3 py-2 text-[10px] font-mono text-secondary hover:bg-panel-hover text-left truncate border-b border-border/20 last:border-0">
-                  {p.author}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-        <button onClick={generateTasks} disabled={generating} className="px-2.5 py-1.5 text-[9px] font-mono rounded bg-violet-900/20 text-violet-400 hover:bg-violet-900/30 border border-violet-800/30 transition-colors flex items-center gap-1 disabled:opacity-50">
+        <button onClick={generateTasks} disabled={generating} className="px-2.5 py-1.5 text-[11.25px] font-mono rounded bg-violet-900/20 text-violet-400 hover:bg-violet-900/30 border border-violet-800/30 transition-colors flex items-center gap-1 disabled:opacity-50">
           <ListChecks className={`w-3 h-3 ${generating ? "animate-pulse" : ""}`} />
           {generating ? "..." : "Перегенерировать задачи"}
         </button>
         <div className="relative" ref={exportDropdownRef}>
-          <button onClick={() => setShowExportDropdown(!showExportDropdown)} className="px-2.5 py-1.5 text-[9px] font-mono rounded bg-sky-900/20 text-sky-400 hover:bg-sky-900/30 border border-sky-800/30 transition-colors flex items-center gap-1">
+          <button onClick={() => setShowExportDropdown(!showExportDropdown)} className="px-2.5 py-1.5 text-[11.25px] font-mono rounded bg-sky-900/20 text-sky-400 hover:bg-sky-900/30 border border-sky-800/30 transition-colors flex items-center gap-1">
             <Download className="w-3 h-3" />
             Экспорт
             <ChevronDown className="w-2.5 h-2.5" />
           </button>
           {showExportDropdown && (
             <div className="absolute top-full left-0 mt-1 w-44 bg-panel border border-border rounded-lg shadow-xl z-50 py-1">
-              <button onClick={exportCSV} className="w-full px-3 py-2 text-[10px] font-mono text-secondary hover:bg-panel-hover text-left flex items-center gap-2">
+              <button onClick={exportCSV} className="w-full px-3 py-2 text-[12.5px] font-mono text-secondary hover:bg-panel-hover text-left flex items-center gap-2">
                 <FileSpreadsheet className="w-3 h-3 text-sky-400" />
                 CSV
               </button>
-              <button onClick={exportExcel} className="w-full px-3 py-2 text-[10px] font-mono text-secondary hover:bg-panel-hover text-left flex items-center gap-2">
+              <button onClick={exportExcel} className="w-full px-3 py-2 text-[12.5px] font-mono text-secondary hover:bg-panel-hover text-left flex items-center gap-2">
                 <FileType className="w-3 h-3 text-emerald-400" />
                 Excel (.xlsx)
               </button>
-              <button onClick={exportTxt} className="w-full px-3 py-2 text-[10px] font-mono text-secondary hover:bg-panel-hover text-left flex items-center gap-2">
+              <button onClick={exportTxt} className="w-full px-3 py-2 text-[12.5px] font-mono text-secondary hover:bg-panel-hover text-left flex items-center gap-2">
                 <FileText className="w-3 h-3 text-amber-400" />
                 TXT
               </button>
-              <button onClick={exportPdf} className="w-full px-3 py-2 text-[10px] font-mono text-secondary hover:bg-panel-hover text-left flex items-center gap-2">
+              <button onClick={exportPdf} className="w-full px-3 py-2 text-[12.5px] font-mono text-secondary hover:bg-panel-hover text-left flex items-center gap-2">
                 <FileDown className="w-3 h-3 text-red-400" />
                 PDF
               </button>
             </div>
           )}
         </div>
-        <button onClick={push} disabled={pushing} className="px-2.5 py-1.5 text-[9px] font-mono rounded bg-emerald-900/20 text-emerald-400 hover:bg-emerald-900/30 border border-emerald-800/30 transition-colors flex items-center gap-1 disabled:opacity-50">
+        <button onClick={push} disabled={pushing} className="px-2.5 py-1.5 text-[11.25px] font-mono rounded bg-emerald-900/20 text-emerald-400 hover:bg-emerald-900/30 border border-emerald-800/30 transition-colors flex items-center gap-1 disabled:opacity-50">
           <Upload className={`w-3 h-3 ${pushing ? "animate-bounce" : ""}`} />
           {pushing ? "..." : "В Долю"}
         </button>
-        <button onClick={openGitLabExport} className="px-2.5 py-1.5 text-[9px] font-mono rounded bg-orange-900/20 text-orange-400 hover:bg-orange-900/30 border border-orange-800/30 transition-colors flex items-center gap-1">
+        <button onClick={openGitLabExport} className="px-2.5 py-1.5 text-[11.25px] font-mono rounded bg-orange-900/20 text-orange-400 hover:bg-orange-900/30 border border-orange-800/30 transition-colors flex items-center gap-1">
           <GitBranch className="w-3 h-3" />
           В GitLab
         </button>
-        <button onClick={save} disabled={saving} className="px-3 py-1.5 text-[9px] font-mono rounded bg-cyan-950/40 text-cyan-300 hover:bg-cyan-900/60 border border-cyan-800/40 transition-colors flex items-center gap-1 disabled:opacity-50">
+        <button onClick={save} disabled={saving} className="px-3 py-1.5 text-[11.25px] font-mono rounded bg-cyan-950/40 text-cyan-300 hover:bg-cyan-900/60 border border-cyan-800/40 transition-colors flex items-center gap-1 disabled:opacity-50">
           <Save className="w-3 h-3" />
-          {saving ? "..." : "Сохранить в базу"}
+          {saving ? "..." : "В БД"}
         </button>
       </div>
 
       {/* Expand/Collapse bar */}
       <div className="flex items-center gap-2 px-4 py-1 border-b border-panel/40 bg-panel/20">
-        <button onClick={expandAll} className="text-[8px] font-mono text-muted hover:text-primary transition-colors">Развернуть всё</button>
-        <span className="text-[8px] text-subtle">·</span>
-        <button onClick={collapseAll} className="text-[8px] font-mono text-muted hover:text-primary transition-colors">Свернуть всё</button>
+        <button onClick={expandAll} className="text-[12.5px] font-mono text-muted hover:text-primary transition-colors">Развернуть всё</button>
+        <span className="text-[12.5px] text-subtle">·</span>
+        <button onClick={collapseAll} className="text-[12.5px] font-mono text-muted hover:text-primary transition-colors">Свернуть всё</button>
       </div>
 
       {/* Messages */}
       {error && (
-        <div className="mx-4 mt-2 px-3 py-1.5 text-[10px] font-mono text-red-400 bg-red-950/30 border border-red-900/40 rounded">{error}</div>
+        <div className="mx-4 mt-2 px-3 py-1.5 text-[12.5px] font-mono text-red-400 bg-red-950/30 border border-red-900/40 rounded">{error}</div>
       )}
       {success && (
-        <div className="mx-4 mt-2 px-3 py-1.5 text-[10px] font-mono text-emerald-400 bg-emerald-950/30 border border-emerald-900/40 rounded">{success}</div>
+        <div className="mx-4 mt-2 px-3 py-1.5 text-[12.5px] font-mono text-emerald-400 bg-emerald-950/30 border border-emerald-900/40 rounded">{success}</div>
       )}
 
       {/* Tree */}
       <div className="flex-1 overflow-y-auto">
         {tree.length === 0 ? (
-          <div className="p-8 text-center text-[10px] font-mono text-muted">
+          <div className="p-8 text-center text-[12.5px] font-mono text-muted">
             <Layers className="w-8 h-8 mx-auto mb-2 opacity-40" />
             <p>Нет элементов WBS</p>
             <p className="mt-1">Нажмите «Из анализа» для генерации или «Фазу» для создания вручную</p>
@@ -722,7 +624,7 @@ export function WBSTreeEditor({ projectId, projectName }: WBSTreeEditorProps) {
             <DragOverlay>
               {activeEntity ? (
                 <div className="bg-panel border border-accent/30 rounded px-3 py-1.5 shadow-lg flex items-center gap-2">
-                  <span className="text-[10px] font-mono text-primary">{activeEntity.name || "..."}</span>
+                  <span className="text-[12.5px] font-mono text-primary">{activeEntity.name || "..."}</span>
                 </div>
               ) : null}
             </DragOverlay>
@@ -770,7 +672,7 @@ export function WBSTreeEditor({ projectId, projectName }: WBSTreeEditorProps) {
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
-            <label className="block text-[9px] uppercase tracking-wider text-muted font-mono mb-1">
+            <label className="block text-[11.25px] uppercase tracking-wider text-muted font-mono mb-1">
               Название проекта (путь)
             </label>
             <input
@@ -779,7 +681,7 @@ export function WBSTreeEditor({ projectId, projectName }: WBSTreeEditorProps) {
               className="w-full bg-input border border-panel rounded px-2 py-1.5 text-xs text-primary font-mono outline-none focus:border-orange-700"
               placeholder="project-architecture"
             />
-            <label className="block text-[9px] uppercase tracking-wider text-muted font-mono mb-1 mt-3">
+            <label className="block text-[11.25px] uppercase tracking-wider text-muted font-mono mb-1 mt-3">
               Группа / namespace (необязательно)
             </label>
             <input
@@ -788,20 +690,20 @@ export function WBSTreeEditor({ projectId, projectName }: WBSTreeEditorProps) {
               className="w-full bg-input border border-panel rounded px-2 py-1.5 text-xs text-primary font-mono outline-none focus:border-orange-700"
               placeholder="architects или пусто (личный неймспейс)"
             />
-            <p className="text-[9px] font-mono text-muted mt-3 leading-relaxed">
+            <p className="text-[11.25px] font-mono text-muted mt-3 leading-relaxed">
               Будет создан новый проект GitLab (internal) с папкой architecture/: CI/CD, схемы C4 (puml + png),
               отчёт, нулевой ADR на основе расчёта WBS и PRD.
             </p>
             {gitlabError && (
-              <div className="mt-2 px-3 py-1.5 text-[10px] font-mono text-red-400 bg-red-950/30 border border-red-900/40 rounded break-all">
+              <div className="mt-2 px-3 py-1.5 text-[12.5px] font-mono text-red-400 bg-red-950/30 border border-red-900/40 rounded break-all">
                 {gitlabError}
               </div>
             )}
             <div className="flex justify-end gap-2 mt-4">
-              <button onClick={() => setGitlabOpen(false)} disabled={pushingGitlab} className="px-3 py-1.5 text-[10px] font-mono rounded border border-panel text-muted hover:text-primary transition-colors">
+              <button onClick={() => setGitlabOpen(false)} disabled={pushingGitlab} className="px-3 py-1.5 text-[12.5px] font-mono rounded border border-panel text-muted hover:text-primary transition-colors">
                 Отмена
               </button>
-              <button onClick={pushGitlab} disabled={pushingGitlab} className="px-3 py-1.5 text-[10px] font-mono rounded bg-orange-900/40 text-orange-300 hover:bg-orange-900/60 border border-orange-800/40 transition-colors flex items-center gap-1.5 disabled:opacity-50">
+              <button onClick={pushGitlab} disabled={pushingGitlab} className="px-3 py-1.5 text-[12.5px] font-mono rounded bg-orange-900/40 text-orange-300 hover:bg-orange-900/60 border border-orange-800/40 transition-colors flex items-center gap-1.5 disabled:opacity-50">
                 <GitBranch className="w-3 h-3" />
                 {pushingGitlab ? "Создание..." : "Создать и экспортировать"}
               </button>

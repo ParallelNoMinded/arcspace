@@ -76,7 +76,7 @@ export function PresentationModal({
               <h3 className="text-sm font-semibold text-heading">
                 Презентация Архитектурного контура
               </h3>
-              <p className="text-[10px] text-secondary font-mono tracking-tighter">
+              <p className="text-[12.5px] text-secondary font-mono tracking-tighter">
                 Защита стратегии перед CEO / CPO
               </p>
             </div>
@@ -86,7 +86,7 @@ export function PresentationModal({
               onClick={() => handleExport("pptx")}
               disabled={!!exporting}
               title="Скачать презентацию PPTX"
-              className={`h-8 px-3 rounded-lg border text-[10px] font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+              className={`h-8 px-3 rounded-lg border text-[12.5px] font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
                 exporting
                   ? "bg-elevated border-subtle text-muted cursor-not-allowed"
                   : "bg-gradient-to-r from-emerald-500/10 to-teal-500/10 border-emerald-500/30 text-emerald-400 hover:text-emerald-300 hover:border-emerald-500/50"
@@ -103,7 +103,7 @@ export function PresentationModal({
               onClick={() => handleExport("pdf")}
               disabled={!!exporting}
               title="Скачать презентацию PDF"
-              className={`h-8 px-3 rounded-lg border text-[10px] font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+              className={`h-8 px-3 rounded-lg border text-[12.5px] font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
                 exporting
                   ? "bg-elevated border-subtle text-muted cursor-not-allowed"
                   : "bg-gradient-to-r from-cyan-500/10 to-blue-500/10 border-cyan-500/30 text-cyan-400 hover:text-cyan-300 hover:border-cyan-500/50"
@@ -127,7 +127,7 @@ export function PresentationModal({
 
         <div className="flex-1 grid grid-cols-1 md:grid-cols-4 min-h-[380px]">
           <div className="bg-card border-r border-panel p-4 flex flex-col gap-2">
-            <span className="text-[9px] uppercase tracking-wider text-muted font-mono block mb-2 font-bold">
+            <span className="text-[11.25px] uppercase tracking-wider text-muted font-mono block mb-2 font-bold">
               СЛУЖЕБНЫЕ СЛАЙДЫ:
             </span>
 
@@ -149,7 +149,7 @@ export function PresentationModal({
                   />
                 ) : (
                   <span
-                    className={`w-4 h-4 rounded-full text-[9px] font-mono flex items-center justify-center shrink-0 ${
+                    className={`w-4 h-4 rounded-full text-[11.25px] font-mono flex items-center justify-center shrink-0 ${
                       idx === currentSlideIdx
                         ? "bg-cyan-500/20 text-cyan-300"
                         : "bg-elevated text-muted"
@@ -161,7 +161,7 @@ export function PresentationModal({
                 <span className="truncate flex-1 text-left">{slide.title}</span>
                 {slide.diagramId && (
                   <span
-                    className={`shrink-0 text-[8px] font-bold px-1 py-0.5 rounded border font-mono ${
+                    className={`shrink-0 text-[12.5px] font-bold px-1 py-0.5 rounded border font-mono ${
                       idx === currentSlideIdx
                         ? "bg-cyan-500/20 border-cyan-800/60 text-cyan-300"
                         : "bg-elevated border-panel text-muted"
@@ -180,10 +180,10 @@ export function PresentationModal({
             {current?.svg ? (
               <div className="z-10 flex-1 min-h-0 flex flex-col gap-4">
                 <div className="flex items-center gap-2.5">
-                  <span className="text-[10px] font-mono uppercase bg-cyan-950 text-cyan-400 px-2 py-0.5 rounded border border-cyan-900/30">
+                  <span className="text-[12.5px] font-mono uppercase bg-cyan-950 text-cyan-400 px-2 py-0.5 rounded border border-cyan-900/30">
                     СЛАЙД {currentSlideIdx + 1} ИЗ {safeSlides.length}
                   </span>
-                  <span className="text-[10px] font-mono uppercase bg-emerald-950 text-emerald-400 px-2 py-0.5 rounded border border-emerald-900/30">
+                  <span className="text-[12.5px] font-mono uppercase bg-emerald-950 text-emerald-400 px-2 py-0.5 rounded border border-emerald-900/30">
                     СХЕМА
                   </span>
                   <div className="h-px bg-panel/80 flex-1"></div>
@@ -199,7 +199,7 @@ export function PresentationModal({
             ) : current?.diagramId ? (
               <div className="z-10 flex-1 flex flex-col items-center justify-center gap-4 min-h-[300px]">
                 <div className="flex items-center gap-2.5 self-start">
-                  <span className="text-[10px] font-mono uppercase bg-cyan-950 text-cyan-400 px-2 py-0.5 rounded border border-cyan-900/30">
+                  <span className="text-[12.5px] font-mono uppercase bg-cyan-950 text-cyan-400 px-2 py-0.5 rounded border border-cyan-900/30">
                     СЛАЙД {currentSlideIdx + 1} ИЗ {safeSlides.length}
                   </span>
                   <div className="h-px bg-panel/80 flex-1"></div>
@@ -213,7 +213,7 @@ export function PresentationModal({
               <>
                 <div className="z-10 flex flex-col gap-6">
                   <div className="flex items-center gap-2.5">
-                    <span className="text-[10px] font-mono uppercase bg-cyan-950 text-cyan-400 px-2 py-0.5 rounded border border-cyan-900/30">
+                    <span className="text-[12.5px] font-mono uppercase bg-cyan-950 text-cyan-400 px-2 py-0.5 rounded border border-cyan-900/30">
                       СЛАЙД {currentSlideIdx + 1} ИЗ {safeSlides.length}
                     </span>
                     <div className="h-px bg-panel/80 flex-1"></div>
@@ -238,7 +238,7 @@ export function PresentationModal({
 
                 <div className="z-10 bg-panel/60 border border-panel/80 rounded-xl p-4.5 mt-8 flex flex-col sm:flex-row justify-between items-center gap-4">
                   <div className="text-left font-sans">
-                    <h5 className="text-[10px] text-muted font-mono uppercase">
+                    <h5 className="text-[12.5px] text-muted font-mono uppercase">
                       РЕЗЮМЕ ОПТИМИЗАЦИИ ДЛЯ СЛАЙДА:
                     </h5>
                     <p className="text-xs text-primary mt-1 max-w-md">
@@ -256,7 +256,7 @@ export function PresentationModal({
                     </p>
                   </div>
                   <div className="px-4 py-2 bg-gradient-to-r from-emerald-500/10 to-teal-500/10 border border-emerald-500/30 rounded-lg text-center font-mono shrink-0">
-                    <div className="text-[9px] text-emerald-400 uppercase">
+                    <div className="text-[11.25px] text-emerald-400 uppercase">
                       Сроки внедрения
                     </div>
                     <div className="text-sm font-black text-emerald-300 mt-0.5">
@@ -271,7 +271,7 @@ export function PresentationModal({
 
         <div className="h-14 bg-panel px-6 border-t border-panel/80 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <span className="text-[10px] font-mono text-muted select-none hidden sm:block">
+            <span className="text-[12.5px] font-mono text-muted select-none hidden sm:block">
               Используйте слайды для защиты перед инвесторами и менеджментом.
             </span>
 
@@ -279,7 +279,7 @@ export function PresentationModal({
               <button
                 onClick={() => handleExport("pptx")}
                 disabled={!!exporting}
-                className={`h-9 px-3 rounded-lg border text-[11px] font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+                className={`h-9 px-3 rounded-lg border text-[13.75px] font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
                   exporting
                     ? "bg-elevated border-subtle text-muted cursor-not-allowed"
                     : "bg-gradient-to-r from-emerald-500/10 to-teal-500/10 border-emerald-500/30 text-emerald-400 hover:text-emerald-300 hover:border-emerald-500/50"
@@ -295,7 +295,7 @@ export function PresentationModal({
               <button
                 onClick={() => handleExport("pdf")}
                 disabled={!!exporting}
-                className={`h-9 px-3 rounded-lg border text-[11px] font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+                className={`h-9 px-3 rounded-lg border text-[13.75px] font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
                   exporting
                     ? "bg-elevated border-subtle text-muted cursor-not-allowed"
                     : "bg-gradient-to-r from-cyan-500/10 to-blue-500/10 border-cyan-500/30 text-cyan-400 hover:text-cyan-300 hover:border-cyan-500/50"
@@ -309,7 +309,7 @@ export function PresentationModal({
                 PDF
               </button>
               {exporting && (
-                <span className="text-[10px] font-mono text-muted max-w-[140px] truncate">
+                <span className="text-[12.5px] font-mono text-muted max-w-[140px] truncate">
                   {exportMsg}
                 </span>
               )}

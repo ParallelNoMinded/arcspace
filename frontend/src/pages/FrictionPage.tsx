@@ -128,13 +128,13 @@ export function FrictionPage({ onBack }: { onBack: () => void }) {
 
         {/* I_corp preview */}
         <div className="bg-panel/40 border border-panel rounded-xl p-4 mb-6">
-          <div className="text-[10px] uppercase tracking-wider text-muted font-mono font-bold mb-3">
+          <div className="text-[12.5px] uppercase tracking-wider text-muted font-mono font-bold mb-3">
             I_corp по категориям задач
           </div>
           <div className="grid grid-cols-3 sm:grid-cols-6 gap-3">
             {icorpPreview.map(({ category, value }) => (
               <div key={category} className="bg-elevated/50 rounded-lg p-3 text-center border border-panel">
-                <div className="text-[8px] text-muted font-mono uppercase">{category}</div>
+                <div className="text-[12.5px] text-muted font-mono uppercase">{category}</div>
                 <div className="text-lg font-bold mt-1" style={{ color: value > 2 ? "#f87171" : value > 1.5 ? "#fbbf24" : "#34d399" }}>
                   {value.toFixed(2)}
                 </div>
@@ -165,7 +165,7 @@ export function FrictionPage({ onBack }: { onBack: () => void }) {
                   {isOpen ? <ChevronDown className="w-4 h-4 text-cyan-400 shrink-0" /> : <ChevronRight className="w-4 h-4 text-muted shrink-0" />}
                   <span className="text-xs font-mono text-cyan-400 font-bold shrink-0">{domain.domainCode}</span>
                   <span className="text-xs text-primary truncate">{domain.domainName}</span>
-                  <div className="ml-auto flex items-center gap-2 text-[9px] font-mono">
+                  <div className="ml-auto flex items-center gap-2 text-[11.25px] font-mono">
                     <span className="text-muted">Σ {domainSum.toFixed(2)}</span>
                     <div className="w-20 h-1.5 bg-panel rounded-full overflow-hidden">
                       <div
@@ -192,13 +192,13 @@ export function FrictionPage({ onBack }: { onBack: () => void }) {
 
                     {/* Relevance sliders */}
                     <div className="border-t border-panel pt-3 mt-2">
-                      <div className="text-[9px] uppercase tracking-wider text-muted font-mono font-bold mb-2">
+                      <div className="text-[11.25px] uppercase tracking-wider text-muted font-mono font-bold mb-2">
                         Relevance по категориям (0.0 – 1.0)
                       </div>
                       <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
                         {categories.map((cat) => (
                           <div key={cat} className="flex flex-col items-center gap-0.5">
-                            <span className="text-[7px] text-muted font-mono">{cat}</span>
+                            <span className="text-[8.75px] text-muted font-mono">{cat}</span>
                             <input
                               type="range"
                               min="0"
@@ -209,7 +209,7 @@ export function FrictionPage({ onBack }: { onBack: () => void }) {
                               className="w-full h-1 appearance-none bg-panel rounded-full outline-none cursor-pointer"
                               style={{ accentColor: "#22d3ee" }}
                             />
-                            <span className="text-[9px] font-mono font-bold" style={{
+                            <span className="text-[11.25px] font-mono font-bold" style={{
                               color: (domain.relevance[cat] ?? 0) > 0.7 ? "#f87171" : (domain.relevance[cat] ?? 0) > 0.3 ? "#fbbf24" : "#34d399",
                             }}>
                               {(domain.relevance[cat] ?? 0).toFixed(2)}
@@ -249,9 +249,9 @@ function ParamRow({ param, onSelect }: { param: FrictionParam; onSelect: (option
   return (
     <div className="border border-panel rounded-lg p-3">
       <div className="flex items-center gap-2 mb-2">
-        <span className="text-[9px] font-mono text-cyan-500 font-bold">{param.code}</span>
-        <span className="text-[11px] text-primary font-medium">{param.name}</span>
-        <span className="ml-auto text-[9px] font-mono" style={{ color: (currentOpt?.value ?? 0) > 0.3 ? "#f87171" : (currentOpt?.value ?? 0) > 0.1 ? "#fbbf24" : "#34d399" }}>
+        <span className="text-[11.25px] font-mono text-cyan-500 font-bold">{param.code}</span>
+        <span className="text-[13.75px] text-primary font-medium">{param.name}</span>
+        <span className="ml-auto text-[11.25px] font-mono" style={{ color: (currentOpt?.value ?? 0) > 0.3 ? "#f87171" : (currentOpt?.value ?? 0) > 0.1 ? "#fbbf24" : "#34d399" }}>
           F = +{currentOpt?.value.toFixed(2) ?? "0.00"}
         </span>
       </div>
@@ -274,14 +274,14 @@ function ParamRow({ param, onSelect }: { param: FrictionParam; onSelect: (option
             />
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2">
-                <span className="text-[10px] text-primary">{opt.label}</span>
-                <span className={`text-[9px] font-mono font-bold ${
+                <span className="text-[12.5px] text-primary">{opt.label}</span>
+                <span className={`text-[11.25px] font-mono font-bold ${
                   opt.value === 0 ? "text-emerald-400" : opt.value > 0.3 ? "text-red-400" : "text-amber-400"
                 }`}>
                   +{opt.value.toFixed(2)}
                 </span>
               </div>
-              <div className="text-[8px] text-muted mt-0.5 leading-relaxed">{opt.impact}</div>
+              <div className="text-[12.5px] text-muted mt-0.5 leading-relaxed">{opt.impact}</div>
             </div>
           </label>
         ))}

@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.9.0] — 2026-08-03
+
+### Added
+- **Серверная очередь AI-заданий (job-модель)**: пакет `backend/internal/jobs` — `Store` (PgStore) + `Manager` (воркеры, подписки, cancel, reclaimer). Таблицы `analysis_jobs` + `analysis_job_events` (миграция `012_analysis_jobs`).
+- **Все долгие AI-операции переведены на очередь**: analyze-stream, re-analyze, diagram, WBS-generate возвращают `202 {jobId, position}` вместо синхронного выполнения. Результат сохраняет воркер (analyze авто-сохраняет в `saved_projects`, re-analyze обновляет `saved_projects` по `projectId`).
+- **SSE-стрим `GET /api/jobs/{id}/stream`**: реплей сохранённых событий из БД + live-подписка + 2s poll ticker для терминальных событий. Пропущенные события не теряются.
+- **Status/Cancel**: `GET /api/jobs/{id}` — статус/результат; `DELETE /api/jobs/{id}` — отмена (queued сразу, running через cancel-контекст, `AI_JOB_WORKERS` по умолчанию 4).
+- **Fallback без БД**: при `dbConn == nil` роуты откатываются к прежним синхронным обработчикам (`StreamAnalyzeHandler`, `ReAnalyzeHandler`, `DiagramHandler`, `GenerateTasks`).
+- **Тесты**: `internal/jobs/manager_test.go` (5 тестов: enqueue/run, fail, subscribe, cancel, author) и `internal/api/handlers_jobs_test.go` (202, 400, SSE done, 404).
+- **ADR-009**: серверная очередь AI-заданий (job-модель).
+
+### Changed
+- **Фронтенд**: `createAnalysisJob/getJob/cancelJob/waitForJobResult/streamJob` в `api.ts`; `streamAnalyze` создаёт job и транслирует SSE (первое событие `queued` с позицией); `reAnalyze`/`fetchDiagram` ждут терминальный результат через `waitForJobResult`; `generateTasks` в `wbsFlatApi.ts` — через `{jobId}`. Результат анализы открывается по `projectId` из done-события.
+- **WBS generate-tasks**: `GenerateTasks` → тонкий HTTP-враппер над `generateTasksCore` (404 — проект не найден, 400 — нет стори, 500 — остальное).
+- **`wbs_flat.go`** — рефакторинг в пользу `generateTasksCore` для переиспользования в воркере.
+
+### Fixed
+- **Analyze возвращал 0 задач**: если модель отвечала текстом вместо JSON (длинный контекст из 24 стори), `generateTasksFromStories` возвращал nil. Теперь: ретрай с усечёнными описаниями стори (≤100 символов) + фолбэк `ensureTasksPerStory` (гарантированные ≥2 задачи на стори, плейсхолдеры без AI).
+- **События jobs не записывались в БД** (`invalid input syntax for type json`): в simple protocol (PgBouncer) pgx кодирует `[]byte` как bytea hex (`\x...`). `dataRequired` возвращает `string` — JSON-текст.
+- **Живые jobs помечались failed через 3 мин**: `TouchHeartbeat` не вызывался в `runJob`. Добавлен heartbeat каждые 30 сек — reclaimer не трогает работающие задачи.
+- **Гонка в подписке менеджера**: если job завершён до вызова `Subscribe`, терминальное событие (done/failed/canceled) эмитится в канал подписки, а не только транслируется живым подписчикам.
+
+### Changed
+- **Tasks-промпт**: добавлено жёсткое требование «отвечай только валидным JSON, без пояснений и markdown» — профилактика текстовых ответов модели.
+
 ## [0.8.0] — 2026-07-19
 
 ### Added

@@ -57,7 +57,7 @@ export function AddNormModal({ techName, onSave, onClose }: AddNormModalProps) {
         <div className="p-4 space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
-              <label className="text-[9px] uppercase tracking-wider text-muted font-mono">
+              <label className="text-[11.25px] uppercase tracking-wider text-muted font-mono">
                 Название
               </label>
               <input
@@ -67,7 +67,7 @@ export function AddNormModal({ techName, onSave, onClose }: AddNormModalProps) {
               />
             </div>
             <div className="space-y-1">
-              <label className="text-[9px] uppercase tracking-wider text-muted font-mono">
+              <label className="text-[11.25px] uppercase tracking-wider text-muted font-mono">
                 Категория
               </label>
               <select
@@ -85,7 +85,7 @@ export function AddNormModal({ techName, onSave, onClose }: AddNormModalProps) {
           </div>
 
           <div className="space-y-1">
-            <label className="text-[9px] uppercase tracking-wider text-muted font-mono">
+            <label className="text-[11.25px] uppercase tracking-wider text-muted font-mono">
               Описание
             </label>
             <textarea
@@ -97,7 +97,7 @@ export function AddNormModal({ techName, onSave, onClose }: AddNormModalProps) {
           </div>
 
           <div className="space-y-1">
-            <label className="text-[9px] uppercase tracking-wider text-muted font-mono">
+            <label className="text-[11.25px] uppercase tracking-wider text-muted font-mono">
               DoR (Definition of Ready) — по одной на строку
             </label>
             <textarea
@@ -111,7 +111,7 @@ export function AddNormModal({ techName, onSave, onClose }: AddNormModalProps) {
           </div>
 
           <div className="space-y-1">
-            <label className="text-[9px] uppercase tracking-wider text-muted font-mono">
+            <label className="text-[11.25px] uppercase tracking-wider text-muted font-mono">
               DoD (Definition of Done) — по одной на строку
             </label>
             <textarea
@@ -126,7 +126,7 @@ Unit-тесты пройдены
           </div>
 
           <div className="space-y-1">
-            <label className="text-[9px] uppercase tracking-wider text-muted font-mono">
+            <label className="text-[11.25px] uppercase tracking-wider text-muted font-mono">
               Рецепт (шаги) — по одному на строку
             </label>
             <textarea
@@ -141,7 +141,7 @@ Unit-тесты пройдены
           </div>
 
           <div className="space-y-1">
-            <label className="text-[9px] uppercase tracking-wider text-muted font-mono">
+            <label className="text-[11.25px] uppercase tracking-wider text-muted font-mono">
               BDD сценарий
             </label>
             <textarea
@@ -155,7 +155,7 @@ Unit-тесты пройдены
 
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
-              <label className="text-[9px] uppercase tracking-wider text-muted font-mono">
+              <label className="text-[11.25px] uppercase tracking-wider text-muted font-mono">
                 Traditional (часы)
               </label>
               <input
@@ -167,7 +167,7 @@ Unit-тесты пройдены
               />
             </div>
             <div className="space-y-1">
-              <label className="text-[9px] uppercase tracking-wider text-muted font-mono">
+              <label className="text-[11.25px] uppercase tracking-wider text-muted font-mono">
                 Vibecoding (часы)
               </label>
               <input
@@ -184,13 +184,13 @@ Unit-тесты пройдены
         <div className="flex gap-2 p-4 border-t border-panel">
           <button
             onClick={onClose}
-            className="flex-1 py-2 rounded text-[10px] font-mono font-bold border border-panel text-muted hover:text-primary hover:bg-elevated transition-all cursor-pointer"
+            className="flex-1 py-2 rounded text-[12.5px] font-mono font-bold border border-panel text-muted hover:text-primary hover:bg-elevated transition-all cursor-pointer"
           >
             Отмена
           </button>
           <button
             onClick={handleSave}
-            className="flex-1 py-2 rounded text-[10px] font-mono font-bold border bg-cyan-950 border-cyan-800 text-cyan-300 hover:bg-cyan-900 hover:border-cyan-700 hover:text-white transition-all cursor-pointer"
+            className="flex-1 py-2 rounded text-[12.5px] font-mono font-bold border bg-cyan-950 border-cyan-800 text-cyan-300 hover:bg-cyan-900 hover:border-cyan-700 hover:text-white transition-all cursor-pointer"
           >
             Сохранить норматив
           </button>

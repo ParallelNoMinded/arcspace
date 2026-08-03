@@ -287,14 +287,14 @@ export function Landing({
               <div className="flex items-center gap-2 px-3 py-2 bg-cyan-950/20 border border-cyan-800/30 rounded-lg">
                 <FileText className="w-4 h-4 text-cyan-400" />
                 <span className="text-xs font-mono text-cyan-300 flex-1 truncate">{fileName}</span>
-                <button onClick={() => { setFileName(null); onRequirementsChange(""); }} className="text-[10px] text-muted hover:text-primary font-mono">×</button>
+                <button onClick={() => { setFileName(null); onRequirementsChange(""); }} className="text-[12.5px] text-muted hover:text-primary font-mono">×</button>
               </div>
             ) : (
               <div className="flex items-center gap-2">
-                <button onClick={() => fileInputRef.current?.click()} className="px-3 py-2 text-[10px] font-mono rounded-lg bg-elevated border-2 border-panel hover:border-cyan-500/60 text-primary hover:text-primary transition-colors flex items-center gap-1.5 cursor-pointer">
+                <button onClick={() => fileInputRef.current?.click()} className="px-3 py-2 text-[12.5px] font-mono rounded-lg bg-elevated border-2 border-panel hover:border-cyan-500/60 text-primary hover:text-primary transition-colors flex items-center gap-1.5 cursor-pointer">
                   <Upload className="w-3.5 h-3.5" /> Выбрать .md файл
                 </button>
-                <span className="text-[10px] font-mono text-primary">или вставьте текст ниже</span>
+                <span className="text-[12.5px] font-mono text-primary">или вставьте текст ниже</span>
               </div>
             )}
 
@@ -309,7 +309,7 @@ export function Landing({
             />
 
             <div className="flex items-center justify-between gap-2">
-              <span className={`text-[10px] font-mono ${isOverLimit ? "text-red-400" : "text-muted"}`}>
+              <span className={`text-[12.5px] font-mono ${isOverLimit ? "text-red-400" : "text-muted"}`}>
                 {requirementsInput.length.toLocaleString()} / {MAX_REQ_LENGTH.toLocaleString()} симв.
                 {isOverLimit && " — превышение лимита"}
               </span>

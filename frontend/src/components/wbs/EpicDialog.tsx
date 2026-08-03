@@ -31,20 +31,20 @@ export function EpicDialog({ open, initial, onSave, onClose }: EpicDialogProps) 
     <Modal open={open} onClose={onClose} title={initial?.id ? "Редактировать эпик" : "Новый эпик"}>
       <div className="flex flex-col gap-3">
         <div>
-          <label className="text-[10px] font-mono text-secondary block mb-1">Название *</label>
-          <input value={name} onChange={e => setName(e.target.value)} className="w-full bg-page border border-subtle rounded px-3 py-1.5 text-[12px] font-mono text-primary outline-none focus:border-cyan-600" placeholder="Например: Авторизация" autoFocus />
+          <label className="text-[12.5px] font-mono text-secondary block mb-1">Название *</label>
+          <input value={name} onChange={e => setName(e.target.value)} className="w-full bg-page border border-subtle rounded px-3 py-1.5 text-[15px] font-mono text-primary outline-none focus:border-cyan-600" placeholder="Например: Авторизация" autoFocus />
         </div>
         <div>
-          <label className="text-[10px] font-mono text-secondary block mb-1">Описание</label>
-          <textarea value={description} onChange={e => setDescription(e.target.value)} className="w-full bg-page border border-subtle rounded px-3 py-1.5 text-[12px] font-mono text-primary outline-none focus:border-cyan-600 resize-none h-20" placeholder="Цель эпика" />
+          <label className="text-[12.5px] font-mono text-secondary block mb-1">Описание</label>
+          <textarea value={description} onChange={e => setDescription(e.target.value)} className="w-full bg-page border border-subtle rounded px-3 py-1.5 text-[15px] font-mono text-primary outline-none focus:border-cyan-600 resize-none h-20" placeholder="Цель эпика" />
         </div>
         <div>
-          <label className="text-[10px] font-mono text-secondary block mb-1">Бизнес-ценность</label>
-          <input value={businessValue} onChange={e => setBusinessValue(e.target.value)} className="w-full bg-page border border-subtle rounded px-3 py-1.5 text-[12px] font-mono text-primary outline-none focus:border-cyan-600" placeholder="Например: Критично для запуска" />
+          <label className="text-[12.5px] font-mono text-secondary block mb-1">Бизнес-ценность</label>
+          <input value={businessValue} onChange={e => setBusinessValue(e.target.value)} className="w-full bg-page border border-subtle rounded px-3 py-1.5 text-[15px] font-mono text-primary outline-none focus:border-cyan-600" placeholder="Например: Критично для запуска" />
         </div>
         <div className="flex justify-end gap-2 mt-2">
-          <button onClick={onClose} className="px-4 py-1.5 text-[10px] font-mono text-secondary hover:text-primary border border-subtle rounded transition-colors">Отмена</button>
-          <button onClick={handleSave} disabled={!name.trim()} className="px-4 py-1.5 text-[10px] font-mono rounded bg-cyan-950 text-cyan-300 hover:bg-cyan-900 border border-cyan-800 transition-colors disabled:opacity-40">Сохранить</button>
+          <button onClick={onClose} className="px-4 py-1.5 text-[12.5px] font-mono text-secondary hover:text-primary border border-subtle rounded transition-colors">Отмена</button>
+          <button onClick={handleSave} disabled={!name.trim()} className="px-4 py-1.5 text-[12.5px] font-mono rounded bg-cyan-950 text-cyan-300 hover:bg-cyan-900 border border-cyan-800 transition-colors disabled:opacity-40">Сохранить</button>
         </div>
       </div>
     </Modal>

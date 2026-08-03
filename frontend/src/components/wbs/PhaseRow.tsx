@@ -36,9 +36,9 @@ export function PhaseRow({ phase, expanded, onToggle, onAddEpic, onEdit, onDelet
         <button onClick={onToggle} className="p-0.5 text-muted hover:text-primary flex-shrink-0">
           {expanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
         </button>
-        <span className="text-[10px] font-mono text-muted w-8 flex-shrink-0">Фаза</span>
-        <span className="text-[11px] font-mono text-primary font-medium truncate flex-1">{phase.name || <span className="text-muted italic">без названия</span>}</span>
-        {epicCount > 0 && <span className="text-[9px] font-mono text-muted whitespace-nowrap">{epicCount} эпиков</span>}
+        <span className="text-[12.5px] font-mono text-muted w-8 flex-shrink-0">Фаза</span>
+        <span className="text-[13.75px] font-mono text-primary font-medium truncate flex-1">{phase.name || <span className="text-muted italic">без названия</span>}</span>
+        {epicCount > 0 && <span className="text-[11.25px] font-mono text-muted whitespace-nowrap">{epicCount} эпиков</span>}
         <button onClick={onAddEpic} className="p-0.5 text-muted hover:text-emerald-400 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0" title="Добавить эпик">
           <Plus className="w-3 h-3" />
         </button>

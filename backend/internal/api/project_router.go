@@ -1,11 +1,15 @@
 package api
 
 import (
+	"encoding/json"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"strings"
 
 	"arcspace/backend/internal/ai"
+	"arcspace/backend/internal/auth"
+	"arcspace/backend/internal/jobs"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -20,6 +24,7 @@ type ProjectHandler struct {
 	Pool             *pgxpool.Pool
 	Router           *ai.Router
 	Queue            *ai.RequestQueue
+	JobManager       *jobs.Manager
 	EstimatorBaseURL string
 	EstimatorAPIKey  string
 	GitLabURL        string
@@ -108,6 +113,11 @@ func (h *ProjectHandler) handleWBSFlat(w http.ResponseWriter, r *http.Request, p
 			JSONError(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
+		if h.JobManager != nil {
+			// Постановка в очередь AI-заданий.
+			h.enqueueGenerateTasks(w, r, projectID)
+			return
+		}
 		GenerateTasks(w, r, h.Pool, projectID, h.Queue, h.Router)
 	default:
 		JSONError(w, "invalid wbs-flat path", http.StatusBadRequest)
@@ -125,4 +135,23 @@ func (h *ProjectHandler) handleProjectCRUD(w http.ResponseWriter, r *http.Reques
 	default:
 		JSONError(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
+}
+
+// enqueueGenerateTasks ставит генерацию задач WBS в очередь и возвращает 202.
+func (h *ProjectHandler) enqueueGenerateTasks(w http.ResponseWriter, r *http.Request, projectID string) {
+	payload, _ := json.Marshal(map[string]string{"projectId": projectID})
+	author := auth.ContextEmail(r.Context())
+	job, err := h.JobManager.Enqueue(r.Context(), jobs.JobWBSTasks, author, "", payload)
+	if err != nil {
+		slog.Error("enqueue generate-tasks", "project", projectID, "error", err)
+		JSONError(w, "failed to create job", http.StatusServiceUnavailable)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusAccepted)
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"jobId":    job.ID,
+		"position": job.Position,
+		"status":   job.Status,
+	})
 }

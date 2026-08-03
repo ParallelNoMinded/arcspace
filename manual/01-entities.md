@@ -5,52 +5,43 @@
 ### 1.1.1. Анализ и архитектура
 
 ```typescript
-// Узловые типы анализа
 interface AnalysisData {
   thoughts: string[]                    // Лог выполнения пайплайна
   pumlCode: string                      // PlantUML код (C2 контейнеры)
   analysisSummary: string               // Краткое описание архитектуры
-  presentationSlides: Slide[]           // 5+ слайдов для презентации
+  presentationSlides: Slide[]           // Слайды для презентации
   risks: RiskItem[]                     // Выявленные риски
-  unrecognizedTech: string[]           // Технологии не из каталога нормативов
-  matchedTasks?: NormItem[]            // Найденные нормативы
+  unrecognizedTech: string[]            // Технологии не из каталога нормативов
+  matchedTasks?: NormItem[]             // Найденные нормативы
   recipeSteps?: string[]               // Шаги внедрения
-  bddScenario?: string                 // BDD-сценарий
-  c1Context?: C4Diagram                // Системный контекст (C1)
+  bddScenario?: string                  // BDD-сценарий
+  c1Context?: C4Diagram                // System Context (C1)
   c2Containers?: C4Diagram             // Контейнеры (C2)
-  wbsPhases?: WBSPhase[]               // Фазы WBS
-  wbsEpics?: WBSEpic[]                 // Эпики WBS
-  wbsStories?: WBSStory[]              // Истории WBS
-  wbsTasks?: WBSTask[]                 // Задачи WBS
+  wbsPhases?: WBSPhase[]
+  wbsEpics?: WBSEpic[]
+  wbsStories?: WBSStory[]
+  wbsTasks?: WBSTask[]
 }
 
 interface Slide {
-  title: string                        // Заголовок слайда
-  points: string[]                     // Буллет-пункты
+  title: string
+  points: string[]
 }
 
 interface RiskItem {
   id: string                           // RISK-001
-  title: string                        // Название технологии/риска
-  description: string                  // Описание
-  source: string                       // Из какого требования PRD
-  status: "pending" | "resolved"      // Статус
-  resolution?: "norm" | "client_risk" // Решение
+  title: string
+  description: string
+  source: string
+  status: "pending" | "resolved"
+  resolution?: "norm" | "client_risk"
   resolvedTo?: string                  // ID норматива
 }
 
 interface TechMapping {
-  tech: string                         // Название технологии
-  action: "norm" | "client_risk"      // Действие
-  newNorm?: {                          // Новый норматив
-    title: string
-    category: string
-    description: string
-    dod: string[]
-    dor: string[]
-    traditionalHours: number
-    vibecodingHours: number
-  }
+  tech: string
+  action: "norm" | "client_risk"
+  newNorm?: { title, category, description, dod, dor, traditionalHours, vibecodingHours }
 }
 ```
 
@@ -58,44 +49,32 @@ interface TechMapping {
 
 ```typescript
 interface C4Diagram {
-  pumlCode: string                     // PlantUML @startuml..@enduml
-  openapiSpec?: string                 // OpenAPI/YAML спецификация
-  summary: string                      // Описание диаграммы
+  pumlCode: string
+  openapiSpec?: string
+  summary: string
 }
 
 type C4Tab = "c1" | "c2" | "c3" | "deploy" | "sequence" | "er" | "api";
 ```
 
-### 1.1.3. WBS (Work Breakdown Structure)
+Дополнительные вкладки C3+ хранятся в проекте как `_c3`, `_deploy`, `_sequence`, `_er`, `_api` (генерируются по запросу `POST /api/diagram/{type}`).
+
+### 1.1.3. WBS (Work Breakdown Structure) — Flat
+
+WBS хранится плоским массивом (`WBSFlatData`) и сохраняется в `saved_projects.result`.
 
 ```typescript
-interface WBSPhase {
-  id: string; projectId: string
-  name: string; description?: string
-  startDate?: string; endDate?: string
-  orderIndex: number
-}
-interface WBSEpic {
-  id: string; phaseId: string
-  name: string; description?: string
-  businessValue?: string; orderIndex: number
-}
-interface WBSStory {
-  id: string; epicId: string
-  name: string; description?: string
-  acceptanceCriteria?: string; constraints?: string
-  complexityLabel?: string; orderIndex: number
-}
-interface WBSTask {
-  id: string; storyId: string
-  name: string; description?: string
-  estimatedHours: number
-  roleId?: string; roleName?: string
-  dailyHours?: number; customRate?: number
-  riskMultiplier?: number
-  acceptanceCriteria?: string; constraints?: string
-  startDate?: string; endDate?: string
-  predecessorTaskId?: string; orderIndex: number
+type WBSPhase  = { id, name, description?, orderIndex }
+type WBSEpic   = { id, phaseId, name, description?, orderIndex }
+type WBSStory  = { id, epicId, name, description?, acceptanceCriteria?, complexityLabel?, orderIndex }
+type WBSTask   = {
+  id, storyId, name, description?,
+  estimatedHours: number,
+  roleId?: string, roleName?: string,
+  dailyHours?: number, customRate?: number,
+  riskMultiplier?: number,
+  orderIndex: number,
+  normId?: string,
 }
 
 interface WBSFlatData {
@@ -106,98 +85,67 @@ interface WBSFlatData {
 }
 ```
 
-### 1.1.4. Нормативы
+### 1.1.4. Ответы WBS API
 
 ```typescript
-interface NormItem {
-  id: string                           // SEC-OP-01, RAG-OP-03 и т.д.
-  title: string                        // Название
-  category: string                     // Категория
-  difficultyLevel: string              // Базовый / С опциями / Продвинутый
-  baseHours: number                    // Часы (традиционные)
-  vibecodingHours: number              // Часы (vibecoding)
-  dor: string                          // Definition of Ready
-  dod: string                          // Definition of Done
-  risksBlockers: string                // Риски и блокеры
-  scaleDescription: string             // Описание масштабирования
-  supportHoursMonthly: number          // Часы поддержки в месяц
-  sheetName: string
-  recipe?: string[]                    // Рецепт внедрения
-  bdd?: string                         // BDD-сценарий
-  dodItems: string[]                   // DoD пункты (массив)
-  dorItems: string[]                   // DoR пункты (массив)
-  scalingCoefficients?: ScalingCoefficient[]
+interface PushEstimatorResult {
+  status: string                 // "pushed" | "partial" | "error"
+  estimatorProjectId?: string
+  mapping?: { projectId, phases, epics, stories, tasks }  // маппинг идентификаторов
+  error?: string
+}
+
+interface GitLabExportResult {
+  status: string                 // "pushed" | "ok"
+  gitlabProjectId?: number
+  gitlabProjectUrl?: string
+  filesCount?: number
+  warnings?: string[]
+  error?: string
 }
 ```
 
-### 1.1.5. Friction Matrix
+### 1.1.5. Нормативы
+
+Поставляется с бэкенда в виде `NormTask[]` и дублируется клиенту. Публичный интерфейс фронта (домен):
+- `id`, `title`, `category`, `difficultyLevel`, `baseHours`, `vibecodingHours`, `dor`, `dod`, `risksBlockers`, `scaleDescription`, `supportHoursMonthly`, `sheetName`, `dodItems`, `dorItems`.
+
+### 1.1.6. Friction Matrix
 
 ```typescript
-interface FrictionConfig {
-  domains: DomainConfig[]
-  updatedAt?: string
-}
+interface FrictionConfig { domains: DomainConfig[]; updatedAt?: string }
 interface DomainConfig {
-  domainCode: string                   // A, B, C, D, E, F
-  domainName: string                   // Название
-  params: FrictionParam[]              // Параметры
-  relevance: Record<string, number>    // Веса по категориям (0.0-1.0)
+  domainCode: string; domainName: string
+  params: FrictionParam[]
+  relevance: Record<string, number>    // веса по категориям (0.0-1.0)
 }
-interface FrictionParam {
-  code: string                         // A1, A2, ..., F3
-  name: string
-  options: FrictionOption[]            // 3 варианта
-  selectedIdx: number                  // Выбранный индекс (0, 1, 2)
-}
-interface FrictionOption {
-  label: string                        // Описание
-  value: number                        // 0.0 - 0.50
-  impact: string                       // Описание влияния
-}
+interface FrictionParam { code: string; name: string; options: FrictionOption[]; selectedIdx: number }
+interface FrictionOption { label: string; value: number; impact: string }
 ```
 
-### 1.1.6. GPU Калькулятор
+### 1.1.7. GPU Калькулятор
 
 ```typescript
-interface LLMModel {
-  id: string; name: string; params: number
-  layers: number; kv_heads: number; head_dim: number
-  url: string; default_rps: number
-  default_latency: number; default_context_len: number
-}
-interface GpuHardware {
-  id: string; name: string; vram_gb: number
-}
-interface CalculateRequest {
-  model_ids: string[]; target_rps: number
-  avg_latency: number; context_length: number
-  quant?: number                        // 4 | 8 | 16
-}
-interface SizingResult {
-  model_name: string; weights_gb: number
-  kv_cache_gb: number; vram_gb: number
-  vcpu: number; ram_gb: number
-  gpu: string; batch: number
-  multi_gpu: number; avg_latency: number
-  quant: number
-}
+interface LLMModel { id, name, params, layers, kv_heads, head_dim, url, default_rps, default_latency, default_context_len }
+interface GpuHardware { id, name, vram_gb }
+interface SizingResult { model_name, weights_gb, kv_cache_gb, vram_gb, vcpu, ram_gb, gpu, batch, multi_gpu, avg_latency, quant }
 ```
 
-### 1.1.7. Навигация
+### 1.1.8. Навигация
 
 ```typescript
-type SectionTab = 
-  | "architecture" | "agents" 
-  | "tests" | "gpucalc" 
-  | "norms" | "skills" 
-  | "mcp" | "providers";
+type SectionTab =
+  | "architecture" | "agents" | "skills" | "mcp" | "providers"
+  | "gpucalc" | "norms" | "claude-md";
+
+type DashboardTab = "schema" | "wbs" | "risks";
 ```
 
 ---
 
 ## 1.2. Типы бэкенда (Go)
 
-### 1.2.1. AnalysisResponse
+### 1.2.1. AnalysisResponse (internal/api/types.go)
 
 ```go
 type AnalysisResponse struct {
@@ -219,6 +167,8 @@ type AnalysisResponse struct {
     EstimatorProjectID string
     EstimatorMapping   *EstimatorMapping
     OpenAPISpec        string
+    GitLabProjectID    int64   `json:"gitlabProjectId,omitempty"`
+    GitLabProjectURL   string  `json:"gitlabProjectUrl,omitempty"`
 }
 ```
 
@@ -227,79 +177,79 @@ type AnalysisResponse struct {
 ```go
 type AgentSession struct {
     ID        string
+    Title     string          // 005_agent_thread_config
+    UserID    string
+    Provider  string
+    Model     string
+    SkillNames []string
+    MCPNames  []string
+    ClaudeMdPaths []string
+    ProjectIDs []string
     CreatedAt time.Time
     UpdatedAt time.Time
 }
 type AgentMessage struct {
-    ID             int64
-    SessionID      string
-    Role           string        // user | assistant | tool
-    Content        string
-    ToolCalls      json.RawMessage
-    ToolResult     string
-    Model          string
-    TokensIn       int
-    TokensOut      int
-    CreatedAt      time.Time
+    ID, SessionID, Role, Content string
+    ToolCalls json.RawMessage
+    ToolResult string
+    Model string
+    TokensIn, TokensOut int
+    CreatedAt time.Time
 }
 ```
 
-### 1.2.3. Нормативы (db.NormTask)
+### 1.2.3. Нормативы (db.NormTask) и роли
 
 ```go
 type NormTask struct {
-    ID, Title, Category, CategoryID string
+    ID, Title, Category, CategoryID   string
     DifficultyLevel, DifficultyLevelID string
     BaseHours, VibecodingHours, SupportHoursMonthly float64
     DOR, DOD, RisksBlockers, ScaleDescription, SheetName string
-    DODItems                            []string
-    DORItems                            []string
-    ScalingCoefficients                 []ScalingCoefficient
+    DODItems, DORItems []string
+    ScalingCoefficients []ScalingCoefficient
 }
 ```
 
-### 1.2.4. MCP-сущности
+Роли WBS вынесены в `frontend/src/domain/roles.ts` (ставки по умолчанию дублируются в `gitlab_export.go` для отчёта).
+
+### 1.2.4. RBAC (internal/auth/auth.go)
 
 ```go
-type Tool struct {
-    Name, Description string
-    InputSchema       InputSchema
-}
-type AIProvider struct {
-    Name, BaseURL, Model, APIKey string
-    Enabled, BuiltIn             bool
-}
-type Skill struct {
-    Name, Dir string
-    SKILL     *SkillManifest
-    Config    *MCPConfig
-    Tools     []Tool
-    Enabled   bool
-}
+type Role string // "viewer" | "architect" | "catalog_editor" | "admin"
+type Mode string // "oidc" | "dev"
+type User  struct { Email string; Role Role; CreatedAt, UpdatedAt time.Time }
+type Store struct { pool *pgxpool.Pool; adminEmails []string; cache map[string]cacheEntry }
+```
+
+### 1.2.5. MCP-сущности
+
+```go
+type Tool struct { Name, Description string; InputSchema InputSchema }
+type AIProvider struct { Name, BaseURL, Model, APIKey string; Enabled, BuiltIn bool }
+type Skill struct { Name, Dir string; SKILL *SkillManifest; Config *MCPConfig; Tools []Tool; Enabled bool }
 ```
 
 ---
 
 ## 1.3. База данных (PostgreSQL)
 
-### 1.3.1. Таблицы
+### 1.3.1. Таблицы (миграции `RunMigrations()`)
 
 | Таблица | Назначение | Ключевые колонки |
 |---------|-----------|------------------|
+| `app_users` | RBAC-роли пользователей | email (PK), role (viewer/architect/catalog_editor/admin) |
+| `saved_projects` | Проекты (результат + WBS) | id (UUID), author, requirements, result (JSONB) |
 | `normative_tasks` | Каталог нормативов | id (TEXT PK), title, category_id, base_hours, vibecoding_hours |
 | `categories` | Категории нормативов | id (UUID), name, parent_id |
 | `difficulty_levels` | Уровни сложности | id (UUID), name, sort_order |
-| `task_dod_items` | DoD пункты норматива | id, task_id (FK), item_number, description |
-| `task_dor_items` | DoR пункты норматива | id, task_id (FK), item_number, description |
-| `task_scaling_coefficients` | Коэфф. масштабирования | id, task_id (FK), multiplier, sort_order |
-| `agent_sessions` | Сессии агента | id (UUID), created_at, updated_at |
-| `agent_messages` | Сообщения агента | id (BIGSERIAL), session_id (FK), role, content, tokens_in, tokens_out |
-| `friction_config` | Конфиг матрицы трения | id (BIGSERIAL), config_json (JSONB), updated_at |
-| `gpu_models` | Модели LLM | id (UUID), name, params, layers, kv_heads, head_dim, url |
-| `gpu_hardware` | GPU оборудование | id (UUID), name, vram_gb |
-| `saved_projects` | Сохранённые проекты | id (UUID), author, requirements, result (JSONB), created_at, updated_at |
-| `wbs_roles` | Роли WBS | id, slug, name, label_ru, default_rate |
-| `wbs_projects` | Проекты WBS | id, name, client_name, status |
-| `wbs_tasks` | Задачи WBS | id, epic_id (FK), estimated_hours, role_id (FK) |
+| `task_dod_items` / `task_dor_items` | DoD/DoR пункты | id, task_id, item_number, description |
+| `task_scaling_coefficients` | Коэфф. масштабирования | id, task_id, multiplier, description, sort_order |
+| `agent_sessions` | Сессии агента (+ thread config) | id, title, user_id, provider, model, skill_names, mcp_names, claude_md_paths, project_ids |
+| `agent_messages` | Сообщения агента | id, session_id, role, content, tool_calls, tool_result, model, tokens_in/out |
+| `friction_config` | Конфиг матрицы трения | id, config_json (JSONB), updated_at |
+| `gpu_models` | Модели LLM | id, name, params, layers, kv_heads, head_dim, url, default_rps/latency/ctx |
+| `gpu_hardware` | GPU оборудование | id, name, vram_gb |
+| `wbs_*` | WBS v2 (архивна) | В т.ч. wbs_roles, wbs_projects — **не используются** в flat-модели |
 
-Полная схема со связями — в [08-database.md](08-database.md).
+Полная схема и миграции — в [08-database.md](08-database.md).

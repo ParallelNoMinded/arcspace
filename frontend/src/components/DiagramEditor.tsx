@@ -7,10 +7,10 @@ export function DiagramEditor({ code, onCodeChange }: DiagramEditorProps) {
   return (
     <div className="h-[280px] md:h-full border-b border-panel/80 flex flex-col bg-panel/80">
       <div className="h-6 bg-panel px-3 flex items-center justify-between border-b border-panel">
-        <span className="text-[9px] font-mono text-secondary">
+        <span className="text-[11.25px] font-mono text-secondary">
           РЕЖИМ РЕФАКТОРИНГА КОДА PLANTUML C4 (Интерактивный)
         </span>
-        <span className="text-[9px] text-muted font-mono">
+        <span className="text-[11.25px] text-muted font-mono">
           @startuml .. @enduml
         </span>
       </div>

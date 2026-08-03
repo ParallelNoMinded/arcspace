@@ -170,7 +170,9 @@ For each task / Для каждой задачи:
 		`"tasks": [{"name": "Разработать REST API для загрузки документов: POST /documents", "description": "Реализовать endpoint POST /documents для загрузки PDF-файлов с валидацией размера и типа", "estimatedHours": 6, "roleName": "Бэкенд-разработчик", "acceptanceCriteria": "POST /documents принимает multipart/form-data, валидирует размер ≤10MB, сохраняет файл в S3, возвращает 201 с ID документа", "constraints": "Зависит от: настройки S3-бакета, миграции таблицы documents", "storyId": "US-001", "epicId": "EPIC-001", "normId": ""}]`,
 	) + `
 
-REMINDER / НАПОМИНАНИЕ: Each story gets 3-5 tasks — every story must have tasks. All text in Russian / все тексты на русском.`
+REMINDER / НАПОМИНАНИЕ: Each story gets 3-5 tasks — every story must have tasks. All text in Russian / все тексты на русском.
+
+OUTPUT FORMAT / ФОРМАТ ОТВЕТА: Respond with ONLY a single valid JSON object — no explanations, no markdown fences, no commentary before or after. Если не можешь выполнить — всё равно верни валидный JSON с массивом "tasks".`
 }
 
 // Other: slides, risks, BDD, recipes

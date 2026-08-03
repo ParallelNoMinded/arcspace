@@ -156,8 +156,16 @@ export default function App() {
             }
             break;
           }
+          case "queued": {
+            const d = msg.data as { position?: number };
+            if (d?.position && d.position > 1) {
+              setState(prev => ({ ...prev, thoughts: [...(prev.thoughts || []), `⏳ Очередь: позиция ${d.position}`] }));
+            }
+            break;
+          }
           case "done": {
-            const resData = msg.data as AnalysisData;
+            const doneData = msg.data as { projectId?: string; result?: AnalysisData };
+            const resData = doneData?.result || (msg.data as AnalysisData);
             setState(prev => updateFromAnalysis(resData, prev ?? { pumlCode: "" }));
             if (resData.c1Context) setDiagram("c1", resData.c1Context);
             if (resData.c2Containers) setDiagram("c2", resData.c2Containers);
@@ -169,14 +177,22 @@ export default function App() {
             setActiveSection("architecture");
 setActiveC4Tab("c1");
 			clearInterval(progressInterval);
-            const tempId = "saving...";
+            const tempId = doneData?.projectId || "saving...";
             setActiveTabProjectId(tempId);
             setOpenProjects(prev => [...prev, { id: tempId, projectName, requirements: prompt, data: resData }]);
-            saveProject(projectName, prompt, resData).then(r => {
-              setOpenProjects(prev => prev.map(p => p.id === tempId ? { ...p, id: r.id } : p));
-              setActiveTabProjectId(r.id);
-            }).catch(e => console.error("auto-save", e));
+            if (!doneData?.projectId) {
+              saveProject(projectName, prompt, resData).then(r => {
+                setOpenProjects(prev => prev.map(p => p.id === tempId ? { ...p, id: r.id } : p));
+                setActiveTabProjectId(r.id);
+              }).catch(e => console.error("auto-save", e));
+            }
             setTimeout(() => setTransitionState("dashboard"), 1200);
+            break;
+          }
+          case "failed": {
+            const d = msg.data as { error?: string };
+            setLoadingError(d?.error || "AI job failed");
+            clearInterval(progressInterval);
             break;
           }
         }
@@ -195,7 +211,7 @@ setActiveC4Tab("c1");
       const augmentedReq = feedback
         ? `${requirementsInput}\n\nФидбек пользователя для исправления схемы:\n${feedback}`
         : requirementsInput;
-      const resData = await apiReAnalyze(augmentedReq, []);
+      const resData = await apiReAnalyze(augmentedReq, [], activeTabProjectId ?? undefined);
       if (!resData) {
         setLoadingError("Пустой ответ от сервера");
         setIsRegenerating(false);
@@ -224,7 +240,7 @@ setActiveC4Tab("c1");
   const handleRegenerate = useCallback(async (techMappings: TechMapping[]) => {
     setIsRegenerating(true);
     try {
-      const resData = await apiReAnalyze(requirementsInput, techMappings);
+      const resData = await apiReAnalyze(requirementsInput, techMappings, activeTabProjectId ?? undefined);
       if (!resData) {
         setLoadingError("Пустой ответ от сервера");
         setIsRegenerating(false);
@@ -247,7 +263,7 @@ setActiveC4Tab("c1");
     } finally {
       setIsRegenerating(false);
     }
-  }, [requirementsInput, updateFromAnalysis, renderPuml, theme, extractNormId, setState, setLoadingError, setDiagram]);
+  }, [requirementsInput, updateFromAnalysis, renderPuml, theme, extractNormId, setState, setLoadingError, setDiagram, activeTabProjectId]);
 
   const handleRegenerateTab = useCallback(async (tab: C4Tab) => {
     setIsRegenerating(true);
@@ -255,7 +271,7 @@ setActiveC4Tab("c1");
     setBackendSvg("");
     try {
       const context = diagrams.c1?.pumlCode || diagrams.c2?.pumlCode || "";
-      const result = await fetchDiagram(tab, requirementsInput, context);
+      const result = await fetchDiagram(tab, requirementsInput, context, activeTabProjectId ?? undefined);
       setDiagram(tab, result);
       if (result.pumlCode) {
         setIsRendering(true);
@@ -272,7 +288,7 @@ setActiveC4Tab("c1");
     } finally {
       setIsRegenerating(false);
     }
-  }, [diagrams, requirementsInput, theme, setDiagram, renderPuml, setBackendSvg, setLoadingError]);
+  }, [diagrams, requirementsInput, theme, setDiagram, renderPuml, setBackendSvg, setLoadingError, activeTabProjectId]);
 
   const handleC4TabChange = useCallback(async (tab: C4Tab) => {
     setActiveC4Tab(tab);
@@ -283,7 +299,7 @@ setActiveC4Tab("c1");
       setGeneratingTabs(prev => new Set(prev).add(tab));
       try {
         const context = diagrams.c1?.pumlCode || diagrams.c2?.pumlCode || "";
-        const result = await fetchDiagram(tab, requirementsInput, context);
+        const result = await fetchDiagram(tab, requirementsInput, context, activeTabProjectId ?? undefined);
         setDiagram(tab, result);
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -293,7 +309,7 @@ setActiveC4Tab("c1");
         setGeneratingTabs(prev => { const n = new Set(prev); n.delete(tab); return n; });
       }
     }
-  }, [diagrams, requirementsInput, setDiagram, setLoadingError]);
+  }, [diagrams, requirementsInput, setDiagram, setLoadingError, activeTabProjectId]);
 
   const saveCurrentProjectData = useCallback(() => {
     if (!activeTabProjectId) return;

@@ -36,9 +36,9 @@ export function EpicRow({ epic, expanded, onToggle, onAddStory, onEdit, onDelete
         <button onClick={onToggle} className="p-0.5 text-muted hover:text-primary flex-shrink-0">
           {expanded ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
         </button>
-        <span className="text-[10px] font-mono text-secondary w-8 flex-shrink-0">Эпик</span>
-        <span className="text-[11px] font-mono text-primary truncate flex-1">{epic.name || <span className="text-muted italic">без названия</span>}</span>
-        {storyCount > 0 && <span className="text-[9px] font-mono text-muted whitespace-nowrap">{storyCount} историй</span>}
+        <span className="text-[12.5px] font-mono text-secondary w-8 flex-shrink-0">Эпик</span>
+        <span className="text-[13.75px] font-mono text-primary truncate flex-1">{epic.name || <span className="text-muted italic">без названия</span>}</span>
+        {storyCount > 0 && <span className="text-[11.25px] font-mono text-muted whitespace-nowrap">{storyCount} историй</span>}
         <button onClick={onAddStory} className="p-0.5 text-muted hover:text-emerald-400 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0" title="Добавить историю">
           <Plus className="w-3 h-3" />
         </button>

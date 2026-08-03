@@ -14,9 +14,11 @@ import (
 	"time"
 
 	"arcspace/backend/internal/ai"
+	"arcspace/backend/internal/api"
 	"arcspace/backend/internal/auth"
 	"arcspace/backend/internal/config"
 	"arcspace/backend/internal/db"
+	"arcspace/backend/internal/jobs"
 	"arcspace/backend/internal/mcp"
 )
 
@@ -25,6 +27,7 @@ type Server struct {
 	dbConn     *db.Client
 	router     *ai.Router
 	queue      *ai.RequestQueue
+	jobManager *jobs.Manager
 	mcpHost    *mcp.MCPHost
 	providers  *mcp.ProviderStore
 	skillStore *mcp.SkillStore
@@ -157,11 +160,28 @@ func NewServer() (*Server, error) {
 		cfg.FCCModelSonnet, cfg.FCCModelHaiku,
 	)
 
+	// Очередь AI-заданий (jobs): воркеры фоново выполняют analyze/reanalyze/
+	// diagram/WBS, авто-сохраняют результат в saved_projects.
+	var jobManager *jobs.Manager
+	if dbConn != nil {
+		jobStore := jobs.NewPgStore(dbConn.Pool)
+		processors := (&api.JobProcessorSet{
+			Router: router,
+			Queue:  queue,
+			DB:     dbConn,
+			Pool:   dbConn.Pool,
+		}).Processors()
+		jobManager = jobs.NewManager(jobStore, processors)
+		jobManager.Start(context.Background(), cfg.GetIntEnv("AI_JOB_WORKERS", 4))
+		slog.Info("job queue started", "workers", cfg.GetIntEnv("AI_JOB_WORKERS", 4))
+	}
+
 	return &Server{
 		cfg:        cfg,
 		dbConn:     dbConn,
 		router:     router,
 		queue:      queue,
+		jobManager: jobManager,
 		mcpHost:    mcpHost,
 		providers:  providers,
 		skillStore: skillStore,
@@ -176,7 +196,8 @@ func (s *Server) Start() {
 	mux := http.NewServeMux()
 
 	registerRoutes(mux, s.cfg, s.router, s.queue, s.dbConn,
-		s.skillStore, s.mcpHost, s.providers, s.mr, s.sfs, s.skillsDir, s.authStore)
+		s.skillStore, s.mcpHost, s.providers, s.mr, s.sfs, s.skillsDir, s.authStore,
+		s.jobManager)
 
 	s.httpSrv = &http.Server{
 		Addr:         ":" + s.cfg.ServerPort,

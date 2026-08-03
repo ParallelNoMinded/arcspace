@@ -150,6 +150,7 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		{"007_gpu_calc_defaults", gpuCalcDefaultsSQL},
 		{"010_saved_projects", savedProjectsSQL},
 		{"011_app_users", appUsersSQL},
+		{"012_analysis_jobs", analysisJobsSQL},
 	}
 
 	for _, m := range migrations {
@@ -279,4 +280,31 @@ CREATE TABLE IF NOT EXISTS app_users (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+`
+
+const analysisJobsSQL = `
+CREATE TABLE IF NOT EXISTS analysis_jobs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    type TEXT NOT NULL,
+    author TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'queued',
+    payload JSONB NOT NULL DEFAULT '{}',
+    result JSONB,
+    error TEXT,
+    project_id UUID,
+    project_name TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_analysis_jobs_status ON analysis_jobs(status, created_at);
+CREATE INDEX IF NOT EXISTS idx_analysis_jobs_author ON analysis_jobs(author);
+
+CREATE TABLE IF NOT EXISTS analysis_job_events (
+    seq BIGSERIAL PRIMARY KEY,
+    job_id UUID NOT NULL REFERENCES analysis_jobs(id) ON DELETE CASCADE,
+    event TEXT NOT NULL,
+    data JSONB NOT NULL DEFAULT '{}',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_analysis_job_events_job ON analysis_job_events(job_id, seq);
 `
