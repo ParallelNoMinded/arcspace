@@ -4,6 +4,8 @@ Permanent rules for the ArcSpace project. This skill is auto-loaded at the start
 
 ## Responsibilities
 
+0. **Git workflow (mandatory)** — NEVER push directly to `main`/`master`. GitLab protects `main` (push = No one, merge = Maintainers), and the local pre-push hook (`scripts/git-hooks/pre-push`) blocks it too. All changes go through: feature branch (`no-jira-<short>` or `jira-<KEY>-<short>`) → commit (prefix `[NO JIRA]`/`[JIRA-<KEY>]`, description in Russian) → push branch → Merge Request to `main` → merge (only with user's explicit permission).
+
 1. **CHANGELOG** — before completing any task, ensure `docs/CHANGELOG.md` is updated.
    - Format: [Keep a Changelog](https://keepachangelog.com/)
    - Sections: `Added`, `Changed`, `Fixed`, `Removed`, `Infrastructure`, `Moved`
