@@ -1,4 +1,23 @@
 services:
+  postgres:
+    image: postgres:18-alpine
+    ports:
+      - "55432:5432"
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER:-arcspace}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-}
+      - POSTGRES_DB=${POSTGRES_DB:-arcspace}
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./scripts/initdb:/docker-entrypoint-initdb.d:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-arcspace} -d ${POSTGRES_DB:-arcspace}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
   arcspace:
     build:
       context: .
@@ -55,6 +74,9 @@ services:
       # Auth: "oidc" (заголовок X-Auth-Request-Email от oauth2-proxy) или "dev" (X-Dev-Email)
       - AUTH_MODE=${AUTH_MODE:-oidc}
       - ADMIN_EMAILS=${ADMIN_EMAILS:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
     env_file:
       - .env
     restart: unless-stopped
@@ -94,5 +116,8 @@ services:
     env_file:
       - .env
     restart: unless-stopped
+
+volumes:
+  pgdata:
 
 
