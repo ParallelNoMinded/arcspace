@@ -35,6 +35,12 @@ func parseC4Response(raw string) *C4Diagram {
 		Summary     string `json:"summary"`
 	}
 	if err := json.Unmarshal([]byte(cleaned), &parsed); err != nil {
+		// Some models return bare PlantUML instead of JSON — accept it as pumlCode.
+		if strings.HasPrefix(cleaned, "@startuml") {
+			out := &C4Diagram{PumlCode: cleanPumlCode(cleaned)}
+			out.PumlCode = ensurePumlWrapping(out.PumlCode)
+			return out
+		}
 		slog.Warn("parseC4Response failed", "error", err, "raw_preview", truncate(raw, 200))
 		return nil
 	}

@@ -1,0 +1,348 @@
+package jobs
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"sync"
+	"time"
+)
+
+// Processor — функция, исполняющая job конкретного типа.
+// Возвращает тело результата и опциональный projectID (если результат
+// автосохранён в saved_projects).
+type Processor func(ctx context.Context, job *Job, emit func(event string, data interface{})) (result []byte, projectID string, err error)
+
+type EventChannel struct {
+	ch   chan JobEvent
+	done chan struct{}
+	once sync.Once
+}
+
+func newEventChannel(size int) *EventChannel {
+	return &EventChannel{ch: make(chan JobEvent, size), done: make(chan struct{})}
+}
+
+func (ec *EventChannel) notify(e JobEvent) {
+	select {
+	case ec.ch <- e:
+		return
+	case <-ec.done:
+		return
+	case <-time.After(100 * time.Millisecond):
+		return
+	}
+}
+
+func (ec *EventChannel) unsubscribe() {
+	ec.once.Do(func() { close(ec.done) })
+}
+
+// Manager — воркер-менеджер очереди AI job.
+type Manager struct {
+	store        Store
+	processors   map[JobType]Processor
+	heartbeatTTL time.Duration
+
+	mu      sync.RWMutex
+	subs    map[string]map[*EventChannel]struct{}
+	cancels map[string]context.CancelFunc
+	canceled map[string]bool
+}
+
+type Option func(*Manager)
+
+func WithHeartbeatTTL(d time.Duration) Option {
+	return func(m *Manager) { m.heartbeatTTL = d }
+}
+
+// NewManager создаёт менеджер. store — персистентное хранилище.
+func NewManager(store Store, processors map[JobType]Processor, opts ...Option) *Manager {
+	m := &Manager{
+		store:        store,
+		processors:   processors,
+		heartbeatTTL: 3 * time.Minute,
+		subs:         make(map[string]map[*EventChannel]struct{}),
+		cancels:      make(map[string]context.CancelFunc),
+		canceled:     make(map[string]bool),
+	}
+	for _, o := range opts {
+		o(m)
+	}
+	return m
+}
+
+// Store возвращает персистентное хранилище (для реплея событий).
+func (m *Manager) Store() Store { return m.store }
+
+// IsTerminal сообщает, завершён ли job.
+func IsTerminal(s Status) bool {
+	return s == StatusDone || s == StatusFailed || s == StatusCanceled
+}
+
+// IsCanceled сообщает, был ли job отменён пользователем.
+func IsCanceled(s Status) bool { return s == StatusCanceled }
+
+// Enqueue создаёт job в очереди и возвращает его с позицией.
+func (m *Manager) Enqueue(ctx context.Context, jt JobType, author, projectName string, payload []byte) (*Job, error) {
+	job, err := m.store.Create(ctx, jt, author, projectName, payload)
+	if err != nil {
+		return nil, err
+	}
+	pos, err := m.store.GetPosition(ctx, job.ID)
+	if err != nil {
+		return nil, err
+	}
+	job.Position = pos
+	slog.Info("job enqueued", "id", job.ID, "type", jt, "author", author, "position", pos)
+	return job, nil
+}
+
+func (m *Manager) Get(ctx context.Context, id string) (*Job, error) {
+	job, err := m.store.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if job.Status == StatusQueued {
+		if pos, err := m.store.GetPosition(ctx, id); err == nil {
+			job.Position = pos
+		}
+	}
+	return job, nil
+}
+
+// Subscribe подписывает канал на события job. Возвращает канал событий и
+// функцию отписки. После завершения job (done/failed) канал закрывается.
+func (m *Manager) Subscribe(ctx context.Context, jobID string) (<-chan JobEvent, func(), error) {
+	job, err := m.store.Get(ctx, jobID)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	if IsTerminal(job.Status) {
+		// job уже завершён: отдаём канал с финальным событием, затем закрываем.
+		ch := make(chan JobEvent, 2)
+		switch job.Status {
+		case StatusDone:
+			ch <- JobEvent{Name: "done", Data: marshal(map[string]interface{}{"projectId": job.ProjectID, "result": rawOrNull(job.Result)})}
+		case StatusFailed:
+			ch <- JobEvent{Name: "failed", Data: marshal(map[string]interface{}{"error": job.Error})}
+		case StatusCanceled:
+			ch <- JobEvent{Name: "canceled", Data: marshal(map[string]interface{}{"error": "canceled"})}
+		}
+		close(ch)
+		return ch, func() {}, nil
+	}
+
+	ec := newEventChannel(64)
+	m.mu.Lock()
+	if m.subs[jobID] == nil {
+		m.subs[jobID] = make(map[*EventChannel]struct{})
+	}
+	m.subs[jobID][ec] = struct{}{}
+	m.mu.Unlock()
+
+	unsub := func() {
+		ec.unsubscribe()
+		m.mu.Lock()
+		if set, ok := m.subs[jobID]; ok {
+			delete(set, ec)
+			if len(set) == 0 {
+				delete(m.subs, jobID)
+			}
+		}
+		m.mu.Unlock()
+	}
+	return ec.ch, unsub, nil
+}
+
+// Start запускает воркеров и reclaimer.
+func (m *Manager) Start(ctx context.Context, workers int) {
+	for i := 0; i < workers; i++ {
+		go m.workerLoop(ctx, i+1)
+	}
+	go m.reclaimLoop(ctx)
+}
+
+func (m *Manager) workerLoop(ctx context.Context, id int) {
+	slog.Debug("job worker started", "worker", id)
+	for {
+		job, err := m.store.ClaimNext(ctx)
+		if err != nil {
+			if errors.Is(err, ErrNoJobs) {
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(200 * time.Millisecond):
+				}
+				continue
+			}
+			slog.Error("job claim error", "worker", id, "error", err)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(1 * time.Second):
+			}
+			continue
+		}
+		m.runJob(ctx, job)
+	}
+}
+
+func (m *Manager) runJob(ctx context.Context, job *Job) {
+	proc, ok := m.processors[job.Type]
+	if !ok {
+		_ = m.store.Finish(ctx, job.ID, StatusFailed, nil, "no processor for job type: "+string(job.Type), "")
+		m.broadcast(job.ID, JobEvent{Name: "failed", Data: marshal(map[string]interface{}{"error": "no processor for job type: " + string(job.Type)})})
+		m.closeSubscribers(job.ID)
+		return
+	}
+
+	jobCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	// Heartbeat: пока процессор работает, обновляем updated_at, чтобы
+	// reclaimer не пометил живой job как failed по TTL.
+	go func() {
+		ticker := time.NewTicker(30 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-jobCtx.Done():
+				return
+			case <-ticker.C:
+				if err := m.store.TouchHeartbeat(jobCtx, job.ID); err != nil && jobCtx.Err() == nil {
+					slog.Warn("job heartbeat", "id", job.ID, "error", err)
+				}
+			}
+		}
+	}()
+
+	m.mu.Lock()
+	m.cancels[job.ID] = cancel
+	m.mu.Unlock()
+	defer func() {
+		m.mu.Lock()
+		delete(m.cancels, job.ID)
+		m.mu.Unlock()
+	}()
+
+	emit := func(event string, data interface{}) {
+		if event == "" || jobCtx.Err() != nil {
+			return
+		}
+		b := marshal(data)
+		seq, err := m.store.AppendEvent(jobCtx, job.ID, event, b)
+		if err != nil {
+			slog.Warn("job event append", "id", job.ID, "event", event, "error", err)
+			return
+		}
+		m.broadcast(job.ID, JobEvent{Seq: seq, Name: event, Data: b})
+	}
+
+	if seq, err := m.store.AppendEvent(jobCtx, job.ID, "start", marshal(map[string]string{"status": "running"})); err == nil {
+		m.broadcast(job.ID, JobEvent{Seq: seq, Name: "start", Data: marshal(map[string]string{"status": "running"})})
+	}
+
+	result, projectID, err := proc(jobCtx, job, emit)
+
+	m.mu.Lock()
+	wasCanceled := m.canceled[job.ID]
+	m.mu.Unlock()
+
+	if err != nil {
+		slog.Warn("job failed", "id", job.ID, "type", job.Type, "error", err)
+		if wasCanceled {
+			_ = m.store.Finish(ctx, job.ID, StatusCanceled, nil, "canceled by user", "")
+			m.broadcast(job.ID, JobEvent{Name: "canceled", Data: marshal(map[string]interface{}{"error": "canceled"})})
+		} else {
+			_ = m.store.Finish(ctx, job.ID, StatusFailed, nil, err.Error(), "")
+			m.broadcast(job.ID, JobEvent{Name: "failed", Data: marshal(map[string]interface{}{"error": err.Error()})})
+		}
+		m.closeSubscribers(job.ID)
+		return
+	}
+
+	if wasCanceled {
+		_ = m.store.Finish(ctx, job.ID, StatusCanceled, nil, "canceled by user", "")
+		m.broadcast(job.ID, JobEvent{Name: "canceled", Data: marshal(map[string]interface{}{"error": "canceled"})})
+		m.closeSubscribers(job.ID)
+		return
+	}
+
+	if err := m.store.Finish(ctx, job.ID, StatusDone, result, "", projectID); err != nil {
+		slog.Warn("finish failed", "id", job.ID, "error", err)
+		m.closeSubscribers(job.ID)
+		return
+	}
+	m.broadcast(job.ID, JobEvent{Name: "done", Data: marshal(map[string]interface{}{"projectId": projectID, "result": rawOrNull(result)})})
+	m.closeSubscribers(job.ID)
+}
+
+func (m *Manager) broadcast(jobID string, e JobEvent) {
+	m.mu.RLock()
+	set := m.subs[jobID]
+	m.mu.RUnlock()
+	for ec := range set {
+		ec.notify(e)
+	}
+}
+
+func (m *Manager) closeSubscribers(jobID string) {
+	m.mu.Lock()
+	set := m.subs[jobID]
+	if set != nil {
+		for ec := range set {
+			ec.unsubscribe()
+		}
+	}
+	m.mu.Unlock()
+}
+
+// reclaimLoop отмечает зависшие running-задачи как failed (по heartbeat TTL).
+func (m *Manager) reclaimLoop(ctx context.Context) {
+	ticker := time.NewTicker(30 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			n, err := m.store.RequeueStale(ctx, int(m.heartbeatTTL.Seconds()))
+			if err != nil {
+				slog.Warn("job reclaim failed", "error", err)
+				continue
+			}
+			if n > 0 {
+				slog.Warn("stale running jobs reclaimed as failed", "count", n)
+			}
+		}
+	}
+}
+
+// Cancel отменяет выполнение job: для queued-задачи сразу завершает, для
+// running — прерывает контекст выполнения процессора.
+func (m *Manager) Cancel(ctx context.Context, id string) error {
+	m.mu.Lock()
+	m.canceled[id] = true
+	cancel := m.cancels[id]
+	m.mu.Unlock()
+
+	if cancel != nil {
+		cancel()
+		return nil
+	}
+	return m.store.Finish(ctx, id, StatusCanceled, nil, "canceled by user", "")
+}
+
+func rawOrNull(b []byte) interface{} {
+	if len(b) == 0 {
+		return nil
+	}
+	var v interface{}
+	if err := json.Unmarshal(b, &v); err != nil {
+		return string(b)
+	}
+	return v
+}

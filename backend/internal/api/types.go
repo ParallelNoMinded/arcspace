@@ -112,6 +112,7 @@ type AIGeneratedTask struct {
 	AcceptanceCriteria string   `json:"acceptanceCriteria,omitempty"`
 	Constraints        string   `json:"constraints,omitempty"`
 	OrderIndex         int      `json:"orderIndex"`
+	NormID             string   `json:"normId,omitempty"`
 }
 
 type AnalysisResponse struct {
@@ -128,6 +129,12 @@ type AnalysisResponse struct {
 	C1Context    *C4Diagram `json:"c1Context,omitempty"`
 	C2Containers *C4Diagram `json:"c2Containers,omitempty"`
 
+	C3       *C4Diagram `json:"_c3,omitempty"`
+	Deploy   *C4Diagram `json:"_deploy,omitempty"`
+	Sequence *C4Diagram `json:"_sequence,omitempty"`
+	ER       *C4Diagram `json:"_er,omitempty"`
+	API      *C4Diagram `json:"_api,omitempty"`
+
 	Epics       []AIGeneratedEpic  `json:"epics,omitempty"`
 	UserStories []AIGeneratedStory `json:"userStories,omitempty"`
 	Tasks       []AIGeneratedTask  `json:"tasks,omitempty"`
@@ -139,6 +146,9 @@ type AnalysisResponse struct {
 
 	EstimatorProjectID string            `json:"estimatorProjectId,omitempty"`
 	EstimatorMapping   *EstimatorMapping `json:"estimatorMapping,omitempty"`
+
+	GitLabProjectID  string `json:"gitlabProjectId,omitempty"`
+	GitLabProjectURL string `json:"gitlabProjectUrl,omitempty"`
 
 	OpenAPISpec string `json:"openapiSpec,omitempty"`
 }
@@ -200,6 +210,8 @@ type WBSTask struct {
 	EndDate            string   `json:"endDate,omitempty"`
 	PredecessorTaskID  string   `json:"predecessorTaskId,omitempty"`
 	OrderIndex         int      `json:"orderIndex"`
+	NormID             string   `json:"normId,omitempty"`
+	NormTitle          string   `json:"normTitle,omitempty"`
 }
 
 type TechMappingItem struct {

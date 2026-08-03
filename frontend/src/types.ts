@@ -27,6 +27,10 @@ export interface NormItem {
 export interface Slide {
   title: string;
   points: string[];
+  diagramId?: string;
+  puml?: string;
+  svg?: string;
+  svgError?: boolean;
 }
 
 export interface RiskItem {
@@ -110,6 +114,8 @@ export interface WBSTask {
   endDate?: string;
   predecessorTaskId?: string;
   orderIndex: number;
+  normId?: string;
+  normTitle?: string;
 }
 
 export interface Role {
@@ -152,6 +158,11 @@ export interface AnalysisData {
   bddScenario?: string;
   c1Context?: C4Diagram;
   c2Containers?: C4Diagram;
+  _c3?: C4Diagram;
+  _deploy?: C4Diagram;
+  _sequence?: C4Diagram;
+  _er?: C4Diagram;
+  _api?: C4Diagram;
   wbsPhases?: WBSPhase[];
   wbsEpics?: WBSEpic[];
   wbsStories?: WBSStory[];
@@ -160,7 +171,7 @@ export interface AnalysisData {
 
 // --- Navigation ---
 
-export type SectionTab = "architecture" | "agents" | "gpucalc" | "norms" | "skills" | "mcp" | "providers";
+export type SectionTab = "architecture" | "agents" | "gpucalc" | "norms" | "skills" | "mcp" | "providers" | "claude-md";
 
 export type C4Tab = "c1" | "c2" | "c3" | "deploy" | "sequence" | "er" | "api";
 

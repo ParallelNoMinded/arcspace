@@ -8,10 +8,12 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
 	"arcspace/backend/internal/ai"
+	"arcspace/backend/internal/db"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -525,6 +527,50 @@ type taskStory struct {
 	Constraints        string `json:"constraints,omitempty"`
 }
 
+// normPromptEntry — компактное представление норматива для промпта генерации задач.
+type normPromptEntry struct {
+	ID        string  `json:"id"`
+	Title     string  `json:"title"`
+	Category  string  `json:"category,omitempty"`
+	BaseHours float64 `json:"baseHours"`
+}
+
+// buildNormsContext сериализует matched-нормативы в компактный JSON-блок
+// для промпта генерации задач и маппит id норматива → название.
+func buildNormsContext(tasks []db.NormTask) (string, map[string]string) {
+	if len(tasks) == 0 {
+		return "", nil
+	}
+	entries := make([]normPromptEntry, 0, len(tasks))
+	byID := make(map[string]string, len(tasks))
+	for _, t := range tasks {
+		entries = append(entries, normPromptEntry{ID: t.ID, Title: t.Title, Category: t.Category, BaseHours: t.BaseHours})
+		byID[t.ID] = t.Title
+	}
+	b, err := json.Marshal(entries)
+	if err != nil {
+		return "", byID
+	}
+	return string(b), byID
+}
+
+// buildNormsContextFromTitles — вариант buildNormsContext, когда доступны
+// только id→title (ensureTasksPerStory): без часов и категорий.
+func buildNormsContextFromTitles(byID map[string]string) string {
+	if len(byID) == 0 {
+		return ""
+	}
+	entries := make([]normPromptEntry, 0, len(byID))
+	for id, title := range byID {
+		entries = append(entries, normPromptEntry{ID: id, Title: title})
+	}
+	b, err := json.Marshal(entries)
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
 func toTaskStories(stories []WBSStory) []taskStory {
 	out := make([]taskStory, 0, len(stories))
 	for _, s := range stories {
@@ -552,21 +598,38 @@ func toTaskStories(stories []WBSStory) []taskStory {
 	return out
 }
 
+// GenerateTasks — синхронный HTTP-handler генерации WBS-задач.
 func GenerateTasks(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, projectID string, queue *ai.RequestQueue, router *ai.Router) {
-	ctx, cancel := context.WithTimeout(r.Context(), 120*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), GenerateTasksTimeout)
 	defer cancel()
 
+	out, err := generateTasksCore(ctx, pool, projectID, queue, router)
+	if err != nil {
+		code := http.StatusInternalServerError
+		if strings.Contains(err.Error(), "not found") {
+			code = http.StatusNotFound
+		} else if strings.Contains(err.Error(), "no stories") {
+			code = http.StatusBadRequest
+		}
+		JSONError(w, err.Error(), code)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(json.RawMessage(out))
+}
+
+// generateTasksCore выполняет генерацию задач WBS по stories проекта,
+// обновляет saved_projects и возвращает сериализованный WBSFlatPayload.
+func generateTasksCore(ctx context.Context, pool *pgxpool.Pool, projectID string, queue *ai.RequestQueue, router *ai.Router) ([]byte, error) {
 	var resultJSON []byte
 	err := pool.QueryRow(ctx,
 		`SELECT result FROM saved_projects WHERE id=$1`, projectID).Scan(&resultJSON)
 	if err == pgx.ErrNoRows {
-		JSONError(w, "project not found", http.StatusNotFound)
-		return
+		return nil, fmt.Errorf("project not found")
 	}
 	if err != nil {
 		slog.Error("get project result", "error", err)
-		JSONError(w, "database error", http.StatusInternalServerError)
-		return
+		return nil, fmt.Errorf("database error")
 	}
 
 	var resp AnalysisResponse
@@ -577,8 +640,7 @@ func GenerateTasks(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, p
 	stories := resp.WBSStories
 	epics := resp.WBSEpics
 	if len(stories) == 0 {
-		JSONError(w, "no stories found — extract WBS from PRD first", http.StatusBadRequest)
-		return
+		return nil, fmt.Errorf("no stories found — extract WBS from PRD first")
 	}
 
 	storiesByEpic := make(map[string][]WBSStory)
@@ -631,12 +693,14 @@ func GenerateTasks(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, p
 	var grp sync.WaitGroup
 	errs := make(chan error, len(taskGroups))
 
+	normsContext, normTitles := buildNormsContext(resp.MatchedTasks)
+
 	for _, group := range taskGroups {
 		grp.Add(1)
 		g := group
 		go func() {
 			defer grp.Done()
-			prompt := BuildPrompt(PTTasks, "", g.storiesJSON)
+			prompt := buildTasksPromptWithNorms("", g.storiesJSON, normsContext)
 			slog.Info("task group calling AI", "epic", g.epicNames, "prompt_chars", len(prompt))
 			var resp *ai.CompletionResponse
 			var err error
@@ -671,7 +735,7 @@ func GenerateTasks(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, p
 					}
 				}
 				b, _ := json.Marshal(truncated)
-				truncPrompt := BuildPrompt(PTTasks, "", string(b))
+				truncPrompt := buildTasksPromptWithNorms("", string(b), normsContext)
 				resp2, err2 := callAIWithChunking(ctx, queue, router, truncPrompt)
 				if err2 == nil && resp2 != nil {
 					parsed = parseArrayResponse[AIGeneratedTask](resp2.Content, "tasks")
@@ -696,8 +760,19 @@ func GenerateTasks(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, p
 	grp.Wait()
 	close(errs)
 
+	var groupErrs []string
 	for e := range errs {
 		slog.Warn("generate tasks error", "error", e)
+		groupErrs = append(groupErrs, e.Error())
+	}
+
+	if len(allTasks) == 0 {
+		msg := "AI failed to generate tasks for all groups"
+		if len(groupErrs) > 0 {
+			msg = "AI failed to generate tasks: " + strings.Join(groupErrs, "; ")
+		}
+		slog.Error("GenerateTasks produced no tasks", "error", msg)
+		return nil, fmt.Errorf("%s", msg)
 	}
 
 	storiesByEpicMap := make(map[string][]string)
@@ -732,6 +807,7 @@ func GenerateTasks(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, p
 		if riskMultiplier <= 0 {
 			riskMultiplier = 1
 		}
+		normID, normTitle := resolveNorm(t.NormID, normTitles)
 		wbsTasks = append(wbsTasks, WBSTask{
 			ID:                 taskID,
 			StoryID:            storyID,
@@ -745,9 +821,12 @@ func GenerateTasks(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, p
 			AcceptanceCriteria: t.AcceptanceCriteria,
 			Constraints:        t.Constraints,
 			OrderIndex:         t.OrderIndex,
+			NormID:             normID,
+			NormTitle:          normTitle,
 		})
 	}
 
+	wbsTasks = ensureTasksPerStory(ctx, queue, router, resp.WBSStories, wbsTasks, 2, normTitles)
 	resp.WBSTasks = wbsTasks
 	slog.Info("GenerateTasks complete",
 		"allTasks_from_ai", len(allTasks),
@@ -758,8 +837,7 @@ func GenerateTasks(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, p
 	updatedJSON, err := json.Marshal(resp)
 	if err != nil {
 		slog.Error("marshal generated result", "error", err)
-		JSONError(w, "serialization error", http.StatusInternalServerError)
-		return
+		return nil, fmt.Errorf("serialization error")
 	}
 
 	_, err = pool.Exec(ctx,
@@ -767,8 +845,7 @@ func GenerateTasks(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, p
 		string(updatedJSON), projectID)
 	if err != nil {
 		slog.Error("save generated tasks", "error", err)
-		JSONError(w, "database error", http.StatusInternalServerError)
-		return
+		return nil, fmt.Errorf("database error")
 	}
 	slog.Info("GenerateTasks saved to DB", "projectID", projectID, "task_count", len(wbsTasks))
 
@@ -778,8 +855,7 @@ func GenerateTasks(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, p
 		Stories: resp.WBSStories,
 		Tasks:   resp.WBSTasks,
 	}
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(payload)
+	return json.Marshal(payload)
 }
 
 func storyIDExists(stories []WBSStory, id string) bool {
@@ -789,4 +865,122 @@ func storyIDExists(stories []WBSStory, id string) bool {
 		}
 	}
 	return false
+}
+
+// resolveNorm возвращает валидные normId/normTitle: если ИИ указал id,
+// которого нет среди известных нормативов, тег не проставляется.
+func resolveNorm(id string, normTitles map[string]string) (string, string) {
+	if id == "" {
+		return "", ""
+	}
+	title, ok := normTitles[id]
+	if !ok {
+		return "", ""
+	}
+	return id, title
+}
+
+// ensureTasksPerStory guarantees every story has at least minTasks tasks.
+// Stories that fall short are topped up via a targeted AI call; if the AI
+// still fails, placeholder tasks are appended so the WBS stays complete.
+func ensureTasksPerStory(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, stories []WBSStory, tasks []WBSTask, minTasks int, normTitles map[string]string) []WBSTask {
+	counts := make(map[string]int, len(stories))
+	for _, t := range tasks {
+		counts[t.StoryID]++
+	}
+
+	var missing []taskStory
+	for _, s := range stories {
+		if counts[s.ID] < minTasks {
+			missing = append(missing, toTaskStories([]WBSStory{s})[0])
+		}
+	}
+	if len(missing) == 0 {
+		return tasks
+	}
+
+	missingIDs := make(map[string]bool, len(missing))
+	for _, m := range missing {
+		missingIDs[m.ID] = true
+	}
+
+	usedIDs := make(map[string]bool, len(tasks))
+	for _, t := range tasks {
+		usedIDs[t.ID] = true
+	}
+	nextTaskID := len(tasks) + 1
+	newID := func() string {
+		for {
+			id := fmt.Sprintf("TSK-%04d", nextTaskID)
+			nextTaskID++
+			if !usedIDs[id] {
+				usedIDs[id] = true
+				return id
+			}
+		}
+	}
+
+	var extra []WBSTask
+	normsContext := buildNormsContextFromTitles(normTitles)
+	for attempt := 0; attempt < 2 && len(extra) == 0; attempt++ {
+		b, _ := json.Marshal(missing)
+		prompt := buildTasksPromptWithNorms("", string(b), normsContext)
+		resp, err := callAIWithChunking(ctx, queue, router, prompt)
+		if err != nil || resp == nil {
+			slog.Warn("ensureTasksPerStory AI call failed", "attempt", attempt+1, "missing", len(missing), "error", err)
+			continue
+		}
+		parsed := parseArrayResponse[AIGeneratedTask](resp.Content, "tasks")
+		if len(parsed) == 0 {
+			slog.Warn("ensureTasksPerStory empty response", "attempt", attempt+1)
+			continue
+		}
+		for _, t := range parsed {
+			if !missingIDs[t.StoryID] {
+				continue
+			}
+			dailyHours := t.DailyHours
+			riskMultiplier := t.RiskMultiplier
+			if riskMultiplier <= 0 {
+				riskMultiplier = 1
+			}
+			normID, normTitle := resolveNorm(t.NormID, normTitles)
+			extra = append(extra, WBSTask{
+				ID:                 newID(),
+				StoryID:            t.StoryID,
+				Name:               t.Name,
+				Description:        t.Description,
+				EstimatedHours:     t.EstimatedHours,
+				RoleName:           t.RoleName,
+				DailyHours:         &dailyHours,
+				CustomRate:         t.CustomRate,
+				RiskMultiplier:     &riskMultiplier,
+				AcceptanceCriteria: t.AcceptanceCriteria,
+				Constraints:        t.Constraints,
+				OrderIndex:         len(tasks) + len(extra),
+				NormID:             normID,
+				NormTitle:          normTitle,
+			})
+		}
+	}
+	tasks = append(tasks, extra...)
+	for _, t := range extra {
+		counts[t.StoryID]++
+	}
+
+	// Structural fallback: placeholders so no story is left without tasks
+	placeholders := []string{"Разработка базовой функциональности", "Тестирование и подготовка демо"}
+	for _, m := range missing {
+		for counts[m.ID] < minTasks {
+			tasks = append(tasks, WBSTask{
+				ID:             newID(),
+				StoryID:        m.ID,
+				Name:           placeholders[counts[m.ID]%len(placeholders)] + ": " + m.Name,
+				EstimatedHours: 4,
+				OrderIndex:     len(tasks),
+			})
+			counts[m.ID]++
+		}
+	}
+	return tasks
 }

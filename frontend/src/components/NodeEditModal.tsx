@@ -35,7 +35,7 @@ export function NodeEditModal({ open, nodeId, initialLabel, initialTechnology, o
         </div>
 
         <div className="mb-3">
-          <label className="text-[10px] font-mono text-secondary block mb-1">Название</label>
+          <label className="text-[12.5px] font-mono text-secondary block mb-1">Название</label>
           <input
             value={label}
             onChange={(e) => setLabel(e.target.value)}
@@ -44,7 +44,7 @@ export function NodeEditModal({ open, nodeId, initialLabel, initialTechnology, o
         </div>
 
         <div className="mb-4">
-          <label className="text-[10px] font-mono text-secondary block mb-1">Technology ID</label>
+          <label className="text-[12.5px] font-mono text-secondary block mb-1">Technology ID</label>
           <input
             value={technology}
             onChange={(e) => setTechnology(e.target.value)}
@@ -56,13 +56,13 @@ export function NodeEditModal({ open, nodeId, initialLabel, initialTechnology, o
         <div className="flex gap-2 justify-end">
           <button
             onClick={onClose}
-            className="px-3 py-1.5 text-[10px] font-mono text-muted border border-[var(--border-color)] rounded hover:text-primary transition-colors"
+            className="px-3 py-1.5 text-[12.5px] font-mono text-muted border border-[var(--border-color)] rounded hover:text-primary transition-colors"
           >
             Отмена
           </button>
           <button
             onClick={() => onSave(nodeId, label, technology)}
-            className="px-3 py-1.5 text-[10px] font-mono font-bold bg-cyan-800 text-cyan-100 border border-cyan-700 rounded hover:bg-cyan-700 transition-colors"
+            className="px-3 py-1.5 text-[12.5px] font-mono font-bold bg-cyan-800 text-cyan-100 border border-cyan-700 rounded hover:bg-cyan-700 transition-colors"
           >
             Сохранить
           </button>

@@ -125,13 +125,74 @@ export async function fetchMe(): Promise<MeResponse> {
 
 export type SSEEvent = { event: string; data: unknown };
 
-export async function* streamAnalyze(requirements: string, provider?: string): AsyncGenerator<SSEEvent> {
-  const body: Record<string, unknown> = { requirements };
-  if (provider) body.provider = provider;
-  const res = await fetch("/api/analyze/stream", {
+export interface JobCreated {
+  jobId: string;
+  position: number;
+  status: string;
+  type?: string;
+}
+
+export interface JobStatus {
+  id: string;
+  type: string;
+  author: string;
+  status: "queued" | "running" | "done" | "failed" | "canceled";
+  position?: number;
+  payload?: unknown;
+  result?: unknown;
+  error?: string;
+  projectId?: string;
+  projectName?: string;
+}
+
+const JOB_POLL_MS = 2000;
+const JOB_TIMEOUT_MS = 40 * 60 * 1000;
+
+export async function createAnalysisJob(
+  type: string,
+  body: Record<string, unknown>,
+  projectName?: string
+): Promise<JobCreated> {
+  const url =
+    type === "diagram" ? `/api/diagram/${body.type}` :
+    type === "reanalyze" ? "/api/re-analyze" : "/api/analyze/stream";
+  const payload: Record<string, unknown> = { ...body };
+  if (projectName) payload.projectName = projectName;
+  const res = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const b = await res.json().catch(() => ({}));
+    throw new Error(b.error || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+export async function getJob(jobId: string): Promise<JobStatus> {
+  return request<JobStatus>(`/api/jobs/${jobId}`);
+}
+
+export async function cancelJob(jobId: string): Promise<void> {
+  await fetch(`/api/jobs/${jobId}`, { method: "DELETE" });
+}
+
+export async function waitForJobResult<T>(jobId: string): Promise<T> {
+  const deadline = Date.now() + JOB_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    const job = await getJob(jobId);
+    if (job.status === "done") return job.result as T;
+    if (job.status === "failed") throw new Error(job.error || "job failed");
+    if (job.status === "canceled") throw new Error("job canceled");
+    await new Promise((resolve) => setTimeout(resolve, JOB_POLL_MS));
+  }
+  throw new Error("job timeout");
+}
+
+export async function* streamJob(jobId: string): AsyncGenerator<SSEEvent> {
+  const res = await fetch(`/api/jobs/${jobId}/stream`, {
+    headers: { "Content-Type": "application/json" },
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
@@ -166,19 +227,25 @@ export async function* streamAnalyze(requirements: string, provider?: string): A
   }
 }
 
-export async function reAnalyze(requirements: string, techMappings: TechMapping[]): Promise<AnalysisData> {
-  const raw = await request<AnalysisData>("/api/re-analyze", {
-    method: "POST",
-    body: JSON.stringify({ requirements, techMappings }),
-  });
+export async function* streamAnalyze(requirements: string, provider?: string): AsyncGenerator<SSEEvent> {
+  const body: Record<string, unknown> = { requirements };
+  if (provider) body.provider = provider;
+  const job = await createAnalysisJob("analyze", body);
+  yield { event: "queued", data: { jobId: job.jobId, position: job.position } };
+  for await (const msg of streamJob(job.jobId)) {
+    yield msg;
+  }
+}
+
+export async function reAnalyze(requirements: string, techMappings: TechMapping[], projectId?: string): Promise<AnalysisData> {
+  const job = await createAnalysisJob("reanalyze", { requirements, techMappings, projectId });
+  const raw = await waitForJobResult<AnalysisData>(job.jobId);
   return normalizeAnalysisData(raw);
 }
 
-export async function fetchDiagram(type: string, requirements: string, context?: string): Promise<C4Diagram> {
-  const raw = await request<C4Diagram>(`/api/diagram/${type}`, {
-    method: "POST",
-    body: JSON.stringify({ requirements, context }),
-  });
+export async function fetchDiagram(type: string, requirements: string, context?: string, projectId?: string): Promise<C4Diagram> {
+  const job = await createAnalysisJob("diagram", { type, requirements, context, projectId });
+  const raw = await waitForJobResult<C4Diagram>(job.jobId);
   return raw
     ? { pumlCode: raw.pumlCode || "", openapiSpec: raw.openapiSpec || "", summary: raw.summary || "" }
     : { pumlCode: "", openapiSpec: "", summary: "" };
@@ -441,6 +508,22 @@ export async function createSkill(name: string, body: string): Promise<void> {
   });
 }
 
+export interface SkillContent {
+  name: string;
+  body: string;
+}
+
+export async function getSkill(name: string): Promise<SkillContent> {
+  return request<SkillContent>(`/api/fcc/skills/${name}`);
+}
+
+export async function updateSkill(name: string, body: string): Promise<void> {
+  await request(`/api/fcc/skills/${name}`, {
+    method: "PUT",
+    body: JSON.stringify({ body }),
+  });
+}
+
 export interface MCPServerEntry {
   name: string;
   url?: string;
@@ -483,11 +566,108 @@ export async function toggleMCPServer(name: string, enabled: boolean): Promise<v
   });
 }
 
-export async function sendFCCMessage(model: string, messages: { role: string; content: string }[], tools?: { name: string; description: string }[]): Promise<FCCMessageResponse> {
+export async function sendFCCMessage(model: string, messages: { role: string; content: string }[], tools?: { name: string; description: string }[], sessionId?: string): Promise<FCCMessageResponse> {
   return request<FCCMessageResponse>("/api/fcc/v1/messages", {
     method: "POST",
-    body: JSON.stringify({ model, messages, tools, max_tokens: 4096 }),
+    body: JSON.stringify({ model, messages, tools, max_tokens: 4096, session_id: sessionId }),
   });
+}
+
+// --- Agent threads ---
+
+export interface AgentThreadConfig {
+  provider: string;
+  model: string;
+  skillNames: string[];
+  mcpNames: string[];
+  claudeMdPaths: string[];
+  projectIds: string[];
+}
+
+export interface AgentThread {
+  id: string;
+  title: string;
+  provider: string;
+  model: string;
+  skillNames: string[];
+  mcpNames: string[];
+  claudeMdPaths: string[];
+  projectIds: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AgentMessageDB {
+  id: number;
+  sessionId: string;
+  role: "user" | "assistant" | "tool";
+  content: string;
+  model?: string;
+  tokensIn?: number;
+  tokensOut?: number;
+  createdAt: string;
+}
+
+export interface AgentThreadDetail {
+  session: AgentThread;
+  messages: AgentMessageDB[];
+}
+
+export interface ClaudeMdFile {
+  name: string;
+  size: number;
+}
+
+export async function listAgentThreads(): Promise<AgentThread[]> {
+  return request<AgentThread[]>("/api/agent/sessions");
+}
+
+export async function createAgentThread(title?: string): Promise<AgentThread> {
+  return request<AgentThread>("/api/agent/sessions", {
+    method: "POST",
+    body: JSON.stringify({ title: title || "" }),
+  });
+}
+
+export async function getAgentThread(id: string): Promise<AgentThreadDetail> {
+  return request<AgentThreadDetail>(`/api/agent/sessions/${id}`);
+}
+
+export async function updateAgentThread(id: string, patch: Partial<AgentThreadConfig> & { title?: string }): Promise<AgentThread> {
+  return request<AgentThread>(`/api/agent/sessions/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(patch),
+  });
+}
+
+export async function deleteAgentThread(id: string): Promise<void> {
+  await request(`/api/agent/sessions/${id}`, { method: "DELETE" });
+}
+
+export async function addAgentMessage(id: string, msg: { role: "user" | "assistant"; content: string; model?: string; tokensIn?: number; tokensOut?: number }): Promise<AgentMessageDB> {
+  return request<AgentMessageDB>(`/api/agent/sessions/${id}`, {
+    method: "POST",
+    body: JSON.stringify(msg),
+  });
+}
+
+export async function listClaudeMdFiles(): Promise<ClaudeMdFile[]> {
+  return request<ClaudeMdFile[]>("/api/agent/claude-md");
+}
+
+export async function getClaudeMdFile(path: string): Promise<{ name: string; body: string }> {
+  return request<{ name: string; body: string }>(`/api/agent/claude-md/${encodeURIComponent(path)}`);
+}
+
+export async function saveClaudeMdFile(path: string, body: string): Promise<void> {
+  await request(`/api/agent/claude-md/${encodeURIComponent(path)}`, {
+    method: "PUT",
+    body: JSON.stringify({ body }),
+  });
+}
+
+export async function deleteClaudeMdFile(path: string): Promise<void> {
+  await request(`/api/agent/claude-md/${encodeURIComponent(path)}`, { method: "DELETE" });
 }
 
 export async function fetchFrictionConfig(): Promise<FrictionConfig> {
@@ -520,7 +700,7 @@ export async function listProjects(): Promise<ProjectListItem[]> {
 }
 
 export async function saveProject(author: string, requirements: string, result?: AnalysisData | null): Promise<{ id: string }> {
-  return request<{ id: string }>("/api/projects/save", {
+  return request<{ id: string }>("/api/projects", {
     method: "POST",
     body: JSON.stringify({ author, requirements, result }),
   });

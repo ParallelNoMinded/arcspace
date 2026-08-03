@@ -90,6 +90,48 @@ func SkillsItemHandler(store *mcp.SkillStore) http.HandlerFunc {
 			return
 		}
 		switch r.Method {
+		case http.MethodGet:
+			skill := store.Get(name)
+			if skill == nil {
+				JSONError(w, "skill not found", http.StatusNotFound)
+				return
+			}
+			body, err := os.ReadFile(filepath.Join(skill.Dir, "SKILL.md"))
+			if err != nil {
+				JSONError(w, "read error: "+err.Error(), http.StatusInternalServerError)
+				return
+			}
+			json.NewEncoder(w).Encode(map[string]string{"name": skill.Name, "body": string(body)})
+		case http.MethodPut:
+			var update struct {
+				Body string `json:"body"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&update); err != nil {
+				JSONError(w, "invalid body", http.StatusBadRequest)
+				return
+			}
+			skill := store.Get(name)
+			if skill == nil {
+				JSONError(w, "skill not found", http.StatusNotFound)
+				return
+			}
+			skillPath := filepath.Join(skill.Dir, "SKILL.md")
+			if err := os.WriteFile(skillPath, []byte(update.Body), 0644); err != nil {
+				JSONError(w, "write error: "+err.Error(), http.StatusInternalServerError)
+				return
+			}
+			reloaded, err := mcp.LoadSkill(skill.Dir)
+			if err != nil {
+				JSONError(w, "skill parse error: "+err.Error(), http.StatusBadRequest)
+				return
+			}
+			for i := range store.Skills {
+				if store.Skills[i].Name == name {
+					store.Skills[i] = reloaded
+					break
+				}
+			}
+			json.NewEncoder(w).Encode(map[string]string{"status": "updated", "name": name})
 		case http.MethodPatch:
 			var update struct {
 				Enabled *bool `json:"enabled"`

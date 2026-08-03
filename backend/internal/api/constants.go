@@ -6,10 +6,9 @@ const (
 	MaxRequirementsLength = 200000
 
 	AnalyzeTimeout   = 1800 * time.Second
-	// C4Timeout и ReAnalyzeTimeout должны превышать TimeoutPerProvider (900s),
-	// иначе медленный, но рабочий провайдер не успевает ответить.
 	C4Timeout        = 900 * time.Second
 	ReAnalyzeTimeout = 1200 * time.Second
+	GenerateTasksTimeout = 1800 * time.Second
 	NormsQueryTimeout = 30 * time.Second
 	NormsHTTPTimeout  = 15 * time.Second
 

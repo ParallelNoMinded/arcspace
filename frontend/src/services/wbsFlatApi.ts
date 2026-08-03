@@ -1,4 +1,5 @@
 import type { WBSFlatData } from "../types";
+import { waitForJobResult } from "./api";
 
 const BASE = "/api/projects";
 
@@ -51,8 +52,34 @@ export async function pushWBSToEstimator(projectId: string, body?: { estimatorPr
   });
 }
 
-export async function generateTasks(projectId: string): Promise<WBSFlatData> {
-  return request<WBSFlatData>(`${BASE}/${projectId}/wbs-flat/generate-tasks`, {
+export interface GitLabExportResult {
+  status: string;
+  gitlabProjectId?: number;
+  gitlabProjectUrl?: string;
+  filesCount?: number;
+  warnings?: string[];
+  error?: string;
+}
+
+export async function exportToGitLab(projectId: string, body?: { projectName?: string; displayName?: string; namespace?: string }): Promise<GitLabExportResult> {
+  return request<GitLabExportResult>(`${BASE}/${projectId}/wbs-flat/export-to-gitlab`, {
     method: "POST",
+    body: JSON.stringify(body || {}),
   });
+}
+
+export async function generateTasks(projectId: string): Promise<WBSFlatData> {
+  const res = await fetch(`${BASE}/${projectId}/wbs-flat/generate-tasks`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`WBS API ${res.status}: ${text}`);
+  }
+  const created = await res.json();
+  if (!created.jobId) {
+    throw new Error("no jobId returned");
+  }
+  return waitForJobResult<WBSFlatData>(created.jobId);
 }

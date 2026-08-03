@@ -10,9 +10,17 @@ import (
 )
 
 type AgentSession struct {
-	ID        string    `json:"id"`
-	CreatedAt time.Time `json:"createdAt"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	ID             string    `json:"id"`
+	Title          string    `json:"title"`
+	UserID         string    `json:"-"`
+	Provider       string    `json:"provider"`
+	Model          string    `json:"model"`
+	SkillNames     []string  `json:"skillNames"`
+	MCPNames       []string  `json:"mcpNames"`
+	ClaudeMdPaths  []string  `json:"claudeMdPaths"`
+	ProjectIDs     []string  `json:"projectIds"`
+	CreatedAt      time.Time `json:"createdAt"`
+	UpdatedAt      time.Time `json:"updatedAt"`
 }
 
 type AgentMessage struct {
@@ -36,13 +44,41 @@ func NewAgentClient(pool *pgxpool.Pool) *AgentClient {
 	return &AgentClient{pool: pool}
 }
 
-func (c *AgentClient) ListSessions(ctx context.Context, limit, offset int) ([]AgentSession, error) {
+const agentSessionCols = `id, title, user_id, provider, model,
+	COALESCE(skill_names::text, '[]'), COALESCE(mcp_names::text, '[]'),
+	COALESCE(claude_md_paths::text, '[]'), COALESCE(project_ids::text, '[]'),
+	created_at, updated_at`
+
+func scanSession(row interface{ Scan(...any) error }) (*AgentSession, error) {
+	var s AgentSession
+	var skills, mcp, claude, projects []byte
+	if err := row.Scan(&s.ID, &s.Title, &s.UserID, &s.Provider, &s.Model,
+		&skills, &mcp, &claude, &projects, &s.CreatedAt, &s.UpdatedAt); err != nil {
+		return nil, err
+	}
+	json.Unmarshal(skills, &s.SkillNames)
+	json.Unmarshal(mcp, &s.MCPNames)
+	json.Unmarshal(claude, &s.ClaudeMdPaths)
+	json.Unmarshal(projects, &s.ProjectIDs)
+	return &s, nil
+}
+
+func jsonb(v []string) string {
+	if v == nil {
+		v = []string{}
+	}
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
+func (c *AgentClient) ListSessions(ctx context.Context, userID string, limit, offset int) ([]AgentSession, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 20
 	}
 	rows, err := c.pool.Query(ctx,
-		`SELECT id, created_at, updated_at FROM agent_sessions ORDER BY updated_at DESC LIMIT $1 OFFSET $2`,
-		limit, offset)
+		`SELECT `+agentSessionCols+` FROM agent_sessions
+		 WHERE user_id = $1 ORDER BY updated_at DESC LIMIT $2 OFFSET $3`,
+		userID, limit, offset)
 	if err != nil {
 		return nil, fmt.Errorf("list sessions: %w", err)
 	}
@@ -50,11 +86,11 @@ func (c *AgentClient) ListSessions(ctx context.Context, limit, offset int) ([]Ag
 
 	var sessions []AgentSession
 	for rows.Next() {
-		var s AgentSession
-		if err := rows.Scan(&s.ID, &s.CreatedAt, &s.UpdatedAt); err != nil {
+		s, err := scanSession(rows)
+		if err != nil {
 			return nil, fmt.Errorf("scan session: %w", err)
 		}
-		sessions = append(sessions, s)
+		sessions = append(sessions, *s)
 	}
 	if sessions == nil {
 		sessions = []AgentSession{}
@@ -62,30 +98,49 @@ func (c *AgentClient) ListSessions(ctx context.Context, limit, offset int) ([]Ag
 	return sessions, nil
 }
 
-func (c *AgentClient) CreateSession(ctx context.Context) (*AgentSession, error) {
-	var s AgentSession
-	err := c.pool.QueryRow(ctx,
-		`INSERT INTO agent_sessions DEFAULT VALUES RETURNING id, created_at, updated_at`,
-	).Scan(&s.ID, &s.CreatedAt, &s.UpdatedAt)
+func (c *AgentClient) CreateSession(ctx context.Context, userID, title string) (*AgentSession, error) {
+	row := c.pool.QueryRow(ctx,
+		`INSERT INTO agent_sessions (user_id, title) VALUES ($1, $2)
+		 RETURNING `+agentSessionCols,
+		userID, title)
+	s, err := scanSession(row)
 	if err != nil {
 		return nil, fmt.Errorf("create session: %w", err)
 	}
-	return &s, nil
+	return s, nil
 }
 
-func (c *AgentClient) GetSession(ctx context.Context, id string) (*AgentSession, error) {
-	var s AgentSession
-	err := c.pool.QueryRow(ctx,
-		`SELECT id, created_at, updated_at FROM agent_sessions WHERE id = $1`, id,
-	).Scan(&s.ID, &s.CreatedAt, &s.UpdatedAt)
+func (c *AgentClient) GetSession(ctx context.Context, id, userID string) (*AgentSession, error) {
+	row := c.pool.QueryRow(ctx,
+		`SELECT `+agentSessionCols+` FROM agent_sessions WHERE id = $1 AND user_id = $2`,
+		id, userID)
+	s, err := scanSession(row)
 	if err != nil {
 		return nil, fmt.Errorf("get session: %w", err)
 	}
-	return &s, nil
+	return s, nil
 }
 
-func (c *AgentClient) DeleteSession(ctx context.Context, id string) error {
-	_, err := c.pool.Exec(ctx, `DELETE FROM agent_sessions WHERE id = $1`, id)
+// UpdateSessionConfig replaces the connection config and title of a thread.
+func (c *AgentClient) UpdateSessionConfig(ctx context.Context, id, userID string, patch AgentSession) (*AgentSession, error) {
+	row := c.pool.QueryRow(ctx,
+		`UPDATE agent_sessions SET
+			title = $3, provider = $4, model = $5,
+			skill_names = $6, mcp_names = $7, claude_md_paths = $8, project_ids = $9,
+			updated_at = now()
+		 WHERE id = $1 AND user_id = $2
+		 RETURNING `+agentSessionCols,
+		id, userID, patch.Title, patch.Provider, patch.Model,
+		jsonb(patch.SkillNames), jsonb(patch.MCPNames), jsonb(patch.ClaudeMdPaths), jsonb(patch.ProjectIDs))
+	s, err := scanSession(row)
+	if err != nil {
+		return nil, fmt.Errorf("update session: %w", err)
+	}
+	return s, nil
+}
+
+func (c *AgentClient) DeleteSession(ctx context.Context, id, userID string) error {
+	_, err := c.pool.Exec(ctx, `DELETE FROM agent_sessions WHERE id = $1 AND user_id = $2`, id, userID)
 	if err != nil {
 		return fmt.Errorf("delete session: %w", err)
 	}

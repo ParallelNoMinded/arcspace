@@ -144,11 +144,13 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 	migrations := []struct{ label, sql string }{
 		{"002_task_extras", taskExtrasSQL},
 		{"004_agent_sessions", agentSessionsSQL},
+		{"005_agent_thread_config", agentThreadConfigSQL},
 		{"004_friction_config", frictionConfigSQL},
 		{"005_gpu_calc", gpuCalcSQL},
 		{"007_gpu_calc_defaults", gpuCalcDefaultsSQL},
 		{"010_saved_projects", savedProjectsSQL},
 		{"011_app_users", appUsersSQL},
+		{"012_analysis_jobs", analysisJobsSQL},
 	}
 
 	for _, m := range migrations {
@@ -199,6 +201,18 @@ CREATE TABLE IF NOT EXISTS agent_messages (
 CREATE INDEX IF NOT EXISTS idx_agent_messages_session_id ON agent_messages(session_id);
 CREATE INDEX IF NOT EXISTS idx_agent_messages_created_at ON agent_messages(created_at);
 CREATE INDEX IF NOT EXISTS idx_agent_sessions_updated_at ON agent_sessions(updated_at);
+`
+
+const agentThreadConfigSQL = `
+ALTER TABLE agent_sessions ADD COLUMN IF NOT EXISTS title TEXT NOT NULL DEFAULT '';
+ALTER TABLE agent_sessions ADD COLUMN IF NOT EXISTS user_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE agent_sessions ADD COLUMN IF NOT EXISTS provider TEXT NOT NULL DEFAULT '';
+ALTER TABLE agent_sessions ADD COLUMN IF NOT EXISTS model TEXT NOT NULL DEFAULT '';
+ALTER TABLE agent_sessions ADD COLUMN IF NOT EXISTS skill_names JSONB NOT NULL DEFAULT '[]';
+ALTER TABLE agent_sessions ADD COLUMN IF NOT EXISTS mcp_names JSONB NOT NULL DEFAULT '[]';
+ALTER TABLE agent_sessions ADD COLUMN IF NOT EXISTS claude_md_paths JSONB NOT NULL DEFAULT '[]';
+ALTER TABLE agent_sessions ADD COLUMN IF NOT EXISTS project_ids JSONB NOT NULL DEFAULT '[]';
+CREATE INDEX IF NOT EXISTS idx_agent_sessions_user_id ON agent_sessions(user_id);
 `
 
 const frictionConfigSQL = `
@@ -266,4 +280,31 @@ CREATE TABLE IF NOT EXISTS app_users (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+`
+
+const analysisJobsSQL = `
+CREATE TABLE IF NOT EXISTS analysis_jobs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    type TEXT NOT NULL,
+    author TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'queued',
+    payload JSONB NOT NULL DEFAULT '{}',
+    result JSONB,
+    error TEXT,
+    project_id UUID,
+    project_name TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_analysis_jobs_status ON analysis_jobs(status, created_at);
+CREATE INDEX IF NOT EXISTS idx_analysis_jobs_author ON analysis_jobs(author);
+
+CREATE TABLE IF NOT EXISTS analysis_job_events (
+    seq BIGSERIAL PRIMARY KEY,
+    job_id UUID NOT NULL REFERENCES analysis_jobs(id) ON DELETE CASCADE,
+    event TEXT NOT NULL,
+    data JSONB NOT NULL DEFAULT '{}',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_analysis_job_events_job ON analysis_job_events(job_id, seq);
 `

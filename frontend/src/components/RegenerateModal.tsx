@@ -31,7 +31,7 @@ export function RegenerateModal({ open, onClose, onRegenerate, isRegenerating }:
           </button>
         </div>
         <div className="p-4">
-          <label className="block text-[10px] font-mono text-secondary mb-2 uppercase tracking-wider">
+          <label className="block text-[12.5px] font-mono text-secondary mb-2 uppercase tracking-wider">
             Что поправить в схеме?
           </label>
           <textarea
@@ -45,14 +45,14 @@ export function RegenerateModal({ open, onClose, onRegenerate, isRegenerating }:
           <button
             onClick={onClose}
             disabled={isRegenerating}
-            className="px-3 py-1.5 text-[10px] font-mono text-secondary hover:text-primary border border-panel rounded transition-colors"
+            className="px-3 py-1.5 text-[12.5px] font-mono text-secondary hover:text-primary border border-panel rounded transition-colors"
           >
             Отмена
           </button>
           <button
             onClick={handleSubmit}
             disabled={isRegenerating || !feedback.trim()}
-            className={`px-3 py-1.5 text-[10px] font-mono rounded transition-colors flex items-center gap-1.5 ${
+            className={`px-3 py-1.5 text-[12.5px] font-mono rounded transition-colors flex items-center gap-1.5 ${
               isRegenerating || !feedback.trim()
                 ? "bg-elevated text-muted cursor-not-allowed"
                 : "bg-cyan-800 text-cyan-200 hover:bg-cyan-700 hover:text-white"

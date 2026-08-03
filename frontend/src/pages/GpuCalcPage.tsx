@@ -135,7 +135,7 @@ function CalculatorTab() {
           {loading ? "Расчёт..." : "Рассчитать"}
         </button>
         {selectedModels.length === 1 && (
-          <label className="flex items-center gap-1.5 text-[10px] font-mono text-muted cursor-pointer">
+          <label className="flex items-center gap-1.5 text-[12.5px] font-mono text-muted cursor-pointer">
             <input type="checkbox" checked={useModelDefaults} onChange={() => setUseModelDefaults(s => !s)} className="accent-cyan-500" />
             Использовать дефолты модели
           </label>
@@ -218,7 +218,7 @@ function HFImportTab() {
     <div className="space-y-4 max-w-xl">
       <div className="flex gap-2 items-end">
         <div className="flex-1 flex flex-col gap-1">
-          <label className="text-[10px] font-mono text-secondary">Ссылка на модель HuggingFace</label>
+          <label className="text-[12.5px] font-mono text-secondary">Ссылка на модель HuggingFace</label>
           <input
             value={url}
             onChange={(e) => setUrl(e.target.value)}

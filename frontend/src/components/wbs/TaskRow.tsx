@@ -33,16 +33,21 @@ export function TaskRow({ task, onEdit, onDelete }: TaskRowProps) {
         <button {...attributes} {...listeners} className="p-0.5 text-muted hover:text-primary cursor-grab active:cursor-grabbing flex-shrink-0">
           <GripVertical className="w-2.5 h-2.5" />
         </button>
-        <span className="text-[8px] font-mono text-muted w-14 flex-shrink-0">Задача</span>
-        <span className="text-[10px] font-mono text-secondary truncate flex-1">{task.name || <span className="text-muted italic">без названия</span>}</span>
+        <span className="text-[12.5px] font-mono text-muted w-14 flex-shrink-0">Задача</span>
+        <span className="text-[12.5px] font-mono text-secondary truncate flex-1">{task.name || <span className="text-muted italic">без названия</span>}</span>
         {roleLabel && (
-          <span className="text-[9px] font-mono px-1.5 rounded bg-blue-900/30 text-blue-400 flex-shrink-0">{roleLabel}</span>
+          <span className="text-[11.25px] font-mono px-1.5 rounded bg-blue-900/30 text-blue-400 flex-shrink-0">{roleLabel}</span>
         )}
-        <span className="text-[9px] font-mono text-muted flex items-center gap-0.5 flex-shrink-0" title={`${task.estimatedHours ?? 0} ч`}>
+        {task.normId && (
+          <span className="text-[11.25px] font-mono px-1.5 rounded bg-amber-900/40 text-amber-400 flex-shrink-0" title={task.normTitle ? `Норматив: ${task.normTitle}` : "Взято из норматива"}>
+            NORM {task.normId}
+          </span>
+        )}
+        <span className="text-[11.25px] font-mono text-muted flex items-center gap-0.5 flex-shrink-0" title={`${task.estimatedHours ?? 0} ч`}>
           <Clock className="w-2.5 h-2.5" />
           {task.estimatedHours ?? 0}
         </span>
-        <span className="text-[9px] font-mono text-emerald-400 flex items-center gap-0.5 flex-shrink-0" title={`${cost.toLocaleString("ru-RU")} ₽`}>
+        <span className="text-[11.25px] font-mono text-emerald-400 flex items-center gap-0.5 flex-shrink-0" title={`${cost.toLocaleString("ru-RU")} ₽`}>
           <Coins className="w-2.5 h-2.5" />
           {cost.toLocaleString("ru-RU")}
         </span>

@@ -36,6 +36,9 @@ type Config struct {
 	EstimatorBaseURL  string
 	EstimatorAPIKey   string
 
+	GitLabToken string
+	GitLabURL   string
+
 	// Auth: "oidc" (X-Auth-Request-Email от oauth2-proxy) или "dev" (X-Dev-Email).
 	AuthMode    string
 	AdminEmails []string
@@ -71,6 +74,9 @@ func Load() *Config {
 		CORSOrigin:       getEnv("CORS_ORIGIN", "*"),
 		EstimatorBaseURL: getEnv("ESTIMATOR_BASE_URL", "http://localhost:3000"),
 		EstimatorAPIKey:  getEnv("ESTIMATOR_API_KEY", ""),
+
+		GitLabToken: getEnv("GITLAB_TOKEN", ""),
+		GitLabURL:   getEnv("GITLAB_URL", "https://gitlab.raftds.com/"),
 
 		AuthMode:    getEnv("AUTH_MODE", ""),
 		AdminEmails: splitList(getEnv("ADMIN_EMAILS", "")),

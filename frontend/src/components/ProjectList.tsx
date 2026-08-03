@@ -50,10 +50,10 @@ export function ProjectList({ onOpenProject, onRefresh }: ProjectListProps) {
           <span className="text-xs font-mono text-secondary uppercase tracking-wider">
             Сохранённые проекты
           </span>
-          <span className="text-[10px] font-mono text-muted ml-auto">
+          <span className="text-[12.5px] font-mono text-muted ml-auto">
             {projects.length}
           </span>
-          <button onClick={load} className="text-muted hover:text-primary text-[10px] font-mono underline" title="Обновить список">
+          <button onClick={load} className="text-muted hover:text-primary text-[12.5px] font-mono underline" title="Обновить список">
             обн.
           </button>
         </div>
@@ -69,13 +69,13 @@ export function ProjectList({ onOpenProject, onRefresh }: ProjectListProps) {
                   <span className="text-xs font-semibold text-primary truncate">
                     {p.author || "Без имени"}
                   </span>
-                  <span className="text-[10px] text-muted font-mono">
+                  <span className="text-[12.5px] text-muted font-mono">
                     {new Date(p.created_at).toLocaleDateString("ru-RU", {
                       day: "numeric", month: "short", year: "numeric"
                     })}
                   </span>
                 </div>
-                <p className="text-[10px] text-muted truncate font-mono">
+                <p className="text-[12.5px] text-muted truncate font-mono">
                   {p.requirements}
                 </p>
               </div>

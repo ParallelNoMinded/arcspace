@@ -121,10 +121,10 @@ export function AnalyzerOverlay({
       <div className="w-full max-w-4xl text-center z-10 flex flex-col gap-6 px-4">
         <div className="bg-[var(--svg-global-bg)] border border-panel rounded-2xl p-6 text-left flex flex-col gap-4 shadow-2xl font-mono">
           <div className="flex items-center justify-between border-b border-panel/80 pb-3">
-            <span className="text-[10px] text-muted uppercase tracking-widest">
+            <span className="text-[12.5px] text-muted uppercase tracking-widest">
               Журнал мыслей ИИ:
             </span>
-            <span className="text-[10px] text-cyan-400 uppercase font-bold animate-pulse">
+            <span className="text-[12.5px] text-cyan-400 uppercase font-bold animate-pulse">
               Анализ выполняется
             </span>
           </div>
@@ -152,7 +152,7 @@ export function AnalyzerOverlay({
                       <RefreshCw className="w-4 h-4 text-cyan-400 animate-spin" />
                     )}
                     {isFuture && (
-                      <div className="w-4 h-4 rounded-full border border-panel flex items-center justify-center text-[8px]"></div>
+                      <div className="w-4 h-4 rounded-full border border-panel flex items-center justify-center text-[12.5px]"></div>
                     )}
                   </div>
                   <div className="flex-1">

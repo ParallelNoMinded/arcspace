@@ -11,7 +11,9 @@ import (
 	"arcspace/backend/internal/config"
 	"arcspace/backend/internal/db"
 	"arcspace/backend/internal/gpucalc"
+	"arcspace/backend/internal/jobs"
 	"arcspace/backend/internal/mcp"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type staticFS struct {
@@ -58,8 +60,17 @@ func registerRoutes(
 	sfs staticFS,
 	skillsDir string,
 	authStore *auth.Store,
+	jobManager *jobs.Manager,
 ) {
 	authn := auth.Authenticate(auth.Mode(cfg.AuthMode), authStore)
+
+	var agentClient *db.AgentClient
+	var pool *pgxpool.Pool
+	if dbConn != nil {
+		agentClient = db.NewAgentClient(dbConn.Pool)
+		pool = dbConn.Pool
+	}
+	claudeDir := api.EnsureClaudeDir(skillsDir)
 
 	// gate — CORS → аутентификация → проверка роли.
 	gate := func(min auth.Role, h http.HandlerFunc) http.HandlerFunc {
@@ -80,9 +91,19 @@ func registerRoutes(
 
 	// Анализ и диаграммы (architect+)
 	mux.HandleFunc("/api/analyze", gate(auth.RoleArchitect, api.AnalyzeHandler(router, queue, dbConn)))
-	mux.HandleFunc("/api/analyze/stream", gate(auth.RoleArchitect, api.StreamAnalyzeHandler(router, queue, dbConn)))
-	mux.HandleFunc("/api/re-analyze", gate(auth.RoleArchitect, api.ReAnalyzeHandler(router, queue, dbConn)))
-	mux.HandleFunc("/api/diagram/", gate(auth.RoleArchitect, api.DiagramHandler(router, queue)))
+	var jh *api.JobHandlers
+	if jobManager != nil {
+		jh = api.NewJobHandlers(jobManager)
+		mux.HandleFunc("/api/analyze/stream", gate(auth.RoleArchitect, api.EnqueueAnalysisHandler(jh)))
+		mux.HandleFunc("/api/re-analyze", gate(auth.RoleArchitect, api.EnqueueReanalyzeHandler(jh)))
+		mux.HandleFunc("/api/diagram/", gate(auth.RoleArchitect, api.EnqueueDiagramHandler(jh)))
+		mux.HandleFunc("/api/jobs/", gate(auth.RoleArchitect, api.JobHandler(jh)))
+		mux.HandleFunc("/api/jobs", gate(auth.RoleArchitect, api.JobHandler(jh)))
+	} else {
+		mux.HandleFunc("/api/analyze/stream", gate(auth.RoleArchitect, api.StreamAnalyzeHandler(router, queue, dbConn)))
+		mux.HandleFunc("/api/re-analyze", gate(auth.RoleArchitect, api.ReAnalyzeHandler(router, queue, dbConn)))
+		mux.HandleFunc("/api/diagram/", gate(auth.RoleArchitect, api.DiagramHandler(router, queue)))
+	}
 	mux.HandleFunc("/api/render-puml", gate(auth.RoleArchitect, api.RenderHandler()))
 
 	// Каталог нормативов: чтение — viewer, изменение — catalog_editor
@@ -108,7 +129,15 @@ func registerRoutes(
 	mux.HandleFunc("/api/tools/delete", gate(auth.RoleAdmin, handleDelete()))
 
 	// FCC-совместимый API: чат — architect+, чтение — viewer, управление — admin
-	mux.HandleFunc("/api/fcc/v1/messages", gate(auth.RoleArchitect, ai.AnthropicHandler(mr, providers, mcpHost)))
+	mux.HandleFunc("/api/fcc/v1/messages", gate(auth.RoleArchitect, ai.AnthropicHandler(ai.AnthropicDeps{
+		MR:         mr,
+		Store:      providers,
+		MCPHost:    mcpHost,
+		Agent:      agentClient,
+		SkillStore: skillStore,
+		ClaudeDir:  claudeDir,
+		Pool:       pool,
+	})))
 	mux.HandleFunc("/api/fcc/v1/messages/count_tokens", gate(auth.RoleArchitect, ai.AnthropicTokenCountHandler()))
 	mux.HandleFunc("/api/fcc/v1/models", gate(auth.RoleViewer, ai.AnthropicModelsHandler(providers)))
 	mux.HandleFunc("/api/fcc/health", gate(auth.RoleViewer, api.JSONHandler(map[string]string{"status": "healthy"})))
@@ -136,20 +165,25 @@ func registerRoutes(
 			return api.CORS(cfg.CORSOrigin, authn(checkRoleFunc(gpuMin, h)))
 		}, cfg.CORSOrigin, gpuCalcHandler)
 
-		agentClient := db.NewAgentClient(dbConn.Pool)
-		mux.HandleFunc("/api/agent/sessions", gate(auth.RoleArchitect, api.AgentSessionHandler(agentClient)))
-		mux.HandleFunc("/api/agent/sessions/", gate(auth.RoleArchitect, api.AgentSessionHandler(agentClient)))
-
 		ph := &api.ProjectHandler{
 			Pool:             dbConn.Pool,
 			Router:           router,
 			Queue:            queue,
+			JobManager:       jobManager,
 			EstimatorBaseURL: cfg.EstimatorBaseURL,
 			EstimatorAPIKey:  cfg.EstimatorAPIKey,
+			GitLabURL:        cfg.GitLabURL,
+			GitLabToken:      cfg.GitLabToken,
 		}
 		mux.HandleFunc("/api/projects", gateRW(auth.RoleViewer, auth.RoleArchitect, ph.ServeHTTP))
 		mux.HandleFunc("/api/projects/", gateRW(auth.RoleViewer, auth.RoleArchitect, ph.ServeHTTP))
+
+		mux.HandleFunc("/api/agent/sessions", gate(auth.RoleArchitect, api.AgentSessionHandler(agentClient)))
+		mux.HandleFunc("/api/agent/sessions/", gate(auth.RoleArchitect, api.AgentSessionHandler(agentClient)))
 	}
+
+	mux.HandleFunc("/api/agent/claude-md", gate(auth.RoleArchitect, api.ClaudeMdHandler(claudeDir)))
+	mux.HandleFunc("/api/agent/claude-md/", gate(auth.RoleArchitect, api.ClaudeMdHandler(claudeDir)))
 
 	mux.Handle("/", http.FileServer(http.FS(sfs.sub)))
 }

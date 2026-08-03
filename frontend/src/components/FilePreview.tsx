@@ -15,7 +15,7 @@ export function FilePreview({ path, content, onClose }: Props) {
       <div className="flex items-center justify-between px-3 py-2 border-b border-panel bg-panel/80">
         <div className="flex items-center gap-2 min-w-0">
           <FileIcon className="w-3 h-3 text-cyan-500 shrink-0" />
-          <span className="text-[10px] font-mono text-secondary truncate">{path}</span>
+          <span className="text-[12.5px] font-mono text-secondary truncate">{path}</span>
         </div>
         <button
           onClick={onClose}
@@ -25,7 +25,7 @@ export function FilePreview({ path, content, onClose }: Props) {
         </button>
       </div>
       <div className="flex-1 overflow-y-auto p-3 bg-page">
-        <pre className="text-[10px] font-mono text-primary leading-relaxed whitespace-pre-wrap">
+        <pre className="text-[12.5px] font-mono text-primary leading-relaxed whitespace-pre-wrap">
           <code className={`language-${lang}`}>{content}</code>
         </pre>
       </div>

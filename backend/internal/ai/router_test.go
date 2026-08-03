@@ -31,8 +31,8 @@ func (m *mockProvider) CompleteStream(ctx context.Context, req CompletionRequest
 func TestRouter_DefaultProvider_ReturnsFirst(t *testing.T) {
 	r := &Router{
 		providers: []providerEntry{
-			{"google", &mockProvider{name: "google", configured: true}},
-			{"openrouter", &mockProvider{name: "openrouter", configured: true}},
+			{"google", &mockProvider{name: "google", configured: true}, nil},
+			{"openrouter", &mockProvider{name: "openrouter", configured: true}, nil},
 		},
 	}
 	p, err := r.DefaultProvider()
@@ -55,7 +55,7 @@ func TestRouter_DefaultProvider_NoProviders(t *testing.T) {
 func TestRouter_GetProvider_Found(t *testing.T) {
 	r := &Router{
 		providers: []providerEntry{
-			{"ollama", &mockProvider{name: "ollama", configured: true}},
+			{"ollama", &mockProvider{name: "ollama", configured: true}, nil},
 		},
 	}
 	p, err := r.GetProvider("ollama")
@@ -79,7 +79,7 @@ func TestRouter_Complete_Success(t *testing.T) {
 	mock := &mockProvider{name: "test", configured: true, resp: &CompletionResponse{Content: "hello"}}
 	r := &Router{
 		providers: []providerEntry{
-			{"test", mock},
+			{"test", mock, nil},
 		},
 	}
 	resp, err := r.Complete(context.Background(), "", CompletionRequest{
@@ -97,8 +97,8 @@ func TestRouter_Complete_WithProviderName(t *testing.T) {
 	mock := &mockProvider{name: "target", configured: true, resp: &CompletionResponse{Content: "ok"}}
 	r := &Router{
 		providers: []providerEntry{
-			{"other", &mockProvider{name: "other", configured: true}},
-			{"target", mock},
+			{"other", &mockProvider{name: "other", configured: true}, nil},
+			{"target", mock, nil},
 		},
 	}
 	resp, err := r.Complete(context.Background(), "target", CompletionRequest{})
@@ -114,7 +114,7 @@ func TestRouter_Complete_ProviderError(t *testing.T) {
 	mock := &mockProvider{name: "test", configured: true, err: errors.New("provider error")}
 	r := &Router{
 		providers: []providerEntry{
-			{"test", mock},
+			{"test", mock, nil},
 		},
 	}
 	_, err := r.Complete(context.Background(), "", CompletionRequest{})
@@ -126,8 +126,8 @@ func TestRouter_Complete_ProviderError(t *testing.T) {
 func TestRouter_ListProviders(t *testing.T) {
 	r := &Router{
 		providers: []providerEntry{
-			{"google", &mockProvider{name: "google"}},
-			{"openrouter", &mockProvider{name: "openrouter"}},
+			{"google", &mockProvider{name: "google"}, nil},
+			{"openrouter", &mockProvider{name: "openrouter"}, nil},
 		},
 	}
 	names := r.ListProviders()
@@ -143,7 +143,7 @@ func TestRouter_ListModels(t *testing.T) {
 	mock := &mockProvider{name: "test", models: []string{"model1", "model2"}}
 	r := &Router{
 		providers: []providerEntry{
-			{"test", mock},
+			{"test", mock, nil},
 		},
 	}
 	models, err := r.ListModels("test")
@@ -175,8 +175,8 @@ func TestRouter_CompleteWithFallback_Success_FirstProvider(t *testing.T) {
 	mock := &mockProvider{name: "google", configured: true, resp: &CompletionResponse{Content: "ok"}}
 	r := &Router{
 		providers: []providerEntry{
-			{"google", mock},
-			{"openrouter", &mockProvider{name: "openrouter", configured: true, err: errors.New("should not be called")}},
+			{"google", mock, nil},
+			{"openrouter", &mockProvider{name: "openrouter", configured: true, err: errors.New("should not be called")}, nil},
 		},
 	}
 	resp, err := r.CompleteWithFallback(context.Background(), CompletionRequest{})
@@ -191,8 +191,8 @@ func TestRouter_CompleteWithFallback_Success_FirstProvider(t *testing.T) {
 func TestRouter_CompleteWithFallback_FallbackToSecond(t *testing.T) {
 	r := &Router{
 		providers: []providerEntry{
-			{"google", &mockProvider{name: "google", configured: true, err: errors.New("first failed")}},
-			{"openrouter", &mockProvider{name: "openrouter", configured: true, resp: &CompletionResponse{Content: "fallback ok"}}},
+			{"google", &mockProvider{name: "google", configured: true, err: errors.New("first failed")}, nil},
+			{"openrouter", &mockProvider{name: "openrouter", configured: true, resp: &CompletionResponse{Content: "fallback ok"}}, nil},
 		},
 	}
 	resp, err := r.CompleteWithFallback(context.Background(), CompletionRequest{})
@@ -207,8 +207,8 @@ func TestRouter_CompleteWithFallback_FallbackToSecond(t *testing.T) {
 func TestRouter_CompleteWithFallback_AllFail(t *testing.T) {
 	r := &Router{
 		providers: []providerEntry{
-			{"google", &mockProvider{name: "google", configured: true, err: errors.New("first failed")}},
-			{"openrouter", &mockProvider{name: "openrouter", configured: true, err: errors.New("second failed")}},
+			{"google", &mockProvider{name: "google", configured: true, err: errors.New("first failed")}, nil},
+			{"openrouter", &mockProvider{name: "openrouter", configured: true, err: errors.New("second failed")}, nil},
 		},
 	}
 	_, err := r.CompleteWithFallback(context.Background(), CompletionRequest{})
@@ -220,7 +220,7 @@ func TestRouter_CompleteWithFallback_AllFail(t *testing.T) {
 func TestRouter_CompleteWithFallback_ContextTimeout(t *testing.T) {
 	r := &Router{
 		providers: []providerEntry{
-			{"slow", &mockProvider{name: "slow", configured: true, err: errors.New("slow provider error")}},
+			{"slow", &mockProvider{name: "slow", configured: true, err: errors.New("slow provider error")}, nil},
 		},
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Nanosecond)
@@ -236,7 +236,7 @@ func TestRouter_CompleteWithQueue_Success(t *testing.T) {
 	mock := &mockProvider{name: "test", configured: true, resp: &CompletionResponse{Content: "ok"}}
 	r := &Router{
 		providers: []providerEntry{
-			{"test", mock},
+			{"test", mock, nil},
 		},
 	}
 	q := NewRequestQueue(2, time.Second)
@@ -252,7 +252,7 @@ func TestRouter_CompleteWithQueue_Success(t *testing.T) {
 func TestRouter_CompleteWithQueue_QueueTimeout(t *testing.T) {
 	r := &Router{
 		providers: []providerEntry{
-			{"test", &mockProvider{name: "test", configured: true, resp: &CompletionResponse{Content: "ok"}}},
+			{"test", &mockProvider{name: "test", configured: true, resp: &CompletionResponse{Content: "ok"}}, nil},
 		},
 	}
 	q := NewRequestQueue(1, time.Millisecond*50)
@@ -283,8 +283,8 @@ func TestRouter_MarkHealthy_SetsSkip(t *testing.T) {
 func TestRouter_GetProviderStatuses(t *testing.T) {
 	r := &Router{
 		providers: []providerEntry{
-			{"google", &mockProvider{name: "google", configured: true, models: []string{"gemini-pro"}}},
-			{"ollama", &mockProvider{name: "ollama", configured: false, models: []string{"llama3"}}},
+			{"google", &mockProvider{name: "google", configured: true, models: []string{"gemini-pro"}}, nil},
+			{"ollama", &mockProvider{name: "ollama", configured: false, models: []string{"llama3"}}, nil},
 		},
 	}
 	statuses := r.GetProviderStatuses()

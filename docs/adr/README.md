@@ -12,6 +12,7 @@ All architectural decisions for ArcSpace are recorded as ADR files in this direc
 | [006](006-wbs-editing.md) | WBS Editing — CRUD for Epics, Stories, Tasks | Accepted | 2026-07-17 |
 | [007](007-generation-performance.md) | Performance Optimisation for AI Generation Pipeline | Accepted | 2026-07-19 |
 | [008](008-hf-import-raw-config.md) | HF Import — raw config.json для архитектурных параметров | Accepted | 2026-07-19 |
+| [009](009-job-queue.md) | Серверная очередь AI-заданий (job-модель) | Accepted | 2026-08-03 |
 
 ## ADR Lifecycle
 

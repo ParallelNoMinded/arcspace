@@ -83,38 +83,51 @@ func init() {
 }
 
 func Render(ctx context.Context, pumlCode string) (string, error) {
+	out, err := renderToFile(ctx, pumlCode, "svg")
+	if err != nil {
+		return "", err
+	}
+	return string(out), nil
+}
+
+// RenderPNG рендерит PUML в PNG (используется при экспорте архитектуры в GitLab).
+func RenderPNG(ctx context.Context, pumlCode string) ([]byte, error) {
+	return renderToFile(ctx, pumlCode, "png")
+}
+
+func renderToFile(ctx context.Context, pumlCode, format string) ([]byte, error) {
 	if javaCmd == "" {
-		return "", fmt.Errorf("java not found in PATH")
+		return nil, fmt.Errorf("java not found in PATH")
 	}
 	if _, err := os.Stat(plantUmlJar); err != nil {
-		return "", fmt.Errorf("plantuml.jar not found at %s: %w", plantUmlJar, err)
+		return nil, fmt.Errorf("plantuml.jar not found at %s: %w", plantUmlJar, err)
 	}
 
 	tmpDir, err := os.MkdirTemp("", "plantuml-render-*")
 	if err != nil {
-		return "", fmt.Errorf("creating temp dir: %w", err)
+		return nil, fmt.Errorf("creating temp dir: %w", err)
 	}
 	defer os.RemoveAll(tmpDir)
 
 	pumlFile := filepath.Join(tmpDir, "diagram.puml")
-	svgFile := filepath.Join(tmpDir, "diagram.svg")
+	outFile := filepath.Join(tmpDir, "diagram."+format)
 
 	if err := os.WriteFile(pumlFile, []byte(pumlCode), 0600); err != nil {
-		return "", fmt.Errorf("writing PUML file: %w", err)
+		return nil, fmt.Errorf("writing PUML file: %w", err)
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, javaCmd, "-Djava.awt.headless=true", "-jar", plantUmlJar, "-tsvg", "-o", tmpDir, pumlFile)
+	cmd := exec.CommandContext(ctx, javaCmd, "-Djava.awt.headless=true", "-jar", plantUmlJar, "-t"+format, "-o", tmpDir, pumlFile)
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return "", fmt.Errorf("PlantUML render error: %w, output: %s", err, string(out))
+		return nil, fmt.Errorf("PlantUML render error: %w, output: %s", err, string(out))
 	}
 
-	svgContent, err := os.ReadFile(svgFile)
+	content, err := os.ReadFile(outFile)
 	if err != nil {
-		return "", fmt.Errorf("reading SVG: %w", err)
+		return nil, fmt.Errorf("reading %s: %w", format, err)
 	}
 
-	return string(svgContent), nil
+	return content, nil
 }

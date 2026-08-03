@@ -26,6 +26,7 @@ type anthropicMsgReq struct {
 	StopSeq     []string          `json:"stop_sequences,omitempty"`
 	Metadata    map[string]string `json:"metadata,omitempty"`
 	Tools       []anthropicTool   `json:"tools,omitempty"`
+	SessionID   string            `json:"session_id,omitempty"`
 }
 
 type anthropicMsg struct {

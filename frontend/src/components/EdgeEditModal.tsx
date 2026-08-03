@@ -32,7 +32,7 @@ export function EdgeEditModal({ open, edgeId, initialLabel, onClose, onSave }: E
         </div>
 
         <div className="mb-4">
-          <label className="text-[10px] font-mono text-secondary block mb-1">Подпись</label>
+          <label className="text-[12.5px] font-mono text-secondary block mb-1">Подпись</label>
           <input
             value={label}
             onChange={(e) => setLabel(e.target.value)}
@@ -43,13 +43,13 @@ export function EdgeEditModal({ open, edgeId, initialLabel, onClose, onSave }: E
         <div className="flex gap-2 justify-end">
           <button
             onClick={onClose}
-            className="px-3 py-1.5 text-[10px] font-mono text-muted border border-[var(--border-color)] rounded hover:text-primary transition-colors"
+            className="px-3 py-1.5 text-[12.5px] font-mono text-muted border border-[var(--border-color)] rounded hover:text-primary transition-colors"
           >
             Отмена
           </button>
           <button
             onClick={() => onSave(edgeId, label)}
-            className="px-3 py-1.5 text-[10px] font-mono font-bold bg-cyan-800 text-cyan-100 border border-cyan-700 rounded hover:bg-cyan-700 transition-colors"
+            className="px-3 py-1.5 text-[12.5px] font-mono font-bold bg-cyan-800 text-cyan-100 border border-cyan-700 rounded hover:bg-cyan-700 transition-colors"
           >
             Сохранить
           </button>

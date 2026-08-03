@@ -105,6 +105,12 @@ Return exactly three arrays: phases, epics, stories. All must be populated. All 
 
 // Tasks: tasks with norms + WBS
 func buildTasksPrompt(requirements, storiesContext string) string {
+	return buildTasksPromptWithNorms(requirements, storiesContext, "")
+}
+
+// buildTasksPromptWithNorms — buildTasksPrompt + компактный список нормативов
+// (каталог), чтобы ИИ мог пометить задачи, реализующие норматив, полем normId.
+func buildTasksPromptWithNorms(requirements, storiesContext, normsContext string) string {
 	reqBlock := ""
 	if requirements != "" {
 		reqBlock = baseRequirementsBlock(requirements) + "\n\n"
@@ -116,11 +122,21 @@ func buildTasksPrompt(requirements, storiesContext string) string {
 
 `
 	}
+	normsBlock := ""
+	if normsContext != "" {
+		normsBlock = `Available norms from the catalog / Доступные нормативы из каталога (JSON: id, title, baseHours):
+` + normsContext + `
+
+If a task directly implements one of these norms (same subject, same scope), set "normId" to the norm's id. Otherwise set "normId" to an empty string.
+Если задача напрямую реализует один из этих нормативов (та же тема, тот же объём работ) — укажи его id в поле "normId". Иначе — пустая строка.
+
+`
+	}
 	return `## Tasks / Задачи
 
 All text values in responses must be in Russian. Все текстовые значения — на русском языке. JSON keys in English.
 
-` + reqBlock + contextBlock + `Break down each user story into **concrete development tasks** for a complete WBS.
+` + reqBlock + contextBlock + normsBlock + `Break down each user story into **concrete development tasks** for a complete WBS.
 Разбей каждую user story на **конкретные задачи для разработчика**.
 
 Each user story MUST get at least 3 specific, actionable tasks (3-5). No story should be left without tasks. This is a hard requirement — every single story must have tasks.
@@ -148,12 +164,15 @@ For each task / Для каждой задачи:
 - constraints (string, Russian — ограничения, если есть: зависимости от других задач, технические требования и т.д., иначе пустая строка)
 - storyId (string — ID of the parent story / ID родительской стори)
 - epicId (string)
+- normId (string — id норматива из каталога, если задача напрямую реализует норматив, иначе пустая строка / id of the norm from the catalog if the task directly implements it, otherwise empty string)
 
 ` + baseJSONInstruction(
-		`"tasks": [{"name": "Разработать REST API для загрузки документов: POST /documents", "description": "Реализовать endpoint POST /documents для загрузки PDF-файлов с валидацией размера и типа", "estimatedHours": 6, "roleName": "Бэкенд-разработчик", "acceptanceCriteria": "POST /documents принимает multipart/form-data, валидирует размер ≤10MB, сохраняет файл в S3, возвращает 201 с ID документа", "constraints": "Зависит от: настройки S3-бакета, миграции таблицы documents", "storyId": "US-001", "epicId": "EPIC-001"}]`,
+		`"tasks": [{"name": "Разработать REST API для загрузки документов: POST /documents", "description": "Реализовать endpoint POST /documents для загрузки PDF-файлов с валидацией размера и типа", "estimatedHours": 6, "roleName": "Бэкенд-разработчик", "acceptanceCriteria": "POST /documents принимает multipart/form-data, валидирует размер ≤10MB, сохраняет файл в S3, возвращает 201 с ID документа", "constraints": "Зависит от: настройки S3-бакета, миграции таблицы documents", "storyId": "US-001", "epicId": "EPIC-001", "normId": ""}]`,
 	) + `
 
-REMINDER / НАПОМИНАНИЕ: Each story gets 3-5 tasks — every story must have tasks. All text in Russian / все тексты на русском.`
+REMINDER / НАПОМИНАНИЕ: Each story gets 3-5 tasks — every story must have tasks. All text in Russian / все тексты на русском.
+
+OUTPUT FORMAT / ФОРМАТ ОТВЕТА: Respond with ONLY a single valid JSON object — no explanations, no markdown fences, no commentary before or after. Если не можешь выполнить — всё равно верни валидный JSON с массивом "tasks".`
 }
 
 // Other: slides, risks, BDD, recipes

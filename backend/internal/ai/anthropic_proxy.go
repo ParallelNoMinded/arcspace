@@ -8,12 +8,16 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
 	"arcspace/backend/internal/auth"
+	"arcspace/backend/internal/db"
 	"arcspace/backend/internal/mcp"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pkoukk/tiktoken-go"
 )
 
@@ -58,13 +62,27 @@ type anthropicRequest struct {
 	baseURL string
 	apiKey  string
 	model   string
+	model2  string
 	msgs    []openaiMsg
 	tools   []openaiTool
 	mcpHost *mcp.MCPHost
 	role    auth.Role
+	session *db.AgentSession
+	deps    *AnthropicDeps
 }
 
-func AnthropicHandler(mr *ModelRouter, store *mcp.ProviderStore, mcpHost *mcp.MCPHost) http.HandlerFunc {
+// AnthropicDeps bundles the optional dependencies for thread-aware chat.
+type AnthropicDeps struct {
+	MR         *ModelRouter
+	Store      *mcp.ProviderStore
+	MCPHost    *mcp.MCPHost
+	Agent      *db.AgentClient  // nil — no session persistence
+	SkillStore *mcp.SkillStore  // nil — no skill context
+	ClaudeDir  string           // folder with claude.md files
+	Pool       *pgxpool.Pool    // nil — no project context
+}
+
+func AnthropicHandler(deps AnthropicDeps) http.HandlerFunc {
 	client := &http.Client{Timeout: HTTPClientTimeout}
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -79,8 +97,27 @@ func AnthropicHandler(mr *ModelRouter, store *mcp.ProviderStore, mcpHost *mcp.MC
 			return
 		}
 
-		providerID, modelName := mr.Resolve(areq.Model)
-		prov := store.Get(providerID)
+		role := auth.ContextRole(r.Context())
+
+		// Thread-aware mode: load the session (owner-checked), apply its
+		// provider/model, inject connected context, restrict tools.
+		var sess *db.AgentSession
+		if deps.Agent != nil && areq.SessionID != "" {
+			email := auth.ContextEmail(r.Context())
+			loaded, err := deps.Agent.GetSession(r.Context(), areq.SessionID, email)
+			if err != nil {
+				slog.Warn("agent session load", "session_id", areq.SessionID, "error", err)
+				http.Error(w, `{"error":"session not found"}`, http.StatusNotFound)
+				return
+			}
+			sess = loaded
+		}
+
+		providerID, modelName := deps.MR.Resolve(areq.Model)
+		if sess != nil && sess.Provider != "" && sess.Model != "" {
+			providerID, modelName = deps.MR.Resolve(sess.Model)
+		}
+		prov := deps.Store.Get(providerID)
 		if prov == nil {
 			slog.Error("provider not found", "provider_id", providerID)
 			http.Error(w, fmt.Sprintf(`{"error":"provider %q not found"}`, providerID), http.StatusBadRequest)
@@ -97,16 +134,23 @@ func AnthropicHandler(mr *ModelRouter, store *mcp.ProviderStore, mcpHost *mcp.MC
 		}
 
 		if areq.System == nil {
-			areq.System = injectSystemPrompt(mcpHost)
+			if sess != nil {
+				areq.System = buildContextSystemPrompt(deps.MCPHost, &deps, sess)
+			} else {
+				areq.System = injectSystemPrompt(deps.MCPHost)
+			}
 		}
 
-		msgs := mr.convertMessages(&areq)
+		msgs := deps.MR.convertMessages(&areq)
 		if len(msgs) == 0 {
 			http.Error(w, `{"error":"no messages"}`, http.StatusBadRequest)
 			return
 		}
 
-		tools := filterAdminTools(convertTools(areq.Tools, mcpHost), auth.ContextRole(r.Context()))
+		tools := filterAdminTools(convertTools(areq.Tools, deps.MCPHost), role)
+		if sess != nil && len(sess.MCPNames) > 0 {
+			tools = filterToolsByMCP(tools, sess.MCPNames)
+		}
 
 		req := &anthropicRequest{
 			areq:    &areq,
@@ -114,10 +158,13 @@ func AnthropicHandler(mr *ModelRouter, store *mcp.ProviderStore, mcpHost *mcp.MC
 			baseURL: baseURL,
 			apiKey:  prov.APIKey,
 			model:   modelName,
+			model2:  prov.Model2,
 			msgs:    msgs,
 			tools:   tools,
-			mcpHost: mcpHost,
-			role:    auth.ContextRole(r.Context()),
+			mcpHost: deps.MCPHost,
+			role:    role,
+			session: sess,
+			deps:    &deps,
 		}
 
 		if areq.Stream {
@@ -125,6 +172,208 @@ func AnthropicHandler(mr *ModelRouter, store *mcp.ProviderStore, mcpHost *mcp.MC
 		} else {
 			handleAnthropicNonStreaming(w, r, req)
 		}
+	}
+}
+
+// filterToolsByMCP keeps builtin tools always and only the MCP servers the
+// user has connected to the thread.
+func filterToolsByMCP(tools []openaiTool, mcpNames []string) []openaiTool {
+	allowed := make(map[string]bool, len(mcpNames))
+	for _, n := range mcpNames {
+		allowed[n] = true
+	}
+	var out []openaiTool
+	for _, t := range tools {
+		skillName, _ := parseToolName(t.Function.Name)
+		if skillName == "builtin" || allowed[skillName] {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+const (
+	contextProjectLimit   = 16_000 // chars for all connected projects
+	contextClaudeMdLimit  = 8_000  // chars per claude.md file
+	contextRequirements   = 4_000  // chars of requirements per project
+	contextTotalLimit     = 60_000 // chars for the whole injected context
+)
+
+// buildContextSystemPrompt renders the base prompt plus the context the user
+// connected to the thread: projects, skills, claude.md files and MCP servers.
+func buildContextSystemPrompt(mcpHost *mcp.MCPHost, deps *AnthropicDeps, sess *db.AgentSession) json.RawMessage {
+	base := injectSystemPrompt(mcpHost)
+	var sb strings.Builder
+	sb.WriteString(strings.TrimSuffix(string(base), "\n"))
+	sb.WriteString("\n\n## Connected context\n")
+	sb.WriteString("The following context was explicitly connected to this dialog by the user. " +
+		"Use it to answer questions about the connected projects, skills, guidelines and tools.\n")
+	sb.WriteString("IMPORTANT: Answer questions about the connected skills, projects, files and MCP servers " +
+		"directly from this context. Do NOT call tools when the answer is already available here " +
+		"(e.g. \"what skills do you have\", \"what is connected\"). " +
+		"After calling tools, ALWAYS finish your reply with a plain-text answer to the user.\n")
+
+	if deps.Pool != nil && len(sess.ProjectIDs) > 0 {
+		sb.WriteString("\n### Connected projects\n")
+		budget := contextProjectLimit
+		for _, pid := range sess.ProjectIDs {
+			if budget <= 0 {
+				break
+			}
+			var req string
+			var result []byte
+			err := deps.Pool.QueryRow(context.Background(),
+				`SELECT requirements, COALESCE(result::text, '') FROM saved_projects WHERE id = $1`, pid,
+			).Scan(&req, &result)
+			if err != nil {
+				continue
+			}
+			req = truncateChars(req, contextRequirements)
+			summary := projectSummary(result)
+			block := fmt.Sprintf("\n#### Project %s\n%s\n%s\n", pid, req, summary)
+			if len(block) > budget {
+				block = truncateChars(block, budget)
+			}
+			sb.WriteString(block)
+			budget -= len(block)
+		}
+	}
+
+	if deps.SkillStore != nil && len(sess.SkillNames) > 0 {
+		sb.WriteString("\n### Connected skills\n")
+		for _, name := range sess.SkillNames {
+			sk := deps.SkillStore.Get(name)
+			if sk == nil {
+				continue
+			}
+			desc := ""
+			if sk.SKILL != nil {
+				desc = sk.SKILL.Description
+			}
+			sb.WriteString(fmt.Sprintf("\n#### Skill %s\nDescription: %s\n", name, truncateChars(desc, 500)))
+			body, err := os.ReadFile(filepath.Join(sk.Dir, "SKILL.md"))
+			if err == nil && len(body) > 0 {
+				sb.WriteString("Full SKILL.md content (follow its methodology when the user asks to apply this skill):\n")
+				sb.WriteString(truncateChars(string(body), contextClaudeMdLimit) + "\n")
+			}
+		}
+	}
+
+	if deps.ClaudeDir != "" && len(sess.ClaudeMdPaths) > 0 {
+		sb.WriteString("\n### Connected claude.md files\n")
+		for _, name := range sess.ClaudeMdPaths {
+			if name == "" || strings.Contains(name, "/") || strings.Contains(name, "\\") || strings.Contains(name, "..") {
+				continue
+			}
+			data, err := os.ReadFile(filepath.Join(deps.ClaudeDir, name))
+			if err != nil {
+				continue
+			}
+			sb.WriteString(fmt.Sprintf("\n#### %s\n%s\n", name, truncateChars(string(data), contextClaudeMdLimit)))
+		}
+	}
+
+	if mcpHost != nil && len(sess.MCPNames) > 0 {
+		sb.WriteString("\n### Connected MCP servers and their tools\n")
+		bySkill := map[string][]string{}
+		for _, t := range mcpHost.AllTools() {
+			if containsStr(sess.MCPNames, t.SkillName) {
+				bySkill[t.SkillName] = append(bySkill[t.SkillName], t.Tool.Name)
+			}
+		}
+		for _, name := range sess.MCPNames {
+			if tools, ok := bySkill[name]; ok && len(tools) > 0 {
+				sb.WriteString(fmt.Sprintf("\n#### %s\nTools: %s\n", name, strings.Join(tools, ", ")))
+			} else {
+				sb.WriteString(fmt.Sprintf("\n#### %s\n(server not running)\n", name))
+			}
+		}
+	}
+
+	prompt := sb.String()
+	if len(prompt) > contextTotalLimit {
+		prompt = truncateChars(prompt, contextTotalLimit)
+	}
+	raw, _ := json.Marshal(prompt)
+	return raw
+}
+
+// projectSummary extracts a compact summary (epics, stories, tasks, hours)
+// from the project's analysis result JSON without depending on api types.
+func projectSummary(resultJSON []byte) string {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(resultJSON, &raw); err != nil {
+		return ""
+	}
+	var sb strings.Builder
+
+	if epics, ok := raw["wbsEpics"].([]interface{}); ok && len(epics) > 0 {
+		var names []string
+		for _, e := range epics {
+			if m, ok := e.(map[string]interface{}); ok {
+				if n, ok := m["name"].(string); ok {
+					names = append(names, n)
+				}
+			}
+		}
+		if len(names) > 0 {
+			sb.WriteString("WBS epics: " + strings.Join(names, ", ") + "\n")
+		}
+	}
+	if stories, ok := raw["wbsStories"].([]interface{}); ok {
+		sb.WriteString(fmt.Sprintf("WBS stories: %d\n", len(stories)))
+	}
+	totalHours := 0.0
+	if tasks, ok := raw["wbsTasks"].([]interface{}); ok {
+		for _, t := range tasks {
+			if m, ok := t.(map[string]interface{}); ok {
+				if h, ok := m["estimatedHours"].(float64); ok {
+					totalHours += h
+				}
+			}
+		}
+		sb.WriteString(fmt.Sprintf("WBS tasks: %d, total estimated hours: %.0f\n", len(tasks), totalHours))
+	}
+	if sb.Len() == 0 {
+		return ""
+	}
+	return "Summary: " + strings.TrimSpace(sb.String())
+}
+
+func truncateChars(s string, n int) string {
+	if n <= 0 || len(s) <= n {
+		return s
+	}
+	runes := []rune(s)
+	if len(runes) <= n {
+		return s
+	}
+	return string(runes[:n]) + "..."
+}
+
+func containsStr(list []string, v string) bool {
+	for _, x := range list {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+// persistAssistantMessage saves the final assistant reply into the thread.
+func persistAssistantMessage(req *anthropicRequest, content, model string, tokensIn, tokensOut int) {
+	if req == nil || req.session == nil || req.deps == nil || req.deps.Agent == nil {
+		return
+	}
+	if _, err := req.deps.Agent.AddMessage(context.Background(), db.AgentMessage{
+		SessionID: req.session.ID,
+		Role:      "assistant",
+		Content:   content,
+		Model:     model,
+		TokensIn:  tokensIn,
+		TokensOut: tokensOut,
+	}); err != nil {
+		slog.Warn("persist assistant message", "session_id", req.session.ID, "error", err)
 	}
 }
 
@@ -151,17 +400,25 @@ func handleAnthropicStream(w http.ResponseWriter, r *http.Request, req *anthropi
 		oaiReq["tools"] = req.tools
 	}
 
-	raw, _ := json.Marshal(oaiReq)
-	apiReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost,
-		req.baseURL, bytes.NewReader(raw))
-	if err != nil {
-		http.Error(w, `{"error":"upstream request failed"}`, http.StatusBadGateway)
-		return
+	doRequest := func(model string) (*http.Response, error) {
+		oaiReq["model"] = model
+		body, _ := json.Marshal(oaiReq)
+		apiReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost,
+			req.baseURL, bytes.NewReader(body))
+		if err != nil {
+			return nil, err
+		}
+		apiReq.Header.Set("Content-Type", "application/json")
+		apiReq.Header.Set("Authorization", "Bearer "+req.apiKey)
+		return req.client.Do(apiReq)
 	}
-	apiReq.Header.Set("Content-Type", "application/json")
-	apiReq.Header.Set("Authorization", "Bearer "+req.apiKey)
 
-	httpResp, err := req.client.Do(apiReq)
+	httpResp, err := doRequest(req.model)
+	if err != nil && req.model2 != "" && req.model2 != req.model && isRetryableUpstreamError(err) {
+		slog.Warn("anthropic model fallback", "from", req.model, "to", req.model2, "error", err)
+		req.model = req.model2
+		httpResp, err = doRequest(req.model)
+	}
 	if err != nil {
 		http.Error(w, `{"error":"upstream unavailable"}`, http.StatusBadGateway)
 		return
@@ -207,6 +464,12 @@ func handleAnthropicStream(w http.ResponseWriter, r *http.Request, req *anthropi
 	fmt.Fprintf(w, "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":%d}}\n\n", len(fullContent.String()))
 	fmt.Fprintf(w, "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")
 	flusher.Flush()
+
+	content := fullContent.String()
+	if content == "" {
+		content = "(инструменты вызваны — уточните вопрос, чтобы продолжить)"
+	}
+	persistAssistantMessage(req, content, req.model, 0, 0)
 }
 
 func handleAnthropicNonStreaming(w http.ResponseWriter, r *http.Request, req *anthropicRequest) {
@@ -216,6 +479,9 @@ func handleAnthropicNonStreaming(w http.ResponseWriter, r *http.Request, req *an
 	finalModel := req.model
 	msgs := req.msgs
 	tools := req.tools
+	usedModel2 := false
+	modelAttempts := 0
+	const maxModelAttempts = 3
 
 	for round := 0; round < maxRounds; round++ {
 		// Truncate oldest messages if the request exceeds the upstream size limit
@@ -245,6 +511,26 @@ func handleAnthropicNonStreaming(w http.ResponseWriter, r *http.Request, req *an
 
 		httpResp, err := req.client.Do(apiReq)
 		if err != nil {
+			// Фолбэк на запасную модель: только до первого успешного ответа
+			// upstream (usedModel2 защищает от повторных фолбэков). История
+			// с результатами инструментов валидна для новой модели.
+			if !usedModel2 && req.model2 != "" && req.model2 != req.model && isRetryableUpstreamError(err) {
+				usedModel2 = true
+				modelAttempts = 0
+				slog.Warn("anthropic model fallback", "from", req.model, "to", req.model2, "error", err)
+				req.model = req.model2
+				round = -1
+				continue
+			}
+			if isRetryableUpstreamError(err) && modelAttempts < maxModelAttempts {
+				modelAttempts++
+				slog.Warn("anthropic proxy retry", "model", req.model, "attempt", modelAttempts, "error", err)
+				if !sleepCtx(r.Context(), backoffDelay(modelAttempts)) {
+					return
+				}
+				round = -1
+				continue
+			}
 			http.Error(w, `{"error":"upstream unavailable"}`, http.StatusBadGateway)
 			return
 		}
@@ -257,6 +543,23 @@ func handleAnthropicNonStreaming(w http.ResponseWriter, r *http.Request, req *an
 		}
 
 		if httpResp.StatusCode != http.StatusOK {
+			if !usedModel2 && req.model2 != "" && req.model2 != req.model && isRetryableStatus(httpResp.StatusCode) {
+				usedModel2 = true
+				modelAttempts = 0
+				slog.Warn("anthropic model fallback", "from", req.model, "to", req.model2, "code", httpResp.StatusCode, "body", string(body))
+				req.model = req.model2
+				round = -1
+				continue
+			}
+			if isRetryableStatus(httpResp.StatusCode) && modelAttempts < maxModelAttempts {
+				modelAttempts++
+				slog.Warn("anthropic proxy retry", "model", req.model, "attempt", modelAttempts, "code", httpResp.StatusCode, "body", string(body))
+				if !sleepCtx(r.Context(), backoffDelay(modelAttempts)) {
+					return
+				}
+				round = -1
+				continue
+			}
 			slog.Error("anthropic proxy upstream error", "code", httpResp.StatusCode, "body", string(body))
 			http.Error(w, fmt.Sprintf(`{"error":"upstream error: %d"}`, httpResp.StatusCode), http.StatusBadGateway)
 			return
@@ -289,6 +592,12 @@ func handleAnthropicNonStreaming(w http.ResponseWriter, r *http.Request, req *an
 
 		if len(choice.Message.ToolCalls) == 0 || round == maxRounds-1 {
 			content := choice.Message.Content
+			if content == "" && len(choice.Message.ToolCalls) > 0 {
+				slog.Warn("tool loop exhausted", "model", req.model, "round", round, "toolCalls", len(choice.Message.ToolCalls), "inputTokens", totalInput)
+			}
+			if content == "" {
+				content = "(инструменты вызваны — уточните вопрос, чтобы продолжить)"
+			}
 			resp := anthropicMsgResp{
 				ID:         fmt.Sprintf("msg_%x", time.Now().UnixNano()),
 				Type:       "message",
@@ -301,6 +610,7 @@ func handleAnthropicNonStreaming(w http.ResponseWriter, r *http.Request, req *an
 					OutputTokens: totalOutput,
 				},
 			}
+			persistAssistantMessage(req, content, finalModel, totalInput, totalOutput)
 			w.Header().Set("Content-Type", "application/json")
 			json.NewEncoder(w).Encode(resp)
 			return
@@ -331,6 +641,7 @@ func executeToolCalls(ctx context.Context, toolCalls []openaiToolCall, req *anth
 				resultText += c.Text
 			}
 		}
+		slog.Info("tool call", "skill", skillName, "tool", toolName, "bytes", len(resultText), "error", execErr != nil)
 
 		msgs = append(msgs, openaiMsg{
 			Role:       "tool",
@@ -390,6 +701,12 @@ func AnthropicModelsHandler(store *mcp.ProviderStore) http.HandlerFunc {
 				"id":     p.Name + "/" + p.Model,
 				"object": "model",
 			})
+			if p.Model2 != "" && p.Model2 != p.Model {
+				data = append(data, map[string]interface{}{
+					"id":     p.Name + "/" + p.Model2,
+					"object": "model",
+				})
+			}
 		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]interface{}{"data": data})

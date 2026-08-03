@@ -169,7 +169,8 @@ parsed := parseC4Response(c2Resp.Content)
 		epics := parseArrayResponse[WBSEpic](wbsResp.Content, "epics")
 		stories := parseArrayResponse[WBSStory](wbsResp.Content, "stories")
 
-		// Validate WBS structure integrity
+		// Validate WBS structure integrity: no epic without stories, no
+		// story referencing a missing epic
 		epicIDs := make(map[string]bool, len(epics))
 		for _, e := range epics {
 			epicIDs[e.ID] = true
@@ -178,19 +179,40 @@ parsed := parseC4Response(c2Resp.Content)
 		for _, p := range phases {
 			phaseIDs[p.ID] = true
 		}
+
+		cleanStories := make([]WBSStory, 0, len(stories))
 		for _, s := range stories {
-			if !epicIDs[s.EpicID] {
-				slog.Warn("WBS validation: story references unknown epic", "storyID", s.ID, "epicID", s.EpicID)
+			if epicIDs[s.EpicID] {
+				cleanStories = append(cleanStories, s)
+				continue
+			}
+			if len(epics) > 0 {
+				slog.Warn("WBS validation: story references unknown epic, reassigning", "storyID", s.ID, "epicID", s.EpicID, "targetEpic", epics[0].ID)
+				s.EpicID = epics[0].ID
+				cleanStories = append(cleanStories, s)
+			} else {
+				slog.Warn("WBS validation: story dropped (no epics available)", "storyID", s.ID, "epicID", s.EpicID)
 			}
 		}
+		stories = cleanStories
+
+		storiesByEpic := make(map[string]int)
+		for _, s := range stories {
+			storiesByEpic[s.EpicID]++
+		}
+		cleanEpics := make([]WBSEpic, 0, len(epics))
+		for _, e := range epics {
+			if storiesByEpic[e.ID] > 0 {
+				cleanEpics = append(cleanEpics, e)
+				continue
+			}
+			slog.Warn("WBS validation: epic without stories removed", "epicID", e.ID, "name", e.Name)
+		}
+		epics = cleanEpics
 		for _, e := range epics {
 			if !phaseIDs[e.PhaseID] {
 				slog.Warn("WBS validation: epic references unknown phase", "epicID", e.ID, "phaseID", e.PhaseID)
 			}
-		}
-		storiesByEpic := make(map[string]int)
-		for _, s := range stories {
-			storiesByEpic[s.EpicID]++
 		}
 		for _, e := range epics {
 			if storiesByEpic[e.ID] < 3 {

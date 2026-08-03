@@ -178,7 +178,7 @@ function TreeNodeItem({
       <div
         onClick={node.type === "dir" ? handleToggle : handleFileClick}
         onContextMenu={handleContextMenu}
-        className="group flex items-center gap-1 px-2 py-1 hover:bg-elevated/50 rounded cursor-pointer transition-colors text-[10px] font-mono"
+        className="group flex items-center gap-1 px-2 py-1 hover:bg-elevated/50 rounded cursor-pointer transition-colors text-[12.5px] font-mono"
         style={{ paddingLeft: `${8 + depth * 14}px` }}
       >
         {node.type === "dir" ? (
@@ -199,7 +199,7 @@ function TreeNodeItem({
             onChange={(e) => setRenameValue(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") doRename(); if (e.key === "Escape") setRenaming(false); }}
             onBlur={() => setRenaming(false)}
-            className="flex-1 bg-panel border border-cyan-800/60 rounded px-1 py-0 text-[10px] font-mono text-primary outline-none"
+            className="flex-1 bg-panel border border-cyan-800/60 rounded px-1 py-0 text-[12.5px] font-mono text-primary outline-none"
             onClick={(e) => e.stopPropagation()}
           />
         ) : (
@@ -238,7 +238,7 @@ function TreeNodeItem({
             onChange={(e) => setCreateName(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") doCreate(creating); if (e.key === "Escape") setCreating(null); }}
             placeholder={creating === "file" ? "filename.ext" : "folder-name"}
-            className="flex-1 bg-panel border border-cyan-800/60 rounded px-1 py-0 text-[10px] font-mono text-primary outline-none"
+            className="flex-1 bg-panel border border-cyan-800/60 rounded px-1 py-0 text-[12.5px] font-mono text-primary outline-none"
           />
           <button onClick={() => doCreate(creating)} className="p-0.5 text-muted hover:text-green-400 transition-colors">
             <Check className="w-2.5 h-2.5" />
@@ -270,13 +270,13 @@ function TreeNodeItem({
               <>
                 <button
                   onClick={() => { closeCtxMenu(); setCreating("file"); setCreateName(""); setExpanded(true); }}
-                  className="w-full text-left px-3 py-1 text-[10px] font-mono text-secondary hover:bg-panel transition-colors flex items-center gap-2"
+                  className="w-full text-left px-3 py-1 text-[12.5px] font-mono text-secondary hover:bg-panel transition-colors flex items-center gap-2"
                 >
                   <Plus className="w-2.5 h-2.5" /> New File
                 </button>
                 <button
                   onClick={() => { closeCtxMenu(); setCreating("dir"); setCreateName(""); setExpanded(true); }}
-                  className="w-full text-left px-3 py-1 text-[10px] font-mono text-secondary hover:bg-panel transition-colors flex items-center gap-2"
+                  className="w-full text-left px-3 py-1 text-[12.5px] font-mono text-secondary hover:bg-panel transition-colors flex items-center gap-2"
                 >
                   <Plus className="w-2.5 h-2.5" /> New Folder
                 </button>
@@ -285,13 +285,13 @@ function TreeNodeItem({
             )}
             <button
               onClick={() => { closeCtxMenu(); setRenaming(true); setRenameValue(node.name); }}
-              className="w-full text-left px-3 py-1 text-[10px] font-mono text-secondary hover:bg-panel transition-colors flex items-center gap-2"
+              className="w-full text-left px-3 py-1 text-[12.5px] font-mono text-secondary hover:bg-panel transition-colors flex items-center gap-2"
             >
               <Pencil className="w-2.5 h-2.5" /> Rename
             </button>
             <button
               onClick={() => { closeCtxMenu(); doDelete(); }}
-              className="w-full text-left px-3 py-1 text-[10px] font-mono text-red-400 hover:bg-panel transition-colors flex items-center gap-2"
+              className="w-full text-left px-3 py-1 text-[12.5px] font-mono text-red-400 hover:bg-panel transition-colors flex items-center gap-2"
             >
               <Trash2 className="w-2.5 h-2.5" /> Delete
             </button>
@@ -319,7 +319,7 @@ export function FileTree({ onSelectFile, exclude }: Props) {
   }, [refreshKey, exclude]);
 
   return (
-    <div className="text-[10px]">
+    <div className="text-[12.5px]">
       {root.map((node, i) => (
         <TreeNodeItem key={node.path + i} node={node} depth={0} onSelectFile={onSelectFile} onRefresh={refresh} />
       ))}
