@@ -108,6 +108,10 @@ func (f *apiFakeStore) RequeueStale(ctx context.Context, ttl int) (int, error) {
 	return 0, nil
 }
 
+func (f *apiFakeStore) RequeueExpired(ctx context.Context, maxDurationSeconds int) (int, error) {
+	return 0, nil
+}
+
 func newTestJobHandlers(t *testing.T, proc jobs.Processor) (*JobHandlers, *jobs.Manager) {
 	t.Helper()
 	store := newAPIFakeStore()

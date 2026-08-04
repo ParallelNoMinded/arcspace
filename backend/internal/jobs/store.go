@@ -69,6 +69,7 @@ type Store interface {
 	GetPosition(ctx context.Context, id string) (int, error)
 	Finish(ctx context.Context, id string, status Status, result []byte, errMsg, projectID string) error
 	RequeueStale(ctx context.Context, heartbeatTTLSeconds int) (int, error)
+	RequeueExpired(ctx context.Context, maxDurationSeconds int) (int, error)
 }
 
 // PgStore — реализация Store на PostgreSQL.
@@ -223,6 +224,20 @@ func (s *PgStore) RequeueStale(ctx context.Context, ttlSeconds int) (int, error)
 		`UPDATE analysis_jobs SET status=$2, updated_at=now()
 		 WHERE status=$3 AND updated_at < now() - make_interval(secs => $1)`,
 		ttlSeconds, StatusFailed, StatusRunning)
+	if err != nil {
+		return 0, err
+	}
+	return int(tag.RowsAffected()), nil
+}
+
+// RequeueExpired помечает как failed running-задачи, висящие дольше
+// maxDurationSeconds (страховка на случай, если процессор игнорирует
+// отмену контекста — например, блокирующий вызов без таймаута).
+func (s *PgStore) RequeueExpired(ctx context.Context, maxDurationSeconds int) (int, error) {
+	tag, err := s.pool.Exec(ctx,
+		`UPDATE analysis_jobs SET status=$2, error=$3, updated_at=now()
+		 WHERE status=$4 AND created_at < now() - make_interval(secs => $1)`,
+		maxDurationSeconds, StatusFailed, "job timeout: exceeded max duration", StatusRunning)
 	if err != nil {
 		return 0, err
 	}

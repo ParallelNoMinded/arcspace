@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -109,6 +110,10 @@ func (f *fakeStore) Finish(ctx context.Context, id string, status Status, result
 }
 
 func (f *fakeStore) RequeueStale(ctx context.Context, ttlSeconds int) (int, error) {
+	return 0, nil
+}
+
+func (f *fakeStore) RequeueExpired(ctx context.Context, maxDurationSeconds int) (int, error) {
 	return 0, nil
 }
 
@@ -248,5 +253,42 @@ func TestEnqueueStoresAuthorAndName(t *testing.T) {
 	var payload map[string]int
 	if err := json.Unmarshal(job.Payload, &payload); err != nil || payload["a"] != 1 {
 		t.Fatalf("payload mismatch: %s", job.Payload)
+	}
+}
+
+func TestManagerJobTimeout(t *testing.T) {
+	store := newFakeStore()
+	// Процессор игнорирует отмену контекста и не возвращается — должен
+	// быть прерван жёстким дедлайном менеджера.
+	stuck := func(ctx context.Context, job *Job, emit func(string, interface{})) ([]byte, string, error) {
+		select {
+		case <-ctx.Done():
+			return nil, "", ctx.Err()
+		case <-time.After(30 * time.Second):
+			return []byte(`{"ok":true}`), "proj-1", nil
+		}
+	}
+	mgr := NewManager(store, map[JobType]Processor{JobAnalyze: stuck},
+		WithMaxJobDuration(50*time.Millisecond))
+	mgr.Start(context.Background(), 1)
+
+	job, _ := mgr.Enqueue(context.Background(), JobAnalyze, "timeout-user", "", []byte(`{}`))
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		got, _ := mgr.Get(context.Background(), job.ID)
+		if IsTerminal(got.Status) {
+			if got.Status != StatusFailed {
+				t.Fatalf("expected failed on timeout, got %s", got.Status)
+			}
+			if !strings.Contains(got.Error, "job timeout") {
+				t.Fatalf("expected job timeout error, got %q", got.Error)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("job did not time out, status=%s", got.Status)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
