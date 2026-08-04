@@ -117,6 +117,8 @@ func AnthropicHandler(deps AnthropicDeps) http.HandlerFunc {
 		if sess != nil && sess.Provider != "" && sess.Model != "" {
 			providerID, modelName = deps.MR.Resolve(sess.Model)
 		}
+		// NVIDIA API отвечает 410/404 на имена моделей без префикса "nvidia/"
+		modelName = mcp.NormalizeNvidiaModel(providerID, modelName)
 		prov := deps.Store.Get(providerID)
 		if prov == nil {
 			slog.Error("provider not found", "provider_id", providerID)

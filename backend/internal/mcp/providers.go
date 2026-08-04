@@ -63,19 +63,20 @@ func LoadProviders(skillsDir string) *ProviderStore {
 	store.mergeBuiltIn()
 
 	for i := range store.Providers {
-		store.Providers[i].Model2 = normalizeNvidiaModel2(store.Providers[i].Name, store.Providers[i].Model2)
+		store.Providers[i].Model2 = NormalizeNvidiaModel(store.Providers[i].Name, store.Providers[i].Model2)
 	}
 
 	return store
 }
 
-// normalizeNvidiaModel2 ensures the NVIDIA fallback model carries the "nvidia/"
-// prefix — the API answers 404 for bare model names (see .env MODEL comment).
-func normalizeNvidiaModel2(name, model2 string) string {
-	if name != "nvidia" || model2 == "" || strings.HasPrefix(model2, "nvidia/") {
-		return model2
+// NormalizeNvidiaModel ensures the NVIDIA model carries the "nvidia/" prefix —
+// the API answers 410/404 for bare model names (see .env MODEL comment).
+// Applied to both the primary model and the fallback (Model2).
+func NormalizeNvidiaModel(name, model string) string {
+	if name != "nvidia" || model == "" || strings.HasPrefix(model, "nvidia/") {
+		return model
 	}
-	return "nvidia/" + model2
+	return "nvidia/" + model
 }
 
 func (ps *ProviderStore) mergeBuiltIn() {
@@ -234,7 +235,7 @@ func (ps *ProviderStore) Add(p AIProvider) error {
 	}
 
 	p.BuiltIn = false
-	p.Model2 = normalizeNvidiaModel2(p.Name, p.Model2)
+	p.Model2 = NormalizeNvidiaModel(p.Name, p.Model2)
 	ps.Providers = append(ps.Providers, p)
 	return ps.save()
 }
@@ -249,7 +250,7 @@ func (ps *ProviderStore) Update(name string, p AIProvider) error {
 			if p.Model2 == "" {
 				p.Model2 = existing.Model2
 			}
-			p.Model2 = normalizeNvidiaModel2(p.Name, p.Model2)
+			p.Model2 = NormalizeNvidiaModel(p.Name, p.Model2)
 			ps.Providers[i] = p
 			return ps.save()
 		}

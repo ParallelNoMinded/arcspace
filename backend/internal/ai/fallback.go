@@ -47,7 +47,7 @@ func isRetryableUpstreamError(err error) bool {
 // стоит повторить на запасной модели.
 func isRetryableStatus(code int) bool {
 	switch code {
-	case 429, 500, 502, 503, 504:
+	case 410, 429, 500, 502, 503, 504:
 		return true
 	}
 	return false
