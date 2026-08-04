@@ -353,7 +353,7 @@ setActiveC4Tab("c1");
       if (!already) {
         const resultData = project.result;
         if (resultData) {
-          setOpenProjects(prev => [...prev, { id, projectName: project.author, requirements: project.requirements, data: resultData }]);
+          setOpenProjects(prev => [...prev, { id, projectName: project.title || project.author, requirements: project.requirements, data: resultData }]);
         }
       }
       setActiveTabProjectId(id);

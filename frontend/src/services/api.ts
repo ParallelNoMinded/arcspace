@@ -686,6 +686,7 @@ export async function saveFrictionConfig(cfg: FrictionConfig): Promise<void> {
 export interface ProjectListItem {
   id: string;
   author: string;
+  title: string;
   requirements: string;
   created_at: string;
   updated_at: string;
@@ -699,10 +700,10 @@ export async function listProjects(): Promise<ProjectListItem[]> {
   return request<ProjectListItem[]>("/api/projects");
 }
 
-export async function saveProject(author: string, requirements: string, result?: AnalysisData | null): Promise<{ id: string }> {
+export async function saveProject(title: string, requirements: string, result?: AnalysisData | null): Promise<{ id: string }> {
   return request<{ id: string }>("/api/projects", {
     method: "POST",
-    body: JSON.stringify({ author, requirements, result }),
+    body: JSON.stringify({ title, requirements, result }),
   });
 }
 
@@ -710,10 +711,10 @@ export async function getProject(id: string): Promise<ProjectFull> {
   return request<ProjectFull>(`/api/projects/${id}`);
 }
 
-export async function updateProject(id: string, author: string, requirements: string, result?: AnalysisData | null): Promise<void> {
+export async function updateProject(id: string, title: string, requirements: string, result?: AnalysisData | null): Promise<void> {
   await request(`/api/projects/${id}`, {
     method: "PUT",
-    body: JSON.stringify({ author, requirements, result }),
+    body: JSON.stringify({ title, requirements, result }),
   });
 }
 

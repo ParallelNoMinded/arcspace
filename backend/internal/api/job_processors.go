@@ -157,7 +157,7 @@ func (s *JobProcessorSet) reanalyzeProcessor(ctx context.Context, job *jobs.Job,
 	// Авто-сейв: если клиент указал проект — обновляем существующий.
 	projectID := ""
 	if req.ProjectID != "" && s.Pool != nil {
-		if pid, saveErr := updateProjectResult(ctx, s.Pool, req.ProjectID, job.Author, req.Requirements, resultJSON); saveErr == nil {
+		if pid, saveErr := updateProjectResult(ctx, s.Pool, req.ProjectID, job.Author, req.ProjectName, req.Requirements, resultJSON); saveErr == nil {
 			projectID = pid
 		} else {
 			slog.Warn("reanalyze auto-update failed", "job", job.ID, "error", saveErr)
@@ -238,8 +238,8 @@ func autoSaveProject(ctx context.Context, pool *pgxpool.Pool, author, projectNam
 	}
 	var id string
 	err := pool.QueryRow(ctx,
-		`INSERT INTO saved_projects (author, requirements, result) VALUES ($1, $2, $3)
-		 RETURNING id`, author, requirements, string(result)).Scan(&id)
+		`INSERT INTO saved_projects (author, title, requirements, result) VALUES ($1, $2, $3, $4)
+		 RETURNING id`, author, projectName, requirements, string(result)).Scan(&id)
 	if err != nil {
 		return "", err
 	}
@@ -247,10 +247,11 @@ func autoSaveProject(ctx context.Context, pool *pgxpool.Pool, author, projectNam
 }
 
 // updateProjectResult обновляет существующий проект результатом job.
-func updateProjectResult(ctx context.Context, pool *pgxpool.Pool, projectID, author, requirements string, result []byte) (string, error) {
+// Существующий title сохраняется, если переданный пуст.
+func updateProjectResult(ctx context.Context, pool *pgxpool.Pool, projectID, author, title, requirements string, result []byte) (string, error) {
 	if _, err := pool.Exec(ctx,
-		`UPDATE saved_projects SET author=$1, requirements=$2, result=$3, updated_at=NOW() WHERE id=$4`,
-		author, requirements, string(result), projectID); err != nil {
+		`UPDATE saved_projects SET author=$1, title=COALESCE(NULLIF($2, ''), title), requirements=$3, result=$4, updated_at=NOW() WHERE id=$5`,
+		author, title, requirements, string(result), projectID); err != nil {
 		return "", err
 	}
 	return projectID, nil
