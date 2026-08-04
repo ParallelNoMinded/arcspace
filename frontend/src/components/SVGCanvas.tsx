@@ -10,7 +10,7 @@ interface SVGCanvasProps {
   backendSvg: string;
   renderError?: string | null;
   onRegenerateFeedback?: (feedback: string) => void;
-  onRegenerateTab?: (tab: C4Tab) => void;
+  onRegenerateTab?: (tab: C4Tab, feedback?: string) => void;
   onResetDefault?: () => void;
   activeC4Tab?: C4Tab;
   isRegenerating?: boolean;
@@ -416,15 +416,9 @@ export function SVGCanvas({
            >
              PNG
            </button>
-            {((activeC4Tab && activeC4Tab !== "c1" && activeC4Tab !== "c2" && onRegenerateTab) || onRegenerateFeedback) && (
+            {(onRegenerateTab || onRegenerateFeedback) && (
               <button
-                onClick={() => {
-                  if (activeC4Tab && activeC4Tab !== "c1" && activeC4Tab !== "c2" && onRegenerateTab) {
-                    onRegenerateTab(activeC4Tab);
-                  } else {
-                    setShowRegenerate(true);
-                  }
-                }}
+                onClick={() => setShowRegenerate(true)}
                 disabled={isRegenerating}
                 title="Перегенерировать схему"
                 className="text-[12.5px] text-muted hover:text-accent font-mono transition-colors px-2 py-1 border border-subtle rounded flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
@@ -540,9 +534,14 @@ export function SVGCanvas({
         onClose={() => setShowRegenerate(false)}
         onRegenerate={(feedback) => {
           setShowRegenerate(false);
-          onRegenerateFeedback?.(feedback);
+          if (activeC4Tab && activeC4Tab !== "c1" && activeC4Tab !== "c2" && onRegenerateTab) {
+            onRegenerateTab(activeC4Tab, feedback);
+          } else {
+            onRegenerateFeedback?.(feedback);
+          }
         }}
         isRegenerating={isRegenerating ?? false}
+        initialError={renderError}
       />
     </div>
   );

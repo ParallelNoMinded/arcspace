@@ -16,6 +16,7 @@ export interface UIState {
   activeProvider: string | null;
   aiLoading: boolean;
   renderError: string | null;
+  swaggerErrors: string | null;
 }
 
 export interface UIActions {
@@ -31,6 +32,7 @@ export interface UIActions {
   onPrevSlide: () => void;
   onNextSlide: () => void;
   onOpenFriction: () => void;
+  onSetSwaggerErrors: (e: string | null) => void;
 }
 
 const StateCtx = createContext<UIState | null>(null);

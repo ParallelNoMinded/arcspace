@@ -17,7 +17,7 @@ export interface DiagramActions {
   onSetBackendSvg: (v: string) => void;
   onSetPumlCode: (code: string) => void;
   onSetDiagram: (tab: C4Tab, diagram: C4Diagram) => void;
-  onRegenerateTab?: (tab: C4Tab) => void;
+  onRegenerateTab?: (tab: C4Tab, feedback?: string) => void;
 }
 
 const StateCtx = createContext<DiagramState | null>(null);

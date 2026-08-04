@@ -6,7 +6,8 @@ import { SwaggerEditorPane } from "../components/SwaggerEditorPane";
 import { PresentationModal } from "../components/PresentationModal";
 import { Footer } from "../components/Footer";
 import { RiskPanel } from "../components/RiskPanel";
-import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, ExternalLink, Wrench, Link as LinkIcon, MessageSquare } from "lucide-react";
+import { RegenerateModal } from "../components/RegenerateModal";
+import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, ExternalLink, Wrench, Link as LinkIcon, MessageSquare, RefreshCw } from "lucide-react";
 import { useUIState, useUIActions } from "../context/DashboardContext";
 import { useDiagramState, useDiagramActions } from "../context/DiagramContext";
 import { useNormsState, useNormsActions } from "../context/NormsContext";
@@ -68,6 +69,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
   } : null;
   const { slides: slideDeck, ensureSvg } = useSlidesWithDiagrams(presentationSlides, s.diagrams, theme, costSlide);
   const [isCodeCollapsed, setIsCodeCollapsed] = useState(false);
+  const [showRegenerateApi, setShowRegenerateApi] = useState(false);
 
   return (
     <div className="flex-1 flex flex-col min-h-0">
@@ -278,8 +280,40 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
               </div>
             </div>
             {s.activeC4Tab === "api" && s.pumlCode ? (
-              <div className="flex-1 min-h-[300px]">
-                <SwaggerEditorPane spec={s.pumlCode} theme={theme} />
+              <div className="flex-1 min-w-0 flex flex-col">
+                <div className="h-9 bg-panel border-b border-subtle flex items-center gap-2 px-4 flex-shrink-0">
+                  <Wrench className="w-3 h-3 text-cyan-400" />
+                  <span className="text-[11.25px] font-mono text-secondary uppercase tracking-wider">
+                    OpenAPI Editor — {s.pumlCode.length > 100 ? "спецификация загружена" : "редактирование"}
+                  </span>
+                  {s.swaggerErrors && (
+                    <span className="text-[11.25px] font-mono text-orange-400 truncate max-w-[40%]" title={s.swaggerErrors}>
+                      ⚠ {s.swaggerErrors.split("\n").length} ошибок валидации
+                    </span>
+                  )}
+                  <button
+                    onClick={() => setShowRegenerateApi(true)}
+                    disabled={s.isRegenerating}
+                    title="Перегенерировать спецификацию"
+                    className="ml-auto text-[12.5px] text-muted hover:text-accent font-mono transition-colors px-2 py-1 border border-subtle rounded flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <RefreshCw className={`w-2.5 h-2.5 ${s.isRegenerating ? "animate-spin" : ""}`} />
+                    {s.isRegenerating ? "..." : "Regen"}
+                  </button>
+                </div>
+                <div className="flex-1 min-h-[300px]">
+                  <SwaggerEditorPane spec={s.pumlCode} theme={theme} onValidateErrors={a.onSetSwaggerErrors} />
+                </div>
+                <RegenerateModal
+                  open={showRegenerateApi}
+                  onClose={() => setShowRegenerateApi(false)}
+                  onRegenerate={(feedback) => {
+                    setShowRegenerateApi(false);
+                    a.onRegenerateTab?.("api", feedback);
+                  }}
+                  isRegenerating={s.isRegenerating}
+                  initialError={s.swaggerErrors}
+                />
               </div>
             ) : (
               <SVGCanvas
@@ -308,6 +342,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
               unrecognizedTech={s.unrecognizedTech}
               onRegenerate={a.onRegenerate}
               isRegenerating={s.isRegenerating}
+              renderError={s.renderError}
             />
           </div>
         )}
