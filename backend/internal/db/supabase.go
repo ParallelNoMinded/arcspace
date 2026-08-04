@@ -151,6 +151,7 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		{"010_saved_projects", savedProjectsSQL},
 		{"011_app_users", appUsersSQL},
 		{"012_analysis_jobs", analysisJobsSQL},
+		{"013_saved_projects_title", savedProjectsTitleSQL},
 	}
 
 	for _, m := range migrations {
@@ -271,6 +272,10 @@ CREATE TABLE IF NOT EXISTS saved_projects (
     created_at TIMESTAMPTZ DEFAULT now(),
     updated_at TIMESTAMPTZ DEFAULT now()
 );
+`
+
+const savedProjectsTitleSQL = `
+ALTER TABLE saved_projects ADD COLUMN IF NOT EXISTS title TEXT NOT NULL DEFAULT '';
 `
 
 const appUsersSQL = `

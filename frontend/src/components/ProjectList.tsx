@@ -67,7 +67,7 @@ export function ProjectList({ onOpenProject, onRefresh }: ProjectListProps) {
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-semibold text-primary truncate">
-                    {p.author || "Без имени"}
+                    {p.title || p.author || "Без имени"}
                   </span>
                   <span className="text-[12.5px] text-muted font-mono">
                     {new Date(p.created_at).toLocaleDateString("ru-RU", {

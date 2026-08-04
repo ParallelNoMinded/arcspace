@@ -13,16 +13,18 @@ import (
 )
 
 type ProjectItem struct {
-	ID           string    `json:"id"`
-	Author       string    `json:"author"`
-	Requirements string    `json:"requirements"`
+	ID           string            `json:"id"`
+	Author       string            `json:"author"`
+	Title        string            `json:"title"`
+	Requirements string            `json:"requirements"`
 	Result       *AnalysisResponse `json:"result,omitempty"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	CreatedAt    time.Time         `json:"created_at"`
+	UpdatedAt    time.Time         `json:"updated_at"`
 }
 
 type SaveProjectReq struct {
 	Author       string          `json:"author"`
+	Title        string          `json:"title"`
 	Requirements string          `json:"requirements"`
 	Result       json.RawMessage `json:"result,omitempty"`
 }
@@ -61,7 +63,9 @@ func ListProjectsHandler(pool *pgxpool.Pool) http.HandlerFunc {
 		defer cancel()
 
 		rows, err := pool.Query(ctx,
-			`SELECT id, author, LEFT(requirements, 100) AS requirements, created_at, updated_at
+			`SELECT id, author,
+			        COALESCE(NULLIF(title, ''), LEFT(requirements, 60)) AS title,
+			        LEFT(requirements, 100) AS requirements, created_at, updated_at
 			 FROM saved_projects ORDER BY updated_at DESC`)
 		if err != nil {
 			slog.Error("list projects query", "error", err)
@@ -73,7 +77,7 @@ func ListProjectsHandler(pool *pgxpool.Pool) http.HandlerFunc {
 		projects := make([]ProjectItem, 0)
 		for rows.Next() {
 			var p ProjectItem
-			if err := rows.Scan(&p.ID, &p.Author, &p.Requirements, &p.CreatedAt, &p.UpdatedAt); err != nil {
+			if err := rows.Scan(&p.ID, &p.Author, &p.Title, &p.Requirements, &p.CreatedAt, &p.UpdatedAt); err != nil {
 				slog.Error("scan project row", "error", err)
 				continue
 			}
@@ -98,6 +102,7 @@ func SaveProjectHandler(pool *pgxpool.Pool) http.HandlerFunc {
 			return
 		}
 		req.Author = strings.TrimSpace(req.Author)
+		req.Title = strings.TrimSpace(req.Title)
 		req.Requirements = strings.TrimSpace(req.Requirements)
 		if req.Requirements == "" {
 			JSONError(w, "requirements required", http.StatusBadRequest)
@@ -115,8 +120,8 @@ func SaveProjectHandler(pool *pgxpool.Pool) http.HandlerFunc {
 
 		var id string
 		err = pool.QueryRow(ctx,
-			`INSERT INTO saved_projects (author, requirements, result) VALUES ($1, $2, $3)
-			 RETURNING id`, req.Author, req.Requirements, string(resultJSON)).Scan(&id)
+			`INSERT INTO saved_projects (author, title, requirements, result) VALUES ($1, $2, $3, $4)
+			 RETURNING id`, req.Author, req.Title, req.Requirements, string(resultJSON)).Scan(&id)
 		if err != nil {
 			slog.Error("save project", "error", err)
 			JSONError(w, "database error", http.StatusInternalServerError)
@@ -147,8 +152,8 @@ func GetProjectHandler(pool *pgxpool.Pool) http.HandlerFunc {
 		var p ProjectItem
 		var resultJSON []byte
 		err := pool.QueryRow(ctx,
-			`SELECT id, author, requirements, result, created_at, updated_at
-			 FROM saved_projects WHERE id=$1`, id).Scan(&p.ID, &p.Author, &p.Requirements, &resultJSON, &p.CreatedAt, &p.UpdatedAt)
+			`SELECT id, author, COALESCE(NULLIF(title, ''), LEFT(requirements, 60)) AS title, requirements, result, created_at, updated_at
+			 FROM saved_projects WHERE id=$1`, id).Scan(&p.ID, &p.Author, &p.Title, &p.Requirements, &resultJSON, &p.CreatedAt, &p.UpdatedAt)
 		if err == pgx.ErrNoRows {
 			JSONError(w, "project not found", http.StatusNotFound)
 			return
@@ -214,8 +219,8 @@ func UpdateProjectHandler(pool *pgxpool.Pool) http.HandlerFunc {
 		}
 
 		_, err = pool.Exec(ctx,
-			`UPDATE saved_projects SET author=$1, requirements=$2, result=$3, updated_at=NOW() WHERE id=$4`,
-			req.Author, req.Requirements, string(resultJSON), id)
+			`UPDATE saved_projects SET author=COALESCE(NULLIF($1, ''), author), title=COALESCE(NULLIF($2, ''), title), requirements=$3, result=$4, updated_at=NOW() WHERE id=$5`,
+			req.Author, req.Title, req.Requirements, string(resultJSON), id)
 		if err != nil {
 			slog.Error("update project", "error", err)
 			JSONError(w, "database error", http.StatusInternalServerError)
