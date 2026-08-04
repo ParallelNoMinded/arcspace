@@ -90,3 +90,22 @@ func TestToSafe_EmptyKey(t *testing.T) {
 		t.Error("HasKey should be false for empty key")
 	}
 }
+
+func TestNormalizeNvidiaModel(t *testing.T) {
+	cases := []struct {
+		name  string
+		model string
+		want  string
+	}{
+		{"nvidia", "nemotron-3-ultra-550b-a55b", "nvidia/nemotron-3-ultra-550b-a55b"},
+		{"nvidia", "nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nemotron-3-ultra-550b-a55b"},
+		{"nvidia", "", ""},
+		{"github_models", "gpt-4o", "gpt-4o"},
+		{"github_models", "nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nemotron-3-ultra-550b-a55b"},
+	}
+	for _, c := range cases {
+		if got := NormalizeNvidiaModel(c.name, c.model); got != c.want {
+			t.Errorf("NormalizeNvidiaModel(%q, %q) = %q, want %q", c.name, c.model, got, c.want)
+		}
+	}
+}

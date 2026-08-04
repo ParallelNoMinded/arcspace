@@ -164,6 +164,72 @@ func TestNonStreaming_RetryOnModel2(t *testing.T) {
 	}
 }
 
+// TestNonStreaming_FallbackOnGone проверяет, что 410 Gone (модель снята
+// у провайдера) триггерит фолбэк на запасную модель model2, а не отдаёт
+// ошибку клиенту.
+func TestNonStreaming_FallbackOnGone(t *testing.T) {
+	var mu sync.Mutex
+	calls := 0
+	requestModels := []string{}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		calls++
+		call := calls
+		var reqBody struct {
+			Model string `json:"model"`
+		}
+		json.NewDecoder(r.Body).Decode(&reqBody)
+		requestModels = append(requestModels, reqBody.Model)
+		mu.Unlock()
+
+		if call == 1 {
+			http.Error(w, `{"error":{"message":"Model Gone"}}`, http.StatusGone)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"choices": []map[string]interface{}{{
+				"message": map[string]interface{}{"content": "fallback ok"},
+			}},
+			"usage": map[string]interface{}{"prompt_tokens": 10, "completion_tokens": 5},
+		})
+	}))
+	defer srv.Close()
+
+	req := &anthropicRequest{
+		areq:    &anthropicMsgReq{MaxTokens: 64},
+		client:  &http.Client{Timeout: 5 * time.Second},
+		baseURL: srv.URL,
+		apiKey:  "test",
+		model:   "primary",
+		model2:  "fallback",
+		msgs:    []openaiMsg{{Role: "user", Content: "hi"}},
+		mcpHost: mcp.NewMCPHost(mcp.EmptySkillStore()),
+		role:    auth.RoleAdmin,
+	}
+
+	rec := httptest.NewRecorder()
+	handleAnthropicNonStreaming(rec, &http.Request{}, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var resp anthropicMsgResp
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal response: %v", err)
+	}
+	if len(resp.Content) == 0 || resp.Content[0].Text != "fallback ok" {
+		t.Errorf("expected 'fallback ok', got %+v", resp.Content)
+	}
+	if calls != 2 {
+		t.Errorf("expected 2 upstream calls (410 + fallback), got %d", calls)
+	}
+	if !strings.Contains(strings.Join(requestModels, ","), "fallback") {
+		t.Errorf("expected fallback model in requests, got %v", requestModels)
+	}
+}
+
 // TestAnthropicModelsHandler_IncludesModel2 проверяет, что список моделей
 // включает model2 каждого провайдера.
 func TestAnthropicModelsHandler_IncludesModel2(t *testing.T) {

@@ -55,3 +55,37 @@ func TestModelRouter_Resolve_Unknown(t *testing.T) {
 		t.Errorf("expected gpt-4o, got %s", model)
 	}
 }
+
+// TestModelRouter_Resolve_ExplicitModel проверяет, что модель из запроса
+// в формате "provider/model" используется как есть (слэш в имени модели
+// сохраняется), а не подменяется env-моделью.
+func TestModelRouter_Resolve_ExplicitModel(t *testing.T) {
+	mr := NewModelRouter("github_models/gpt-4o", "", "", "")
+
+	prov, model := mr.Resolve("nvidia/nvidia/nemotron-3-ultra-550b-a55b")
+	if prov != "nvidia" {
+		t.Errorf("expected nvidia, got %s", prov)
+	}
+	if model != "nvidia/nemotron-3-ultra-550b-a55b" {
+		t.Errorf("expected full nvidia model, got %s", model)
+	}
+
+	prov, model = mr.Resolve("github_models/gpt-4o")
+	if prov != "github_models" || model != "gpt-4o" {
+		t.Errorf("expected github_models/gpt-4o, got %s/%s", prov, model)
+	}
+}
+
+// TestModelRouter_Resolve_BareModelNames проверяет модели с вложенным слэшем
+// (nvidia/nemotron-3-ultra-550b-a55b) — режется только первый сегмент.
+func TestModelRouter_Resolve_BareModelNames(t *testing.T) {
+	mr := NewModelRouter("github_models/gpt-4o", "", "", "")
+
+	prov, model := mr.Resolve("nvidia/nemotron-3-ultra-550b-a55b")
+	if prov != "nvidia" {
+		t.Errorf("expected nvidia, got %s", prov)
+	}
+	if model != "nemotron-3-ultra-550b-a55b" {
+		t.Errorf("expected bare nvidia model, got %s", model)
+	}
+}
