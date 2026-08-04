@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useEffect, useRef, useCallback } from "react";
 import bundleUrl from "swagger-editor-dist/swagger-editor-bundle.js?url";
 import presetUrl from "swagger-editor-dist/swagger-editor-standalone-preset.js?url";
 import cssUrl from "swagger-editor-dist/swagger-editor.css?url";
@@ -6,6 +6,7 @@ import cssUrl from "swagger-editor-dist/swagger-editor.css?url";
 interface Props {
   spec: string;
   theme?: "dark" | "light";
+  onValidateErrors?: (errors: string | null) => void;
 }
 
 const THEMES: Record<string, Record<string, string>> = {
@@ -144,8 +145,9 @@ a:hover { text-decoration: underline; }
 `;
 }
 
-export function SwaggerEditorPane({ spec, theme = "dark" }: Props) {
+export function SwaggerEditorPane({ spec, theme = "dark", onValidateErrors }: Props) {
   const styles = useMemo(() => buildStyles(THEMES[theme] || THEMES.dark), [theme]);
+  const lastSpecRef = useRef(spec);
 
   const srcdoc = useMemo(() => {
     const specData = typeof spec === "string" ? spec : JSON.stringify(spec, null, 2);
@@ -167,13 +169,28 @@ export function SwaggerEditorPane({ spec, theme = "dark" }: Props) {
     window.onload = function() {
       var specData = ${specJSON};
       try {
-        SwaggerEditorBundle({
+        var editor = SwaggerEditorBundle({
           dom_id: '#swagger-editor',
           spec: specData,
           presets: [SwaggerEditorStandalonePreset],
           layout: 'StandaloneLayout',
           locale: 'ru',
         });
+        if (editor && typeof editor.onValidate === 'function') {
+          editor.onValidate(function(obj) {
+            var issues = (obj && obj.errors) ? obj.errors : [];
+            window.parent.postMessage({
+              source: 'arcspace-swagger',
+              errors: issues.map(function(e) {
+                return {
+                  type: e.level === 'error' ? 'semantic' : (e.type || 'warning'),
+                  message: e.message || '',
+                  line: e.line || null
+                };
+              })
+            }, '*');
+          });
+        }
         setTimeout(function() {
           var topBar = document.querySelector('.TopBar');
           if (topBar) topBar.style.display = 'none';
@@ -186,6 +203,31 @@ export function SwaggerEditorPane({ spec, theme = "dark" }: Props) {
 </body>
 </html>`;
   }, [spec, styles]);
+
+  const handleMessage = useCallback((ev: MessageEvent) => {
+    const d = ev.data;
+    if (!d || d.source !== "arcspace-swagger") return;
+    if (!Array.isArray(d.errors) || d.errors.length === 0) {
+      onValidateErrors?.(null);
+      return;
+    }
+    const lines = d.errors
+      .slice(0, 20)
+      .map((e: { type?: string; message?: string; line?: number | null }) => {
+        const where = e.line ? ` (строка ${e.line})` : "";
+        return `- [${e.type || "semantic"}] ${e.message || ""}${where}`;
+      });
+    onValidateErrors?.(lines.join("\n"));
+  }, [onValidateErrors]);
+
+  useEffect(() => {
+    lastSpecRef.current = spec;
+  }, [spec]);
+
+  useEffect(() => {
+    window.addEventListener("message", handleMessage);
+    return () => window.removeEventListener("message", handleMessage);
+  }, [handleMessage]);
 
   return (
     <iframe

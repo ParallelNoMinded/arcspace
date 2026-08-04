@@ -2,12 +2,14 @@ import { useState, useEffect } from "react";
 import { AlertTriangle, Plus, RefreshCw, Check, Shield } from "lucide-react";
 import { RiskItem, TechMapping } from "../types";
 import { AddNormModal } from "./AddNormModal";
+import { RegenerateModal } from "./RegenerateModal";
 
 interface RiskPanelProps {
   risks: RiskItem[];
   unrecognizedTech: string[];
-  onRegenerate: (mappings: TechMapping[]) => void;
+  onRegenerate: (mappings: TechMapping[], feedback?: string) => void;
   isRegenerating: boolean;
+  renderError?: string | null;
 }
 
 export function RiskPanel({
@@ -15,9 +17,11 @@ export function RiskPanel({
   unrecognizedTech,
   onRegenerate,
   isRegenerating,
+  renderError,
 }: RiskPanelProps) {
   const [mappings, setMappings] = useState<TechMapping[]>([]);
   const [showAddNorm, setShowAddNorm] = useState<string | null>(null);
+  const [showRegenerate, setShowRegenerate] = useState(false);
 
   // Initialize mappings from unrecognizedTech
   useEffect(() => {
@@ -170,7 +174,7 @@ export function RiskPanel({
 
               <div className="sticky bottom-0 pt-3 border-t border-panel bg-page">
                 <button
-                  onClick={() => onRegenerate(mappings)}
+                  onClick={() => setShowRegenerate(true)}
                   disabled={isRegenerating || !hasChanges()}
                   className={`w-full py-3 rounded-lg font-bold font-mono text-xs transition-all border flex items-center justify-center gap-2 cursor-pointer ${
                     isRegenerating || !hasChanges()
@@ -194,6 +198,17 @@ export function RiskPanel({
           onClose={() => setShowAddNorm(null)}
         />
       )}
+
+      <RegenerateModal
+        open={showRegenerate}
+        onClose={() => setShowRegenerate(false)}
+        onRegenerate={(feedback) => {
+          setShowRegenerate(false);
+          onRegenerate(mappings, feedback);
+        }}
+        isRegenerating={isRegenerating}
+        initialError={renderError}
+      />
     </>
   );
 }
