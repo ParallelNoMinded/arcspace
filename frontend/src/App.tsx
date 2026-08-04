@@ -60,6 +60,7 @@ export default function App() {
 
   } = useAnalyze();
   const [isRegenerating, setIsRegenerating] = useState(false);
+  const [swaggerErrors, setSwaggerErrors] = useState<string | null>(null);
 
   const [activeThoughtIdx, setActiveThoughtIdx] = useState(0);
   const [thoughtProgress, setThoughtProgress] = useState(0);
@@ -205,112 +206,6 @@ setActiveC4Tab("c1");
     }
   }, [thoughts, updateFromAnalysis, renderPuml, extractNormId, setState, setLoadingError, setDiagram]);
 
-  const handleRegenerateWithFeedback = useCallback(async (feedback: string) => {
-    setIsRegenerating(true);
-    try {
-      const augmentedReq = feedback
-        ? `${requirementsInput}\n\nФидбек пользователя для исправления схемы:\n${feedback}`
-        : requirementsInput;
-      const resData = await apiReAnalyze(augmentedReq, [], activeTabProjectId ?? undefined);
-      if (!resData) {
-        setLoadingError("Пустой ответ от сервера");
-        setIsRegenerating(false);
-        return;
-      }
-      setState(prev => updateFromAnalysis(resData, prev ?? { pumlCode: "" }));
-      if (resData.c1Context) setDiagram("c1", resData.c1Context);
-      if (resData.c2Containers) setDiagram("c2", resData.c2Containers);
-      const c3Clear: C4Tab[] = ["c3", "deploy", "sequence", "er", "api"];
-      for (const t of c3Clear) setDiagram(t, { pumlCode: "", summary: "" });
-      setIsRendering(true);
-      const svg = resData.pumlCode ? await renderPuml(resData.pumlCode, theme) : "";
-      setBackendSvg(svg);
-      setIsRendering(false);
-      setSelectedNormId(extractNormId(resData.pumlCode || ""));
-      setActiveC4Tab("c1");
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      console.error("[handleRegenerateWithFeedback]", msg);
-      setLoadingError(msg);
-    } finally {
-      setIsRegenerating(false);
-    }
-  }, [requirementsInput, updateFromAnalysis, renderPuml, theme, extractNormId, setState, setLoadingError, setDiagram, setBackendSvg, setSelectedNormId, setActiveC4Tab]);
-
-  const handleRegenerate = useCallback(async (techMappings: TechMapping[]) => {
-    setIsRegenerating(true);
-    try {
-      const resData = await apiReAnalyze(requirementsInput, techMappings, activeTabProjectId ?? undefined);
-      if (!resData) {
-        setLoadingError("Пустой ответ от сервера");
-        setIsRegenerating(false);
-        return;
-      }
-      setState(prev => updateFromAnalysis(resData, prev ?? { pumlCode: "" }));
-
-      if (resData.c1Context) setDiagram("c1", resData.c1Context);
-      if (resData.c2Containers) setDiagram("c2", resData.c2Containers);
-
-      setIsRendering(true);
-      const svg = resData.pumlCode ? await renderPuml(resData.pumlCode, theme) : "";
-      setBackendSvg(svg);
-      setIsRendering(false);
-      setSelectedNormId(extractNormId(resData.pumlCode || ""));
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      console.error("[handleRegenerate]", msg);
-      setLoadingError(msg);
-    } finally {
-      setIsRegenerating(false);
-    }
-  }, [requirementsInput, updateFromAnalysis, renderPuml, theme, extractNormId, setState, setLoadingError, setDiagram, activeTabProjectId]);
-
-  const handleRegenerateTab = useCallback(async (tab: C4Tab) => {
-    setIsRegenerating(true);
-    setLoadingError(null);
-    setBackendSvg("");
-    try {
-      const context = diagrams.c1?.pumlCode || diagrams.c2?.pumlCode || "";
-      const result = await fetchDiagram(tab, requirementsInput, context, activeTabProjectId ?? undefined);
-      setDiagram(tab, result);
-      if (result.pumlCode) {
-        setIsRendering(true);
-        const svg = await renderPuml(result.pumlCode, theme);
-        setBackendSvg(svg);
-        setIsRendering(false);
-      } else {
-        setLoadingError(`Пустой ответ от ИИ при генерации ${tab}`);
-      }
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      console.error("[handleRegenerateTab]", tab, msg);
-      setLoadingError(`Ошибка перегенерации ${tab}: ${msg}`);
-    } finally {
-      setIsRegenerating(false);
-    }
-  }, [diagrams, requirementsInput, theme, setDiagram, renderPuml, setBackendSvg, setLoadingError, activeTabProjectId]);
-
-  const handleC4TabChange = useCallback(async (tab: C4Tab) => {
-    setActiveC4Tab(tab);
-
-    // If it's C3+ and not yet loaded, generate on-demand
-    const c4OnDemand: C4Tab[] = ["c3", "deploy", "sequence", "er", "api"];
-    if (c4OnDemand.includes(tab) && !diagrams[tab]) {
-      setGeneratingTabs(prev => new Set(prev).add(tab));
-      try {
-        const context = diagrams.c1?.pumlCode || diagrams.c2?.pumlCode || "";
-        const result = await fetchDiagram(tab, requirementsInput, context, activeTabProjectId ?? undefined);
-        setDiagram(tab, result);
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
-        console.error("[handleC4TabChange]", tab, msg);
-        setLoadingError(`Ошибка генерации ${tab}: ${msg}`);
-      } finally {
-        setGeneratingTabs(prev => { const n = new Set(prev); n.delete(tab); return n; });
-      }
-    }
-  }, [diagrams, requirementsInput, setDiagram, setLoadingError, activeTabProjectId]);
-
   const saveCurrentProjectData = useCallback(() => {
     if (!activeTabProjectId) return;
     const data = {
@@ -337,6 +232,133 @@ setActiveC4Tab("c1");
       );
     }
   }, [activeTabProjectId, pumlCode, analysisSummary, thoughts, presentationSlides, risks, unrecognizedTech, matchedTasks, bddScenario, diagrams]);
+
+  // Собирает промпт перегенерации: требования + фидбек + текущая ошибка схемы.
+  const buildRegenPrompt = useCallback((base: string, feedback?: string, pumlError?: string | null, apiError?: string | null, isApi = false) => {
+    const err = isApi ? apiError : pumlError;
+    const parts = [base];
+    if (feedback && feedback.trim()) {
+      parts.push(`Фидбек пользователя для исправления схемы:\n${feedback}`);
+    }
+    if (err && err.trim()) {
+      parts.push(
+        `=== ОШИБКИ ТЕКУЩЕЙ СХЕМЫ (${isApi ? "валидация OpenAPI" : "рендеринг PlantUML"}) ===\n${err}\n\n` +
+        `Исправь ВСЕ ошибки за один проход: проверь весь код целиком, закрой все кавычки/скобки/блоки, ` +
+        `${isApi ? "используй корректные $ref-ссылки только на существующие схемы" : "не забудь обязательные @startuml/@enduml"}. ` +
+        `Не исправляй по одной ошибке — пришли полностью корректную версию.`
+      );
+    }
+    return parts.join("\n\n");
+  }, []);
+
+  const handleRegenerateWithFeedback = useCallback(async (feedback: string) => {
+    setIsRegenerating(true);
+    try {
+      const augmentedReq = buildRegenPrompt(requirementsInput, feedback, loadingError, null, false);
+      const resData = await apiReAnalyze(augmentedReq, [], activeTabProjectId ?? undefined);
+      if (!resData) {
+        setLoadingError("Пустой ответ от сервера");
+        setIsRegenerating(false);
+        return;
+      }
+      setState(prev => updateFromAnalysis(resData, prev ?? { pumlCode: "" }));
+      if (resData.c1Context) setDiagram("c1", resData.c1Context);
+      if (resData.c2Containers) setDiagram("c2", resData.c2Containers);
+      const c3Clear: C4Tab[] = ["c3", "deploy", "sequence", "er", "api"];
+      for (const t of c3Clear) setDiagram(t, { pumlCode: "", summary: "" });
+      setIsRendering(true);
+      const svg = resData.pumlCode ? await renderPuml(resData.pumlCode, theme) : "";
+      setBackendSvg(svg);
+      setIsRendering(false);
+      setSelectedNormId(extractNormId(resData.pumlCode || ""));
+      setActiveC4Tab("c1");
+      saveCurrentProjectData();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error("[handleRegenerateWithFeedback]", msg);
+      setLoadingError(msg);
+    } finally {
+      setIsRegenerating(false);
+    }
+  }, [requirementsInput, updateFromAnalysis, renderPuml, theme, extractNormId, setState, setLoadingError, setDiagram, setBackendSvg, setSelectedNormId, setActiveC4Tab, loadingError, buildRegenPrompt, saveCurrentProjectData, activeTabProjectId]);
+
+  const handleRegenerate = useCallback(async (techMappings: TechMapping[], feedback?: string) => {
+    setIsRegenerating(true);
+    try {
+      const resData = await apiReAnalyze(buildRegenPrompt(requirementsInput, feedback, loadingError, null, false), techMappings, activeTabProjectId ?? undefined);
+      if (!resData) {
+        setLoadingError("Пустой ответ от сервера");
+        setIsRegenerating(false);
+        return;
+      }
+      setState(prev => updateFromAnalysis(resData, prev ?? { pumlCode: "" }));
+
+      if (resData.c1Context) setDiagram("c1", resData.c1Context);
+      if (resData.c2Containers) setDiagram("c2", resData.c2Containers);
+
+      setIsRendering(true);
+      const svg = resData.pumlCode ? await renderPuml(resData.pumlCode, theme) : "";
+      setBackendSvg(svg);
+      setIsRendering(false);
+      setSelectedNormId(extractNormId(resData.pumlCode || ""));
+      saveCurrentProjectData();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error("[handleRegenerate]", msg);
+      setLoadingError(msg);
+    } finally {
+      setIsRegenerating(false);
+    }
+  }, [requirementsInput, updateFromAnalysis, renderPuml, theme, extractNormId, setState, setLoadingError, setDiagram, activeTabProjectId, loadingError, buildRegenPrompt, saveCurrentProjectData]);
+
+  const handleRegenerateTab = useCallback(async (tab: C4Tab, feedback?: string) => {
+    setIsRegenerating(true);
+    setLoadingError(null);
+    setBackendSvg("");
+    try {
+      const context = diagrams.c1?.pumlCode || diagrams.c2?.pumlCode || "";
+      const prompt = buildRegenPrompt(requirementsInput, feedback, loadingError, swaggerErrors, tab === "api");
+      const result = await fetchDiagram(tab, prompt, context, activeTabProjectId ?? undefined);
+      setDiagram(tab, result);
+      if (result.pumlCode) {
+        setIsRendering(true);
+        const svg = await renderPuml(result.pumlCode, theme);
+        setBackendSvg(svg);
+        setIsRendering(false);
+        saveCurrentProjectData();
+      } else {
+        setLoadingError(`Пустой ответ от ИИ при генерации ${tab}`);
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error("[handleRegenerateTab]", tab, msg);
+      setLoadingError(`Ошибка перегенерации ${tab}: ${msg}`);
+    } finally {
+      setIsRegenerating(false);
+    }
+  }, [diagrams, requirementsInput, theme, setDiagram, renderPuml, setBackendSvg, setLoadingError, activeTabProjectId, loadingError, swaggerErrors, buildRegenPrompt, saveCurrentProjectData]);
+
+  const handleC4TabChange = useCallback(async (tab: C4Tab) => {
+    setActiveC4Tab(tab);
+
+    // If it's C3+ and not yet loaded, generate on-demand
+    const c4OnDemand: C4Tab[] = ["c3", "deploy", "sequence", "er", "api"];
+    if (c4OnDemand.includes(tab) && !diagrams[tab]) {
+      setGeneratingTabs(prev => new Set(prev).add(tab));
+      try {
+        const context = diagrams.c1?.pumlCode || diagrams.c2?.pumlCode || "";
+        const result = await fetchDiagram(tab, requirementsInput, context, activeTabProjectId ?? undefined);
+        setDiagram(tab, result);
+        saveCurrentProjectData();
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error("[handleC4TabChange]", tab, msg);
+        setLoadingError(`Ошибка генерации ${tab}: ${msg}`);
+      } finally {
+        setGeneratingTabs(prev => { const n = new Set(prev); n.delete(tab); return n; });
+      }
+    }
+  }, [diagrams, requirementsInput, setDiagram, setLoadingError, activeTabProjectId, saveCurrentProjectData]);
 
   const handleOpenProject = useCallback(async (id: string) => {
     try {
@@ -522,6 +544,7 @@ setActiveC4Tab("c1");
                   copiedRecipe, hasWorkingProvider: !!activeProvider,
                   activeProvider, aiLoading,
                   renderError: loadingError,
+                  swaggerErrors,
                 }}
                 actions={{
                   onSetActiveSection: setActiveSection,
@@ -533,6 +556,7 @@ setActiveC4Tab("c1");
                   onPrevSlide: () => setCurrentSlideIdx(idx => Math.max(0, idx - 1)),
                   onNextSlide: () => setCurrentSlideIdx(idx => Math.min((presentationSlides?.length ?? 1) - 1, idx + 1)),
                   onOpenFriction: () => setShowFriction(true),
+                  onSetSwaggerErrors: setSwaggerErrors,
                 }}
               >
                 <DashboardPage projectName={projectName} />

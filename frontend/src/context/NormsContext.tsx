@@ -17,7 +17,7 @@ export interface NormsState {
 
 export interface NormsActions {
   onSetSelectedNormId: (id: string) => void;
-  onRegenerate: (mappings: TechMapping[]) => void;
+  onRegenerate: (mappings: TechMapping[], feedback?: string) => void;
   onRegenerateFeedback?: (feedback: string) => void;
   onCopyRecipe: (recipe: string[]) => void;
 }

@@ -6,9 +6,10 @@ interface RegenerateModalProps {
   onClose: () => void;
   onRegenerate: (feedback: string) => void;
   isRegenerating: boolean;
+  initialError?: string | null;
 }
 
-export function RegenerateModal({ open, onClose, onRegenerate, isRegenerating }: RegenerateModalProps) {
+export function RegenerateModal({ open, onClose, onRegenerate, isRegenerating, initialError }: RegenerateModalProps) {
   const [feedback, setFeedback] = useState("");
 
   if (!open) return null;
@@ -31,6 +32,19 @@ export function RegenerateModal({ open, onClose, onRegenerate, isRegenerating }:
           </button>
         </div>
         <div className="p-4">
+          {initialError ? (
+            <div className="mb-3">
+              <p className="text-[12.5px] font-mono text-red-400 mb-1 uppercase tracking-wider">
+                Ошибка текущей схемы (будет передана ИИ)
+              </p>
+              <pre className="text-[11.25px] font-mono text-red-300/80 bg-red-950/30 border border-red-900/40 rounded p-2 max-h-24 overflow-auto whitespace-pre-wrap break-all leading-relaxed">
+                {initialError}
+              </pre>
+              <p className="text-[11.25px] font-mono text-amber-300/80 mt-1">
+                ИИ исправит все ошибки за один проход — править по одной не нужно.
+              </p>
+            </div>
+          ) : null}
           <label className="block text-[12.5px] font-mono text-secondary mb-2 uppercase tracking-wider">
             Что поправить в схеме?
           </label>
