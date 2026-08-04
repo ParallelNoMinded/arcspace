@@ -423,7 +423,7 @@ func estimatorGetRoles(ctx context.Context, client *http.Client, baseURL, apiKey
 }
 
 func estimatorCreateProject(ctx context.Context, client *http.Client, baseURL, apiKey, name string) (string, error) {
-	respBytes, err := estimatorDo(ctx, client, http.MethodPost, baseURL+"/api/projects", apiKey, map[string]string{"name": name})
+	respBytes, err := estimatorDo(ctx, client, http.MethodPost, baseURL+"/api/projects", apiKey, map[string]string{"name": truncateName(name)})
 	if err != nil {
 		return "", err
 	}
@@ -455,10 +455,23 @@ func estimatorCreate(ctx context.Context, client *http.Client, baseURL, apiKey, 
 
 // ─── estimator body builders ──────────────────────────────────────────────
 
+// estimatorNameMaxLen — максимальная длина name в API Доли (Pydantic: max_length=200).
+const estimatorNameMaxLen = 200
+
+// truncateName обрезает имя до estimatorNameMaxLen символов по рунам (UTF-8-safe),
+// добавляя многоточие при усечении.
+func truncateName(name string) string {
+	r := []rune(strings.TrimSpace(name))
+	if len(r) <= estimatorNameMaxLen {
+		return string(r)
+	}
+	return string(r[:estimatorNameMaxLen-1]) + "…"
+}
+
 func phaseBody(projectID string, p WBSPhase) map[string]any {
 	b := map[string]any{
 		"projectId":  projectID,
-		"name":       p.Name,
+		"name":       truncateName(p.Name),
 		"orderIndex": p.OrderIndex,
 	}
 	if p.Description != "" {
@@ -470,7 +483,7 @@ func phaseBody(projectID string, p WBSPhase) map[string]any {
 func epicBody(phaseID string, e WBSEpic) map[string]any {
 	b := map[string]any{
 		"phaseId":    phaseID,
-		"name":       e.Name,
+		"name":       truncateName(e.Name),
 		"orderIndex": e.OrderIndex,
 	}
 	if e.Description != "" {
@@ -483,13 +496,19 @@ func epicBody(phaseID string, e WBSEpic) map[string]any {
 }
 
 func storyBody(epicID string, s WBSStory) map[string]any {
+	name := truncateName(s.Name)
 	b := map[string]any{
 		"epicId":     epicID,
-		"name":       s.Name,
+		"name":       name,
 		"orderIndex": s.OrderIndex,
 	}
-	if s.Description != "" {
-		b["description"] = s.Description
+	description := s.Description
+	if name != s.Name && strings.TrimSpace(description) == "" {
+		// Усечённое имя не теряет суть: полный текст уходит в описание.
+		description = s.Name
+	}
+	if description != "" {
+		b["description"] = description
 	}
 	if s.AcceptanceCriteria != "" {
 		b["acceptanceCriteria"] = s.AcceptanceCriteria
@@ -507,7 +526,7 @@ func taskBody(storyID, roleID string, t WBSTask) map[string]any {
 	}
 	b := map[string]any{
 		"storyId":        storyID,
-		"name":           t.Name,
+		"name":           truncateName(t.Name),
 		"roleId":         roleID,
 		"estimatedHours": estHours,
 		"orderIndex":     t.OrderIndex,
