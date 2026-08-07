@@ -19,6 +19,7 @@ services:
       start_period: 5s
 
   arcspace:
+    image: ${IMAGE_NAME}:${IMAGE_TAG:-latest}
     build:
       context: .
       dockerfile: backend/Dockerfile
