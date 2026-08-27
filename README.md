@@ -145,11 +145,17 @@ ADMIN_EMAILS=admin@raftds.com     # админы через запятую
 
 | Провайдер | Переменная окружения | Модель по умолчанию |
 |---|---|---|
-| **NVIDIA NIM** | `NVIDIA_API_KEY` | `z-ai/glm-5.2` |
-| **GitHub Models** | `GITHUB_MODELS_TOKEN` | `gpt-4o-mini` |
-| **OpenRouter** | `OPENROUTER_API_KEY` | `openrouter/free` |
-| **Ollama** | `OLLAMA_BASE_URL` | `gemma4:26b` |
 | **Groq** | `GROQ_API_KEY` | `qwen/qwen3.6-27b` |
+| **OpenRouter** | `OPENROUTER_API_KEY` | `nvidia/nemotron-3.5-lightning:free` |
+| **Together** | `TOGETHER_API_KEY` | `Prism-ML/Ternary-Bonsai-27B` |
+| **NVIDIA NIM** | `NVIDIA_API_KEY` | `nvidia/nemotron-3.5-lightning-30b-a3b` |
+| **Ollama** | `OLLAMA_BASE_URL` | `qwen2.5-coder:3b` |
+
+Также поддерживаются ключи `CEREBRAS_API_KEY`, `SAMBANOVA_API_KEY`, `HUGGINGFACE_API_KEY`,
+`DEEPSEEK_API_KEY`, `MISTRAL_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`, `ANTHROPIC_API_KEY`
+и кастомные `CUSTOM_PROVIDER_{1..5}_*`. Роли FCC (`MODEL`, `MODEL_OPUS`, `MODEL_SONNET`,
+`MODEL_HAIKU`) резолвятся через `ModelRouter`; роль HAIKU по умолчанию отведена на
+бесплатный OpenRouter как резервный маршрут при недоступности Groq.
 
 Роутер автоматически переключается на следующий доступный провайдер при ошибке.
 
@@ -219,7 +225,7 @@ arcspace/
 | `GET/POST/DELETE` | `/api/agent/sessions` | Агентные сессии CRUD |
 | `GET` | `/api/friction-config` | Enterprise Friction Matrix |
 
-Полная OpenAPI-спецификация: [`/api/openapi.yaml`](architecture/api/openapi.yaml)
+Полная OpenAPI-спецификация: [`/api/openapi.yaml`](docs/api/openapi.yaml)
 
 ---
 

@@ -6,12 +6,12 @@ C4-диаграммы ArcSpace, выполненные в PlantUML (C4-PlantUML)
 
 | Файл | Описание |
 |------|----------|
-| `diagrams/c1_context.puml` | C1 Context — System Context диаграмма (ArcSpace и внешние системы: AI-провайдеры, Supabase, PlantUML CLI, Kubernetes) |
-| `diagrams/c2_container.puml` | C2 Container — Backend API (Go), Frontend (React), PostgreSQL, AI Router, PlantUML CLI |
-| `diagrams/er_diagram.puml` | ER-модель PostgreSQL (normative_tasks, WBS-структура, agent sessions, GPU models) |
-| `diagrams/deployment_onprem.puml` | Deployment — On-premise Kubernetes с air-gapped контуром (vLLM, Ollama, Vault) |
-| `diagrams/deployment_cloud.puml` | Deployment — Облачная конфигурация с внешними AI-провайдерами |
-| `diagrams/sequence_unified.puml` | Sequence — Полный flow анализа требований до CSV-экспорта |
+| `c1_context.puml` | C1 Context — System Context диаграмма (ArcSpace и внешние системы: AI-провайдеры, Supabase, PlantUML CLI, Kubernetes) |
+| `c2_container.puml` | C2 Container — Backend API (Go), Frontend (React), PostgreSQL, AI Router, PlantUML CLI |
+| `er_diagram.puml` | ER-модель PostgreSQL (normative_tasks, WBS-структура, agent sessions, GPU models) |
+| `deployment_onprem.puml` | Deployment — On-premise Kubernetes с air-gapped контуром (vLLM, Ollama, Vault) |
+| `deployment_cloud.puml` | Deployment — Облачная конфигурация с внешними AI-провайдерами |
+| `sequence_unified.puml` | Sequence — Полный flow анализа требований до CSV-экспорта |
 
 ## Форматы
 
@@ -24,10 +24,10 @@ C4-диаграммы ArcSpace, выполненные в PlantUML (C4-PlantUML)
 ### Локально (требуется Java + PlantUML)
 ```bash
 # Установка PlantUML (однократно)
-java -jar plantuml.jar diagrams/*.puml
+java -jar plantuml.jar *.puml
 
 # Рендер конкретной диаграммы
-java -jar plantuml.jar diagrams/c1_context.puml
+java -jar plantuml.jar c1_context.puml
 ```
 
 ### В CI/CD
