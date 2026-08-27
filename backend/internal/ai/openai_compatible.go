@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"os"
+	"strconv"
 
 	"github.com/sashabaranov/go-openai"
 )
@@ -25,6 +27,72 @@ func NewOpenAICompatibleProvider(baseURL, apiKey, model string) *OpenAICompatibl
 		client: openai.NewClientWithConfig(cfg),
 		model:  model,
 	}
+}
+
+// maxTokensCap — жёсткий клиентский лимит на исходящий max_tokens.
+// Ряд API (например, Groq для qwen-моделей) отклоняет запросы с
+// max_tokens выше собственного лимита модели ошибкой 400
+// "`max_tokens` must be less than or equal to ...".
+// Переопределяется переменной окружения AI_MAX_TOKENS_CAP.
+var maxTokensCap = func() int {
+	if v := os.Getenv("AI_MAX_TOKENS_CAP"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			return n
+		}
+	}
+	return 16384
+}()
+
+func clampMaxTokens(n int) int {
+	if n <= 0 {
+		n = DefaultMaxTokens
+	}
+	if n > maxTokensCap {
+		return maxTokensCap
+	}
+	return n
+}
+
+// requestTokenBudget — примерный бюджет на весь запрос (prompt + completion).
+// Некоторые API считают "Requested = prompt_tokens + max_tokens" против
+// тарифного лимита (Groq on_demand: TPM 8000 -> HTTP 413 при превышении).
+// Задаётся переменной AI_REQUEST_TOKEN_BUDGET; 0 = выключено.
+var requestTokenBudget = func() int {
+	if v := os.Getenv("AI_REQUEST_TOKEN_BUDGET"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			return n
+		}
+	}
+	return 0
+}()
+
+// effectiveMaxTokens ужимает max_tokens так, чтобы примерная сумма
+// prompt + completion не превышала requestTokenBudget.
+// Оценка промпта грубая: ~4 символа на токен (+ служебные ~100B/сообщение,
+// что компенсируем запасом в 64 токена).
+func effectiveMaxTokens(reqMax, promptBytes int) int {
+	mt := clampMaxTokens(reqMax)
+	if requestTokenBudget <= 0 {
+		return mt
+	}
+	promptEst := promptBytes / 4
+	if room := requestTokenBudget - promptEst - 64; room < mt {
+		if room < 256 {
+			// Промпт сам по себе съел бюджет: оставить символный минимум —
+			// провайдер вернёт свою ошибку лимита, и сработает фолбэк.
+			room = 256
+		}
+		mt = room
+	}
+	return mt
+}
+
+func messagesByteSize(msgs []Message) int {
+	total := 0
+	for _, m := range msgs {
+		total += len(m.Content) + 100
+	}
+	return total
 }
 
 func NewOllamaProvider(baseURL, model string) *OpenAICompatibleProvider {
@@ -50,7 +118,7 @@ func (p *OpenAICompatibleProvider) Complete(ctx context.Context, req CompletionR
 		Model:       p.model,
 		Messages:    openaiMsgs,
 		Temperature: req.Temperature,
-		MaxTokens:   req.MaxTokens,
+		MaxTokens:   effectiveMaxTokens(req.MaxTokens, messagesByteSize(msgs)),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("complete: %w", err)
@@ -86,7 +154,7 @@ func (p *OpenAICompatibleProvider) CompleteStream(ctx context.Context, req Compl
 		Model:       p.model,
 		Messages:    openaiMsgs,
 		Temperature: req.Temperature,
-		MaxTokens:   req.MaxTokens,
+		MaxTokens:   effectiveMaxTokens(req.MaxTokens, messagesByteSize(msgs)),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("complete stream: %w", err)
