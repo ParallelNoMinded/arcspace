@@ -14,7 +14,8 @@ func strictRouter() *Router {
 		providers: []providerEntry{
 			{name: "primary", p: &mockProvider{name: "primary", models: []string{"m1"}, configured: true,
 				err: errors.New("context deadline exceeded")}},
-			{name: "secondary", p: &mockProvider{name: "secondary", models: []string{"m2"}, configured: true}},
+			{name: "secondary", p: &mockProvider{name: "secondary", models: []string{"m2"}, configured: true,
+				resp: &CompletionResponse{Content: "fallback success"}}},
 		},
 		skipProvider: map[string]bool{},
 	}

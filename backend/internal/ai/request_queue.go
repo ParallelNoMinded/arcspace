@@ -96,12 +96,42 @@ func (r *Router) CompleteWithQueue(ctx context.Context, q *RequestQueue, req Com
 }
 
 // CompleteWithQueuePreferred tries the preferred provider first; on failure falls back to CompleteWithFallback.
+// In strict mode (r.strict=true), no cross-provider fallback occurs: if the preferred/default provider fails,
+// returns ErrProviderRequestFailed instead of falling through to other providers.
+// Queue (q) is used only in strict mode to limit concurrent calls to the same provider.
 func (r *Router) CompleteWithQueuePreferred(ctx context.Context, q *RequestQueue, preferredProvider string, req CompletionRequest) (*CompletionResponse, error) {
-	if err := q.Acquire(ctx); err != nil {
-		return nil, err
-	}
-	defer q.Release()
+	r.mu.RLock()
+	strict := r.strict
+	defaultProvider := r.defaultProvider
+	r.mu.RUnlock()
 
+	if strict {
+		// Limit concurrent calls to a single provider under strict mode.
+		if q != nil {
+			if err := q.Acquire(ctx); err != nil {
+				return nil, err
+			}
+			defer q.Release()
+		}
+
+		target := preferredProvider
+		if target == "" {
+			target = defaultProvider
+		}
+		if target == "" && len(r.providers) > 0 {
+			target = r.providers[0].name
+		}
+		resp, err := r.Complete(ctx, target, req)
+		if err != nil {
+			if errors.Is(err, ErrNoProviderConfigured) {
+				return nil, err
+			}
+			return nil, ErrProviderRequestFailed
+		}
+		return resp, nil
+	}
+
+	// Non-strict mode: preserve original fallback behavior without queue limits.
 	if preferredProvider == "" {
 		return r.CompleteWithFallback(ctx, req)
 	}
