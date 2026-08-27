@@ -44,6 +44,9 @@ venv/
 Thumbs.db
 .DS_Store
 
-# Local secrets and dev artifacts
+# Vault master key (per-user API keys encryption) - NEVER commit
 secrets/
+*.key
+
+# Theme experiments backup (восстановленные изменения, не для git)
 .theme-backup/

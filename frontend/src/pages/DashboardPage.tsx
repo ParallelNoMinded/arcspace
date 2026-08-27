@@ -237,6 +237,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
               className={`px-5 py-2.5 text-xs font-mono uppercase tracking-wider transition-colors border-b-2 ${
                 s.dashboardTab === tab
                   ? "border-cyan-400 text-cyan-300 bg-cyan-950/20"
+
                   : "border-transparent text-secondary hover:text-primary"
               }`}
             >
@@ -255,7 +256,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
       <main className="flex-1 overflow-y-auto min-h-0 bg-page">
         {s.activeSection === "architecture" && s.dashboardTab === "schema" && (
               <div className="h-full flex min-h-0">
-            {!isCodeCollapsed && (
+            {!isCodeCollapsed && s.activeC4Tab !== "api" && (
               <div className="flex flex-col border-r border-panel/80 min-w-[0] w-2/5 max-w-[50%] overflow-y-auto">
                 <div className="h-7 bg-panel/90 border-b border-subtle flex items-center px-4 flex-shrink-0">
                   <Layers className="w-3 h-3 text-cyan-400 mr-2" />
@@ -270,15 +271,19 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 />
               </div>
             )}
-            <div
-              onClick={() => setIsCodeCollapsed(!isCodeCollapsed)}
-              className="flex-shrink-0 w-3 bg-panel/80 border-l border-r border-panel/80 cursor-pointer flex items-center justify-center hover:bg-elevated/80 transition-colors"
-              title={isCodeCollapsed ? "Показать редактор кода" : "Скрыть редактор кода"}
-            >
-              <div className="text-muted hover:text-cyan-400 transition-colors">
-                {isCodeCollapsed ? <PanelRightOpen className="w-3 h-3" /> : <PanelRightClose className="w-3 h-3" />}
+            {/* На вкладке API левый PUML-редактор скрыт: Swagger-редактор справа
+                показывает ту же спецификацию и занимает всю ширину. */}
+            {s.activeC4Tab !== "api" && (
+              <div
+                onClick={() => setIsCodeCollapsed(!isCodeCollapsed)}
+                className="flex-shrink-0 w-3 bg-panel/80 border-l border-r border-panel/80 cursor-pointer flex items-center justify-center hover:bg-elevated/80 transition-colors"
+                title={isCodeCollapsed ? "Показать редактор кода" : "Скрыть редактор кода"}
+              >
+                <div className="text-muted hover:text-cyan-400 transition-colors">
+                  {isCodeCollapsed ? <PanelRightOpen className="w-3 h-3" /> : <PanelRightClose className="w-3 h-3" />}
+                </div>
               </div>
-            </div>
+            )}
             {s.activeC4Tab === "api" && s.pumlCode ? (
               <div className="flex-1 min-w-0 flex flex-col">
                 <div className="h-9 bg-panel border-b border-subtle flex items-center gap-2 px-4 flex-shrink-0">
@@ -302,7 +307,12 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                   </button>
                 </div>
                 <div className="flex-1 min-h-[300px]">
-                  <SwaggerEditorPane spec={s.pumlCode} theme={theme} onValidateErrors={a.onSetSwaggerErrors} />
+                  <SwaggerEditorPane
+                    spec={s.pumlCode}
+                    theme={theme}
+                    onValidateErrors={a.onSetSwaggerErrors}
+                    onSpecChange={a.onSetSwaggerSpec}
+                  />
                 </div>
                 <RegenerateModal
                   open={showRegenerateApi}
@@ -365,7 +375,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
           </AgentChatProvider>
         )}
 
-        {isAdmin && s.activeSection === "providers" && (
+        {(isAdmin || auth?.role === "architect") && s.activeSection === "providers" && (
           <ProviderSelectPage onBack={() => a.onSetActiveSection("agents")} onStartAnalysis={() => a.onSetActiveSection("agents")} />
         )}
 
