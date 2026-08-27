@@ -247,11 +247,24 @@ func autoSaveProject(ctx context.Context, pool *pgxpool.Pool, author, projectNam
 }
 
 // updateProjectResult обновляет существующий проект результатом job.
-// Существующий title сохраняется, если переданный пуст.
+// Существующий title сохраняется, если переданный пуст. Результат мержится с
+// текущим содержимым saved_projects.result (top-level merge), поэтому повторная
+// генерация не затирает уже сохранённые WBS / дополнительные диаграммы (_c3.._api).
 func updateProjectResult(ctx context.Context, pool *pgxpool.Pool, projectID, author, title, requirements string, result []byte) (string, error) {
+	var existingResultJSON []byte
+	if err := pool.QueryRow(ctx,
+		`SELECT result FROM saved_projects WHERE id=$1`, projectID).Scan(&existingResultJSON); err != nil {
+		return "", err
+	}
+
+	merged, err := mergeResultJSON(existingResultJSON, result)
+	if err != nil {
+		return "", fmt.Errorf("merge reanalyze result: %w", err)
+	}
+
 	if _, err := pool.Exec(ctx,
 		`UPDATE saved_projects SET author=$1, title=COALESCE(NULLIF($2, ''), title), requirements=$3, result=$4, updated_at=NOW() WHERE id=$5`,
-		author, title, requirements, string(result), projectID); err != nil {
+		author, title, requirements, string(merged), projectID); err != nil {
 		return "", err
 	}
 	return projectID, nil

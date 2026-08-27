@@ -12,8 +12,10 @@ const (
 	PTSequence     PromptType = "sequence"
 	PTER           PromptType = "er"
 	PTAPIMap       PromptType = "api"
-	PTWbsExtract   PromptType = "wbsextract"
-	PTTasks        PromptType = "tasks"
+	PTWbsExtract    PromptType = "wbsextract"
+	PTWbsSynthesize PromptType = "wbssynthesize"
+	PTWbsStories    PromptType = "wbsstories"
+	PTTasks         PromptType = "tasks"
 	PTOther        PromptType = "other"
 )
 
@@ -30,6 +32,10 @@ func BuildPrompt(t PromptType, requirements, context string) string {
 		return C4PromptForType(t, requirements, context)
 	case PTWbsExtract:
 		return buildWbsExtractPrompt(requirements)
+	case PTWbsSynthesize:
+		return buildWbsSynthesizePrompt(requirements)
+	case PTWbsStories:
+		return buildWbsStoriesPrompt(context)
 	case PTTasks:
 		return buildTasksPrompt(requirements, context)
 	case PTOther:
@@ -102,6 +108,79 @@ Return exactly three arrays: phases, epics, stories. All must be populated. All 
 }
 
 
+
+// WBS Synthesize: AI invents a complete WBS structure when the PRD contains no
+// ready-made epics/stories (extraction returned empty arrays).
+func buildWbsSynthesizePrompt(prdText string) string {
+	return `## WBS Synthesis from Requirements / Синтез WBS из требований
+
+All text values in responses must be in Russian. Все текстовые значения — на русском языке. JSON keys in English.
+
+The following PRD document does NOT contain ready-made user stories or a work breakdown structure.
+Ниже приведён PRD-документ, который НЕ содержит готовых user stories и структуры работ.
+Your job is to SYNTHESIZE a complete project WBS from it: invent epics and user stories yourself,
+based strictly on what the document describes.
+Твоя задача — СИНТЕЗИРОВАТЬ полную структуру проекта: придумай эпики и user story самостоятельно,
+строго опираясь на то, что описано в документе.
+
+PRD Document / PRD Документ:
+` + prdText + `
+
+Generate / Сгенерируй:
+- **Phases / Фазы** (1-3 phases, usually just "Прессейл")
+- **Epics / Эпики** (major functional groups covering ALL described functionality, 2-10)
+- **Stories / Сториз** (concrete actionable user stories, min 3 per epic), каждая стори — отдельная фича с ролью, целью и выгодой
+
+For each phase: id, projectId (empty string), name, description, orderIndex
+For each epic: id, phaseId, name, description, businessValue, orderIndex
+For each story: id, epicId, name, description (Как <роль>, я хочу <цель>, чтобы <выгода>), acceptanceCriteria (конкретные проверяемые критерии), constraints, complexityLabel (XS|S|M|L|XL), orderIndex
+
+IMPORTANT / ВАЖНО:
+- Every epic MUST have at least 3 user stories / каждый эпик минимум 3 стори.
+- Cover ALL functionality mentioned in the PRD — nothing may be missed / покрой всю функциональность из PRD.
+- Stories must reference their parent epic via epicId / стори ссылаются на родительский epicId.
+- Use ids PHASE-001..., EPIC-001..., US-001...
+- All text in Russian / все тексты на русском.
+
+` + baseJSONInstruction(
+		`"phases": [{"id": "PHASE-001", "projectId": "", "name": "Прессейл", "description": "Основная фаза проекта", "orderIndex": 0}]`,
+		`"epics": [{"id": "EPIC-001", "phaseId": "PHASE-001", "name": "Название эпика", "description": "Описание", "businessValue": "Высокая", "orderIndex": 0}]`,
+		`"stories": [{"id": "US-001", "epicId": "EPIC-001", "name": "Загрузка документа", "description": "Как оператор, я хочу загрузить PDF-документ через API, чтобы система присвоила ему уникальный идентификатор", "acceptanceCriteria": "1. Endpoint POST /documents. 2. Валидация формата PDF, размер ≤10MB.", "constraints": "", "complexityLabel": "M", "orderIndex": 0}]`,
+	) + `
+
+Return exactly three arrays: phases, epics, stories. All must be populated. All text values in Russian.`
+}
+
+// WBS Stories: generate stories for already-known epics when the analysis found
+// epics but no stories.
+func buildWbsStoriesPrompt(epicsJSON string) string {
+	return `## User Stories for Existing Epics / Генерация сторей для готовых эпиков
+
+All text values in responses must be in Russian. Все текстовые значения — на русском языке. JSON keys in English.
+
+Given the following epics, generate concrete user stories for EACH of them.
+Даны следующие эпики — сгенерируй конкретные user story для КАЖДОГО из них.
+
+Epics / Эпики:
+` + epicsJSON + `
+
+Requirements for stories / Требования к сторям:
+- Min 3 stories per epic / минимум 3 стори на каждый эпик
+- Each story MUST reference its epic via "epicId" equal to the epic's id from the list above / поле "epicId" каждой стори обязано совпадать с id одного из эпиков выше
+- id: US-101, US-102, ... (unique, sequential)
+- name: короткий заголовок фичи на русском
+- description: "Как <роль>, я хочу <цель>, чтобы <выгода>"
+- acceptanceCriteria: конкретные проверяемые критерии
+- constraints: ограничения или зависимости (может быть пустой строкой)
+- complexityLabel: XS|S|M|L|XL
+- orderIndex: порядковый номер внутри эпика, начиная с 0
+
+` + baseJSONInstruction(
+		`"stories": [{"id": "US-101", "epicId": "EPIC-001", "name": "Загрузка документа", "description": "Как оператор, я хочу загрузить PDF-документ через API, чтобы система присвоила ему уникальный идентификатор", "acceptanceCriteria": "1. Endpoint POST /documents. 2. Валидация формата PDF, размер ≤10MB.", "constraints": "", "complexityLabel": "M", "orderIndex": 0}]`,
+	) + `
+
+Return only the stories array. All text values in Russian.`
+}
 
 // Tasks: tasks with norms + WBS
 func buildTasksPrompt(requirements, storiesContext string) string {
