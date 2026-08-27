@@ -1,6 +1,6 @@
 import { useState, useCallback } from "react";
 import { renderPuml as apiRenderPuml } from "../services/api";
-import { Slide, AnalysisData, RiskItem, NormItem, C4Diagram, C4Tab } from "../types";
+import { Slide, AnalysisData, RiskItem, NormItem, C4Diagram, C4Tab, WBSPhase, WBSEpic, WBSStory, WBSTask } from "../types";
 
 interface AnalyzeState {
   pumlCode: string;
@@ -10,7 +10,12 @@ interface AnalyzeState {
   risks: RiskItem[];
   unrecognizedTech: string[];
   matchedTasks: NormItem[];
+  recipeSteps: string[];
   bddScenario: string;
+  wbsPhases: WBSPhase[];
+  wbsEpics: WBSEpic[];
+  wbsStories: WBSStory[];
+  wbsTasks: WBSTask[];
   loadingError: string | null;
 }
 
@@ -86,7 +91,12 @@ export const useAnalyze = () => {
     risks: [],
     unrecognizedTech: [],
     matchedTasks: [],
+    recipeSteps: [],
     bddScenario: "",
+    wbsPhases: [],
+    wbsEpics: [],
+    wbsStories: [],
+    wbsTasks: [],
     loadingError: null,
   });
 
@@ -104,7 +114,12 @@ export const useAnalyze = () => {
       risks: resData.risks || [],
       unrecognizedTech: resData.unrecognizedTech || [],
       matchedTasks: resData.matchedTasks as NormItem[] || [],
+      recipeSteps: resData.recipeSteps || [],
       bddScenario: resData.bddScenario || "",
+      wbsPhases: resData.wbsPhases || [],
+      wbsEpics: resData.wbsEpics || [],
+      wbsStories: resData.wbsStories || [],
+      wbsTasks: resData.wbsTasks || [],
     };
   }, []);
 
@@ -146,7 +161,12 @@ export const useAnalyze = () => {
     get risks() { return state.risks ?? [] },
     get unrecognizedTech() { return state.unrecognizedTech ?? [] },
     get matchedTasks() { return state.matchedTasks ?? [] },
+    get recipeSteps() { return state.recipeSteps ?? [] },
     get bddScenario() { return state.bddScenario ?? "" },
+    get wbsPhases() { return state.wbsPhases ?? [] },
+    get wbsEpics() { return state.wbsEpics ?? [] },
+    get wbsStories() { return state.wbsStories ?? [] },
+    get wbsTasks() { return state.wbsTasks ?? [] },
     get loadingError() { return state.loadingError ?? null },
   };
 

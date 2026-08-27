@@ -128,7 +128,7 @@ export function MultiSelectDropdown({
                 className="flex items-center gap-2 px-3 py-1.5 text-[12.5px] font-mono uppercase tracking-wider text-muted hover:text-cyan-400 cursor-pointer border-b border-panel/50"
               >
                 <span className="truncate flex-1">{g.label}</span>
-                <span className="text-cyan-400">{g.options.filter((o) => sel.has(o.value)).length}</span>
+                <span className="text-cyan-400" title="Доступно моделей">{g.options.length}</span>
               </div>
               {g.options.length === 0 && (
                 <div className="px-3 py-1 text-[12.5px] font-mono text-muted">Нет моделей</div>
