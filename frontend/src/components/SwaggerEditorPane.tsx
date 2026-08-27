@@ -1,4 +1,4 @@
-import { useMemo, useEffect, useRef, useCallback } from "react";
+import { useMemo, useState, useEffect, useRef, useCallback } from "react";
 import bundleUrl from "swagger-editor-dist/swagger-editor-bundle.js?url";
 import presetUrl from "swagger-editor-dist/swagger-editor-standalone-preset.js?url";
 import cssUrl from "swagger-editor-dist/swagger-editor.css?url";
@@ -7,6 +7,8 @@ interface Props {
   spec: string;
   theme?: "dark" | "light";
   onValidateErrors?: (errors: string | null) => void;
+  /** Вызывается при изменении YAML пользователем внутри редактора (поллинг ~1 сек). */
+  onSpecChange?: (yaml: string) => void;
 }
 
 const THEMES: Record<string, Record<string, string>> = {
@@ -145,12 +147,23 @@ a:hover { text-decoration: underline; }
 `;
 }
 
-export function SwaggerEditorPane({ spec, theme = "dark", onValidateErrors }: Props) {
+export function SwaggerEditorPane({ spec, theme = "dark", onValidateErrors, onSpecChange }: Props) {
   const styles = useMemo(() => buildStyles(THEMES[theme] || THEMES.dark), [theme]);
-  const lastSpecRef = useRef(spec);
+  // Последняя спека, отправленная самим редактором через postMessage.
+  // Если входящий prop spec совпадает с ней — это результат нашего же автосохранения
+  // правок, и пересобирать iframe не нужно (иначе сбросятся курсор и скролл).
+  const lastPostedSpecRef = useRef<string | null>(null);
+  // Спека, по которой фактически собран текущий iframe; меняется только внешними изменениями.
+  const [builtSpec, setBuiltSpec] = useState(spec);
+
+  useEffect(() => {
+    if (spec !== lastPostedSpecRef.current) {
+      setBuiltSpec(spec);
+    }
+  }, [spec]);
 
   const srcdoc = useMemo(() => {
-    const specData = typeof spec === "string" ? spec : JSON.stringify(spec, null, 2);
+    const specData = typeof builtSpec === "string" ? builtSpec : JSON.stringify(builtSpec, null, 2);
     const specJSON = JSON.stringify(specData);
     return `<!DOCTYPE html>
 <html>
@@ -195,6 +208,21 @@ export function SwaggerEditorPane({ spec, theme = "dark", onValidateErrors }: Pr
           var topBar = document.querySelector('.TopBar');
           if (topBar) topBar.style.display = 'none';
         }, 100);
+        // Поллинг содержимого CodeMirror: сообщаем родителю об изменениях YAML.
+        // Первый тик только фиксирует базовое значение (без отправки).
+        var lastSentSpec = null;
+        setInterval(function() {
+          try {
+            var cmEl = document.querySelector('.Pane2 .CodeMirror');
+            var cur = (cmEl && cmEl.CodeMirror) ? cmEl.CodeMirror.getValue() : null;
+            if (cur === null || typeof cur !== 'string') return;
+            if (lastSentSpec === null) { lastSentSpec = cur; return; }
+            if (cur !== lastSentSpec) {
+              lastSentSpec = cur;
+              window.parent.postMessage({ source: 'arcspace-swagger', spec: cur }, '*');
+            }
+          } catch(e) {}
+        }, 1000);
       } catch(e) {
         document.body.innerHTML = '<div style="padding:20px;color:#f87171;font-family:monospace;font-size:14px;">Ошибка Swagger Editor: ' + e.message + '</div>';
       }
@@ -207,6 +235,10 @@ export function SwaggerEditorPane({ spec, theme = "dark", onValidateErrors }: Pr
   const handleMessage = useCallback((ev: MessageEvent) => {
     const d = ev.data;
     if (!d || d.source !== "arcspace-swagger") return;
+    if (typeof d.spec === "string") {
+      lastPostedSpecRef.current = d.spec;
+      onSpecChange?.(d.spec);
+    }
     if (!Array.isArray(d.errors) || d.errors.length === 0) {
       onValidateErrors?.(null);
       return;
@@ -218,11 +250,7 @@ export function SwaggerEditorPane({ spec, theme = "dark", onValidateErrors }: Pr
         return `- [${e.type || "semantic"}] ${e.message || ""}${where}`;
       });
     onValidateErrors?.(lines.join("\n"));
-  }, [onValidateErrors]);
-
-  useEffect(() => {
-    lastSpecRef.current = spec;
-  }, [spec]);
+  }, [onValidateErrors, onSpecChange]);
 
   useEffect(() => {
     window.addEventListener("message", handleMessage);

@@ -50,14 +50,13 @@ export function AgentPage({ onGoToArchitecture }: Props) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
   const providerGroups = providers
-    .filter((p) => p.enabled)
     .map((p) => {
       const list = models.filter((m) => m.id.startsWith(`${p.name}/`));
       const opts = list.length > 0
         ? list.map((m) => ({ value: m.id, label: m.id.replace(`${p.name}/`, "") }))
         : [{ value: `${p.name}/${p.model}`, label: p.model }];
       return {
-        label: p.name,
+        label: p.enabled ? p.name : `${p.name} (выкл)`,
         onSelectGroup: () => selectProvider(p.name),
         options: opts,
       };

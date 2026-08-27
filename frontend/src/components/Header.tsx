@@ -51,12 +51,12 @@ export function Header({
       <div className="flex items-center gap-2.5">
         {auth && (
           <div
-            className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-panel bg-elevated"
+            className="hidden md:flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-panel bg-elevated"
             title={auth.email}
           >
             <User className="w-3 h-3 text-cyan-400" />
-            <span className="text-[12.5px] font-mono text-secondary max-w-[160px] truncate">{auth.email}</span>
-            <span className={`text-[11.25px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded ${
+            <span className="text-[11.25px] font-mono text-secondary max-w-[160px] truncate">{auth.email}</span>
+            <span className={`text-[10px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded ${
               auth.role === "admin"
                 ? "bg-red-950/50 text-red-400"
                 : auth.role === "catalog_editor"
@@ -69,22 +69,21 @@ export function Header({
         )}
 
         <button
-          id="toggle_theme_btn"
-          onClick={toggleTheme}
-          className="px-4 py-2 text-sm rounded-lg border font-medium flex items-center gap-2 transition-all cursor-pointer bg-elevated border-panel text-primary hover:bg-elevated/80"
-          title={theme === "dark" ? "Светлая тема" : "Тёмная тема"}
-        >
-          {theme === "dark" ? <Sun className="w-3.5 h-3.5 text-amber-400" /> : <Moon className="w-3.5 h-3.5 text-accent" />}
-          {theme === "dark" ? "Светлая" : "Тёмная"}
-        </button>
-
-        <button
           id="open_presentation_btn"
           onClick={onOpenSlides}
-          className="px-5 py-2 text-sm bg-accent dark:text-white text-heading font-medium rounded-lg shadow-lg hover:opacity-80 transition-all border border-accent/30 cursor-pointer flex items-center gap-1"
+          className="h-8 px-3 text-xs bg-accent dark:text-white text-heading font-medium rounded-lg shadow-lg hover:opacity-80 transition-all border border-accent/30 cursor-pointer flex items-center gap-1"
         >
           <Sparkles className="w-3.5 h-3.5" />
           <span>Защита (Слайды)</span>
+        </button>
+
+        <button
+          id="toggle_theme_btn"
+          onClick={toggleTheme}
+          className="w-8 h-8 flex-shrink-0 flex items-center justify-center rounded-lg border transition-all cursor-pointer bg-elevated border-panel text-primary hover:bg-elevated/80"
+          title={theme === "dark" ? "Светлая тема" : "Тёмная тема"}
+        >
+          {theme === "dark" ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-accent" />}
         </button>
       </div>
     </header>
