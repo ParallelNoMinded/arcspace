@@ -617,6 +617,68 @@ func toTaskStories(stories []WBSStory) []taskStory {
 	return out
 }
 
+// synthesizeMissingWBS дозаполняет WBS через ИИ, когда в результате анализа нет сторей:
+//   - если эпиков тоже нет — синтезируется полная структура (фазы+эпики+стори) из требований;
+//   - если эпики есть — генерируются только стори по существующим эпикам.
+//
+// Полученная структура записывается в saved_projects.result, чтобы вкладка WBS
+// показала её без повторного запуска анализа.
+func synthesizeMissingWBS(ctx context.Context, pool *pgxpool.Pool, projectID string, resp *AnalysisResponse, requirements string, queue *ai.RequestQueue, router *ai.Router) error {
+	if len(resp.WBSEpics) == 0 {
+		prompt := BuildPrompt(PTWbsSynthesize, requirements, "")
+		genResp, err := callAIWithChunking(ctx, queue, router, prompt)
+		if err != nil || genResp == nil {
+			slog.Warn("WBS synthesis fallback failed", "error", err)
+			return fmt.Errorf("no stories found and AI failed to generate WBS structure: %w", err)
+		}
+		phases := parseArrayResponse[WBSPhase](genResp.Content, "phases")
+		epics := parseArrayResponse[WBSEpic](genResp.Content, "epics")
+		stories := parseArrayResponse[WBSStory](genResp.Content, "stories")
+		phases, epics, stories = validateWBSStructure(phases, epics, stories)
+		if len(stories) == 0 {
+			return fmt.Errorf("no stories found and AI returned no usable WBS structure")
+		}
+		resp.WBSPhases = phases
+		resp.WBSEpics = epics
+		resp.WBSStories = stories
+	} else {
+		epicsJSON, _ := json.Marshal(resp.WBSEpics)
+		prompt := BuildPrompt(PTWbsStories, "", string(epicsJSON))
+		genResp, err := callAIWithChunking(ctx, queue, router, prompt)
+		if err != nil || genResp == nil {
+			slog.Warn("story generation fallback failed", "error", err)
+			return fmt.Errorf("no stories found and AI failed to generate stories: %w", err)
+		}
+		generated := parseArrayResponse[WBSStory](genResp.Content, "stories")
+		epicIDs := make(map[string]bool, len(resp.WBSEpics))
+		for _, e := range resp.WBSEpics {
+			epicIDs[e.ID] = true
+		}
+		clean := make([]WBSStory, 0, len(generated))
+		for _, s := range generated {
+			if !epicIDs[s.EpicID] && len(resp.WBSEpics) > 0 {
+				slog.Warn("generated story references unknown epic, reassigning", "storyID", s.ID, "epicID", s.EpicID, "targetEpic", resp.WBSEpics[0].ID)
+				s.EpicID = resp.WBSEpics[0].ID
+			}
+			clean = append(clean, s)
+		}
+		if len(clean) == 0 {
+			return fmt.Errorf("no stories found and AI returned no stories")
+		}
+		resp.WBSStories = clean
+	}
+	// Сохраняем дозаполненную структуру в БД (ошибку записи логируем, но не прерываем
+	// генерацию задач — структура уже есть в памяти).
+	if updatedJSON, err := json.Marshal(resp); err == nil {
+		if _, execErr := pool.Exec(ctx,
+			`UPDATE saved_projects SET result=$1, updated_at=NOW() WHERE id=$2`,
+			string(updatedJSON), projectID); execErr != nil {
+			slog.Warn("persist synthesized WBS failed", "projectID", projectID, "error", execErr)
+		}
+	}
+	return nil
+}
+
 // GenerateTasks — синхронный HTTP-handler генерации WBS-задач.
 func GenerateTasks(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, projectID string, queue *ai.RequestQueue, router *ai.Router) {
 	ctx, cancel := context.WithTimeout(r.Context(), GenerateTasksTimeout)
@@ -641,8 +703,9 @@ func GenerateTasks(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, p
 // обновляет saved_projects и возвращает сериализованный WBSFlatPayload.
 func generateTasksCore(ctx context.Context, pool *pgxpool.Pool, projectID string, queue *ai.RequestQueue, router *ai.Router) ([]byte, error) {
 	var resultJSON []byte
+	var requirements string
 	err := pool.QueryRow(ctx,
-		`SELECT result FROM saved_projects WHERE id=$1`, projectID).Scan(&resultJSON)
+		`SELECT result, COALESCE(requirements, '') FROM saved_projects WHERE id=$1`, projectID).Scan(&resultJSON, &requirements)
 	if err == pgx.ErrNoRows {
 		return nil, fmt.Errorf("project not found")
 	}
@@ -659,7 +722,15 @@ func generateTasksCore(ctx context.Context, pool *pgxpool.Pool, projectID string
 	stories := resp.WBSStories
 	epics := resp.WBSEpics
 	if len(stories) == 0 {
-		return nil, fmt.Errorf("no stories found — extract WBS from PRD first")
+		// В PRD нет готовых сторей — генерируем недостающие уровни WBS через ИИ
+		// (эпики+стори целиком либо только стори, если эпики уже есть),
+		// после чего продолжаем обычную генерацию задач.
+		slog.Warn("no stories in result, generating missing WBS parts via AI", "phases", len(resp.WBSPhases), "epics", len(epics))
+		if genErr := synthesizeMissingWBS(ctx, pool, projectID, &resp, requirements, queue, router); genErr != nil {
+			return nil, genErr
+		}
+		stories = resp.WBSStories
+		epics = resp.WBSEpics
 	}
 
 	storiesByEpic := make(map[string][]WBSStory)
