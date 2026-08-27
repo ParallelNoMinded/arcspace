@@ -27,15 +27,13 @@ services:
     environment:
       - SERVER_PORT=8080
       - CORS_ORIGIN=*
-      # GitHub Models (основной провайдер)
-      - GITHUB_MODELS_TOKEN=${GITHUB_MODELS_TOKEN:-}
-      - GITHUB_MODELS_MODEL=${GITHUB_MODELS_MODEL:-gpt-4o}
-      # FCC model routing (для Anthropic-совместимого /v1/messages)
-      - MODEL=${MODEL:-github_models/gpt-4o}
-      - MODEL_OPUS=${MODEL_OPUS:-github_models/gpt-4o}
-      - MODEL_SONNET=${MODEL_SONNET:-github_models/gpt-4o}
-      - MODEL_HAIKU=${MODEL_HAIKU:-github_models/gpt-4o}
-      # Groq (fallback)
+      # Основной провайдер — Groq (free tier), ролевые модели роутера.
+      # HAIKU отведён на бесплатный OpenRouter как резервный маршрут.
+      - MODEL=${MODEL:-groq/qwen/qwen3.6-27b}
+      - MODEL_OPUS=${MODEL_OPUS:-groq/qwen/qwen3.6-27b}
+      - MODEL_SONNET=${MODEL_SONNET:-groq/qwen/qwen3.6-27b}
+      - MODEL_HAIKU=${MODEL_HAIKU:-openrouter/nvidia/nemotron-3.5-lightning:free}
+      # Groq
       - GROQ_API_KEY=${GROQ_API_KEY:-}
       - GROQ_BASE_URL=${GROQ_BASE_URL:-https://api.groq.com/openai/v1}
       - GROQ_MODEL=${GROQ_MODEL:-llama-3.1-8b-instant}
@@ -74,6 +72,8 @@ services:
       # Auth: "oidc" (заголовок X-Auth-Request-Email от oauth2-proxy) или "dev" (X-Dev-Email)
       - AUTH_MODE=${AUTH_MODE:-oidc}
       - ADMIN_EMAILS=${ADMIN_EMAILS:-}
+    secrets:
+      - arcspace_vault_master_key
     depends_on:
       postgres:
         condition: service_healthy
@@ -119,5 +119,12 @@ services:
 
 volumes:
   pgdata:
+
+# Vault: мастер-ключ шифрования per-user API-ключей. Файл НЕ в git
+# (secrets/ в .gitignore), генерируется один раз:
+#   PowerShell: -join ((1..64) | % { '{0:x}' -f (Get-Random -Max 16) }) | Set-Content secrets/vault_master.key
+secrets:
+  arcspace_vault_master_key:
+    file: ./secrets/vault_master.key
 
 

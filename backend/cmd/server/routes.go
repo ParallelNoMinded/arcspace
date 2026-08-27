@@ -4,6 +4,7 @@ import (
 	"embed"
 	"io/fs"
 	"net/http"
+	"strings"
 
 	"arcspace/backend/internal/ai"
 	"arcspace/backend/internal/api"
@@ -13,6 +14,7 @@ import (
 	"arcspace/backend/internal/gpucalc"
 	"arcspace/backend/internal/jobs"
 	"arcspace/backend/internal/mcp"
+	"arcspace/backend/internal/vault"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -61,6 +63,7 @@ func registerRoutes(
 	skillsDir string,
 	authStore *auth.Store,
 	jobManager *jobs.Manager,
+	vlt *vault.Vault,
 ) {
 	authn := auth.Authenticate(auth.Mode(cfg.AuthMode), authStore)
 
@@ -137,6 +140,7 @@ func registerRoutes(
 		SkillStore: skillStore,
 		ClaudeDir:  claudeDir,
 		Pool:       pool,
+		Vault:      vlt,
 	})))
 	mux.HandleFunc("/api/fcc/v1/messages/count_tokens", gate(auth.RoleArchitect, ai.AnthropicTokenCountHandler()))
 	mux.HandleFunc("/api/fcc/v1/models", gate(auth.RoleViewer, ai.AnthropicModelsHandler(providers)))
@@ -144,8 +148,13 @@ func registerRoutes(
 	mux.HandleFunc("/api/ai/status", gate(auth.RoleViewer, api.AIStatusHandler(router)))
 	mux.HandleFunc("/api/fcc/skills", gateRW(auth.RoleViewer, auth.RoleAdmin, api.SkillsHandler(skillStore, mcpHost)))
 	mux.HandleFunc("/api/fcc/skills/", gateRW(auth.RoleViewer, auth.RoleAdmin, api.SkillsItemHandler(skillStore)))
-	mux.HandleFunc("/api/fcc/providers", gateRW(auth.RoleViewer, auth.RoleAdmin, api.ProvidersHandler(providers, router)))
-	mux.HandleFunc("/api/fcc/providers/", gateRW(auth.RoleViewer, auth.RoleAdmin, api.ProvidersItemHandler(providers, router)))
+	mux.HandleFunc("/api/fcc/providers", gateRW(auth.RoleViewer, auth.RoleAdmin, api.ProvidersHandler(providers, router, vlt)))
+	mux.HandleFunc("/api/fcc/providers/", gateRW(auth.RoleViewer, auth.RoleAdmin, api.ProvidersItemHandler(providers, router, vlt)))
+	// Vault per-user API-ключей: architect+ управляет своими, admin видит все.
+	mux.HandleFunc("/api/vault/keys", gate(auth.RoleArchitect, api.VaultKeysHandler(vlt)))
+	mux.HandleFunc("/api/vault/keys/", gate(auth.RoleArchitect, api.VaultKeyItemHandler(vlt)))
+	mux.HandleFunc("/api/admin/vault", gate(auth.RoleAdmin, api.AdminVaultListHandler(vlt)))
+	mux.HandleFunc("/api/admin/vault/", gate(auth.RoleAdmin, api.AdminVaultItemHandler(vlt)))
 	mux.HandleFunc("/api/fcc/mcp", gateRW(auth.RoleViewer, auth.RoleAdmin, api.MCPHandler(skillsDir)))
 	mux.HandleFunc("/api/fcc/mcp/", gateRW(auth.RoleViewer, auth.RoleAdmin, api.MCPItemHandler(skillsDir)))
 
@@ -185,7 +194,22 @@ func registerRoutes(
 	mux.HandleFunc("/api/agent/claude-md", gate(auth.RoleArchitect, api.ClaudeMdHandler(claudeDir)))
 	mux.HandleFunc("/api/agent/claude-md/", gate(auth.RoleArchitect, api.ClaudeMdHandler(claudeDir)))
 
-	mux.Handle("/", http.FileServer(http.FS(sfs.sub)))
+	mux.Handle("/", spaCacheHandler(http.FileServer(http.FS(sfs.sub))))
+}
+
+// spaCacheHandler задаёт корректные заголовки кэширования для встроенного
+// фронтенда: хэшированные ассеты в /assets/ кэшируются на год (immutable),
+// а index.html и SPA-маршруты всегда ревалидируются — иначе после деплоя
+// новой сборки браузер продолжает показывать старый бандл.
+func spaCacheHandler(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/assets/") {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			w.Header().Set("Cache-Control", "no-cache")
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // checkRoleFunc — middleware: минимальная роль вычисляется по запросу.

@@ -2,6 +2,8 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -9,7 +11,9 @@ import (
 	"sync"
 
 	"arcspace/backend/internal/ai"
+	"arcspace/backend/internal/auth"
 	"arcspace/backend/internal/mcp"
+	"arcspace/backend/internal/vault"
 )
 
 func SkillsHandler(store *mcp.SkillStore, host *mcp.MCPHost) http.HandlerFunc {
@@ -323,7 +327,7 @@ func MCPItemHandler(saveDir string) http.HandlerFunc {
 	}
 }
 
-func ProvidersHandler(ps *mcp.ProviderStore, router *ai.Router) http.HandlerFunc {
+func ProvidersHandler(ps *mcp.ProviderStore, router *ai.Router, vlt *vault.Vault) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.Method {
@@ -346,6 +350,13 @@ func ProvidersHandler(ps *mcp.ProviderStore, router *ai.Router) http.HandlerFunc
 				JSONError(w, err.Error(), http.StatusConflict)
 				return
 			}
+			// Ключ кастомного провайдера дублируем в vault как глобальный,
+			// чтобы он переживал рестарты процесса.
+			if input.APIKey != "" && vlt != nil {
+				if _, err := vlt.Set(r.Context(), auth.ContextEmail(r.Context()), vault.GlobalOwner, input.Name, input.APIKey, ""); err != nil {
+					slog.Warn("vault set on provider create", "kind", "best_effort")
+				}
+			}
 			router.SyncFromStore()
 			w.WriteHeader(http.StatusCreated)
 			json.NewEncoder(w).Encode(mcp.ToSafe(p))
@@ -355,7 +366,7 @@ func ProvidersHandler(ps *mcp.ProviderStore, router *ai.Router) http.HandlerFunc
 	}
 }
 
-func ProvidersItemHandler(ps *mcp.ProviderStore, router *ai.Router) http.HandlerFunc {
+func ProvidersItemHandler(ps *mcp.ProviderStore, router *ai.Router, vlt *vault.Vault) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		name := strings.TrimPrefix(r.URL.Path, "/api/fcc/providers/")
@@ -371,7 +382,7 @@ func ProvidersItemHandler(ps *mcp.ProviderStore, router *ai.Router) http.Handler
 				Model   *string `json:"model,omitempty"`
 				BaseURL *string `json:"baseUrl,omitempty"`
 			}
-			if err := json.NewDecoder(r.Body).Decode(&update); err != nil {
+			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384)).Decode(&update); err != nil {
 				JSONError(w, "invalid body", http.StatusBadRequest)
 				return
 			}
@@ -380,10 +391,22 @@ func ProvidersItemHandler(ps *mcp.ProviderStore, router *ai.Router) http.Handler
 				JSONError(w, "provider not found", http.StatusNotFound)
 				return
 			}
+			actor := auth.ContextEmail(r.Context())
 			if update.Enabled != nil {
 				existing.Enabled = *update.Enabled
 			}
 			if update.APIKey != nil {
+				// Ключ уходит в vault как глобальный системный (owner='') и
+				// переживает рестарты; в памяти остаётся для текущего роутера.
+				if vlt != nil {
+					if *update.APIKey == "" {
+						if err := vlt.Delete(r.Context(), actor, vault.GlobalOwner, name); err != nil && !errors.Is(err, vault.ErrNotConfigured) {
+							slog.Warn("vault delete on provider patch", "kind", "best_effort")
+						}
+					} else if _, err := vlt.Set(r.Context(), actor, vault.GlobalOwner, name, *update.APIKey, ""); err != nil && !errors.Is(err, vault.ErrNotConfigured) {
+						slog.Warn("vault set on provider patch", "kind", "best_effort")
+					}
+				}
 				existing.APIKey = *update.APIKey
 			}
 			if update.Model != nil {

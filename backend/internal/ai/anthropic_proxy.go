@@ -17,6 +17,7 @@ import (
 	"arcspace/backend/internal/auth"
 	"arcspace/backend/internal/db"
 	"arcspace/backend/internal/mcp"
+	"arcspace/backend/internal/vault"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pkoukk/tiktoken-go"
 )
@@ -80,6 +81,7 @@ type AnthropicDeps struct {
 	SkillStore *mcp.SkillStore  // nil — no skill context
 	ClaudeDir  string           // folder with claude.md files
 	Pool       *pgxpool.Pool    // nil — no project context
+	Vault      *vault.Vault     // nil/disabled — ключи только из глобального стора
 }
 
 func AnthropicHandler(deps AnthropicDeps) http.HandlerFunc {
@@ -131,6 +133,19 @@ func AnthropicHandler(deps AnthropicDeps) http.HandlerFunc {
 			baseURL = strings.TrimRight(baseURL, "/") + "/chat/completions"
 		}
 
+		// Per-user ключ из vault'а: приоритет — персональный → глобальный
+		// (owner='') → глобальный из ProviderStore (env). Плейнтекст наружу
+		// не отдаётся; логируем только факт использования.
+		apiKey := prov.APIKey
+		if deps.Vault != nil {
+			if k, userModel := deps.Vault.ResolveEffective(r.Context(), auth.ContextEmail(r.Context()), providerID); k != "" {
+				apiKey = k
+				if userModel != "" {
+					modelName = mcp.NormalizeNvidiaModel(providerID, userModel)
+				}
+			}
+		}
+
 		if areq.MaxTokens == 0 {
 			areq.MaxTokens = DefaultMaxTokens
 		}
@@ -158,7 +173,7 @@ func AnthropicHandler(deps AnthropicDeps) http.HandlerFunc {
 			areq:    &areq,
 			client:  client,
 			baseURL: baseURL,
-			apiKey:  prov.APIKey,
+			apiKey:  apiKey,
 			model:   modelName,
 			model2:  prov.Model2,
 			msgs:    msgs,

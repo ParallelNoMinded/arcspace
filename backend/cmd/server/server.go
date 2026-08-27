@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 	"arcspace/backend/internal/db"
 	"arcspace/backend/internal/jobs"
 	"arcspace/backend/internal/mcp"
+	"arcspace/backend/internal/vault"
 )
 
 type Server struct {
@@ -36,6 +38,11 @@ type Server struct {
 	httpSrv    *http.Server
 	skillsDir  string
 	authStore  *auth.Store
+	vault      *vault.Vault
+
+	// healthFailures — счётчик последовательных неудач health-check по провайдеру,
+	// чтобы транзиентный сбой не выключал провайдера навсегда.
+	healthFailures map[string]int
 }
 
 func NewServer() (*Server, error) {
@@ -85,6 +92,22 @@ func NewServer() (*Server, error) {
 	}
 
 	providers := mcp.LoadProviders(skillsDir)
+
+	// Vault per-user ключей: инициализируем сразу после БД; глобальные ключи
+	// (owner='') гидрируем в стор ДО создания роутера — рестарт контейнера
+	// не теряет ключи, введённые через UI, а env остаётся fallback'ом.
+	var vlt *vault.Vault
+	if dbConn != nil {
+		vlt = vault.Load(dbConn.Pool)
+		if vlt.Enabled() {
+			if n := providers.ApplyGlobalKeys(vlt.HydrateGlobal(ctx)); n > 0 {
+				slog.Info("vault global keys hydrated", "count", n)
+			}
+		}
+	} else {
+		vlt = vault.Load(nil)
+	}
+
 	router := ai.NewRouter(providers)
 	queue := ai.NewRequestQueueFromEnv()
 	slog.Info("AI providers", "providers", router.ListProviders())
@@ -148,8 +171,6 @@ func NewServer() (*Server, error) {
 		}
 	}
 
-	go startBackgroundHealthChecks(ctx, router)
-
 	distFS, err := fs.Sub(embedded, "dist")
 	if err != nil {
 		return nil, err
@@ -178,7 +199,7 @@ func NewServer() (*Server, error) {
 		slog.Info("job queue started", "workers", cfg.GetIntEnv("AI_JOB_WORKERS", 4))
 	}
 
-	return &Server{
+	srv := &Server{
 		cfg:        cfg,
 		dbConn:     dbConn,
 		router:     router,
@@ -191,7 +212,13 @@ func NewServer() (*Server, error) {
 		sfs:        staticFS{fs: embedded, sub: distFS},
 		skillsDir:  skillsDir,
 		authStore:  authStore,
-	}, nil
+		vault:      vlt,
+		healthFailures: make(map[string]int),
+	}
+
+	go startBackgroundHealthChecks(ctx, srv)
+
+	return srv, nil
 }
 
 func (s *Server) Start() {
@@ -199,7 +226,7 @@ func (s *Server) Start() {
 
 	registerRoutes(mux, s.cfg, s.router, s.queue, s.dbConn,
 		s.skillStore, s.mcpHost, s.providers, s.mr, s.sfs, s.skillsDir, s.authStore,
-		s.jobManager)
+		s.jobManager, s.vault)
 
 	s.httpSrv = &http.Server{
 		Addr:         ":" + s.cfg.ServerPort,
@@ -238,8 +265,8 @@ func (s *Server) Run() error {
 
 // startBackgroundHealthChecks периодически проверяет провайдеров и обновляет их статус,
 // чтобы транзиентный сбой не выключал провайдера навсегда.
-func startBackgroundHealthChecks(ctx context.Context, router *ai.Router) {
-	runHealthChecks(ctx, router)
+func startBackgroundHealthChecks(ctx context.Context, s *Server) {
+	s.runHealthChecks(ctx)
 	ticker := time.NewTicker(5 * time.Minute)
 	defer ticker.Stop()
 	for {
@@ -247,35 +274,66 @@ func startBackgroundHealthChecks(ctx context.Context, router *ai.Router) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			runHealthChecks(ctx, router)
+			s.runHealthChecks(ctx)
 		}
 	}
 }
 
-func runHealthChecks(ctx context.Context, router *ai.Router) {
-	for _, providerName := range router.ListProviders() {
-		p, _ := router.GetProvider(providerName)
-		if p.IsConfigured() {
-			timeout := ai.HealthCheckQuickTimeout
-			if ai.SlowHealthProviders[providerName] {
-				timeout = ai.HealthCheckSlowTimeout
-			}
-			testCtx, cancel := context.WithTimeout(ctx, timeout)
-			_, err := p.Complete(testCtx, ai.CompletionRequest{
-				Messages:    []ai.Message{{Role: "user", Content: "test"}},
-				Temperature: ai.HealthCheckTemperature,
-				MaxTokens:   ai.HealthCheckMaxTokens,
-			})
-			cancel()
-			if err != nil {
-				slog.Warn("health check failed", "provider", providerName, "error", err)
-				router.MarkHealthy(providerName, false)
-			} else {
-				slog.Info("health check ok", "provider", providerName)
-				router.MarkHealthy(providerName, true)
-			}
+// healthMaxConsecutiveFails — сколько проверок подряд должен провалить
+// провайдер, чтобы быть помеченным unhealthy.
+const healthMaxConsecutiveFails = 3
+
+// runHealthChecks проверяет доступность провайдеров.
+// Постоянные 4xx-ошибки (410 retirement, 451 regional block, 404 bad model)
+// НЕ выключают провайдера — это конфигурация, а не транзиентный сбой.
+func (s *Server) runHealthChecks(ctx context.Context) {
+	for _, providerName := range s.router.ListProviders() {
+		p, _ := s.router.GetProvider(providerName)
+		if p == nil || !p.IsConfigured() {
+			continue
+		}
+		timeout := ai.HealthCheckQuickTimeout
+		if ai.SlowHealthProviders[providerName] {
+			timeout = ai.HealthCheckSlowTimeout
+		}
+		testCtx, cancel := context.WithTimeout(ctx, timeout)
+		_, err := p.Complete(testCtx, ai.CompletionRequest{
+			Messages:    []ai.Message{{Role: "user", Content: "test"}},
+			Temperature: ai.HealthCheckTemperature,
+			MaxTokens:   ai.HealthCheckMaxTokens,
+		})
+		cancel()
+		if err == nil {
+			s.healthFailures[providerName] = 0
+			s.router.MarkHealthy(providerName, true)
+			slog.Info("health check ok", "provider", providerName)
+			continue
+		}
+		if isPermanentProviderError(err) {
+			slog.Warn("health check config error (provider stays enabled)", "provider", providerName, "error", err)
+			continue
+		}
+		s.healthFailures[providerName]++
+		if s.healthFailures[providerName] >= healthMaxConsecutiveFails {
+			slog.Warn("health check failed repeatedly, disabling", "provider", providerName, "fails", s.healthFailures[providerName], "error", err)
+			s.router.MarkHealthy(providerName, false)
+		} else {
+			slog.Warn("health check failed", "provider", providerName, "fails", s.healthFailures[providerName], "error", err)
 		}
 	}
+}
+
+// isPermanentProviderError определяет ошибки, которые не являются транзиентным
+// сбоем сервиса: 4xx от API (кроме 408/429 — перегрузка) означают постоянную
+// проблему конфигурации (невалидная модель, retirement, региональный блок).
+func isPermanentProviderError(err error) bool {
+	msg := err.Error()
+	for _, code := range []string{"400 ", "401 ", "403 ", "404 ", "410 ", "451 "} {
+		if strings.Contains(msg, code) {
+			return true
+		}
+	}
+	return false
 }
 
 func registerBuiltinTools(skillStore *mcp.SkillStore, dbConn *db.Client) *mcp.MCPHost {

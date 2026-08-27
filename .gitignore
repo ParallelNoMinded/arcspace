@@ -43,3 +43,10 @@ venv/
 # OS
 Thumbs.db
 .DS_Store
+
+# Vault master key (per-user API keys encryption) - NEVER commit
+secrets/
+*.key
+
+# Theme experiments backup (восстановленные изменения, не для git)
+.theme-backup/
