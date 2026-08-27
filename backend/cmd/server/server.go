@@ -160,6 +160,14 @@ func NewServer() (*Server, error) {
 		cfg.FCCModelSonnet, cfg.FCCModelHaiku,
 	)
 
+	// Строгий выбор провайдера для анализа/jobs (AI_PROVIDER_STRICT=true):
+	// сбой выбранного возвращается вызывающему вместо автоперебора остальных.
+	defaultProvider := ""
+	if parts := strings.SplitN(cfg.FCCModelDefault, "/", 2); len(parts) > 0 {
+		defaultProvider = parts[0]
+	}
+	router.Configure(cfg.ProviderStrict, defaultProvider)
+
 	// Очередь AI-заданий (jobs): воркеры фоново выполняют analyze/reanalyze/
 	// diagram/WBS, авто-сохраняют результат в saved_projects.
 	var jobManager *jobs.Manager
