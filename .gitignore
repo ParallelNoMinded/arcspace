@@ -43,3 +43,7 @@ venv/
 # OS
 Thumbs.db
 .DS_Store
+
+# Local secrets and dev artifacts
+secrets/
+.theme-backup/

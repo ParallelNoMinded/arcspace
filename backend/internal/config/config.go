@@ -1,6 +1,7 @@
 package config
 
 import (
+	"log/slog"
 	"os"
 	"strconv"
 	"strings"
@@ -31,10 +32,10 @@ type Config struct {
 	OllamaBaseURL string
 	OllamaModel   string
 
-	ServerPort        string
-	CORSOrigin        string
-	EstimatorBaseURL  string
-	EstimatorAPIKey   string
+	ServerPort       string
+	CORSOrigin       string
+	EstimatorBaseURL string
+	EstimatorAPIKey  string
 
 	GitLabToken string
 	GitLabURL   string
@@ -42,6 +43,10 @@ type Config struct {
 	// Auth: "oidc" (X-Auth-Request-Email от oauth2-proxy) или "dev" (X-Dev-Email).
 	AuthMode    string
 	AdminEmails []string
+
+	// ProviderStrict: true — jobs/agents fail fast если preferred provider недоступен
+	// (без кросс-провайдерного fallback). Chat-запросы по-прежнему используют fallback.
+	ProviderStrict bool
 }
 
 func Load() *Config {
@@ -80,6 +85,8 @@ func Load() *Config {
 
 		AuthMode:    getEnv("AUTH_MODE", ""),
 		AdminEmails: splitList(getEnv("ADMIN_EMAILS", "")),
+
+		ProviderStrict: getBoolEnv("AI_PROVIDER_STRICT", false),
 	}
 }
 
@@ -98,6 +105,21 @@ func getEnv(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+// getBoolEnv читает boolean env-переменную. Принимает: "1","true","TRUE","True" → true.
+// Любое другое значение или пусто → false (или fallback).
+func getBoolEnv(key string, fallback bool) bool {
+	v := os.Getenv(key)
+	if v == "" {
+		return fallback
+	}
+	b, err := strconv.ParseBool(v)
+	if err != nil {
+		slog.Warn("invalid boolean env", "key", key, "value", v, "error", err)
+		return fallback
+	}
+	return b
 }
 
 func (c *Config) GetIntEnv(key string, fallback int) int {

@@ -6,10 +6,11 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
-	"path/filepath"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -108,7 +109,7 @@ func NewServer() (*Server, error) {
 		var userEntries []struct {
 			Name    string `json:"name"`
 			Enabled bool   `json:"enabled"`
-			Config *struct {
+			Config  *struct {
 				Command string            `json:"command"`
 				Args    []string          `json:"args"`
 				Env     map[string]string `json:"env"`
@@ -159,6 +160,14 @@ func NewServer() (*Server, error) {
 		cfg.FCCModelDefault, cfg.FCCModelOpus,
 		cfg.FCCModelSonnet, cfg.FCCModelHaiku,
 	)
+
+	// Строгий выбор провайдера для анализа/jobs (AI_PROVIDER_STRICT=true):
+	// сбой выбранного возвращается вызывающему вместо автоперебора остальных.
+	defaultProvider := ""
+	if parts := strings.SplitN(cfg.FCCModelDefault, "/", 2); len(parts) > 0 {
+		defaultProvider = parts[0]
+	}
+	router.Configure(cfg.ProviderStrict, defaultProvider)
 
 	// Очередь AI-заданий (jobs): воркеры фоново выполняют analyze/reanalyze/
 	// diagram/WBS, авто-сохраняют результат в saved_projects.
