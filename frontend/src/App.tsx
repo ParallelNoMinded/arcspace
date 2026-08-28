@@ -53,7 +53,7 @@ export default function App() {
   const { allNorms, isDbLoading } = useNorms();
 
   const {
-    safe: { pumlCode, presentationSlides, analysisSummary, thoughts, risks, unrecognizedTech, matchedTasks, bddScenario, loadingError },
+    safe: { pumlCode, presentationSlides, analysisSummary, thoughts, risks, unrecognizedTech, matchedTasks, bddScenario, recipeSteps, wbsPhases, wbsEpics, wbsStories, wbsTasks, loadingError },
     diagrams,
     setState, updateFromAnalysis, renderPuml, extractNormId,
     setLoadingError, setPumlCode, setDiagram,
@@ -61,6 +61,14 @@ export default function App() {
   } = useAnalyze();
   const [isRegenerating, setIsRegenerating] = useState(false);
   const [swaggerErrors, setSwaggerErrors] = useState<string | null>(null);
+
+  // Зеркало diagrams для чтения актуальных данных из таймеров/колбэков:
+  // setDiagram использует асинхронные апдейтеры React 18+, поэтому замыкание
+  // может видеть устаревшее состояние.
+  const diagramsRef = useRef(diagrams);
+  useEffect(() => {
+    diagramsRef.current = diagrams;
+  }, [diagrams]);
 
   const [activeThoughtIdx, setActiveThoughtIdx] = useState(0);
   const [thoughtProgress, setThoughtProgress] = useState(0);
@@ -206,35 +214,69 @@ setActiveC4Tab("c1");
     }
   }, [thoughts, updateFromAnalysis, renderPuml, extractNormId, setState, setLoadingError, setDiagram]);
 
-  const saveCurrentProjectData = useCallback(() => {
+  const saveCurrentProjectData = useCallback((overrides?: { apiDiagram?: C4Diagram }) => {
     if (!activeTabProjectId) return;
     const data = {
       pumlCode, analysisSummary, thoughts, presentationSlides,
       risks, unrecognizedTech, matchedTasks, bddScenario,
+      recipeSteps,
+      wbsPhases, wbsEpics, wbsStories, wbsTasks,
       c1Context: diagrams.c1 ?? undefined,
       c2Containers: diagrams.c2 ?? undefined,
       _c3: diagrams.c3,
       _deploy: diagrams.deploy,
       _sequence: diagrams.sequence,
       _er: diagrams.er,
-      _api: diagrams.api,
+      _api: overrides?.apiDiagram ?? diagrams.api,
     };
-    let savedEntry: OpenProjectEntry | undefined;
-    setOpenProjects(prev => {
-      savedEntry = prev.find(p => p.id === activeTabProjectId);
-      return prev.map(p =>
+    // Запоминаем текущие данные в открытых проектах (обновление через апдейтеры
+    // выполняется асинхронно в React 18+, поэтому находим запись здесь, а не внутри setState).
+    setOpenProjects(prev =>
+      prev.map(p =>
         p.id === activeTabProjectId ? { ...p, data } : p
-      );
-    });
+      )
+    );
+    const savedEntry = openProjects.find(p => p.id === activeTabProjectId);
     if (savedEntry && savedEntry.id !== "saving...") {
       updateProject(savedEntry.id, savedEntry.projectName, savedEntry.requirements, data).catch(e =>
         console.error("auto-save update", e)
       );
     }
-  }, [activeTabProjectId, pumlCode, analysisSummary, thoughts, presentationSlides, risks, unrecognizedTech, matchedTasks, bddScenario, diagrams]);
+  }, [activeTabProjectId, openProjects, pumlCode, analysisSummary, thoughts, presentationSlides, risks, unrecognizedTech, matchedTasks, recipeSteps, bddScenario, wbsPhases, wbsEpics, wbsStories, wbsTasks, diagrams]);
+
+  // Автосохранение правок OpenAPI-спеки из Swagger-редактора (аналогично PUML):
+  // дебаунс 800 мс → обновляем diagrams.api.openapiSpec и пишем проект в БД.
+  const swaggerSaveTimerRef = useRef<number | null>(null);
+  const pendingSwaggerSpecRef = useRef<string | null>(null);
+  useEffect(() => () => {
+    if (swaggerSaveTimerRef.current !== null) window.clearTimeout(swaggerSaveTimerRef.current);
+  }, []);
+  const handleSwaggerSpecChange = useCallback((yaml: string) => {
+    pendingSwaggerSpecRef.current = yaml;
+    if (swaggerSaveTimerRef.current !== null) window.clearTimeout(swaggerSaveTimerRef.current);
+    swaggerSaveTimerRef.current = window.setTimeout(() => {
+      swaggerSaveTimerRef.current = null;
+      const nextSpec = pendingSwaggerSpecRef.current;
+      pendingSwaggerSpecRef.current = null;
+      if (nextSpec == null) return;
+      if (!activeTabProjectId || activeTabProjectId === "saving...") return;
+      const curApi = diagramsRef.current.api;
+      // SwaggerEditorPane монтируется только при наличии диаграммы api;
+      // если её нет (нечего сохранять) — молча выходим.
+      if (!curApi) return;
+      if ((curApi.openapiSpec ?? "") === nextSpec) return; // уже сохранено
+      const nextApi: C4Diagram = { ...curApi, openapiSpec: nextSpec };
+      // Синхронно обновляем ref: последующие колбэки (например реген) увидят свежую спеку.
+      diagramsRef.current = { ...diagramsRef.current, api: nextApi };
+      setDiagram("api", nextApi);
+      saveCurrentProjectData({ apiDiagram: nextApi });
+    }, 800);
+  }, [activeTabProjectId, setDiagram, saveCurrentProjectData]);
 
   // Собирает промпт перегенерации: требования + фидбек + текущая ошибка схемы.
-  const buildRegenPrompt = useCallback((base: string, feedback?: string, pumlError?: string | null, apiError?: string | null, isApi = false) => {
+  // Для API дополнительно передаём текущее содержимое спеки из редактора,
+  // чтобы ИИ исправлял именно её (включая ручные правки пользователя).
+  const buildRegenPrompt = useCallback((base: string, feedback?: string, pumlError?: string | null, apiError?: string | null, isApi = false, currentSpec?: string) => {
     const err = isApi ? apiError : pumlError;
     const parts = [base];
     if (feedback && feedback.trim()) {
@@ -246,6 +288,13 @@ setActiveC4Tab("c1");
         `Исправь ВСЕ ошибки за один проход: проверь весь код целиком, закрой все кавычки/скобки/блоки, ` +
         `${isApi ? "используй корректные $ref-ссылки только на существующие схемы" : "не забудь обязательные @startuml/@enduml"}. ` +
         `Не исправляй по одной ошибке — пришли полностью корректную версию.`
+      );
+    }
+    if (isApi && currentSpec && currentSpec.trim()) {
+      parts.push(
+        `=== ТЕКУЩАЯ OPENAPI-СПЕЦИФИКАЦИЯ (из редактора, возможны ручные правки пользователя) ===\n${currentSpec}\n\n` +
+        `Перегенерируй спецификацию с учётом требований и фидбека выше, сохранив корректные части этой версии. ` +
+        `Верни ПОЛНОСТЬЮ готовую исправленную спецификацию в поле openapiSpec (OpenAPI 3.0 YAML).`
       );
     }
     return parts.join("\n\n");
@@ -317,7 +366,11 @@ setActiveC4Tab("c1");
     setBackendSvg("");
     try {
       const context = diagrams.c1?.pumlCode || diagrams.c2?.pumlCode || "";
-      const prompt = buildRegenPrompt(requirementsInput, feedback, loadingError, swaggerErrors, tab === "api");
+      const prompt = buildRegenPrompt(
+        requirementsInput, feedback, loadingError, swaggerErrors,
+        tab === "api",
+        tab === "api" ? diagramsRef.current.api?.openapiSpec : undefined
+      );
       const result = await fetchDiagram(tab, prompt, context, activeTabProjectId ?? undefined);
       setDiagram(tab, result);
       if (result.pumlCode) {
@@ -557,6 +610,7 @@ setActiveC4Tab("c1");
                   onNextSlide: () => setCurrentSlideIdx(idx => Math.min((presentationSlides?.length ?? 1) - 1, idx + 1)),
                   onOpenFriction: () => setShowFriction(true),
                   onSetSwaggerErrors: setSwaggerErrors,
+                  onSetSwaggerSpec: handleSwaggerSpecChange,
                 }}
               >
                 <DashboardPage projectName={projectName} />
