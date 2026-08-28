@@ -15,6 +15,7 @@ import (
 var (
 	ErrNoProviderConfigured = errors.New("no AI provider configured")
 	ErrAllProvidersFailed   = errors.New("all AI providers failed")
+	ErrProviderRequestFailed = errors.New("provider request failed")
 )
 
 type providerEntry struct {
@@ -28,6 +29,11 @@ type Router struct {
 	providers    []providerEntry
 	skipProvider map[string]bool
 	mu           sync.RWMutex
+
+	// strict — если true, jobs/agents не перебирают чужие провайдеры.
+	// defaultProvider — имя провайдера по умолчанию для fallback chat-запросов.
+	strict          bool
+	defaultProvider string
 }
 
 func NewRouter(store *mcp.ProviderStore) *Router {
@@ -35,8 +41,20 @@ func NewRouter(store *mcp.ProviderStore) *Router {
 		store:        store,
 		skipProvider: make(map[string]bool),
 	}
-	r.SyncFromStore()
+		r.SyncFromStore()
 	return r
+}
+
+// Configure устанавливает режим строгого выбора провайдера.
+// strict=true: jobs/agents используют только явно указанный или defaultProvider,
+//   не перебирая альтернативные провайдеры при ошибке.
+// strict=false: fallback на другие провайдеры работает как обычно.
+// defaultProvider — имя основного провайдера для fallback chat-запросов.
+func (r *Router) Configure(strict bool, defaultProvider string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.strict = strict
+	r.defaultProvider = defaultProvider
 }
 
 // SyncFromStore rebuilds provider instances from the ProviderStore.
@@ -217,7 +235,7 @@ func (r *Router) GetProviderStatuses() []ProviderStatus {
 			Model:      entry.p.Models()[0],
 			LastError:  lastError,
 			Models:     entry.p.Models(),
-		})
+			})
 	}
-	return statuses
+		return statuses
 }
