@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"sync"
 	"time"
@@ -41,9 +42,10 @@ func (ec *EventChannel) unsubscribe() {
 
 // Manager — воркер-менеджер очереди AI job.
 type Manager struct {
-	store        Store
-	processors   map[JobType]Processor
-	heartbeatTTL time.Duration
+	store           Store
+	processors      map[JobType]Processor
+	heartbeatTTL    time.Duration
+	maxJobDuration  time.Duration
 
 	mu      sync.RWMutex
 	subs    map[string]map[*EventChannel]struct{}
@@ -57,15 +59,22 @@ func WithHeartbeatTTL(d time.Duration) Option {
 	return func(m *Manager) { m.heartbeatTTL = d }
 }
 
+// WithMaxJobDuration задаёт жёсткий дедлайн выполнения job. По истечении
+// job завершается со статусом failed и ошибкой "job timeout".
+func WithMaxJobDuration(d time.Duration) Option {
+	return func(m *Manager) { m.maxJobDuration = d }
+}
+
 // NewManager создаёт менеджер. store — персистентное хранилище.
 func NewManager(store Store, processors map[JobType]Processor, opts ...Option) *Manager {
 	m := &Manager{
-		store:        store,
-		processors:   processors,
-		heartbeatTTL: 3 * time.Minute,
-		subs:         make(map[string]map[*EventChannel]struct{}),
-		cancels:      make(map[string]context.CancelFunc),
-		canceled:     make(map[string]bool),
+		store:           store,
+		processors:      processors,
+		heartbeatTTL:    3 * time.Minute,
+		maxJobDuration:  10 * time.Minute,
+		subs:            make(map[string]map[*EventChannel]struct{}),
+		cancels:         make(map[string]context.CancelFunc),
+		canceled:        make(map[string]bool),
 	}
 	for _, o := range opts {
 		o(m)
@@ -199,7 +208,8 @@ func (m *Manager) runJob(ctx context.Context, job *Job) {
 		return
 	}
 
-	jobCtx, cancel := context.WithCancel(ctx)
+	// Жёсткий дедлайн: зависший провайдер не должен держать job часами.
+	jobCtx, cancel := context.WithTimeout(ctx, m.maxJobDuration)
 	defer cancel()
 
 	// Heartbeat: пока процессор работает, обновляем updated_at, чтобы
@@ -252,6 +262,9 @@ func (m *Manager) runJob(ctx context.Context, job *Job) {
 	m.mu.Unlock()
 
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			err = fmt.Errorf("job timeout: exceeded %s", m.maxJobDuration)
+		}
 		slog.Warn("job failed", "id", job.ID, "type", job.Type, "error", err)
 		if wasCanceled {
 			_ = m.store.Finish(ctx, job.ID, StatusCanceled, nil, "canceled by user", "")
@@ -316,6 +329,16 @@ func (m *Manager) reclaimLoop(ctx context.Context) {
 			}
 			if n > 0 {
 				slog.Warn("stale running jobs reclaimed as failed", "count", n)
+			}
+			// Страховка: job висит дольше дедлайна даже с живым heartbeat
+			// (например, блокирующий вызов, игнорирующий отмену контекста).
+			expired, err := m.store.RequeueExpired(ctx, int(m.maxJobDuration.Seconds())+300)
+			if err != nil {
+				slog.Warn("job reclaim expired failed", "error", err)
+				continue
+			}
+			if expired > 0 {
+				slog.Warn("expired running jobs reclaimed as failed", "count", expired)
 			}
 		}
 	}

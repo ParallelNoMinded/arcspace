@@ -180,7 +180,9 @@ func NewServer() (*Server, error) {
 			DB:     dbConn,
 			Pool:   dbConn.Pool,
 		}).Processors()
-		jobManager = jobs.NewManager(jobStore, processors)
+		jobManager = jobs.NewManager(jobStore, processors,
+			jobs.WithMaxJobDuration(time.Duration(cfg.GetIntEnv("AI_JOB_MAX_DURATION", 600))*time.Second),
+		)
 		jobManager.Start(context.Background(), cfg.GetIntEnv("AI_JOB_WORKERS", 4))
 		slog.Info("job queue started", "workers", cfg.GetIntEnv("AI_JOB_WORKERS", 4))
 	}

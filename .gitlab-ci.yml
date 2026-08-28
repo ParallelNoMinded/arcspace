@@ -1,5 +1,3 @@
-image: golang:1.25-alpine
-
 stages:
   - lint
   - test
@@ -11,6 +9,7 @@ stages:
 # ==============================================================================
 lint-backend:
   stage: lint
+  image: golang:1.25-alpine
   script:
     - cd backend && go vet ./...
 
@@ -21,72 +20,40 @@ lint-frontend:
     - cd frontend && npm ci
   script:
     - npx tsc --noEmit
-    - (find src -name '*.test.*' -quit 2>/dev/null | grep -q . && npx vitest run || echo "No tests, skipping vitest")
 
 # ==============================================================================
 # Test
 # ==============================================================================
 test-backend:
   stage: test
+  image: golang:1.25-alpine
   script:
     - cd backend && go test -v -count=1 ./...
 
-# ==============================================================================
-# Build frontend dist (for Docker build context)
-# ==============================================================================
-build-frontend:
-  stage: build
+test-frontend:
+  stage: test
   image: node:20-alpine
-  script:
-    - cd frontend && npm ci && npm run build
-  artifacts:
-    paths:
-      - frontend/dist/
-    expire_in: 1 hour
-  needs:
-    - lint-frontend
-
-# ==============================================================================
-# Build & push Docker image
-# ==============================================================================
-docker-build:
-  stage: build
-  image: docker:27.5.1
-  services: []
-  # Только main: job требует CI-переменные HARBOR_USER/HARBOR_PASSWORD,
-  # которые пока не настроены в GitLab (на dev пропускается, пайплайн остаётся зелёным).
-  rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
-  variables:
-    DOCKER_HOST: unix:///var/run/docker.sock
-    HARBOR_REGISTRY: harbor.raftds.com/arcspace
-    HARBOR_IMAGE: harbor.raftds.com/arcspace/arcspace
   before_script:
-    - apk add --no-cache curl
-    - echo "$HARBOR_PASSWORD" | docker login -u "$HARBOR_USER" --password-stdin "$HARBOR_REGISTRY"
+    - cd frontend && npm ci
   script:
-    - docker build -t $HARBOR_IMAGE:$CI_COMMIT_SHORT_SHA -t $HARBOR_IMAGE:latest --file backend/Dockerfile .
-    - docker push $HARBOR_IMAGE:$CI_COMMIT_SHORT_SHA
-    - |
-      if [ "$CI_COMMIT_BRANCH" = "main" ]; then
-        docker push $HARBOR_IMAGE:latest
-      fi
-  needs:
-    - lint-backend
-    - test-backend
+    - (find src -name '*.test.*' -quit 2>/dev/null | grep -q . && npx vitest run || echo "No tests, skipping vitest")
 
-# ==============================================================================
-# Deploy (manual gate)
-# ==============================================================================
-deploy-k8s:
-  stage: deploy
-  image: bitnami/kubectl:latest
-  variables:
-    HARBOR_IMAGE: harbor.raftds.com/arcspace/arcspace
-  script:
-    - kubectl set image deployment/arcspace arcspace=$HARBOR_IMAGE:$CI_COMMIT_SHORT_SHA -n arcspace
-  only:
-    - main
-  when: manual
-  needs:
-    - docker-build
+include:
+  # Собрать и запушить образ, тег = SHA коммита. Харбор-креды берутся из
+  # GitLab Harbor Integration (HARBOR_HOST/HARBOR_USERNAME/HARBOR_PASSWORD) —
+  # registry_* inputs не передаём.
+  - component: $CI_SERVER_FQDN/ai-labs-infrastructure/cicd-components/containers/docker-build@v1.0.0
+    inputs:
+      image_tag: $CI_COMMIT_SHORT_SHA
+      containerfile_name: backend/Dockerfile
+      rules:
+        - if: '$CI_COMMIT_BRANCH == "main"'
+  # Деплой по SSH через docker compose на прод-сервер, ручной гейт, только main.
+  - component: $CI_SERVER_FQDN/sys-admins/cicd-components/deploy-docker/docker-compose-deploy@v0.0.1
+    inputs:
+      image_tag: $CI_COMMIT_SHORT_SHA
+      copy_local_files: "scripts/initdb"
+      rules:
+        - if: '$CI_COMMIT_BRANCH == "main"'
+          when: manual
+        - when: never

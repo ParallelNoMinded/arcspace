@@ -19,11 +19,12 @@ services:
       start_period: 5s
 
   arcspace:
+    image: ${IMAGE_NAME}:${IMAGE_TAG:-latest}
     build:
       context: .
       dockerfile: backend/Dockerfile
-    ports:
-      - "8080:8080"
+    expose:
+      - "8080"
     environment:
       - SERVER_PORT=8080
       - CORS_ORIGIN=*
