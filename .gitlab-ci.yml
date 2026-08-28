@@ -53,6 +53,10 @@ docker-build:
   stage: build
   image: docker:27.5.1
   services: []
+  # Только main: job требует CI-переменные HARBOR_USER/HARBOR_PASSWORD,
+  # которые пока не настроены в GitLab (на dev пропускается, пайплайн остаётся зелёным).
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
   variables:
     DOCKER_HOST: unix:///var/run/docker.sock
     HARBOR_REGISTRY: harbor.raftds.com/arcspace
