@@ -33,6 +33,7 @@ export interface UIActions {
   onNextSlide: () => void;
   onOpenFriction: () => void;
   onSetSwaggerErrors: (e: string | null) => void;
+  onSetSwaggerSpec: (yaml: string) => void;
 }
 
 const StateCtx = createContext<UIState | null>(null);

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 
 	"arcspace/backend/internal/ai"
@@ -62,6 +63,59 @@ func summarizeRequirements(ctx context.Context, queue *ai.RequestQueue, router *
 	return resp.Content, nil
 }
 
+// validateWBSStructure чистит распарсенный WBS: переназначает стори с неизвестным
+// epicId на первый эпик, выбрасывает эпики без сторей, логирует аномалии ссылок.
+// Используется и для извлечения из PRD, и для фолбэк-синтеза структуры ИИ.
+func validateWBSStructure(phases []WBSPhase, epics []WBSEpic, stories []WBSStory) ([]WBSPhase, []WBSEpic, []WBSStory) {
+	epicIDs := make(map[string]bool, len(epics))
+	for _, e := range epics {
+		epicIDs[e.ID] = true
+	}
+	phaseIDs := make(map[string]bool, len(phases))
+	for _, p := range phases {
+		phaseIDs[p.ID] = true
+	}
+
+	cleanStories := make([]WBSStory, 0, len(stories))
+	for _, s := range stories {
+		if epicIDs[s.EpicID] {
+			cleanStories = append(cleanStories, s)
+			continue
+		}
+		if len(epics) > 0 {
+			slog.Warn("WBS validation: story references unknown epic, reassigning", "storyID", s.ID, "epicID", s.EpicID, "targetEpic", epics[0].ID)
+			s.EpicID = epics[0].ID
+			cleanStories = append(cleanStories, s)
+		} else {
+			slog.Warn("WBS validation: story dropped (no epics available)", "storyID", s.ID, "epicID", s.EpicID)
+		}
+	}
+	stories = cleanStories
+
+	storiesByEpic := make(map[string]int)
+	for _, s := range stories {
+		storiesByEpic[s.EpicID]++
+	}
+	cleanEpics := make([]WBSEpic, 0, len(epics))
+	for _, e := range epics {
+		if storiesByEpic[e.ID] > 0 {
+			cleanEpics = append(cleanEpics, e)
+			continue
+		}
+		slog.Warn("WBS validation: epic without stories removed", "epicID", e.ID, "name", e.Name)
+	}
+	epics = cleanEpics
+	for _, e := range epics {
+		if !phaseIDs[e.PhaseID] {
+			slog.Warn("WBS validation: epic references unknown phase", "epicID", e.ID, "phaseID", e.PhaseID)
+		}
+		if storiesByEpic[e.ID] < 3 {
+			slog.Warn("WBS validation: epic has fewer than 3 stories", "epicID", e.ID, "name", e.Name, "count", storiesByEpic[e.ID])
+		}
+	}
+	return phases, epics, stories
+}
+
 func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, req string, pr *phaseResult, eventSink func(string, interface{}) bool, providerName ...string) {
 	if eventSink == nil {
 		eventSink = func(string, interface{}) bool { return true }
@@ -98,7 +152,7 @@ func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router,
 		c1Resp, err := callAIWithChunking(ctx, queue, router, c1Prompt, providerName...)
 		if err != nil || c1Resp == nil {
 			slog.Warn("C1 generation failed", "error", err)
-			pr.appendThought("C1: ошибка генерации")
+			pr.appendThought(phaseErrMsg("C1: System Context", err))
 			return
 		}
 
@@ -133,7 +187,7 @@ func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router,
 		c2Resp, err := callAIWithChunking(ctx, queue, router, c2Prompt, providerName...)
 		if err != nil || c2Resp == nil {
 			slog.Warn("C2 generation failed", "error", err)
-			pr.appendThought("C2: ошибка генерации")
+			pr.appendThought(phaseErrMsg("C2: Containers", err))
 			return
 		}
 parsed := parseC4Response(c2Resp.Content)
@@ -161,74 +215,48 @@ parsed := parseC4Response(c2Resp.Content)
 		wbsResp, err := callAIWithChunking(ctx, queue, router, wbsExtractPrompt, providerName...)
 		if err != nil || wbsResp == nil {
 			slog.Warn("WBS extraction from PRD failed", "error", err)
-			pr.appendThought("WBS: ошибка извлечения структуры из PRD")
+			pr.appendThought(phaseErrMsg("WBS: извлечение структуры из PRD", err))
 			return
 		}
 
 		phases := parseArrayResponse[WBSPhase](wbsResp.Content, "phases")
 		epics := parseArrayResponse[WBSEpic](wbsResp.Content, "epics")
 		stories := parseArrayResponse[WBSStory](wbsResp.Content, "stories")
+		phases, epics, stories = validateWBSStructure(phases, epics, stories)
 
-		// Validate WBS structure integrity: no epic without stories, no
-		// story referencing a missing epic
-		epicIDs := make(map[string]bool, len(epics))
-		for _, e := range epics {
-			epicIDs[e.ID] = true
-		}
-		phaseIDs := make(map[string]bool, len(phases))
-		for _, p := range phases {
-			phaseIDs[p.ID] = true
-		}
-
-		cleanStories := make([]WBSStory, 0, len(stories))
-		for _, s := range stories {
-			if epicIDs[s.EpicID] {
-				cleanStories = append(cleanStories, s)
-				continue
+		if len(phases) == 0 && len(epics) == 0 && len(stories) == 0 {
+			// В PRD нет готовых эпиков/стори — синтезируем структуру вторым вызовом ИИ
+			// (фолбэк применяется только при этом условии).
+			slog.Warn("WBS extraction returned empty arrays, synthesizing structure via AI")
+			pr.appendThought("WBS: готовая структура в PRD не найдена — генерирую эпики и стори через ИИ...")
+			synResp, synErr := callAIWithChunking(ctx, queue, router, BuildPrompt(PTWbsSynthesize, req, ""), providerName...)
+			if synErr != nil || synResp == nil {
+				slog.Warn("WBS synthesis failed", "error", synErr)
+				pr.appendThought(phaseErrMsg("WBS: синтез структуры", synErr))
+				return
 			}
-			if len(epics) > 0 {
-				slog.Warn("WBS validation: story references unknown epic, reassigning", "storyID", s.ID, "epicID", s.EpicID, "targetEpic", epics[0].ID)
-				s.EpicID = epics[0].ID
-				cleanStories = append(cleanStories, s)
-			} else {
-				slog.Warn("WBS validation: story dropped (no epics available)", "storyID", s.ID, "epicID", s.EpicID)
+			phases = parseArrayResponse[WBSPhase](synResp.Content, "phases")
+			epics = parseArrayResponse[WBSEpic](synResp.Content, "epics")
+			stories = parseArrayResponse[WBSStory](synResp.Content, "stories")
+			phases, epics, stories = validateWBSStructure(phases, epics, stories)
+			if len(phases) == 0 && len(epics) == 0 && len(stories) == 0 {
+				slog.Warn("WBS synthesis returned empty arrays")
+				pr.appendThought("WBS: структуру извлечь или сгенерировать не удалось")
+				return
 			}
-		}
-		stories = cleanStories
-
-		storiesByEpic := make(map[string]int)
-		for _, s := range stories {
-			storiesByEpic[s.EpicID]++
-		}
-		cleanEpics := make([]WBSEpic, 0, len(epics))
-		for _, e := range epics {
-			if storiesByEpic[e.ID] > 0 {
-				cleanEpics = append(cleanEpics, e)
-				continue
-			}
-			slog.Warn("WBS validation: epic without stories removed", "epicID", e.ID, "name", e.Name)
-		}
-		epics = cleanEpics
-		for _, e := range epics {
-			if !phaseIDs[e.PhaseID] {
-				slog.Warn("WBS validation: epic references unknown phase", "epicID", e.ID, "phaseID", e.PhaseID)
-			}
-		}
-		for _, e := range epics {
-			if storiesByEpic[e.ID] < 3 {
-				slog.Warn("WBS validation: epic has fewer than 3 stories", "epicID", e.ID, "name", e.Name, "count", storiesByEpic[e.ID])
-			}
-		}
-		if len(phases) > 0 || len(epics) > 0 || len(stories) > 0 {
+			pr.mu.Lock()
+			pr.result.WBSPhases = phases
+			pr.result.WBSEpics = epics
+			pr.result.WBSStories = stories
+			pr.mu.Unlock()
+			pr.appendThought(fmt.Sprintf("Структура сгенерирована ИИ: %d фаз, %d эпиков, %d историй", len(phases), len(epics), len(stories)))
+		} else {
 			pr.mu.Lock()
 			pr.result.WBSPhases = phases
 			pr.result.WBSEpics = epics
 			pr.result.WBSStories = stories
 			pr.mu.Unlock()
 			pr.appendThought(fmt.Sprintf("Из PRD извлечено: %d фаз, %d эпиков, %d историй", len(phases), len(epics), len(stories)))
-		} else {
-			slog.Warn("WBS extraction returned empty arrays")
-			pr.appendThought("WBS: структура не обнаружена в PRD")
 		}
 
 		eventSink("wbsextract", map[string]any{
@@ -246,6 +274,7 @@ parsed := parseC4Response(c2Resp.Content)
 		otherResp, err := callAIWithChunking(ctx, queue, router, otherPrompt, providerName...)
 		if err != nil || otherResp == nil {
 			slog.Warn("Other generation failed", "error", err)
+			pr.appendThought(phaseErrMsg("Слайды и артефакты", err))
 			return
 		}
 
@@ -292,6 +321,19 @@ parsed := parseC4Response(c2Resp.Content)
 	}()
 
 	wg.Wait()
+}
+
+// phaseErrMsg формирует читаемую мысль об ошибке фазы с реальной причиной.
+func phaseErrMsg(phase string, err error) string {
+	msg := "⚠ " + phase + ": ошибка генерации"
+	if err == nil {
+		return msg
+	}
+	txt := strings.TrimSpace(truncate(err.Error(), 160))
+	if txt != "" {
+		msg += " — " + txt
+	}
+	return msg
 }
 
 

@@ -152,6 +152,7 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		{"011_app_users", appUsersSQL},
 		{"012_analysis_jobs", analysisJobsSQL},
 		{"013_saved_projects_title", savedProjectsTitleSQL},
+		{"020_vault", vaultSQL},
 	}
 
 	for _, m := range migrations {
@@ -255,6 +256,34 @@ INSERT INTO gpu_hardware (name, vram_gb) VALUES
     ('1x A6000 / L40S (48GB)', 48.0),
     ('1x A100/H100 (80GB)',    80.0)
 ON CONFLICT (name) DO NOTHING;
+`
+
+// vaultSQL — per-user защищённое хранилище API-ключей (см. internal/vault).
+// owner_email='' — sentinel глобального системного ключа.
+const vaultSQL = `
+CREATE TABLE IF NOT EXISTS vault_secrets (
+    owner_email TEXT        NOT NULL DEFAULT '',
+    provider    TEXT        NOT NULL,
+    ciphertext  BYTEA       NOT NULL,
+    nonce       BYTEA       NOT NULL,
+    kek_version INT         NOT NULL DEFAULT 1,
+    last4       TEXT        NOT NULL DEFAULT '',
+    model       TEXT        NOT NULL DEFAULT '',
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (owner_email, provider)
+);
+CREATE INDEX IF NOT EXISTS idx_vault_secrets_provider ON vault_secrets(provider);
+CREATE TABLE IF NOT EXISTS vault_audit (
+    id          BIGSERIAL PRIMARY KEY,
+    actor_email TEXT        NOT NULL,
+    action      TEXT        NOT NULL CHECK (action IN ('set','delete','admin_delete')),
+    owner_email TEXT        NOT NULL DEFAULT '',
+    provider    TEXT        NOT NULL DEFAULT '',
+    detail      TEXT        NOT NULL DEFAULT '',
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_vault_audit_created_at ON vault_audit(created_at DESC);
 `
 
 const gpuCalcDefaultsSQL = `

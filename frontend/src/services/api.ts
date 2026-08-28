@@ -494,6 +494,35 @@ export async function createProvider(data: { name: string; baseUrl: string; mode
   });
 }
 
+// ===== Vault: per-user API-ключи (плейнтекст наружу не возвращается) =====
+
+export interface VaultEntry {
+  owner?: string;
+  provider: string;
+  model?: string;
+  last4: string;
+  updated_at?: string;
+}
+
+export async function fetchMyVaultKeys(): Promise<VaultEntry[]> {
+  return request<VaultEntry[]>("/api/vault/keys");
+}
+
+export async function saveVaultKey(provider: string, apiKey: string, model?: string): Promise<void> {
+  await request(`/api/vault/keys/${encodeURIComponent(provider)}`, {
+    method: "PUT",
+    body: JSON.stringify({ apiKey, model }),
+  });
+}
+
+export async function deleteVaultKey(provider: string): Promise<void> {
+  await request(`/api/vault/keys/${encodeURIComponent(provider)}`, { method: "DELETE" });
+}
+
+export async function fetchAdminVault(): Promise<{ entries: VaultEntry[] }> {
+  return request<{ entries: VaultEntry[] }>("/api/admin/vault");
+}
+
 export async function toggleSkill(name: string, enabled: boolean): Promise<void> {
   await request(`/api/fcc/skills/${name}`, {
     method: "PATCH",
