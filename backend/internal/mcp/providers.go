@@ -11,13 +11,13 @@ import (
 )
 
 type AIProvider struct {
-	Name     string `json:"name"`
-	BaseURL  string `json:"baseUrl"`
-	Model    string `json:"model"`
-	Model2   string `json:"model2,omitempty"` // запасная модель для фолбэка (например NVIDIA 550b -> 120b)
-	APIKey   string `json:"-"`                // never exposed in JSON responses
-	Enabled  bool   `json:"enabled"`
-	BuiltIn  bool   `json:"builtIn"`
+	Name    string `json:"name"`
+	BaseURL string `json:"baseUrl"`
+	Model   string `json:"model"`
+	Model2  string `json:"model2,omitempty"` // запасная модель для фолбэка (например NVIDIA 550b -> 120b)
+	APIKey  string `json:"-"`                // never exposed in JSON responses
+	Enabled bool   `json:"enabled"`
+	BuiltIn bool   `json:"builtIn"`
 }
 
 // SafeProvider — public view without API key
@@ -176,6 +176,24 @@ func (ps *ProviderStore) mergeBuiltIn() {
 			ps.Providers = append(ps.Providers, cp)
 		}
 	}
+}
+
+// ApplyGlobalKeys заливает глобальные ключи из vault (owner='') в память
+// стора при старте/после сохранения через UI. Возвращает число обновлений.
+func (ps *ProviderStore) ApplyGlobalKeys(keys map[string]string) int {
+	ps.mu.Lock()
+	defer ps.mu.Unlock()
+	n := 0
+	for i := range ps.Providers {
+		k, ok := keys[ps.Providers[i].Name]
+		if !ok || k == "" {
+			continue
+		}
+		ps.Providers[i].APIKey = k
+		ps.Providers[i].Enabled = true
+		n++
+	}
+	return n
 }
 
 func ToSafe(p AIProvider) SafeProvider {
