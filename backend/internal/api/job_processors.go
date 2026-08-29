@@ -11,6 +11,7 @@ import (
 	"arcspace/backend/internal/ai"
 	"arcspace/backend/internal/db"
 	"arcspace/backend/internal/jobs"
+	"arcspace/backend/internal/vault"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -21,6 +22,26 @@ type JobProcessorSet struct {
 	Queue  *ai.RequestQueue
 	DB     *db.Client
 	Pool   *pgxpool.Pool
+	Vault  *vault.Vault
+}
+
+// jobRouter возвращает роутер с персональными ключами автора job (если в vault
+// есть его ключи) — иначе исходный глобальный роутер. Персональные ключи
+// действуют только на этот job и не меняют глобальный стор.
+func (s *JobProcessorSet) jobRouter(ctx context.Context, author string) *ai.Router {
+	if s.Vault == nil || strings.TrimSpace(author) == "" {
+		return s.Router
+	}
+	userKeys := s.Vault.HydrateUser(ctx, author)
+	if len(userKeys) == 0 {
+		return s.Router
+	}
+	cloned, ok := s.Router.CloneWithUserKeys(userKeys)
+	if !ok {
+		return s.Router
+	}
+	slog.Info("job uses personal vault keys", "author", author, "providers", len(userKeys))
+	return cloned
 }
 
 // Processors возвращает map процессоров для jobs.Manager.
@@ -61,8 +82,9 @@ func (s *JobProcessorSet) analyzeProcessor(ctx context.Context, job *jobs.Job, e
 		return true
 	}
 
-	runPipeline(ctx, s.Queue, s.Router, req.Requirements, pr, sink, req.Provider)
-	runPostProcessing(ctx, s.DB, s.Queue, s.Router, pr, req.Provider)
+	router := s.jobRouter(ctx, job.Author)
+	runPipeline(ctx, s.Queue, router, req.Requirements, pr, sink, req.Provider)
+	runPostProcessing(ctx, s.DB, s.Queue, router, pr, req.Provider)
 
 	resultJSON, err := json.Marshal(result)
 	if err != nil {
@@ -97,6 +119,8 @@ func (s *JobProcessorSet) reanalyzeProcessor(ctx context.Context, job *jobs.Job,
 		return nil, "", fmt.Errorf("requirements required")
 	}
 
+	router := s.jobRouter(ctx, job.Author)
+
 	feedback := buildFeedbackBlock(req.TechMappings)
 
 	ctx, cancel := context.WithTimeout(ctx, ReAnalyzeTimeout)
@@ -104,7 +128,7 @@ func (s *JobProcessorSet) reanalyzeProcessor(ctx context.Context, job *jobs.Job,
 
 	var c1Diagram *C4Diagram
 	c1Prompt := BuildPrompt(PTC1Context, req.Requirements, "") + feedback
-	if resp, err := callAIWithChunking(ctx, s.Queue, s.Router, c1Prompt); err == nil {
+	if resp, err := callAIWithChunking(ctx, s.Queue, router, c1Prompt); err == nil {
 		c1Diagram = parseC4Response(resp.Content)
 		if c1Diagram == nil {
 			slog.Warn("C1 re-gen parse failed", "preview", truncate(resp.Content, 200))
@@ -119,7 +143,7 @@ func (s *JobProcessorSet) reanalyzeProcessor(ctx context.Context, job *jobs.Job,
 		c1PumlCode = c1Diagram.PumlCode
 	}
 	c2Prompt := BuildPrompt(PTC2Containers, req.Requirements, c1PumlCode) + feedback
-	if resp, err := callAIWithChunking(ctx, s.Queue, s.Router, c2Prompt); err == nil {
+	if resp, err := callAIWithChunking(ctx, s.Queue, router, c2Prompt); err == nil {
 		c2Diagram = parseC4Response(resp.Content)
 		if c2Diagram == nil {
 			slog.Warn("C2 re-gen parse failed", "err", truncate(resp.Content, 200))
@@ -191,13 +215,21 @@ func (s *JobProcessorSet) diagramProcessor(ctx context.Context, job *jobs.Job, e
 	ctx, cancel := context.WithTimeout(ctx, C4Timeout)
 	defer cancel()
 
+	router := s.jobRouter(ctx, job.Author)
+
 	promptText := BuildPrompt(pt, req.Requirements, req.Context)
-	resp, err := callAIWithChunking(ctx, s.Queue, s.Router, promptText)
+	resp, err := callAIWithChunking(ctx, s.Queue, router, promptText)
 	if err != nil {
 		return nil, "", fmt.Errorf("diagram generation failed: %w", err)
 	}
 
 	d := parseC4Response(resp.Content)
+	if d == nil {
+		// Один retry: модели иногда ломают JSON-обёртку ответа.
+		if resp2, err2 := callAIWithChunking(ctx, s.Queue, router, promptText); err2 == nil {
+			d = parseC4Response(resp2.Content)
+		}
+	}
 	if d == nil {
 		return nil, "", fmt.Errorf("failed to parse AI response: %s", truncate(resp.Content, 200))
 	}
@@ -222,7 +254,8 @@ func (s *JobProcessorSet) wbsProcessor(ctx context.Context, job *jobs.Job, emit 
 	}
 
 	// GenerateTasks обновляет saved_projects сам и возвращает payload.
-	resultJSON, err := generateTasksCore(ctx, s.Pool, payload.ProjectID, s.Queue, s.Router)
+	router := s.jobRouter(ctx, job.Author)
+	resultJSON, err := generateTasksCore(ctx, s.Pool, payload.ProjectID, s.Queue, router)
 	if err != nil {
 		return nil, "", err
 	}

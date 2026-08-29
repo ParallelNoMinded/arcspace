@@ -199,6 +199,7 @@ func NewServer() (*Server, error) {
 			Queue:  queue,
 			DB:     dbConn,
 			Pool:   dbConn.Pool,
+			Vault:  vlt,
 		}).Processors()
 		jobManager = jobs.NewManager(jobStore, processors,
 			jobs.WithMaxJobDuration(time.Duration(cfg.GetIntEnv("AI_JOB_MAX_DURATION", 600))*time.Second),
