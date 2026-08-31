@@ -1,0 +1,116 @@
+package ai
+
+import (
+	"encoding/json"
+	"log/slog"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+)
+
+type ModelPrice struct {
+	PromptUSDPerM     float64 `json:"prompt_usd_per_m"`
+	CompletionUSDPerM float64 `json:"completion_usd_per_m"`
+}
+
+var defaultPricing = map[string]ModelPrice{
+	"anthropic/claude-opus-5":              {PromptUSDPerM: 5, CompletionUSDPerM: 25},
+	"anthropic/claude-opus-4-20250514":   {PromptUSDPerM: 3, CompletionUSDPerM: 15},
+	"anthropic/claude-sonnet-4-20250514":  {PromptUSDPerM: 0.3, CompletionUSDPerM: 1.5},
+	"openai/gpt-4o":                      {PromptUSDPerM: 2.5, CompletionUSDPerM: 10},
+	"openai/gpt-4o-mini":                 {PromptUSDPerM: 0.15, CompletionUSDPerM: 0.6},
+	"deepseek/deepseek-reasoner":          {PromptUSDPerM: 0.6, CompletionUSDPerM: 2.3},
+	"google/gemini-3.6-flash":            {PromptUSDPerM: 0.3, CompletionUSDPerM: 1.0},
+	"meta-llama/llama-3.3-70b-instruct":  {PromptUSDPerM: 0.2, CompletionUSDPerM: 0.6},
+	"mistral/mistral-small-latest":        {PromptUSDPerM: 0.2, CompletionUSDPerM: 0.6},
+	"qwen/qwen3.6-27b":                   {PromptUSDPerM: 0.07, CompletionUSDPerM: 0.28},
+	"nvidia/nemotron-3.5-lightning-30b-a3b": {PromptUSDPerM: 0, CompletionUSDPerM: 0},
+	"nvidia/nemotron-3-super-120b-a12b":  {PromptUSDPerM: 0.1, CompletionUSDPerM: 0.3},
+	"gemma-4-31b":                        {PromptUSDPerM: 0.1, CompletionUSDPerM: 0.4},
+	"Meta-Llama-3.3-70B-Instruct":       {PromptUSDPerM: 0.35, CompletionUSDPerM: 0.8},
+	"minimax/minimax-m3:free":            {PromptUSDPerM: 0, CompletionUSDPerM: 0},
+}
+
+type pricingState struct {
+	mu            sync.RWMutex
+	byModel       map[string]ModelPrice
+	envPrompt     float64
+	envCompletion float64
+}
+
+var pricing = newPricingState()
+
+func newPricingState() *pricingState {
+	p := &pricingState{byModel: make(map[string]ModelPrice, len(defaultPricing))}
+	for k, v := range defaultPricing {
+		p.byModel[k] = v
+	}
+	return p
+}
+
+func LoadPricing() {
+	path := os.Getenv("AI_PRICING_JSON")
+	if path != "" {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			slog.Warn("pricing: cannot read AI_PRICING_JSON", "path", path, "error", err)
+		} else {
+			var external map[string]ModelPrice
+			if err := json.Unmarshal(raw, &external); err != nil {
+				slog.Warn("pricing: invalid AI_PRICING_JSON", "error", err)
+			} else {
+				pricing.mu.Lock()
+				for k, v := range external {
+					pricing.byModel[k] = v
+				}
+				pricing.mu.Unlock()
+				slog.Info("pricing: loaded", "path", path, "models", len(external))
+			}
+		}
+	}
+	if v := envFloat("AI_PRICE_INPUT_USD_PER_M"); v >= 0 {
+		pricing.mu.Lock()
+		pricing.envPrompt = v
+		pricing.mu.Unlock()
+	}
+	if v := envFloat("AI_PRICE_OUTPUT_USD_PER_M"); v >= 0 {
+		pricing.mu.Lock()
+		pricing.envCompletion = v
+		pricing.mu.Unlock()
+	}
+}
+
+func ResolveModelPrice(model string) ModelPrice {
+	pricing.mu.RLock()
+	defer pricing.mu.RUnlock()
+	mp, ok := pricing.byModel[model]
+	if !ok {
+		mp = ModelPrice{}
+	}
+	if pricing.envPrompt >= 0 {
+		mp.PromptUSDPerM = pricing.envPrompt
+	}
+	if pricing.envCompletion >= 0 {
+		mp.CompletionUSDPerM = pricing.envCompletion
+	}
+	return mp
+}
+
+func CostUSD(mp ModelPrice, promptTokens, completionTokens int) float64 {
+	return float64(promptTokens)/1_000_000*mp.PromptUSDPerM +
+		float64(completionTokens)/1_000_000*mp.CompletionUSDPerM
+}
+
+func envFloat(key string) float64 {
+	v := os.Getenv(key)
+	if v == "" {
+		return -1
+	}
+	f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+	if err != nil || f < 0 {
+		slog.Warn("pricing: invalid env float", "key", key, "value", v)
+		return -1
+	}
+	return f
+}
