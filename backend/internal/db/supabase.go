@@ -153,6 +153,7 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		{"012_analysis_jobs", analysisJobsSQL},
 		{"013_saved_projects_title", savedProjectsTitleSQL},
 		{"020_vault", vaultSQL},
+		{"021_analysis_jobs_trace_id", analysisJobsTraceIDSQL},
 	}
 
 	for _, m := range migrations {
@@ -164,6 +165,12 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 	slog.Info("migrations complete")
 	return nil
 }
+
+// analysisJobsTraceIDSQL — аддитивная миграция: OTel trace последней попытки
+// выполнения job (переход «job → трейс» из UI мониторинга). Идемпотентна.
+const analysisJobsTraceIDSQL = `
+ALTER TABLE analysis_jobs ADD COLUMN IF NOT EXISTS trace_id TEXT NOT NULL DEFAULT '';
+`
 
 const taskExtrasSQL = `
 CREATE TABLE IF NOT EXISTS task_dod_items (

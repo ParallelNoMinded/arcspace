@@ -97,6 +97,48 @@ func (r *Router) GetProvider(name string) (Provider, error) {
 	return nil, fmt.Errorf("%w: %s", ErrNoProviderConfigured, name)
 }
 
+// CloneWithUserKeys возвращает клон роутера, в котором у провайдеров, указанных
+// в userKeys (name → apiKey), подменён ключ на персональный ключ пользователя.
+// Используется для analyze/diagram job'ов: персональные ключи vault применяются
+// только к этому запросу, не меняя глобальный стор. matched=false — ни один
+// провайдер не получил персональный ключ (можно использовать исходный роутер).
+func (r *Router) CloneWithUserKeys(userKeys map[string]string) (*Router, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if len(r.providers) == 0 || len(userKeys) == 0 {
+		return nil, false
+	}
+	clone := &Router{
+		store:           r.store,
+		skipProvider:    make(map[string]bool),
+		strict:          r.strict,
+		defaultProvider: r.defaultProvider,
+	}
+	matched := false
+	for _, e := range r.providers {
+		k, ok := userKeys[e.name]
+		if !ok || k == "" {
+			clone.providers = append(clone.providers, e)
+			continue
+		}
+		p := r.store.Get(e.name)
+		if p == nil {
+			clone.providers = append(clone.providers, e)
+			continue
+		}
+		entry := providerEntry{name: e.name, p: NewOpenAICompatibleProvider(p.BaseURL, k, p.Model)}
+		if p.Model2 != "" && p.Model2 != p.Model {
+			entry.fallback = NewOpenAICompatibleProvider(p.BaseURL, k, p.Model2)
+		}
+		clone.providers = append(clone.providers, entry)
+		matched = true
+	}
+	if !matched {
+		return nil, false
+	}
+	return clone, true
+}
+
 func (r *Router) Complete(ctx context.Context, providerName string, req CompletionRequest) (*CompletionResponse, error) {
 	entry, err := r.findEntry(providerName)
 	if err != nil {

@@ -1,0 +1,177 @@
+# =============================================================================
+# ArcSpace Observability Stack (opt-in).
+# Подключение к базовому docker-compose.yml:
+#   docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d
+#
+# Базовый docker-compose.yml не меняется: oauth2-proxy → arcspace:8080 напрямую,
+# пока не применён этот override (OAUTH2_PROXY_UPSTREAMS → Envoy).
+#
+# Ретеншн: логи+трейсы 7дн (Loki/Tempo compactor), метрики 7дн (Prometheus TSDB).
+# Хранение — SeaweedFS S3 (отдельный инстанс, чужие стеки не трогаются).
+# =============================================================================
+
+services:
+  seaweedfs:
+    image: chrislusf/seaweedfs:3.80
+    command: "server -dir=/data -ip=seaweedfs -master.volumeSizeLimitMB=4096 -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json -volume.max=0"
+    volumes:
+      - seaweed-data:/data
+      - ./deploy/observability/seaweedfs-s3.json:/etc/seaweedfs/s3.json:ro
+    expose:
+      - "8333"
+      - "9333"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9333/cluster/status || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  seaweedfs-init-buckets:
+    image: python:3.11-alpine
+    depends_on:
+      seaweedfs:
+        condition: service_healthy
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        python3 <<'PYEOF'
+        import urllib.request
+        for b in ["loki", "tempo"]:
+            try:
+                urllib.request.urlopen(urllib.request.Request("http://seaweedfs:8333/"+b+"/", method="PUT", data=b""))
+            except Exception:
+                pass
+        PYEOF
+    restart: "no"
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.127.0
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./deploy/observability/otel-collector.yaml:/etc/otelcol/config.yaml:ro
+    expose:
+      - "4317"
+      - "4318"
+      - "9095"
+      - "8888"
+    depends_on:
+      seaweedfs-init-buckets:
+        condition: service_completed_successfully
+      tempo:
+        condition: service_started
+      loki:
+        condition: service_started
+      phoenix:
+        condition: service_started
+    restart: unless-stopped
+
+  loki:
+    image: grafana/loki:3.4.2
+    command: ["-config.file=/etc/loki/config.yaml"]
+    volumes:
+      - ./deploy/observability/loki.yaml:/etc/loki/config.yaml:ro
+      - loki-data:/loki
+    expose:
+      - "3100"
+    depends_on:
+      seaweedfs-init-buckets:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  tempo:
+    image: grafana/tempo:2.7.2
+    command: ["-config.file=/etc/tempo/config.yaml"]
+    volumes:
+      - ./deploy/observability/tempo.yaml:/etc/tempo/config.yaml:ro
+      - tempo-data:/var/tempo
+    ports:
+      - "3200:3200"
+    depends_on:
+      seaweedfs-init-buckets:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  phoenix:
+    image: arizephoenix/phoenix:version-8.10.0
+    environment:
+      - PHOENIX_WORKING_DIR=/data
+    volumes:
+      - phoenix-data:/data
+    ports:
+      - "4182:6006"
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.3.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+    volumes:
+      - ./deploy/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    expose:
+      - "9090"
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.6.1
+    environment:
+      - GF_SECURITY_ALLOW_EMBEDDING=true
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer
+      - GF_AUTH_DISABLE_LOGIN_FORM=true
+      - GF_USERS_DEFAULT_THEME=dark
+    volumes:
+      - ./deploy/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "4181:3000"
+    depends_on:
+      - prometheus
+      - loki
+      - tempo
+    restart: unless-stopped
+
+  envoy:
+    image: envoyproxy/envoy:v1.33-latest
+    command: ["-c", "/etc/envoy/envoy.yaml", "--service-cluster", "arcspace"]
+    volumes:
+      - ./deploy/observability/envoy.yaml:/etc/envoy/envoy.yaml:ro
+    expose:
+      - "8080"
+    depends_on:
+      - otel-collector
+    restart: unless-stopped
+
+  oauth2-proxy:
+    environment:
+      - OAUTH2_PROXY_UPSTREAMS=http://envoy:8080
+
+  arcspace:
+    environment:
+      - OTEL_EXPORTER_OTLP_ENDPOINT=otel-collector:4318
+      - OTEL_EXPORTER_OTLP_INSECURE=true
+      - METRICS_ADDR=:9090
+      # URL для браузера (iframe в Мониторинге) — маппинг портов на хост.
+      - GRAFANA_URL=${GRAFANA_URL:-http://localhost:4181}
+      - PHOENIX_URL=${PHOENIX_URL:-http://localhost:4182}
+      - TEMPO_URL=${TEMPO_URL:-http://localhost:3200}
+    expose:
+      - "8080"
+      - "9090"
+
+volumes:
+  seaweed-data:
+  loki-data:
+  tempo-data:
+  phoenix-data:
+  prometheus-data:
+  grafana-data:
+
+networks:
+  default:
+    name: arcspace_default
+    external: true

@@ -92,6 +92,12 @@ func registerRoutes(
 	mux.HandleFunc("/api/admin/users", gate(auth.RoleAdmin, api.AdminUsersHandler(authStore)))
 	mux.HandleFunc("/api/admin/users/", gate(auth.RoleAdmin, api.AdminUsersHandler(authStore)))
 
+	// Мониторинг: статус observability-стека (все роли) и последние job (admin).
+	mux.HandleFunc("/api/monitoring/status", gate(auth.RoleViewer, api.MonitoringStatusHandler()))
+	if jobManager != nil {
+		mux.HandleFunc("/api/admin/jobs/recent", gate(auth.RoleAdmin, api.RecentJobsHandler(jobManager)))
+	}
+
 	// Анализ и диаграммы (architect+)
 	mux.HandleFunc("/api/analyze", gate(auth.RoleArchitect, api.AnalyzeHandler(router, queue, dbConn)))
 	var jh *api.JobHandlers
@@ -119,7 +125,8 @@ func registerRoutes(
 
 	if dbConn != nil {
 		mux.HandleFunc("/api/friction-config", gate(auth.RoleViewer, api.FrictionConfigGetHandler(dbConn.Pool)))
-		mux.HandleFunc("/api/friction-config/update", gate(auth.RoleAdmin, api.FrictionConfigUpdateHandler(dbConn.Pool)))
+		// architect+: подбор friction-параметров — часть работы архитектора (как и ключи провайдеров).
+		mux.HandleFunc("/api/friction-config/update", gate(auth.RoleArchitect, api.FrictionConfigUpdateHandler(dbConn.Pool)))
 	}
 
 	// Файловые инструменты (admin+)
@@ -148,8 +155,8 @@ func registerRoutes(
 	mux.HandleFunc("/api/ai/status", gate(auth.RoleViewer, api.AIStatusHandler(router)))
 	mux.HandleFunc("/api/fcc/skills", gateRW(auth.RoleViewer, auth.RoleAdmin, api.SkillsHandler(skillStore, mcpHost)))
 	mux.HandleFunc("/api/fcc/skills/", gateRW(auth.RoleViewer, auth.RoleAdmin, api.SkillsItemHandler(skillStore)))
-	mux.HandleFunc("/api/fcc/providers", gateRW(auth.RoleViewer, auth.RoleAdmin, api.ProvidersHandler(providers, router, vlt)))
-	mux.HandleFunc("/api/fcc/providers/", gateRW(auth.RoleViewer, auth.RoleAdmin, api.ProvidersItemHandler(providers, router, vlt)))
+	mux.HandleFunc("/api/fcc/providers", gateRW(auth.RoleViewer, auth.RoleArchitect, api.ProvidersHandler(providers, router, vlt)))
+	mux.HandleFunc("/api/fcc/providers/", gateRW(auth.RoleViewer, auth.RoleArchitect, api.ProvidersItemHandler(providers, router, vlt)))
 	// Vault per-user API-ключей: architect+ управляет своими, admin видит все.
 	mux.HandleFunc("/api/vault/keys", gate(auth.RoleArchitect, api.VaultKeysHandler(vlt)))
 	mux.HandleFunc("/api/vault/keys/", gate(auth.RoleArchitect, api.VaultKeyItemHandler(vlt)))

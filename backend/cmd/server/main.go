@@ -1,11 +1,16 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"log/slog"
 	"os"
+	"time"
 
 	"github.com/joho/godotenv"
+
+	"arcspace/backend/internal/ai"
+	"arcspace/backend/internal/observability"
 )
 
 //go:embed all:dist
@@ -30,6 +35,24 @@ func main() {
 	setupLogger()
 	godotenv.Load("../.env")
 	godotenv.Load(".env")
+
+	// Observability: трейсы/логи (OTLP → otel-collector) + Prometheus-метрики.
+	// Без OTEL_EXPORTER_OTLP_ENDPOINT работает в no-op режиме (stdout-логи),
+	// прод-поведение не меняется.
+	obsRT, err := observability.Init(context.Background(), observability.LoadConfig())
+	if err != nil {
+		slog.Warn("observability init failed (продолжаем без OTLP)", "error", err)
+	}
+	if obsRT != nil {
+		defer func() {
+			shCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = obsRT.Shutdown(shCtx)
+		}()
+	}
+
+	// Таблица цен LLM-моделей (для метрики/трейсов стоимости). До старта NewServer.
+	ai.LoadPricing()
 
 	srv, err := NewServer()
 	if err != nil {

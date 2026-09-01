@@ -289,9 +289,13 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
               <div className="w-6 h-6 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin"></div>
               <span className="ml-3 text-xs font-mono text-secondary">Загрузка провайдеров...</span>
             </div>
+          ) : providers.filter(p => p.hasKey).length === 0 ? (
+            <div className="flex items-center justify-center py-20">
+              <span className="text-xs font-mono text-muted">Нет провайдеров с настроенными ключами</span>
+            </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 px-1">
-              {providers.map((provider) => {
+              {providers.filter(p => p.hasKey).map((provider) => {
                 const Icon = PROVIDER_ICONS[provider.name] || Cpu;
                 const isSelected = selected === provider.name;
                 const form = forms[provider.name] || { apiKey: "", model: provider.model || "", baseUrl: provider.baseUrl || "" };
@@ -346,7 +350,7 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
                           className="w-full bg-input border border-panel/80 rounded px-2 py-1.5 text-[13.75px] font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
                         />
                       </div>
-                      {isAdmin ? (
+                      {isAdmin && !provider.hasKey ? (
                         <button
                           onClick={() => saveCard(provider.name)}
                           disabled={savingCards[provider.name] || (!form.apiKey && !provider.hasKey)}
@@ -356,15 +360,13 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
                           <Check className="w-3 h-3" />
                           {savingCards[provider.name]
                             ? "Сохранение..."
-                            : provider.hasKey
-                              ? "Сохранить"
-                              : "Сохранить ключ и включить"}
+                            : "Сохранить ключ и включить"}
                         </button>
-                      ) : (
+                      ) : !isAdmin ? (
                         <div className="text-[10.5px] font-mono text-muted text-center">
                           Ключи общие задаёт администратор — добавьте свой ниже
                         </div>
-                      )}
+                      ) : null}
                     </div>
                   </div>
                 );
@@ -380,20 +382,18 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
                   Личный ключ используется в чате автоматически с приоритетом над общим.
                   Ключи шифруются мастер-ключом сервера, наружу отдаётся только маска «••••XXXX».
                 </p>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {providers.filter(pr => pr.builtIn).map(provider => {
+                <div className="grid grid-cols-3 gap-3">
+                  {providers.filter(pr => ["openrouter", "claude", "mistral"].includes(pr.name)).map(provider => {
                     const mk = myKeys.find(k => k.provider === provider.name);
                     const pf = personal[provider.name] ?? { apiKey: "", model: "" };
                     return (
                       <div key={`pv-${provider.name}`} className="rounded-lg border border-panel/60 p-3 space-y-2">
                         <div className="flex items-center justify-between">
                           <span className="font-mono text-[12.5px] text-primary">{provider.name}</span>
-                          {mk ? (
+                          {mk && (
                             <span className="text-[10.5px] font-mono text-emerald-400" title={`Мой ключ активен (сохранён ${mk.updated_at ?? ""})`}>
                               ••••{mk.last4}
                             </span>
-                          ) : (
-                            <span className="text-[10.5px] font-mono text-muted">глобальный</span>
                           )}
                         </div>
                         <input

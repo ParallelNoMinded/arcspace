@@ -8,11 +8,11 @@ import (
 )
 
 type AICredentials struct {
-	GroqAPIKey    string
+	MistralAPIKey  string
 	OpenRouterKey string
 }
 
-var vaultSecretNames = []string{"GROQ_API_KEY", "OPENROUTER_API_KEY"}
+var vaultSecretNames = []string{"MISTRAL_API_KEY", "OPENROUTER_API_KEY"}
 
 func FetchAICredentials(pool *pgxpool.Pool) (*AICredentials, error) {
 	if pool == nil {
@@ -37,8 +37,8 @@ func FetchAICredentials(pool *pgxpool.Pool) (*AICredentials, error) {
 			continue
 		}
 		switch name {
-		case "GROQ_API_KEY":
-			creds.GroqAPIKey = secret
+		case "MISTRAL_API_KEY":
+			creds.MistralAPIKey = secret
 		case "OPENROUTER_API_KEY":
 			creds.OpenRouterKey = secret
 		}

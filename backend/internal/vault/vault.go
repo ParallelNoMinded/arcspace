@@ -355,6 +355,25 @@ func (v *Vault) HydrateGlobal(ctx context.Context) map[string]string {
 	return res
 }
 
+// HydrateUser возвращает персональные ключи пользователя (owner=email) в виде
+// map[providerName]apiKey — для per-user резолва в analyze/diagram job'ах.
+func (v *Vault) HydrateUser(ctx context.Context, owner string) map[string]string {
+	res := map[string]string{}
+	owner = strings.TrimSpace(owner)
+	if !v.Enabled() || v.pool == nil || owner == "" || owner == GlobalOwner {
+		return res
+	}
+	for _, e := range v.ListAll(ctx) {
+		if e.Owner != owner {
+			continue
+		}
+		if k, _ := v.Resolve(ctx, owner, e.Provider); k != "" {
+			res[e.Provider] = k
+		}
+	}
+	return res
+}
+
 // AuditTail возвращает последние записи журнала (без значений ключей).
 func (v *Vault) AuditTail(ctx context.Context, limit int) []map[string]any {
 	if !v.Enabled() || v.pool == nil || limit <= 0 {

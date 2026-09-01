@@ -117,6 +117,19 @@ func (f *fakeStore) RequeueExpired(ctx context.Context, maxDurationSeconds int) 
 	return 0, nil
 }
 
+func (f *fakeStore) SetTraceID(ctx context.Context, id, traceID string) error { return nil }
+
+func (f *fakeStore) ListRecent(ctx context.Context, limit int) ([]*Job, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []*Job
+	for _, j := range f.jobs {
+		cp := *j
+		out = append(out, &cp)
+	}
+	return out, nil
+}
+
 // okProcessor завершает job успешно и возвращает projectID.
 func okProcessor(projectID string) Processor {
 	return func(ctx context.Context, job *Job, emit func(string, interface{})) ([]byte, string, error) {

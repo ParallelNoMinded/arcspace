@@ -1,10 +1,17 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
 	"strings"
+
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
+
+	"arcspace/backend/internal/observability"
 )
 
 func cleanAIJSON(raw string) string {
@@ -26,8 +33,21 @@ func cleanAIJSON(raw string) string {
 	return strings.TrimSpace(s)
 }
 
-func parseC4Response(raw string) *C4Diagram {
+func parseC4Response(ctx context.Context, raw string) *C4Diagram {
 	cleaned := cleanAIJSON(raw)
+
+	// Спан c4.parse: здесь видно, вернул ли модель валидный JSON/YAML/PlantUML
+	// — главная точка диагностики «почему не сгенерировалось».
+	var span trace.Span
+	if rt := observability.Global(); rt != nil && rt.Tracer != nil {
+		ctx, span = rt.Tracer.Start(ctx, "c4.parse")
+		defer func() {
+			if span != nil {
+				span.End()
+			}
+		}()
+	}
+	logger := observability.FromContext(ctx)
 
 	var parsed struct {
 		PumlCode      string `json:"pumlCode"`
@@ -37,15 +57,43 @@ func parseC4Response(raw string) *C4Diagram {
 	if err := json.Unmarshal([]byte(cleaned), &parsed); err != nil {
 		// Some models return bare PlantUML instead of JSON — accept it as pumlCode.
 		if strings.HasPrefix(cleaned, "@startuml") {
-			out := &C4Diagram{PumlCode: cleanPumlCode(cleaned)}
+			puml := cleanPumlCode(cleaned)
+			// Возможен OpenAPI YAML, завёрнутый моделью в @startuml/@enduml.
+			if unwrapped := stripPumlWrapping(puml); looksLikeOpenAPIYAML(unwrapped) {
+				if span != nil {
+					span.SetAttributes(attribute.String("parse.result", "bare_yaml_in_startuml"))
+				}
+				return &C4Diagram{OpenAPISpec: unwrapped}
+			}
+			if span != nil {
+				span.SetAttributes(attribute.String("parse.result", "bare_plantuml"))
+			}
+			out := &C4Diagram{PumlCode: puml}
 			out.PumlCode = ensurePumlWrapping(out.PumlCode)
 			return out
 		}
-		slog.Warn("parseC4Response failed", "error", err, "raw_preview", truncate(raw, 200))
+		// API Map: модели могут вернуть голый OpenAPI YAML без JSON-обёртки —
+		// принимаем его как openapiSpec, иначе генерация теряется целиком.
+		if looksLikeOpenAPIYAML(cleaned) {
+			if span != nil {
+				span.SetAttributes(attribute.String("parse.result", "bare_yaml"))
+			}
+			return &C4Diagram{OpenAPISpec: strings.TrimSpace(cleaned)}
+		}
+		if span != nil {
+			span.SetStatus(codes.Error, "unparseable AI response")
+			span.SetAttributes(attribute.String("parse.result", "unparseable"))
+		}
+		logger.WarnContext(ctx, "parseC4Response failed",
+			"error", err, "raw_preview", truncate(raw, 200))
 		return nil
 	}
 	if parsed.PumlCode == "" && parsed.OpenAPISpec == "" {
-		slog.Warn("parseC4Response empty content", "raw", truncate(raw, 300))
+		if span != nil {
+			span.SetStatus(codes.Error, "empty AI response")
+			span.SetAttributes(attribute.String("parse.result", "empty"))
+		}
+		logger.WarnContext(ctx, "parseC4Response empty content", "raw", truncate(raw, 300))
 		return nil
 	}
 
@@ -53,10 +101,57 @@ func parseC4Response(raw string) *C4Diagram {
 
 	// Clean pumlCode: trim whitespace, strip any inner code fences
 	out.PumlCode = cleanPumlCode(out.PumlCode)
-	// Ensure @startuml/@enduml wrapping
-	out.PumlCode = ensurePumlWrapping(out.PumlCode)
+
+	// API Map: модели иногда кладут OpenAPI YAML в pumlCode вместо openapiSpec
+	// (в том числе завёрнутым в @startuml/@enduml или ```-фенсы). Сначала снимаем
+	// обёртку, затем распознаём YAML — и переносим его в OpenAPISpec, чтобы в
+	// Swagger-редактор попала валидная спецификация.
+	if out.OpenAPISpec == "" {
+		if unwrapped := stripPumlWrapping(out.PumlCode); looksLikeOpenAPIYAML(unwrapped) {
+			out.OpenAPISpec = unwrapped
+			out.PumlCode = ""
+		}
+	} else {
+		out.OpenAPISpec = stripPumlWrapping(out.OpenAPISpec)
+	}
+
+	// Ensure @startuml/@enduml wrapping (только для PlantUML-кода)
+	if out.PumlCode != "" {
+		out.PumlCode = ensurePumlWrapping(out.PumlCode)
+	}
 
 	return out
+}
+
+// looksLikeOpenAPIYAML проверяет, что строка начинается с YAML-ключа "openapi:"
+// (пропуская пустые строки, комментарии и маркер документа "---").
+func looksLikeOpenAPIYAML(s string) bool {
+	for _, line := range strings.Split(s, "\n") {
+		t := strings.TrimSpace(line)
+		if t == "" || t == "---" || strings.HasPrefix(t, "#") {
+			continue
+		}
+		return strings.HasPrefix(strings.ToLower(t), "openapi:")
+	}
+	return false
+}
+
+// stripPumlWrapping снимает markdown-фенсы и обёртку @startuml/@enduml,
+// если модель завернула YAML-спеку в PlantUML-код.
+func stripPumlWrapping(s string) string {
+	s = cleanPumlCode(s)
+	if strings.HasPrefix(s, "@startuml") {
+		idx := strings.IndexByte(s, '\n')
+		if idx < 0 {
+			return ""
+		}
+		s = s[idx+1:]
+	}
+	s = strings.TrimSpace(s)
+	if strings.HasSuffix(s, "@enduml") {
+		s = strings.TrimSpace(strings.TrimSuffix(s, "@enduml"))
+	}
+	return cleanPumlCode(s)
 }
 
 // cleanPumlCode trims whitespace and strips markdown code fences that
@@ -74,6 +169,10 @@ func cleanPumlCode(code string) string {
 // any stray markdown code fences that survived JSON-level cleaning.
 func ensurePumlWrapping(code string) string {
 	code = strings.TrimSpace(code)
+	// OpenAPI YAML — не PlantUML: не оборачиваем его в @startuml/@enduml.
+	if looksLikeOpenAPIYAML(code) {
+		return code
+	}
 	code = strings.TrimPrefix(code, "```puml")
 	code = strings.TrimPrefix(code, "```plantuml")
 	code = strings.TrimPrefix(code, "```")

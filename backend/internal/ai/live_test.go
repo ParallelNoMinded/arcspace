@@ -50,15 +50,15 @@ func testComplete(t *testing.T, name string, p Provider, skipMsg string, timeout
 	t.Logf("%s: response=%q model=%s tokens=%d", name, resp.Content, resp.Model, resp.Usage.TotalTokens)
 }
 
-func TestLive_Groq(t *testing.T) {
+func TestLive_Mistral(t *testing.T) {
 	loadEnv(t)
 	cfg := config.Load()
 	skip := ""
-	if cfg.GroqAPIKey == "" {
-		skip = "GROQ_API_KEY not set"
+	if cfg.MistralAPIKey == "" {
+		skip = "MISTRAL_API_KEY not set"
 	}
-	p := NewOpenAICompatibleProvider(cfg.GroqBaseURL, cfg.GroqAPIKey, cfg.GroqModel)
-	testComplete(t, "groq", p, skip, 0)
+	p := NewOpenAICompatibleProvider(cfg.MistralBaseURL, cfg.MistralAPIKey, cfg.MistralModel)
+	testComplete(t, "mistral", p, skip, 0)
 }
 
 func TestLive_OpenRouter(t *testing.T) {

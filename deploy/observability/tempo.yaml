@@ -1,0 +1,39 @@
+# Tempo 2.x: трейсы с ретеншном 7 дней, хранение — SeaweedFS S3 (bucket tempo).
+server:
+  http_listen_port: 3200
+
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+          endpoint: 0.0.0.0:4317
+        http:
+          endpoint: 0.0.0.0:4318
+
+ingester:
+  max_block_duration: 30m
+
+compactor:
+  compaction:
+    # Ретеншн трейсов: 7 дней.
+    block_retention: 168h
+    compacted_block_retention: 1h
+
+storage:
+  trace:
+    backend: s3
+    s3:
+      endpoint: seaweedfs:8333
+      insecure: true
+      forcepathstyle: true
+      bucket: tempo
+      access_key: arcspace
+      secret_key: arcspace-secret
+    wal:
+      path: /var/tempo/wal
+    local:
+      path: /var/tempo/blocks
+
+usage_report:
+  reporting_enabled: false

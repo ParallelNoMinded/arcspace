@@ -17,10 +17,10 @@ func TestConfig_Load_Defaults(t *testing.T) {
 	if cfg.CORSOrigin != "*" {
 		t.Errorf("expected default CORSOrigin '*', got '%s'", cfg.CORSOrigin)
 	}
-	if cfg.GroqBaseURL != "https://api.groq.com/openai/v1" {
-		t.Errorf("expected default GroqBaseURL, got '%s'", cfg.GroqBaseURL)
+	if cfg.MistralBaseURL != "https://api.mistral.ai/v1" {
+		t.Errorf("expected default MistralBaseURL, got '%s'", cfg.MistralBaseURL)
 	}
-	if cfg.FCCModelDefault != "nvidia/z-ai/glm-5.2" {
+	if cfg.FCCModelDefault != "mistral/mistral-small-latest" {
 		t.Errorf("expected default FCCModelDefault, got '%s'", cfg.FCCModelDefault)
 	}
 }
@@ -44,12 +44,12 @@ func TestConfig_Load_Override(t *testing.T) {
 }
 
 func TestConfig_Load_EmptyOverride(t *testing.T) {
-	t.Setenv("GROQ_API_KEY", "")
+	t.Setenv("MISTRAL_API_KEY", "")
 
 	cfg := Load()
 
-	if cfg.GroqAPIKey != "" {
-		t.Errorf("expected empty GroqAPIKey, got '%s'", cfg.GroqAPIKey)
+	if cfg.MistralAPIKey != "" {
+		t.Errorf("expected empty MistralAPIKey, got '%s'", cfg.MistralAPIKey)
 	}
 }
 

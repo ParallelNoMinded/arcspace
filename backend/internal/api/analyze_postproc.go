@@ -47,7 +47,7 @@ func generateTasksFromStories(ctx context.Context, queue *ai.RequestQueue, route
 	storiesJSON, _ := json.Marshal(stories)
 	prompt := buildTasksPrompt("", string(storiesJSON))
 
-	resp, err := callAIWithChunking(ctx, queue, router, prompt, providerName...)
+	resp, err := callAIWithChunkingPurpose(ctx, queue, router, prompt, "tasks", providerName...)
 	if err != nil || resp == nil {
 		slog.Warn("task generation from post-processing failed, using placeholders", "error", err)
 		return ensureTasksPerStory(ctx, queue, router, stories, nil, 2, nil)
@@ -122,7 +122,7 @@ func retryTasksWithTruncatedStories(ctx context.Context, queue *ai.RequestQueue,
 	}
 	b, _ := json.Marshal(truncated)
 	prompt := buildTasksPrompt("", string(b))
-	resp, err := callAIWithChunking(ctx, queue, router, prompt, providerName...)
+	resp, err := callAIWithChunkingPurpose(ctx, queue, router, prompt, "tasks", providerName...)
 	if err != nil || resp == nil {
 		slog.Warn("task retry with truncated stories failed", "error", err)
 		return nil

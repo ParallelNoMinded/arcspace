@@ -1,0 +1,59 @@
+# OpenTelemetry Collector: приём OTLP от приложения и Envoy ALS (access-логи).
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+  # Envoy gRPC Access Log Service (v3).
+  envoyals:
+    endpoint: 0.0.0.0:9095
+
+processors:
+  memory_limiter:
+    check_interval: 2s
+    limit_mib: 512
+  batch:
+    timeout: 5s
+    send_batch_size: 512
+  resource/loki:
+    attributes:
+      - key: service.name
+        action: upsert
+        from_attribute: service.name
+      - key: job_type
+        action: insert
+        from_attribute: job.type
+
+exporters:
+  # Трейсы → Tempo (OTLP gRPC).
+  otlp/tempo:
+    endpoint: tempo:4317
+    tls:
+      insecure: true
+  otlp/phoenix:
+    endpoint: phoenix:6006
+    tls:
+      insecure: true
+  # Логи → Loki: Loki 3.x нативно принимает OTLP на /otlp.
+  otlphttp/loki:
+    endpoint: http://loki:3100/otlp
+    tls:
+      insecure: true
+  debug:
+    verbosity: basic
+
+service:
+  telemetry:
+    logs:
+      level: info
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlp/tempo, otlp/phoenix]
+    logs:
+      receivers: [otlp, envoyals]
+      processors: [memory_limiter, batch]
+      exporters: [otlphttp/loki]

@@ -8,6 +8,12 @@ import (
 	"log/slog"
 	"sync"
 	"time"
+
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
+
+	"arcspace/backend/internal/observability"
 )
 
 // Processor — функция, исполняющая job конкретного типа.
@@ -105,6 +111,9 @@ func (m *Manager) Enqueue(ctx context.Context, jt JobType, author, projectName s
 	}
 	job.Position = pos
 	slog.Info("job enqueued", "id", job.ID, "type", jt, "author", author, "position", pos)
+	if m2 := observability.Global(); m2 != nil && m2.Metrics != nil {
+		m2.Metrics.JobsEnqueued.WithLabelValues(string(jt)).Inc()
+	}
 	return job, nil
 }
 
@@ -208,6 +217,37 @@ func (m *Manager) runJob(ctx context.Context, job *Job) {
 		return
 	}
 
+	// Observability: спан job.process + job-scoped логгер + метрики.
+	// Все логи внутри процессора с этим ctx автоматически получают
+	// job_id/trace_id корреляцию в Loki.
+	logger := observability.JobLogger(job.ID, string(job.Type), job.Author)
+	ctx = observability.WithLogger(ctx, logger)
+	var span trace.Span
+	if rt := observability.Global(); rt != nil && rt.Tracer != nil {
+		var newCtx context.Context
+		newCtx, span = rt.Tracer.Start(ctx, "job.process",
+			trace.WithAttributes(
+				attribute.String("job.id", job.ID),
+				attribute.String("job.type", string(job.Type)),
+				attribute.String("job.author", job.Author),
+			),
+		)
+		ctx = observability.WithLogger(newCtx, logger)
+		if traceID := span.SpanContext().TraceID().String(); traceID != "" && traceID != "00000000000000000000000000000000" {
+			_ = m.store.SetTraceID(ctx, job.ID, traceID)
+		}
+		defer span.End()
+	}
+	start := time.Now()
+	if m2 := observability.Global(); m2 != nil && m2.Metrics != nil {
+		m2.Metrics.JobsActive.Inc()
+		defer func() {
+			m2.Metrics.JobsActive.Dec()
+			m2.Metrics.JobDuration.WithLabelValues(string(job.Type)).Observe(time.Since(start).Seconds())
+		}()
+	}
+	logger.InfoContext(ctx, "job started")
+
 	// Жёсткий дедлайн: зависший провайдер не должен держать job часами.
 	jobCtx, cancel := context.WithTimeout(ctx, m.maxJobDuration)
 	defer cancel()
@@ -265,7 +305,18 @@ func (m *Manager) runJob(ctx context.Context, job *Job) {
 		if errors.Is(err, context.DeadlineExceeded) {
 			err = fmt.Errorf("job timeout: exceeded %s", m.maxJobDuration)
 		}
-		slog.Warn("job failed", "id", job.ID, "type", job.Type, "error", err)
+		logger.WarnContext(ctx, "job failed", "error", err)
+		if span != nil {
+			span.SetStatus(codes.Error, err.Error())
+			span.RecordError(err)
+		}
+		finalStatus := StatusFailed
+		if wasCanceled {
+			finalStatus = StatusCanceled
+		}
+		if m2 := observability.Global(); m2 != nil && m2.Metrics != nil {
+			m2.Metrics.JobsFinished.WithLabelValues(string(job.Type), string(finalStatus)).Inc()
+		}
 		if wasCanceled {
 			_ = m.store.Finish(ctx, job.ID, StatusCanceled, nil, "canceled by user", "")
 			m.broadcast(job.ID, JobEvent{Name: "canceled", Data: marshal(map[string]interface{}{"error": "canceled"})})
@@ -285,10 +336,14 @@ func (m *Manager) runJob(ctx context.Context, job *Job) {
 	}
 
 	if err := m.store.Finish(ctx, job.ID, StatusDone, result, "", projectID); err != nil {
-		slog.Warn("finish failed", "id", job.ID, "error", err)
+		logger.WarnContext(ctx, "finish failed", "error", err)
 		m.closeSubscribers(job.ID)
 		return
 	}
+	if m2 := observability.Global(); m2 != nil && m2.Metrics != nil {
+		m2.Metrics.JobsFinished.WithLabelValues(string(job.Type), string(StatusDone)).Inc()
+	}
+	logger.InfoContext(ctx, "job done", "duration_ms", time.Since(start).Milliseconds(), "projectId", projectID)
 	m.broadcast(job.ID, JobEvent{Name: "done", Data: marshal(map[string]interface{}{"projectId": projectID, "result": rawOrNull(result)})})
 	m.closeSubscribers(job.ID)
 }

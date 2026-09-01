@@ -21,9 +21,9 @@ type Config struct {
 	FCCModelSonnet  string
 	FCCModelHaiku   string
 
-	GroqBaseURL string
-	GroqModel   string
-	GroqAPIKey  string
+	MistralBaseURL string
+	MistralModel   string
+	MistralAPIKey  string
 
 	OpenRouterBaseURL string
 	OpenRouterModel   string
@@ -59,14 +59,14 @@ func Load() *Config {
 		GitHubModelsToken: getEnv("GITHUB_MODELS_TOKEN", ""),
 		GitHubModelsModel: getEnv("GITHUB_MODELS_MODEL", "gpt-4o"),
 
-		FCCModelDefault: getEnv("MODEL", "nvidia/z-ai/glm-5.2"),
-		FCCModelOpus:    getEnv("MODEL_OPUS", "nvidia/z-ai/glm-5.2"),
-		FCCModelSonnet:  getEnv("MODEL_SONNET", "nvidia/z-ai/glm-5.2"),
-		FCCModelHaiku:   getEnv("MODEL_HAIKU", "nvidia/z-ai/glm-5.2"),
+		FCCModelDefault: getEnv("MODEL", "mistral/mistral-small-latest"),
+		FCCModelOpus:    getEnv("MODEL_OPUS", "mistral/mistral-small-latest"),
+		FCCModelSonnet:  getEnv("MODEL_SONNET", "mistral/mistral-small-latest"),
+		FCCModelHaiku:   getEnv("MODEL_HAIKU", "mistral/mistral-small-latest"),
 
-		GroqBaseURL: getEnv("GROQ_BASE_URL", "https://api.groq.com/openai/v1"),
-		GroqModel:   getEnv("GROQ_MODEL", "llama-3.1-8b-instant"),
-		GroqAPIKey:  getEnv("GROQ_API_KEY", ""),
+		MistralBaseURL: getEnv("MISTRAL_BASE_URL", "https://api.mistral.ai/v1"),
+		MistralModel:   getEnv("MISTRAL_MODEL", "mistral-small-latest"),
+		MistralAPIKey:  getEnv("MISTRAL_API_KEY", ""),
 
 		OpenRouterBaseURL: getEnv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"),
 		OpenRouterModel:   getEnv("OPENROUTER_MODEL", "deepseek/deepseek-r1:free"),

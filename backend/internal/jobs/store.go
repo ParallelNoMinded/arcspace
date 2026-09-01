@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -17,6 +18,7 @@ const (
 	JobReanalyze JobType = "reanalyze"
 	JobDiagram   JobType = "diagram"
 	JobWBSTasks  JobType = "wbs_tasks"
+	JobDiagramAll JobType = "diagram_all"
 )
 
 type Status string
@@ -68,6 +70,10 @@ type Store interface {
 	Get(ctx context.Context, id string) (*Job, error)
 	GetPosition(ctx context.Context, id string) (int, error)
 	Finish(ctx context.Context, id string, status Status, result []byte, errMsg, projectID string) error
+	// SetTraceID сохраняет OTel trace последней попытки выполнения job.
+	SetTraceID(ctx context.Context, id, traceID string) error
+	// ListRecent возвращает последние limit job (для панели мониторинга).
+	ListRecent(ctx context.Context, limit int) ([]*Job, error)
 	RequeueStale(ctx context.Context, heartbeatTTLSeconds int) (int, error)
 	RequeueExpired(ctx context.Context, maxDurationSeconds int) (int, error)
 }
@@ -217,6 +223,43 @@ func (s *PgStore) Finish(ctx context.Context, id string, status Status, result [
 			updated_at=now() WHERE id=$1`,
 		id, status, resultOrNull(result), errMsg, uuidOrNull(projectID))
 	return err
+}
+
+
+// ListRecent возвращает последние limit job по времени создания.
+
+// SetTraceID сохраняет OTel trace последней попытки выполнения job.
+func (s *PgStore) SetTraceID(ctx context.Context, id, traceID string) error {
+	_, err := s.pool.Exec(ctx,
+		`UPDATE analysis_jobs SET trace_id=$2 WHERE id=$1`, id, traceID)
+	if err != nil && strings.Contains(err.Error(), "column") {
+		return nil
+	}
+	return err
+}
+
+func (s *PgStore) ListRecent(ctx context.Context, limit int) ([]*Job, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 50
+	}
+	rows, err := s.pool.Query(ctx,
+		`SELECT `+jobCols+` FROM analysis_jobs ORDER BY created_at DESC LIMIT $1`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*Job
+	for rows.Next() {
+		j, err := scanJob(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, j)
+	}
+	if out == nil {
+		out = []*Job{}
+	}
+	return out, nil
 }
 
 func (s *PgStore) RequeueStale(ctx context.Context, ttlSeconds int) (int, error) {
