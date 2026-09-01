@@ -46,6 +46,7 @@ include:
     inputs:
       image_tag: $CI_COMMIT_SHORT_SHA
       containerfile_name: backend/Dockerfile
+      docker_build_opts: --no-cache --pull
       rules:
         - if: '$CI_COMMIT_BRANCH == "main"'
   # Деплой по SSH через docker compose на прод-сервер, ручной гейт, только main.
