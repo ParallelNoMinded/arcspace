@@ -1,4 +1,4 @@
-﻿import { useState, useEffect } from "react";
+﻿﻿import { useState, useEffect } from "react";
 import { ArrowRight, ArrowLeft, Plus, Check, Key, Cpu, Trash2 } from "lucide-react";
 import { useParticleAnimation } from "../hooks/useParticleAnimation";
 import {
@@ -13,7 +13,7 @@ import {
 import { PROVIDER_ICONS } from "../domain/providers";
 import { useAuth } from "../hooks/useAuth";
 
-// РџСЂРѕРІРµСЂСЏРµС‚, РїРѕС…РѕР¶Рµ Р»Рё Р·РЅР°С‡РµРЅРёРµ РЅР° API-РєР»СЋС‡ (Р·Р°С‰РёС‚Р° РѕС‚ СѓС‚РµС‡РєРё)
+// Checks if value looks like an API key (security: prevents key leakage)
 function isLikelyAPIKey(value: string): boolean {
   if (!value) return false;
   const patterns = [
@@ -27,10 +27,10 @@ function isLikelyAPIKey(value: string): boolean {
   return patterns.some(p => p.test(value));
 }
 
-// РњР°СЃРєРёСЂСѓРµС‚ Р·РЅР°С‡РµРЅРёРµ РµСЃР»Рё РїРѕС…РѕР¶Рµ РЅР° API-РєР»СЋС‡
+// Checks if value looks like an API key (security: prevents key leakage)
 function maskIfAPIKey(value: string): string {
   if (isLikelyAPIKey(value)) {
-    return '[API РєР»СЋС‡ СЃРѕС…СЂР°РЅС‘РЅ]';
+    return '[API key saved]';
   }
   return value;
 }
