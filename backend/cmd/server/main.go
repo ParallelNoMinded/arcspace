@@ -1,4 +1,4 @@
-package main
+﻿// Build: 2026-09-01 - force rebuild to fix prod image cache issue`npackage main
 
 import (
 	"context"
@@ -36,12 +36,12 @@ func main() {
 	godotenv.Load("../.env")
 	godotenv.Load(".env")
 
-	// Observability: трейсы/логи (OTLP → otel-collector) + Prometheus-метрики.
-	// Без OTEL_EXPORTER_OTLP_ENDPOINT работает в no-op режиме (stdout-логи),
-	// прод-поведение не меняется.
+	// Observability: С‚СЂРµР№СЃС‹/Р»РѕРіРё (OTLP в†’ otel-collector) + Prometheus-РјРµС‚СЂРёРєРё.
+	// Р‘РµР· OTEL_EXPORTER_OTLP_ENDPOINT СЂР°Р±РѕС‚Р°РµС‚ РІ no-op СЂРµР¶РёРјРµ (stdout-Р»РѕРіРё),
+	// РїСЂРѕРґ-РїРѕРІРµРґРµРЅРёРµ РЅРµ РјРµРЅСЏРµС‚СЃСЏ.
 	obsRT, err := observability.Init(context.Background(), observability.LoadConfig())
 	if err != nil {
-		slog.Warn("observability init failed (продолжаем без OTLP)", "error", err)
+		slog.Warn("observability init failed (РїСЂРѕРґРѕР»Р¶Р°РµРј Р±РµР· OTLP)", "error", err)
 	}
 	if obsRT != nil {
 		defer func() {
@@ -51,7 +51,7 @@ func main() {
 		}()
 	}
 
-	// Таблица цен LLM-моделей (для метрики/трейсов стоимости). До старта NewServer.
+	// РўР°Р±Р»РёС†Р° С†РµРЅ LLM-РјРѕРґРµР»РµР№ (РґР»СЏ РјРµС‚СЂРёРєРё/С‚СЂРµР№СЃРѕРІ СЃС‚РѕРёРјРѕСЃС‚Рё). Р”Рѕ СЃС‚Р°СЂС‚Р° NewServer.
 	ai.LoadPricing()
 
 	srv, err := NewServer()
