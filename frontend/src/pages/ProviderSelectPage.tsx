@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+﻿import { useState, useEffect } from "react";
 import { ArrowRight, ArrowLeft, Plus, Check, Key, Cpu, Trash2 } from "lucide-react";
 import { useParticleAnimation } from "../hooks/useParticleAnimation";
 import {
@@ -13,7 +13,7 @@ import {
 import { PROVIDER_ICONS } from "../domain/providers";
 import { useAuth } from "../hooks/useAuth";
 
-// Проверяет, похоже ли значение на API-ключ (защита от утечки)
+// РџСЂРѕРІРµСЂСЏРµС‚, РїРѕС…РѕР¶Рµ Р»Рё Р·РЅР°С‡РµРЅРёРµ РЅР° API-РєР»СЋС‡ (Р·Р°С‰РёС‚Р° РѕС‚ СѓС‚РµС‡РєРё)
 function isLikelyAPIKey(value: string): boolean {
   if (!value) return false;
   const patterns = [
@@ -27,10 +27,10 @@ function isLikelyAPIKey(value: string): boolean {
   return patterns.some(p => p.test(value));
 }
 
-// Маскирует значение если похоже на API-ключ
+// РњР°СЃРєРёСЂСѓРµС‚ Р·РЅР°С‡РµРЅРёРµ РµСЃР»Рё РїРѕС…РѕР¶Рµ РЅР° API-РєР»СЋС‡
 function maskIfAPIKey(value: string): string {
   if (isLikelyAPIKey(value)) {
-    return '[API ключ сохранён]';
+    return '[API РєР»СЋС‡ СЃРѕС…СЂР°РЅС‘РЅ]';
   }
   return value;
 }
@@ -61,7 +61,7 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
   const [showCustom, setShowCustom] = useState(false);
   const [custom, setCustom] = useState({ name: "", baseUrl: "", model: "", apiKey: "" });
   const [forms, setForms] = useState<Record<string, ProviderForm>>({});
-  // Per-user vault: мои зашифрованные ключи (приоритет выше глобальных)
+  // Per-user vault: РјРѕРё Р·Р°С€РёС„СЂРѕРІР°РЅРЅС‹Рµ РєР»СЋС‡Рё (РїСЂРёРѕСЂРёС‚РµС‚ РІС‹С€Рµ РіР»РѕР±Р°Р»СЊРЅС‹С…)
   const [myKeys, setMyKeys] = useState<VaultEntry[]>([]);
   const [personal, setPersonal] = useState<Record<string, { apiKey: string; model: string }>>({});
   const [savingPersonal, setSavingPersonal] = useState<Record<string, boolean>>({});
@@ -94,10 +94,10 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
         for (const pr of list) initP[pr.name] = { apiKey: "", model: keys.find(k => k.provider === pr.name)?.model || "" };
         setPersonal(initP);
       } catch {
-        setMyKeys([]); // viewer без прав или vault отключён — панель просто пустая
+        setMyKeys([]); // viewer Р±РµР· РїСЂР°РІ РёР»Рё vault РѕС‚РєР»СЋС‡С‘РЅ вЂ” РїР°РЅРµР»СЊ РїСЂРѕСЃС‚Рѕ РїСѓСЃС‚Р°СЏ
       }
     } catch (err) {
-      setError("Не удалось загрузить провайдеров");
+      setError("РќРµ СѓРґР°Р»РѕСЃСЊ Р·Р°РіСЂСѓР·РёС‚СЊ РїСЂРѕРІР°Р№РґРµСЂРѕРІ");
     } finally {
       setLoading(false);
     }
@@ -114,7 +114,7 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
       setPersonal(s => ({ ...s, [name]: { apiKey: "", model: s[name]?.model ?? "" } }));
       setError(null);
     } catch {
-      setError(`Не удалось сохранить личный ключ «${name}»`);
+      setError(`РќРµ СѓРґР°Р»РѕСЃСЊ СЃРѕС…СЂР°РЅРёС‚СЊ Р»РёС‡РЅС‹Р№ РєР»СЋС‡ В«${name}В»`);
     } finally {
       setSavingPersonal(s => ({ ...s, [name]: false }));
     }
@@ -125,7 +125,7 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
       await deleteVaultKey(name);
       setMyKeys(await fetchMyVaultKeys());
     } catch {
-      setError(`Не удалось удалить личный ключ «${name}»`);
+      setError(`РќРµ СѓРґР°Р»РѕСЃСЊ СѓРґР°Р»РёС‚СЊ Р»РёС‡РЅС‹Р№ РєР»СЋС‡ В«${name}В»`);
     }
   };
 
@@ -150,7 +150,7 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
       }
       onStartAnalysis(selected);
     } catch (err) {
-      setError("Ошибка при сохранении провайдера");
+      setError("РћС€РёР±РєР° РїСЂРё СЃРѕС…СЂР°РЅРµРЅРёРё РїСЂРѕРІР°Р№РґРµСЂР°");
       setSaving(false);
     }
   };
@@ -170,7 +170,7 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
       await loadProviders();
       setSelected(name);
     } catch {
-      setError(`Не удалось сохранить ключ для ${name}`);
+      setError(`РќРµ СѓРґР°Р»РѕСЃСЊ СЃРѕС…СЂР°РЅРёС‚СЊ РєР»СЋС‡ РґР»СЏ ${name}`);
     } finally {
       setSavingCards(s => ({ ...s, [name]: false }));
     }
@@ -192,7 +192,7 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
       await loadProviders();
       setSelected(custom.name);
     } catch (err) {
-      setError("Ошибка при добавлении провайдера");
+      setError("РћС€РёР±РєР° РїСЂРё РґРѕР±Р°РІР»РµРЅРёРё РїСЂРѕРІР°Р№РґРµСЂР°");
     } finally {
       setSaving(false);
     }
@@ -292,10 +292,10 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
       <div className="w-full max-w-5xl z-10 flex flex-col gap-5 animate-fade-in" style={{ maxHeight: '85vh' }}>
         <div className="flex flex-col items-center gap-2">
           <h1 className="text-2xl font-bold tracking-tight text-heading font-sans">
-            Выбор <span className="text-cyan-400">ИИ-провайдера</span>
+            Р’С‹Р±РѕСЂ <span className="text-cyan-400">РР-РїСЂРѕРІР°Р№РґРµСЂР°</span>
           </h1>
           <p className="text-secondary text-xs font-mono tracking-wide">
-            Выберите провайдера для анализа PRD или добавьте своего
+            Р’С‹Р±РµСЂРёС‚Рµ РїСЂРѕРІР°Р№РґРµСЂР° РґР»СЏ Р°РЅР°Р»РёР·Р° PRD РёР»Рё РґРѕР±Р°РІСЊС‚Рµ СЃРІРѕРµРіРѕ
           </p>
           <div className="h-px w-24 bg-gradient-to-r from-transparent via-cyan-500/50 to-transparent"></div>
         </div>
@@ -310,11 +310,11 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
           {loading ? (
             <div className="flex items-center justify-center py-20">
               <div className="w-6 h-6 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin"></div>
-              <span className="ml-3 text-xs font-mono text-secondary">Загрузка провайдеров...</span>
+              <span className="ml-3 text-xs font-mono text-secondary">Р—Р°РіСЂСѓР·РєР° РїСЂРѕРІР°Р№РґРµСЂРѕРІ...</span>
             </div>
           ) : providers.filter(p => p.hasKey).length === 0 ? (
             <div className="flex items-center justify-center py-20">
-              <span className="text-xs font-mono text-muted">Нет провайдеров с настроенными ключами</span>
+              <span className="text-xs font-mono text-muted">РќРµС‚ РїСЂРѕРІР°Р№РґРµСЂРѕРІ СЃ РЅР°СЃС‚СЂРѕРµРЅРЅС‹РјРё РєР»СЋС‡Р°РјРё</span>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 px-1">
@@ -328,12 +328,12 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
                     onClick={() => setSelected(provider.name)}
                     className={`relative p-4 rounded-xl border-2 cursor-pointer transition-all duration-200 ${
                       isSelected
-                        ? "border-cyan-400 bg-cyan-950/15 shadow-[0_0_20px_rgba(6,182,212,0.12)]"
+                        ? "border-emerald-500 bg-emerald-950/20"
                         : "border-panel bg-card/80 hover:border-cyan-500/40 hover:shadow-[0_0_15px_rgba(6,182,212,0.06)]"
                     }`}
                   >
                     {isSelected && (
-                      <div className="absolute top-2 right-2 w-5 h-5 rounded-full bg-cyan-500 flex items-center justify-center">
+                      <div className="absolute top-2 right-2 w-5 h-5 rounded-full bg-emerald-500 flex items-center justify-center">
                         <Check className="w-3 h-3 text-white" />
                       </div>
                     )}
@@ -345,7 +345,7 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
                           ? "text-emerald-300 border-emerald-800/30 bg-emerald-950/20"
                           : "text-amber-300 border-amber-800/30 bg-amber-950/20"
                       }`}>
-                        {provider.hasKey ? "✅" : "⚠️"} {isSelected ? "активен" : (provider.hasKey ? "ключ есть" : "нет ключа")}
+                        {provider.hasKey ? "вњ…" : "вљ пёЏ"} {isSelected ? "Р°РєС‚РёРІРµРЅ" : (provider.hasKey ? "РєР»СЋС‡ РµСЃС‚СЊ" : "РЅРµС‚ РєР»СЋС‡Р°")}
                       </span>
                     </div>
                     <div className="space-y-2" onClick={(e) => e.stopPropagation()}>
@@ -357,7 +357,7 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
                           type="password"
                           value={form.apiKey}
                           onChange={(e) => setForms(f => ({ ...f, [provider.name]: { ...f[provider.name], apiKey: e.target.value } }))}
-                          placeholder={provider.hasKey ? "•••••••• (заменить)" : "Введите API ключ..."}
+                          placeholder={provider.hasKey ? "вЂўвЂўвЂўвЂўвЂўвЂўвЂўвЂў (Р·Р°РјРµРЅРёС‚СЊ)" : "Р’РІРµРґРёС‚Рµ API РєР»СЋС‡..."}
                           className="w-full bg-input border border-panel/80 rounded px-2 py-1.5 text-[13.75px] font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
                         />
                       </div>
@@ -369,7 +369,7 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
                           type="text"
                           value={form.model}
                           onChange={(e) => setForms(f => ({ ...f, [provider.name]: { ...f[provider.name], model: e.target.value } }))}
-                          placeholder="Модель..."
+                          placeholder="РњРѕРґРµР»СЊ..."
                           className="w-full bg-input border border-panel/80 rounded px-2 py-1.5 text-[13.75px] font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
                         />
                       </div>
@@ -377,17 +377,17 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
                         <button
                           onClick={() => saveCard(provider.name)}
                           disabled={savingCards[provider.name] || (!form.apiKey && !provider.hasKey)}
-                          title={!form.apiKey && !provider.hasKey ? "Сначала введите API ключ" : undefined}
+                          title={!form.apiKey && !provider.hasKey ? "РЎРЅР°С‡Р°Р»Р° РІРІРµРґРёС‚Рµ API РєР»СЋС‡" : undefined}
                           className="w-full px-3 py-1.5 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-[11.25px] font-mono rounded-lg transition-colors cursor-pointer flex items-center justify-center gap-1.5"
                         >
                           <Check className="w-3 h-3" />
                           {savingCards[provider.name]
-                            ? "Сохранение..."
-                            : "Сохранить ключ и включить"}
+                            ? "РЎРѕС…СЂР°РЅРµРЅРёРµ..."
+                            : "РЎРѕС…СЂР°РЅРёС‚СЊ РєР»СЋС‡ Рё РІРєР»СЋС‡РёС‚СЊ"}
                         </button>
                       ) : !isAdmin ? (
                         <div className="text-[10.5px] font-mono text-muted text-center">
-                          Ключи общие задаёт администратор — добавьте свой ниже
+                          РљР»СЋС‡Рё РѕР±С‰РёРµ Р·Р°РґР°С‘С‚ Р°РґРјРёРЅРёСЃС‚СЂР°С‚РѕСЂ вЂ” РґРѕР±Р°РІСЊС‚Рµ СЃРІРѕР№ РЅРёР¶Рµ
                         </div>
                       ) : null}
                     </div>
@@ -395,15 +395,15 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
                 );
               })}
 
-              {/* Мои ключи (per-user vault): шифруются AES-256-GCM, приоритет
-                  выше глобальных; плейнтекст наружу не возвращается. */}
+              {/* РњРѕРё РєР»СЋС‡Рё (per-user vault): С€РёС„СЂСѓСЋС‚СЃСЏ AES-256-GCM, РїСЂРёРѕСЂРёС‚РµС‚
+                  РІС‹С€Рµ РіР»РѕР±Р°Р»СЊРЅС‹С…; РїР»РµР№РЅС‚РµРєСЃС‚ РЅР°СЂСѓР¶Сѓ РЅРµ РІРѕР·РІСЂР°С‰Р°РµС‚СЃСЏ. */}
               <div className="col-span-1 md:col-span-2 lg:col-span-3 rounded-xl border border-cyan-500/30 bg-cyan-950/10 p-4">
                 <h3 className="text-xs font-mono font-semibold text-cyan-300 mb-1 flex items-center gap-1.5">
-                  <Key className="w-3 h-3" /> Мои ключи — защищённое хранилище
+                  <Key className="w-3 h-3" /> РњРѕРё РєР»СЋС‡Рё вЂ” Р·Р°С‰РёС‰С‘РЅРЅРѕРµ С…СЂР°РЅРёР»РёС‰Рµ
                 </h3>
                 <p className="text-[11px] text-muted mb-3">
-                  Личный ключ используется в чате автоматически с приоритетом над общим.
-                  Ключи шифруются мастер-ключом сервера, наружу отдаётся только маска «••••XXXX».
+                  Р›РёС‡РЅС‹Р№ РєР»СЋС‡ РёСЃРїРѕР»СЊР·СѓРµС‚СЃСЏ РІ С‡Р°С‚Рµ Р°РІС‚РѕРјР°С‚РёС‡РµСЃРєРё СЃ РїСЂРёРѕСЂРёС‚РµС‚РѕРј РЅР°Рґ РѕР±С‰РёРј.
+                  РљР»СЋС‡Рё С€РёС„СЂСѓСЋС‚СЃСЏ РјР°СЃС‚РµСЂ-РєР»СЋС‡РѕРј СЃРµСЂРІРµСЂР°, РЅР°СЂСѓР¶Сѓ РѕС‚РґР°С‘С‚СЃСЏ С‚РѕР»СЊРєРѕ РјР°СЃРєР° В«вЂўвЂўвЂўвЂўXXXXВ».
                 </p>
                 <div className="grid grid-cols-3 gap-3">
                   {providers.filter(pr => ["openrouter", "claude", "mistral"].includes(pr.name)).map(provider => {
@@ -414,8 +414,8 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
                         <div className="flex items-center justify-between">
                           <span className="font-mono text-[12.5px] text-primary">{provider.name}</span>
                           {mk && (
-                            <span className="text-[10.5px] font-mono text-emerald-400" title={`Мой ключ активен (сохранён ${mk.updated_at ?? ""})`}>
-                              ••••{mk.last4}
+                            <span className="text-[10.5px] font-mono text-emerald-400" title={`РњРѕР№ РєР»СЋС‡ Р°РєС‚РёРІРµРЅ (СЃРѕС…СЂР°РЅС‘РЅ ${mk.updated_at ?? ""})`}>
+                              вЂўвЂўвЂўвЂў{mk.last4}
                             </span>
                           )}
                         </div>
@@ -423,7 +423,7 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
                           type="password"
                           value={pf.apiKey}
                           onChange={(e) => setPersonal(s => ({ ...s, [provider.name]: { apiKey: e.target.value, model: s[provider.name]?.model ?? "" } }))}
-                          placeholder={mk ? "Заменить личный ключ..." : "Личный API ключ..."}
+                          placeholder={mk ? "Р—Р°РјРµРЅРёС‚СЊ Р»РёС‡РЅС‹Р№ РєР»СЋС‡..." : "Р›РёС‡РЅС‹Р№ API РєР»СЋС‡..."}
                           autoComplete="off"
                           className="w-full bg-input border border-panel/80 rounded px-2 py-1.5 text-[12.5px] font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
                         />
@@ -431,7 +431,7 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
                           type="text"
                           value={maskIfAPIKey(pf.model)}
                           onChange={(e) => setPersonal(s => ({ ...s, [provider.name]: { apiKey: s[provider.name]?.apiKey ?? "", model: e.target.value } }))}
-                          placeholder={`Модель (по умолчанию: ${provider.model || "—"})`}
+                          placeholder={`РњРѕРґРµР»СЊ (РїРѕ СѓРјРѕР»С‡Р°РЅРёСЋ: ${provider.model || "вЂ”"})`}
                           className="w-full bg-input border border-panel/80 rounded px-2 py-1.5 text-[12.5px] font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
                         />
                         <div className="flex gap-2">
@@ -441,12 +441,12 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
                             className="flex-1 px-2 py-1.5 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-[11px] font-mono rounded-lg transition-colors cursor-pointer flex items-center justify-center gap-1"
                           >
                             <Check className="w-3 h-3" />
-                            {savingPersonal[provider.name] ? "..." : mk ? "Заменить" : "Сохранить"}
+                            {savingPersonal[provider.name] ? "..." : mk ? "Р—Р°РјРµРЅРёС‚СЊ" : "РЎРѕС…СЂР°РЅРёС‚СЊ"}
                           </button>
                           {mk && (
                             <button
                               onClick={() => removePersonal(provider.name)}
-                              title="Удалить мой ключ и вернуться к глобальному"
+                              title="РЈРґР°Р»РёС‚СЊ РјРѕР№ РєР»СЋС‡ Рё РІРµСЂРЅСѓС‚СЊСЃСЏ Рє РіР»РѕР±Р°Р»СЊРЅРѕРјСѓ"
                               className="px-2 py-1.5 border border-red-500/40 hover:bg-red-500/10 text-red-400 rounded-lg cursor-pointer"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -461,12 +461,12 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
 
               {showCustom ? (
                 <div className="p-4 rounded-xl border-2 border-cyan-400/50 bg-cyan-950/10 col-span-1 md:col-span-2 lg:col-span-3">
-                  <h3 className="text-xs font-mono font-semibold text-cyan-300 mb-3">Новый провайдер</h3>
+                  <h3 className="text-xs font-mono font-semibold text-cyan-300 mb-3">РќРѕРІС‹Р№ РїСЂРѕРІР°Р№РґРµСЂ</h3>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <input
                       value={custom.name}
                       onChange={(e) => setCustom(c => ({ ...c, name: e.target.value }))}
-                      placeholder="Название (например: my-llm)"
+                      placeholder="РќР°Р·РІР°РЅРёРµ (РЅР°РїСЂРёРјРµСЂ: my-llm)"
                       className="bg-input border border-panel/80 rounded px-3 py-2 text-xs font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
                     />
                     <input
@@ -478,7 +478,7 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
                     <input
                       value={custom.model}
                       onChange={(e) => setCustom(c => ({ ...c, model: e.target.value }))}
-                      placeholder="Модель (gpt-4o)"
+                      placeholder="РњРѕРґРµР»СЊ (gpt-4o)"
                       className="bg-input border border-panel/80 rounded px-3 py-2 text-xs font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
                     />
                     <input
@@ -495,13 +495,13 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
                       disabled={saving || !custom.name || !custom.baseUrl || !custom.apiKey}
                       className="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white text-xs font-mono rounded-lg transition-colors"
                     >
-                      {saving ? "Сохранение..." : "Сохранить"}
+                      {saving ? "РЎРѕС…СЂР°РЅРµРЅРёРµ..." : "РЎРѕС…СЂР°РЅРёС‚СЊ"}
                     </button>
                     <button
                       onClick={() => setShowCustom(false)}
                       className="px-4 py-2 text-xs font-mono text-secondary hover:text-primary transition-colors"
                     >
-                      Отмена
+                      РћС‚РјРµРЅР°
                     </button>
                   </div>
                 </div>
@@ -511,7 +511,7 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
                   className="p-4 rounded-xl border-2 border-dashed border-panel bg-card/40 hover:border-cyan-500/40 hover:bg-cyan-950/5 transition-all flex items-center justify-center gap-2 text-secondary hover:text-cyan-300"
                 >
                   <Plus className="w-4 h-4" />
-                  <span className="text-xs font-mono">Добавить своего провайдера</span>
+                  <span className="text-xs font-mono">Р”РѕР±Р°РІРёС‚СЊ СЃРІРѕРµРіРѕ РїСЂРѕРІР°Р№РґРµСЂР°</span>
                 </button>
               )}
             </div>
@@ -523,20 +523,20 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
             onClick={onBack}
             className="px-5 py-2.5 bg-elevated border-2 border-panel hover:border-cyan-500/60 rounded-lg text-xs font-mono text-primary transition-colors flex items-center gap-1.5 cursor-pointer"
           >
-            <ArrowLeft className="w-3.5 h-3.5" /> Назад
+            <ArrowLeft className="w-3.5 h-3.5" /> РќР°Р·Р°Рґ
           </button>
           <div className="flex items-center gap-2">
             <span className="text-[12.5px] font-mono text-muted">
               {requirementsInput.length > 100
                 ? `PRD: ${requirementsInput.slice(0, 100)}...`
-                : `PRD: ${requirementsInput || "—"}`}
+                : `PRD: ${requirementsInput || "вЂ”"}`}
             </span>
             <button
               onClick={handleProceed}
               disabled={!selected || saving || loading}
               className="px-5 py-2.5 bg-accent hover:opacity-80 disabled:opacity-40 dark:text-white text-heading rounded-lg text-xs font-bold tracking-wider uppercase shadow-lg transition-all flex items-center gap-1.5 group cursor-pointer border border-accent/30 whitespace-nowrap"
             >
-              {saving ? "Сохранение..." : "Далее"}
+              {saving ? "РЎРѕС…СЂР°РЅРµРЅРёРµ..." : "Р”Р°Р»РµРµ"}
               <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
             </button>
           </div>
