@@ -198,17 +198,23 @@ func apiInstructions() string {
 	return `
 ## API — OpenAPI 3.0 YAML спецификация
 
-НЕ генерируй PlantUML код вообще. Сгенерируй только OpenAPI 3.0 YAML.
+СТРОГО ЗАПРЕЩЕНО: генерировать PlantUML код, @startuml, @enduml, или любые C4-диаграммы.
+РАЗРЕШЕНО ТОЛЬКО: OpenAPI 3.0 YAML спецификация в поле openapiSpec.
 
 ## Правила
 - openapi: 3.0.3
-- info.title — название API из требований
+- info.title — название API строго из требований (НЕ "Voice Campaign API")
 - info.version — "1.0.0"
 - servers: минимум один URL (http://localhost:8080)
 - Все эндпоинты из требований, сгруппированные по тегам.
 - Каждый эндпоинт: summary, operationId, tags, parameters (path/query), requestBody, responses (200, 400, 500).
 - Схемы в components/schemas — минимум 3 модели.
 - Security schemes: bearerAuth (JWT).
+- openapiSpec должен быть ЧИСТЫЙ YAML без markdown-обрамления, без PlantUML, без @startuml/@enduml.
+
+## Формат ответа
+Верни JSON объект с полями summary и openapiSpec (чистый YAML).
+openapiSpec должен начинаться с "openapi: 3.0.3" и НЕ содержать PlantUML тегов.
 `
 }
 

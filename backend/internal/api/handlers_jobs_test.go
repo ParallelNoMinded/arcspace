@@ -112,6 +112,12 @@ func (f *apiFakeStore) RequeueExpired(ctx context.Context, maxDurationSeconds in
 	return 0, nil
 }
 
+func (f *apiFakeStore) SetTraceID(ctx context.Context, id, traceID string) error { return nil }
+
+func (f *apiFakeStore) ListRecent(ctx context.Context, limit int) ([]*jobs.Job, error) {
+	return []*jobs.Job{}, nil
+}
+
 func newTestJobHandlers(t *testing.T, proc jobs.Processor) (*JobHandlers, *jobs.Manager) {
 	t.Helper()
 	store := newAPIFakeStore()

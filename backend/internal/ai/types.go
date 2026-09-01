@@ -11,6 +11,10 @@ type CompletionRequest struct {
 	Messages    []Message
 	Temperature float32
 	MaxTokens   int
+	// Purpose — семантическая метка вызова («diagram.c1», «wbs.tasks»,
+	// «analyze», «chat»...). Используется в метриках и LLM-трейсах (Phoenix)
+	// для разбивки расходов по задачам.
+	Purpose string
 }
 
 type CompletionResponse struct {

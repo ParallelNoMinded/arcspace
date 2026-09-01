@@ -7,7 +7,7 @@ import { PresentationModal } from "../components/PresentationModal";
 import { Footer } from "../components/Footer";
 import { RiskPanel } from "../components/RiskPanel";
 import { RegenerateModal } from "../components/RegenerateModal";
-import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, ExternalLink, Wrench, Link as LinkIcon, MessageSquare, RefreshCw } from "lucide-react";
+import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, ExternalLink, Wrench, Link as LinkIcon, MessageSquare, RefreshCw, Activity, Gauge } from "lucide-react";
 import { useUIState, useUIActions } from "../context/DashboardContext";
 import { useDiagramState, useDiagramActions } from "../context/DiagramContext";
 import { useNormsState, useNormsActions } from "../context/NormsContext";
@@ -19,6 +19,7 @@ import { AgentPage } from "./AgentPage";
 import { AgentChatProvider } from "../context/AgentChatContext";
 import { NormsPage } from "./NormsPage";
 import { SkillsPage } from "./SkillsPage";
+import { MonitoringPage } from "./MonitoringPage";
 import { MCPPage } from "./MCPPage";
 import { ClaudeMdPage } from "./ClaudeMdPage";
 import { ProviderSelectPage } from "./ProviderSelectPage";
@@ -190,6 +191,28 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
               },
             ]}
           />
+          <NavDropdown
+            label="Мониторинг"
+            icon={<Activity className="w-3.5 h-3.5" />}
+            active={s.activeSection === "monitoring"}
+            activeClass="border-cyan-400 text-cyan-300 bg-cyan-950/20"
+            items={[
+              {
+                id: "monitoring-dashboards",
+                label: "Дашборды",
+                icon: <Gauge className="w-3.5 h-3.5 text-cyan-400" />,
+                onClick: () => a.onSetActiveSection("monitoring"),
+                active: s.activeSection === "monitoring",
+              },
+              {
+                id: "monitoring-jobs",
+                label: "AI Jobs",
+                icon: <RefreshCw className="w-3.5 h-3.5 text-emerald-400" />,
+                onClick: () => a.onSetActiveSection("monitoring"),
+                active: s.activeSection === "monitoring",
+              },
+            ]}
+          />
         </div>
 
         {s.activeSection === "architecture" && (
@@ -356,6 +379,8 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
             />
           </div>
         )}
+
+        {s.activeSection === "monitoring" && <MonitoringPage />}
 
         {s.activeSection === "gpucalc" && <GpuCalcPage />}
 

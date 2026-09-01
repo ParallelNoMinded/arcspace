@@ -92,6 +92,12 @@ func registerRoutes(
 	mux.HandleFunc("/api/admin/users", gate(auth.RoleAdmin, api.AdminUsersHandler(authStore)))
 	mux.HandleFunc("/api/admin/users/", gate(auth.RoleAdmin, api.AdminUsersHandler(authStore)))
 
+	// Мониторинг: статус observability-стека (все роли) и последние job (admin).
+	mux.HandleFunc("/api/monitoring/status", gate(auth.RoleViewer, api.MonitoringStatusHandler()))
+	if jobManager != nil {
+		mux.HandleFunc("/api/admin/jobs/recent", gate(auth.RoleAdmin, api.RecentJobsHandler(jobManager)))
+	}
+
 	// Анализ и диаграммы (architect+)
 	mux.HandleFunc("/api/analyze", gate(auth.RoleArchitect, api.AnalyzeHandler(router, queue, dbConn)))
 	var jh *api.JobHandlers

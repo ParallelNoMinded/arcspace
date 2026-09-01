@@ -56,7 +56,7 @@ func summarizeRequirements(ctx context.Context, queue *ai.RequestQueue, router *
 Требования:
 ` + req
 
-	resp, err := callAI(ctx, queue, router, prompt, 16000, providerName...)
+	resp, err := callAIPurpose(ctx, queue, router, prompt, 16000, "summarize", providerName...)
 	if err != nil {
 		return "", err
 	}
@@ -149,14 +149,14 @@ func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router,
 		defer wg.Done()
 
 		c1Prompt := BuildPrompt(PTC1Context, req, "")
-		c1Resp, err := callAIWithChunking(ctx, queue, router, c1Prompt, providerName...)
+		c1Resp, err := callAIWithChunkingPurpose(ctx, queue, router, c1Prompt, "diagram.c1", providerName...)
 		if err != nil || c1Resp == nil {
 			slog.Warn("C1 generation failed", "error", err)
 			pr.appendThought(phaseErrMsg("C1: System Context", err))
 			return
 		}
 
-		d := parseC4Response(c1Resp.Content)
+		d := parseC4Response(ctx, c1Resp.Content)
 		if d == nil {
 			slog.Warn("C1 parse failed", "raw_preview", truncate(c1Resp.Content, 200))
 			return
@@ -184,13 +184,13 @@ func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router,
 			condensedReqs = string([]rune(req)[:maxC2ReqChars]) + "\n\n[--- ОСТАЛЬНЫЕ ТРЕБОВАНИЯ СОКРАЩЕНЫ ---]"
 		}
 		c2Prompt := BuildPrompt(PTC2Containers, condensedReqs, contextForC2)
-		c2Resp, err := callAIWithChunking(ctx, queue, router, c2Prompt, providerName...)
+		c2Resp, err := callAIWithChunkingPurpose(ctx, queue, router, c2Prompt, "diagram.c2", providerName...)
 		if err != nil || c2Resp == nil {
 			slog.Warn("C2 generation failed", "error", err)
 			pr.appendThought(phaseErrMsg("C2: Containers", err))
 			return
 		}
-parsed := parseC4Response(c2Resp.Content)
+parsed := parseC4Response(ctx, c2Resp.Content)
 
 		if parsed == nil {
 			slog.Warn("C2 parse failed", "raw_preview", truncate(c2Resp.Content, 200))
@@ -212,7 +212,7 @@ parsed := parseC4Response(c2Resp.Content)
 		defer wg.Done()
 
 		wbsExtractPrompt := BuildPrompt(PTWbsExtract, req, "")
-		wbsResp, err := callAIWithChunking(ctx, queue, router, wbsExtractPrompt, providerName...)
+		wbsResp, err := callAIWithChunkingPurpose(ctx, queue, router, wbsExtractPrompt, "wbs.extract", providerName...)
 		if err != nil || wbsResp == nil {
 			slog.Warn("WBS extraction from PRD failed", "error", err)
 			pr.appendThought(phaseErrMsg("WBS: извлечение структуры из PRD", err))
@@ -229,7 +229,7 @@ parsed := parseC4Response(c2Resp.Content)
 			// (фолбэк применяется только при этом условии).
 			slog.Warn("WBS extraction returned empty arrays, synthesizing structure via AI")
 			pr.appendThought("WBS: готовая структура в PRD не найдена — генерирую эпики и стори через ИИ...")
-			synResp, synErr := callAIWithChunking(ctx, queue, router, BuildPrompt(PTWbsSynthesize, req, ""), providerName...)
+			synResp, synErr := callAIWithChunkingPurpose(ctx, queue, router, BuildPrompt(PTWbsSynthesize, req, ""), "wbs.synthesize", providerName...)
 			if synErr != nil || synResp == nil {
 				slog.Warn("WBS synthesis failed", "error", synErr)
 				pr.appendThought(phaseErrMsg("WBS: синтез структуры", synErr))
@@ -271,7 +271,7 @@ parsed := parseC4Response(c2Resp.Content)
 		defer wg.Done()
 
 		otherPrompt := BuildPrompt(PTOther, req, "")
-		otherResp, err := callAIWithChunking(ctx, queue, router, otherPrompt, providerName...)
+		otherResp, err := callAIWithChunkingPurpose(ctx, queue, router, otherPrompt, "analyze.other", providerName...)
 		if err != nil || otherResp == nil {
 			slog.Warn("Other generation failed", "error", err)
 			pr.appendThought(phaseErrMsg("Слайды и артефакты", err))

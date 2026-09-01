@@ -1,0 +1,54 @@
+{
+  "uid": "arcspace-jobs",
+  "title": "ArcSpace — Jobs",
+  "tags": ["arcspace", "jobs"],
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "timezone": "browser",
+  "refresh": "10s",
+  "time": { "from": "now-6h", "to": "now" },
+  "templating": { "list": [] },
+  "annotations": { "list": [] },
+  "panels": [
+    {
+      "type": "logs",
+      "title": "Логи job'ов (Loki)",
+      "datasource": { "uid": "loki" },
+      "gridPos": { "h": 12, "w": 24, "x": 0, "y": 0 },
+      "fieldConfig": { "defaults": {}, "overrides": [] },
+      "targets": [
+        {
+          "expr": "{service_name=\"arcspace\"} | json | line_format \"{{.msg}} [job={{.job_type}}] {{.error}}\"",
+          "refId": "A"
+        },
+        {
+          "expr": "{service_name=\"arcspace\"} |= `job` | json | line_format \"{{.msg}} [job={{.job_type}}] {{.error}}\"",
+          "refId": "B"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Failures по типам (Loki counts)",
+      "datasource": { "uid": "loki" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 12 },
+      "targets": [
+        {
+          "expr": "sum by (job_type) (rate({service_name=\"arcspace\"}[1m]))",
+          "legendFormat": "{{job_type}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Active jobs",
+      "datasource": { "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 12 },
+      "targets": [
+        { "expr": "arcspace_jobs_active", "legendFormat": "active", "refId": "A" }
+      ]
+    }
+  ]
+}

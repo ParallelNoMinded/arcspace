@@ -626,7 +626,7 @@ func toTaskStories(stories []WBSStory) []taskStory {
 func synthesizeMissingWBS(ctx context.Context, pool *pgxpool.Pool, projectID string, resp *AnalysisResponse, requirements string, queue *ai.RequestQueue, router *ai.Router) error {
 	if len(resp.WBSEpics) == 0 {
 		prompt := BuildPrompt(PTWbsSynthesize, requirements, "")
-		genResp, err := callAIWithChunking(ctx, queue, router, prompt)
+		genResp, err := callAIWithChunkingPurpose(ctx, queue, router, prompt, "wbs.synthesize")
 		if err != nil || genResp == nil {
 			slog.Warn("WBS synthesis fallback failed", "error", err)
 			return fmt.Errorf("no stories found and AI failed to generate WBS structure: %w", err)
@@ -644,7 +644,7 @@ func synthesizeMissingWBS(ctx context.Context, pool *pgxpool.Pool, projectID str
 	} else {
 		epicsJSON, _ := json.Marshal(resp.WBSEpics)
 		prompt := BuildPrompt(PTWbsStories, "", string(epicsJSON))
-		genResp, err := callAIWithChunking(ctx, queue, router, prompt)
+		genResp, err := callAIWithChunkingPurpose(ctx, queue, router, prompt, "wbs.stories")
 		if err != nil || genResp == nil {
 			slog.Warn("story generation fallback failed", "error", err)
 			return fmt.Errorf("no stories found and AI failed to generate stories: %w", err)
@@ -795,7 +795,7 @@ func generateTasksCore(ctx context.Context, pool *pgxpool.Pool, projectID string
 			var resp *ai.CompletionResponse
 			var err error
 			for retry := 0; retry < 5; retry++ {
-				resp, err = callAIWithChunking(ctx, queue, router, prompt)
+				resp, err = callAIWithChunkingPurpose(ctx, queue, router, prompt, "wbs.tasks")
 				if err == nil {
 					break
 				}
@@ -826,7 +826,7 @@ func generateTasksCore(ctx context.Context, pool *pgxpool.Pool, projectID string
 				}
 				b, _ := json.Marshal(truncated)
 				truncPrompt := buildTasksPromptWithNorms("", string(b), normsContext)
-				resp2, err2 := callAIWithChunking(ctx, queue, router, truncPrompt)
+				resp2, err2 := callAIWithChunkingPurpose(ctx, queue, router, truncPrompt, "wbs.tasks")
 				if err2 == nil && resp2 != nil {
 					parsed = parseArrayResponse[AIGeneratedTask](resp2.Content, "tasks")
 					if len(parsed) > 0 {
@@ -1015,7 +1015,7 @@ func ensureTasksPerStory(ctx context.Context, queue *ai.RequestQueue, router *ai
 	for attempt := 0; attempt < 2 && len(extra) == 0; attempt++ {
 		b, _ := json.Marshal(missing)
 		prompt := buildTasksPromptWithNorms("", string(b), normsContext)
-		resp, err := callAIWithChunking(ctx, queue, router, prompt)
+		resp, err := callAIWithChunkingPurpose(ctx, queue, router, prompt, "wbs.tasks")
 		if err != nil || resp == nil {
 			slog.Warn("ensureTasksPerStory AI call failed", "attempt", attempt+1, "missing", len(missing), "error", err)
 			continue

@@ -164,7 +164,9 @@ export function SwaggerEditorPane({ spec, theme = "dark", onValidateErrors, onSp
 
   const srcdoc = useMemo(() => {
     const specData = typeof builtSpec === "string" ? builtSpec : JSON.stringify(builtSpec, null, 2);
-    const specJSON = JSON.stringify(specData);
+    // Экранируем `<`, чтобы конструкция вида "</script>" внутри YAML не могла
+    // закрыть инлайновый <script> в srcdoc и сломать редактор.
+    const specJSON = JSON.stringify(specData).replace(/</g, "\\u003c");
     return `<!DOCTYPE html>
 <html>
 <head>

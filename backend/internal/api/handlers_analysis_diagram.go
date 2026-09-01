@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"arcspace/backend/internal/ai"
+	"arcspace/backend/internal/auth"
+	"arcspace/backend/internal/jobs"
 )
 
 func DiagramHandler(router *ai.Router, queue *ai.RequestQueue) http.HandlerFunc {
@@ -43,14 +45,14 @@ func DiagramHandler(router *ai.Router, queue *ai.RequestQueue) http.HandlerFunc 
 
 		promptText := BuildPrompt(pt, req.Requirements, req.Context)
 
-		resp, err := callAIWithChunking(ctx, queue, router, promptText)
+		resp, err := callAIWithChunkingPurpose(ctx, queue, router, promptText, "diagram."+diagramType)
 		if err != nil {
 			slog.Warn("diagram generation failed", "type", diagramType, "error", err)
 			JSONError(w, "AI generation failed", http.StatusServiceUnavailable)
 			return
 		}
 
-		d := parseC4Response(resp.Content)
+		d := parseC4Response(ctx, resp.Content)
 		if d == nil {
 			slog.Error("diagram parse failed",
 				"type", diagramType,
@@ -64,3 +66,45 @@ func DiagramHandler(router *ai.Router, queue *ai.RequestQueue) http.HandlerFunc 
 		json.NewEncoder(w).Encode(d)
 	}
 }
+
+// EnqueueDiagramAllHandler
+
+// EnqueueDiagramAllHandler создаёт job для batch-генерации всех 7 диаграмм.
+func (h *JobHandlers) EnqueueDiagramAllHandler() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req DiagramAllReq
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			JSONError(w, "invalid request", http.StatusBadRequest)
+			return
+		}
+		req.Requirements = strings.TrimSpace(req.Requirements)
+		if req.Requirements == "" {
+			JSONError(w, "requirements required", http.StatusBadRequest)
+			return
+		}
+
+		payload, err := json.Marshal(req)
+		if err != nil {
+			JSONError(w, "invalid payload", http.StatusInternalServerError)
+			return
+		}
+
+		author := auth.ContextEmail(r.Context())
+
+		job, err := h.mgr.Enqueue(r.Context(), jobs.JobDiagramAll, author, req.ProjectID, payload)
+		if err != nil {
+			slog.Warn("enqueue diagram_all failed", "error", err)
+			JSONError(w, "failed to enqueue job", http.StatusInternalServerError)
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusAccepted)
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"jobId":  job.ID,
+			"status": "queued",
+			"types":  req.Types,
+		})
+	}
+}
+

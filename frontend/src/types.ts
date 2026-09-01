@@ -171,9 +171,30 @@ export interface AnalysisData {
 
 // --- Navigation ---
 
-export type SectionTab = "architecture" | "agents" | "gpucalc" | "norms" | "skills" | "mcp" | "providers" | "claude-md";
+export type SectionTab = "architecture" | "agents" | "gpucalc" | "norms" | "skills" | "mcp" | "providers" | "claude-md" | "monitoring";
 
 export type C4Tab = "c1" | "c2" | "c3" | "deploy" | "sequence" | "er" | "api";
+
+// --- Monitoring ---
+
+export interface MonitoringStatus {
+  grafana: boolean;
+  phoenix: boolean;
+  tempo: boolean;
+  urls: { grafana: string; phoenix: string; tempo: string };
+}
+
+export interface RecentJob {
+  id: string;
+  type: string;
+  author: string;
+  status: "queued" | "running" | "done" | "failed" | "canceled";
+  position?: number;
+  error?: string;
+  projectId?: string;
+  projectName?: string;
+  traceId?: string;
+}
 
 // --- Friction Matrix ---
 

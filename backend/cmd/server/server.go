@@ -21,6 +21,7 @@ import (
 	"arcspace/backend/internal/db"
 	"arcspace/backend/internal/jobs"
 	"arcspace/backend/internal/mcp"
+	"arcspace/backend/internal/observability"
 	"arcspace/backend/internal/vault"
 )
 
@@ -36,6 +37,7 @@ type Server struct {
 	mr         *ai.ModelRouter
 	sfs        staticFS
 	httpSrv    *http.Server
+	metricsSrv *http.Server
 	skillsDir  string
 	authStore  *auth.Store
 	vault      *vault.Vault
@@ -64,8 +66,8 @@ func NewServer() (*Server, error) {
 
 	if dbConn != nil {
 		if vaultCreds, fetchErr := db.FetchAICredentials(dbConn.Pool); fetchErr == nil {
-			if vaultCreds.GroqAPIKey != "" {
-				os.Setenv("GROQ_API_KEY", vaultCreds.GroqAPIKey)
+			if vaultCreds.MistralAPIKey != "" {
+				os.Setenv("MISTRAL_API_KEY", vaultCreds.MistralAPIKey)
 			}
 			if vaultCreds.OpenRouterKey != "" {
 				os.Setenv("OPENROUTER_API_KEY", vaultCreds.OpenRouterKey)
@@ -237,11 +239,23 @@ func (s *Server) Start() {
 		s.skillStore, s.mcpHost, s.providers, s.mr, s.sfs, s.skillsDir, s.authStore,
 		s.jobManager, s.vault)
 
+	// Observability-обёртка: трейсы (otelhttp), HTTP-метрики, X-Request-Id,
+	// access-лог. В no-op режиме — только метрики и логи, поведение то же.
+	var handler http.Handler = mux
+	if rt := observability.Global(); rt != nil {
+		handler = rt.WrapHTTP(mux)
+	}
+
 	s.httpSrv = &http.Server{
 		Addr:         ":" + s.cfg.ServerPort,
-		Handler:      mux,
+		Handler:      handler,
 		ReadTimeout:  0,
 		WriteTimeout: 1800 * time.Second,
+	}
+
+	// Внутренний /metrics для Prometheus (не публикуется наружу).
+	if rt := observability.Global(); rt != nil {
+		s.metricsSrv = rt.StartMetricsServer(rt.MetricsAddr())
 	}
 
 	go func() {

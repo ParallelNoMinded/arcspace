@@ -1,4 +1,4 @@
-﻿services:
+services:
   postgres:
     image: postgres:18-alpine
     ports:
@@ -33,10 +33,10 @@
       - MODEL_OPUS=${MODEL_OPUS:-}
       - MODEL_SONNET=${MODEL_SONNET:-}
       - MODEL_HAIKU=${MODEL_HAIKU:-}
-      # Mistral REMOVED 2026-08-31
-      - MISTRAL_API_KEY=
-      - MISTRAL_BASE_URL=
-      - MISTRAL_MODEL=
+      # Mistral: provider selectable in frontend, never a default
+      - MISTRAL_API_KEY=${MISTRAL_API_KEY:-}
+      - MISTRAL_BASE_URL=${MISTRAL_BASE_URL:-}
+      - MISTRAL_MODEL=${MISTRAL_MODEL:-}
       # Groq
       - GROQ_API_KEY=${GROQ_API_KEY:-}
       - GROQ_BASE_URL=${GROQ_BASE_URL:-https://api.groq.com/openai/v1}
@@ -44,7 +44,20 @@
       # OpenRouter (fallback)
       - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
       - OPENROUTER_BASE_URL=${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}
-      - OPENROUTER_MODEL=${OPENROUTER_MODEL:-openai/gpt-4o-mini}
+      - OPENROUTER_MODEL=${OPENROUTER_MODEL:-anthropic/claude-opus-5}
+      - OPENROUTER_MODEL2=${OPENROUTER_MODEL2:-}
+      # Цены LLM (USD за 1M токенов): файл-таблица или глобальное перекрытие.
+      - AI_PRICING_JSON=${AI_PRICING_JSON:-}
+      - AI_PRICE_INPUT_USD_PER_M=${AI_PRICE_INPUT_USD_PER_M:-}
+      - AI_PRICE_OUTPUT_USD_PER_M=${AI_PRICE_OUTPUT_USD_PER_M:-}
+      # Observability (задаются через .env или observability-override compose)
+      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      - OTEL_EXPORTER_OTLP_INSECURE=${OTEL_EXPORTER_OTLP_INSECURE:-true}
+      - METRICS_ADDR=${METRICS_ADDR:-:9090}
+      - GRAFANA_URL=${GRAFANA_URL:-}
+      - PHOENIX_URL=${PHOENIX_URL:-}
+      - TEMPO_URL=${TEMPO_URL:-}
+      # Ollama (локальный, НЕ включён по умолчанию — нужен запущенный сервер + OLLAMA_BASE_URL)
       # Ollama (локальный, fallback)
       - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-}
       - OLLAMA_MODEL=${OLLAMA_MODEL:-gemma4:26b}

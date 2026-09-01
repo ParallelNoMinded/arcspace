@@ -1,4 +1,4 @@
-import { AnalysisData, TechMapping, C4Diagram, FrictionConfig } from "../types";
+import { AnalysisData, TechMapping, C4Diagram, FrictionConfig, MonitoringStatus, RecentJob } from "../types";
 
 export interface FCCMessageResponse {
   id?: string;
@@ -710,6 +710,18 @@ export async function saveFrictionConfig(cfg: FrictionConfig): Promise<void> {
   });
 }
 
+// --- Monitoring ---
+
+/** Статус observability-стека (какие iframe-дашборды доступны). */
+export async function fetchMonitoringStatus(): Promise<MonitoringStatus> {
+  return request<MonitoringStatus>("/api/monitoring/status");
+}
+
+/** Последние AI-job из БД (для панели Jobs во вкладке «Мониторинг»). */
+export async function fetchRecentJobs(limit = 50): Promise<RecentJob[]> {
+  return request<RecentJob[]>(`/api/admin/jobs/recent?limit=${limit}`);
+}
+
 // --- Projects ---
 
 export interface ProjectListItem {
@@ -780,3 +792,64 @@ export async function deleteFile(path: string): Promise<void> {
     body: JSON.stringify({ path }),
   });
 }
+
+// enqueueDiagramAll — batch-генерация всех 7 архитектурных диаграмм.
+export async function enqueueDiagramAll(
+  requirements: string,
+  context?: string,
+  projectId?: string
+): Promise<JobCreated> {
+  const payload = { requirements, context, projectId };
+  const res = await fetch("/api/diagram/all", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const b = await res.json().catch(() => ({}));
+    throw new Error(b.error || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+// waitForDiagramAll — ожидает результат batch-генерации диаграмм.
+export interface DiagramAllResult {
+  _c1?: C4Diagram;
+  _c2?: C4Diagram;
+  _c3?: C4Diagram;
+  _deploy?: C4Diagram;
+  _sequence?: C4Diagram;
+  _er?: C4Diagram;
+  _api?: C4Diagram;
+  [key: string]: unknown;
+}
+
+export async function waitForDiagramAllResult(
+  jobId: string,
+  onProgress?: (progress: { current: number; total: number; type: string }) => void
+): Promise<DiagramAllResult> {
+  const deadline = Date.now() + JOB_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    const job = await getJob(jobId);
+    if (job.status === "done") return job.result as DiagramAllResult;
+    if (job.status === "failed") throw new Error(job.error || "job failed");
+    if (job.status === "canceled") throw new Error("job canceled");
+    
+    // Проверяем events на прогресс
+    if (onProgress) {
+      try {
+        const events = await fetch(`/api/jobs/${jobId}/events`).then(r => r.json());
+        const progressEvent = events?.find((e: { event: string; data: unknown }) => e.event === "progress");
+        if (progressEvent?.data) {
+          onProgress(progressEvent.data as { current: number; total: number; type: string });
+        }
+      } catch {
+        // Ignore events fetch errors
+      }
+    }
+    
+    await new Promise((resolve) => setTimeout(resolve, JOB_POLL_MS));
+  }
+  throw new Error("job timeout");
+}
+

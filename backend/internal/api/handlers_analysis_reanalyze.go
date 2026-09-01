@@ -49,8 +49,8 @@ func ReAnalyzeHandler(router *ai.Router, queue *ai.RequestQueue, dbConn *db.Clie
 		// Phase 1: C1 (System Context) — separate AI call
 		var c1Diagram *C4Diagram
 		c1Prompt := BuildPrompt(PTC1Context, req.Requirements, "") + feedbackBlock
-		if resp, err := callAIWithChunking(ctx, queue, router, c1Prompt); err == nil {
-			c1Diagram = parseC4Response(resp.Content)
+		if resp, err := callAIWithChunkingPurpose(ctx, queue, router, c1Prompt, "diagram.c1"); err == nil {
+			c1Diagram = parseC4Response(ctx, resp.Content)
 			if c1Diagram == nil {
 				slog.Warn("C1 re-gen parse failed", "preview", truncate(resp.Content, 200))
 			}
@@ -65,8 +65,8 @@ func ReAnalyzeHandler(router *ai.Router, queue *ai.RequestQueue, dbConn *db.Clie
 			c1PumlCode = c1Diagram.PumlCode
 		}
 		c2Prompt := BuildPrompt(PTC2Containers, req.Requirements, c1PumlCode) + feedbackBlock
-		if resp, err := callAIWithChunking(ctx, queue, router, c2Prompt); err == nil {
-			c2Diagram = parseC4Response(resp.Content)
+		if resp, err := callAIWithChunkingPurpose(ctx, queue, router, c2Prompt, "diagram.c2"); err == nil {
+			c2Diagram = parseC4Response(ctx, resp.Content)
 			if c2Diagram == nil {
 				slog.Warn("C2 re-gen parse failed", "preview", truncate(resp.Content, 200))
 			}

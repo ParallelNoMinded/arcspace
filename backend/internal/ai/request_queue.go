@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"sync/atomic"
 	"time"
+
+	"arcspace/backend/internal/observability"
 )
 
 var (
@@ -68,6 +70,9 @@ func (q *RequestQueue) Release() {
 
 func (q *RequestQueue) logDepth() {
 	depth := len(q.sem)
+	if m := observability.Global(); m != nil && m.Metrics != nil {
+		m.Metrics.AIQueueWaiting.Set(float64(depth))
+	}
 	slog.Debug("queue depth", "busy", depth, "cap", cap(q.sem))
 }
 

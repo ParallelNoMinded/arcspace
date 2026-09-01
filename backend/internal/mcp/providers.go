@@ -79,15 +79,17 @@ builtIn := []AIProvider{
 {Name: "openrouter", BaseURL: os.Getenv("OPENROUTER_BASE_URL"), Model: os.Getenv("OPENROUTER_MODEL"), APIKey: os.Getenv("OPENROUTER_API_KEY"), Enabled: os.Getenv("OPENROUTER_API_KEY") != "" && os.Getenv("OPENROUTER_MODEL") != "", BuiltIn: true},
 {Name: "nvidia", BaseURL: os.Getenv("NVIDIA_BASE_URL"), Model: os.Getenv("NVIDIA_MODEL"), Model2: os.Getenv("NVIDIA_MODEL2"), APIKey: os.Getenv("NVIDIA_API_KEY"), Enabled: os.Getenv("NVIDIA_API_KEY") != "" && os.Getenv("NVIDIA_MODEL") != "", BuiltIn: true},
 {Name: "groq", BaseURL: os.Getenv("GROQ_BASE_URL"), Model: os.Getenv("GROQ_MODEL"), APIKey: os.Getenv("GROQ_API_KEY"), Enabled: os.Getenv("GROQ_API_KEY") != "" && os.Getenv("GROQ_MODEL") != "", BuiltIn: true},
-{Name: "ollama", BaseURL: os.Getenv("OLLAMA_BASE_URL"), Model: os.Getenv("OLLAMA_MODEL"), APIKey: "", Enabled: os.Getenv("OLLAMA_BASE_URL") != "" && os.Getenv("OLLAMA_MODEL") != "", BuiltIn: true},
+// {Name: "ollama", BaseURL: os.Getenv("OLLAMA_BASE_URL"), Model: os.Getenv("OLLAMA_MODEL"), APIKey: "", Enabled: os.Getenv("OLLAMA_BASE_URL") != "" && os.Getenv("OLLAMA_MODEL") != "", BuiltIn: true},
+	// NOTE: ollama disabled - not running locally, enable manually if needed
 {Name: "deepseek", BaseURL: os.Getenv("DEEPSEEK_BASE_URL"), Model: os.Getenv("DEEPSEEK_MODEL"), APIKey: os.Getenv("DEEPSEEK_API_KEY"), Enabled: os.Getenv("DEEPSEEK_API_KEY") != "" && os.Getenv("DEEPSEEK_MODEL") != "", BuiltIn: true},
 {Name: "google", BaseURL: os.Getenv("GOOGLE_BASE_URL"), Model: os.Getenv("GOOGLE_MODEL"), APIKey: os.Getenv("GOOGLE_GENERATIVE_AI_API_KEY"), Enabled: os.Getenv("GOOGLE_GENERATIVE_AI_API_KEY") != "" && os.Getenv("GOOGLE_MODEL") != "", BuiltIn: true},
 {Name: "anthropic", BaseURL: os.Getenv("ANTHROPIC_BASE_URL"), Model: os.Getenv("ANTHROPIC_MODEL"), APIKey: os.Getenv("ANTHROPIC_API_KEY"), Enabled: os.Getenv("ANTHROPIC_API_KEY") != "" && os.Getenv("ANTHROPIC_MODEL") != "", BuiltIn: true},
-{Name: "cerebras", BaseURL: os.Getenv("CEREBRAS_BASE_URL"), Model: os.Getenv("CEREBRAS_MODEL"), APIKey: os.Getenv("CEREBRAS_API_KEY"), Enabled: os.Getenv("CEREBRAS_API_KEY") != "" && os.Getenv("CEREBRAS_MODEL") != "", BuiltIn: true},
-{Name: "sambanova", BaseURL: os.Getenv("SAMBANOVA_BASE_URL"), Model: os.Getenv("SAMBANOVA_MODEL"), APIKey: os.Getenv("SAMBANOVA_API_KEY"), Enabled: os.Getenv("SAMBANOVA_API_KEY") != "" && os.Getenv("SAMBANOVA_MODEL") != "", BuiltIn: true},
+// {Name: "cerebras", BaseURL: os.Getenv("CEREBRAS_BASE_URL"), Model: os.Getenv("CEREBRAS_MODEL"), APIKey: os.Getenv("CEREBRAS_API_KEY"), Enabled: os.Getenv("CEREBRAS_API_KEY") != "" && os.Getenv("CEREBRAS_MODEL") != "", BuiltIn: true},
+// {Name: "sambanova", BaseURL: os.Getenv("SAMBANOVA_BASE_URL"), Model: os.Getenv("SAMBANOVA_MODEL"), APIKey: os.Getenv("SAMBANOVA_API_KEY"), Enabled: os.Getenv("SAMBANOVA_API_KEY") != "" && os.Getenv("SAMBANOVA_MODEL") != "", BuiltIn: true},
 {Name: "together", BaseURL: os.Getenv("TOGETHER_BASE_URL"), Model: os.Getenv("TOGETHER_MODEL"), APIKey: os.Getenv("TOGETHER_API_KEY"), Enabled: os.Getenv("TOGETHER_API_KEY") != "" && os.Getenv("TOGETHER_MODEL") != "", BuiltIn: true},
 {Name: "huggingface", BaseURL: os.Getenv("HUGGINGFACE_BASE_URL"), Model: os.Getenv("HUGGINGFACE_MODEL"), APIKey: os.Getenv("HUGGINGFACE_API_KEY"), Enabled: os.Getenv("HUGGINGFACE_API_KEY") != "" && os.Getenv("HUGGINGFACE_MODEL") != "", BuiltIn: true},
 {Name: "vertexai", BaseURL: os.Getenv("VERTEXAI_BASE_URL"), Model: os.Getenv("VERTEXAI_MODEL"), APIKey: os.Getenv("VERTEXAI_API_KEY"), Enabled: os.Getenv("VERTEXAI_API_KEY") != "" && os.Getenv("VERTEXAI_MODEL") != "", BuiltIn: true},
+{Name: "mistral", BaseURL: os.Getenv("MISTRAL_BASE_URL"), Model: os.Getenv("MISTRAL_MODEL"), APIKey: os.Getenv("MISTRAL_API_KEY"), Enabled: os.Getenv("MISTRAL_API_KEY") != "" && os.Getenv("MISTRAL_MODEL") != "", BuiltIn: true},
 }
 
 for _, bp := range builtIn {
@@ -216,3 +218,4 @@ return fmt.Errorf("write: %w", err)
 slog.Info("providers saved", "path", ps.path)
 return nil
 }
+

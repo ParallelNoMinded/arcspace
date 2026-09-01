@@ -16,7 +16,7 @@ export interface DiagramActions {
   onSetActiveC4Tab: (tab: C4Tab) => void;
   onSetBackendSvg: (v: string) => void;
   onSetPumlCode: (code: string) => void;
-  onSetDiagram: (tab: C4Tab, diagram: C4Diagram) => void;
+  onSetDiagram: (tab: C4Tab, diagram?: C4Diagram) => void;
   onRegenerateTab?: (tab: C4Tab, feedback?: string) => void;
 }
 

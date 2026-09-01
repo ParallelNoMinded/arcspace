@@ -123,8 +123,18 @@ export const useAnalyze = () => {
     };
   }, []);
 
-  const setDiagram = useCallback((tab: C4Tab, diagram: C4Diagram) => {
-    setDiagrams(prev => ({ ...prev, [tab]: diagram }));
+  // diagram === undefined (или пустая диаграмма без контента) — удаляет ключ:
+  // вкладка снова считается «несгенерированной» и генерируется on-demand.
+  const setDiagram = useCallback((tab: C4Tab, diagram?: C4Diagram) => {
+    setDiagrams(prev => {
+      const next = { ...prev };
+      if (diagram && (diagram.pumlCode || diagram.openapiSpec || diagram.summary)) {
+        next[tab] = diagram;
+      } else {
+        delete next[tab];
+      }
+      return next;
+    });
   }, []);
 
   const renderPuml = useCallback(async (code: string, theme = 'dark'): Promise<string> => {

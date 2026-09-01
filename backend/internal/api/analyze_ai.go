@@ -13,6 +13,11 @@ All text values in responses must be in Russian. Все текстовые зн�
 JSON keys must remain in English. All output must be valid JSON.`
 
 func callAI(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, promptText string, maxTokens int, providerName ...string) (*ai.CompletionResponse, error) {
+	return callAIPurpose(ctx, queue, router, promptText, maxTokens, "", providerName...)
+}
+
+// callAIPurpose — то же, но с меткой задачи для метрик/трейсов расхода.
+func callAIPurpose(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, promptText string, maxTokens int, purpose string, providerName ...string) (*ai.CompletionResponse, error) {
 	provider := ""
 	if len(providerName) > 0 {
 		provider = providerName[0]
@@ -24,10 +29,16 @@ func callAI(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, prom
 		},
 		Temperature: 0.3,
 		MaxTokens:   maxTokens,
+		Purpose:     purpose,
 	})
 }
 
 func callAIWithChunking(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, promptText string, providerName ...string) (*ai.CompletionResponse, error) {
+	return callAIWithChunkingPurpose(ctx, queue, router, promptText, "", providerName...)
+}
+
+// callAIWithChunkingPurpose — версия с меткой задачи (diagram.c1, wbs.tasks и т.д.).
+func callAIWithChunkingPurpose(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, promptText string, purpose string, providerName ...string) (*ai.CompletionResponse, error) {
 	plan := PlanTokens(promptText)
 	maxTokens := plan.MaxTokens
 	if plan.Chunks > 1 {
@@ -37,5 +48,5 @@ func callAIWithChunking(ctx context.Context, queue *ai.RequestQueue, router *ai.
 			"max_tokens", MinResponseTokens)
 		maxTokens = MinResponseTokens
 	}
-	return callAI(ctx, queue, router, promptText, maxTokens, providerName...)
+	return callAIPurpose(ctx, queue, router, promptText, maxTokens, purpose, providerName...)
 }

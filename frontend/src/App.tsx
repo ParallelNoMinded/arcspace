@@ -27,6 +27,26 @@ interface OpenProjectEntry {
   data: AnalysisData;
 }
 
+// Извлекает OpenAPI YAML из результата генерации API-диаграммы.
+// Нормальный путь — result.openapiSpec; защитный — YAML в pumlCode,
+// возможно завёрнутый моделью в ```-фенсы или @startuml/@enduml.
+function extractOpenApiSpec(result: C4Diagram): string {
+  if (result.openapiSpec && result.openapiSpec.trim()) return result.openapiSpec.trim();
+  let code = (result.pumlCode || "").trim();
+  code = code.replace(/^```[a-z]*\n?/i, "").replace(/\n?```\s*$/i, "").trim();
+  code = code.replace(/^@startuml\s*\n?/i, "").replace(/\n?@enduml\s*$/i, "").trim();
+  const first = code.split("\n").map(l => l.trim()).find(l => l && !l.startsWith("#")) || "";
+  return /^openapi:/i.test(first) ? code : "";
+}
+
+// Нормализация диаграммы из сохранённого проекта: в старых версиях OpenAPI YAML
+// попадал в pumlCode (иногда завёрнутым в @startuml) — переносим его в openapiSpec.
+function normalizeStoredDiagram(d: C4Diagram): C4Diagram {
+  if (d.openapiSpec && d.openapiSpec.trim()) return d;
+  const spec = extractOpenApiSpec(d);
+  return spec ? { ...d, openapiSpec: spec, pumlCode: "" } : d;
+}
+
 export default function App() {
   const [transitionState, setTransitionState] = useState<"landing" | "provider_select" | "analyzing" | "dashboard" | "projects">("landing");
   const [showFriction, setShowFriction] = useState(false);
@@ -372,6 +392,20 @@ setActiveC4Tab("c1");
         tab === "api" ? diagramsRef.current.api?.openapiSpec : undefined
       );
       const result = await fetchDiagram(tab, prompt, context, activeTabProjectId ?? undefined);
+      if (tab === "api") {
+        // Для API-вкладки контент — это OpenAPI YAML (openapiSpec), а не PlantUML:
+        // renderPuml не вызываем, «Пустой ответ» не показываем, если спека пришла.
+        // Защитно извлекаем YAML из pumlCode — модели иногда кладут его туда.
+        const spec = extractOpenApiSpec(result);
+        if (!spec) {
+          setLoadingError("ИИ не вернул OpenAPI-спецификацию (получен PlantUML или пустой ответ) — повторите генерацию");
+          return;
+        }
+        setDiagram("api", { ...result, openapiSpec: spec, pumlCode: "" });
+        setSwaggerErrors(null); // ошибки валидации прошлой спеки больше не актуальны
+        saveCurrentProjectData();
+        return;
+      }
       setDiagram(tab, result);
       if (result.pumlCode) {
         setIsRendering(true);
@@ -389,14 +423,18 @@ setActiveC4Tab("c1");
     } finally {
       setIsRegenerating(false);
     }
-  }, [diagrams, requirementsInput, theme, setDiagram, renderPuml, setBackendSvg, setLoadingError, activeTabProjectId, loadingError, swaggerErrors, buildRegenPrompt, saveCurrentProjectData]);
+  }, [diagrams, requirementsInput, theme, setDiagram, renderPuml, setBackendSvg, setLoadingError, setSwaggerErrors, activeTabProjectId, loadingError, swaggerErrors, buildRegenPrompt, saveCurrentProjectData]);
 
   const handleC4TabChange = useCallback(async (tab: C4Tab) => {
     setActiveC4Tab(tab);
 
-    // If it's C3+ and not yet loaded, generate on-demand
+    // If it's C3+ and not yet loaded, generate on-demand.
+    // Пустая диаграмма (без pumlCode и openapiSpec) считается несгенерированной —
+    // после фидбек-перегенерации вкладка должна сгенерироваться заново.
     const c4OnDemand: C4Tab[] = ["c3", "deploy", "sequence", "er", "api"];
-    if (c4OnDemand.includes(tab) && !diagrams[tab]) {
+    const existing = diagrams[tab];
+    const hasContent = !!existing && (!!existing.pumlCode || !!existing.openapiSpec);
+    if (c4OnDemand.includes(tab) && !hasContent && !generatingTabs.has(tab)) {
       setGeneratingTabs(prev => new Set(prev).add(tab));
       try {
         const context = diagrams.c1?.pumlCode || diagrams.c2?.pumlCode || "";
@@ -411,7 +449,7 @@ setActiveC4Tab("c1");
         setGeneratingTabs(prev => { const n = new Set(prev); n.delete(tab); return n; });
       }
     }
-  }, [diagrams, requirementsInput, setDiagram, setLoadingError, activeTabProjectId, saveCurrentProjectData]);
+  }, [diagrams, requirementsInput, setDiagram, setLoadingError, activeTabProjectId, saveCurrentProjectData, generatingTabs]);
 
   const handleOpenProject = useCallback(async (id: string) => {
     try {
@@ -419,10 +457,12 @@ setActiveC4Tab("c1");
       if (!project.result) return;
       setState(prev => updateFromAnalysis(project.result!, prev ?? { pumlCode: "" }));
       const r = project.result as any;
-      if (r.c1Context) setDiagram("c1", r.c1Context);
-      if (r.c2Containers) setDiagram("c2", r.c2Containers);
+      // Диаграммы предыдущего проекта не должны «протекать»: если в новом
+      // проекте вкладки нет — очищаем её (undefined удаляет ключ).
+      if (r.c1Context) setDiagram("c1", r.c1Context); else setDiagram("c1", undefined);
+      if (r.c2Containers) setDiagram("c2", r.c2Containers); else setDiagram("c2", undefined);
       for (const tab of ["c3", "deploy", "sequence", "er", "api"] as C4Tab[]) {
-        if (r["_" + tab]) setDiagram(tab, r["_" + tab]);
+        setDiagram(tab, r["_" + tab] ? normalizeStoredDiagram(r["_" + tab]) : undefined);
       }
       const already = openProjects.find(p => p.id === id);
       if (!already) {
@@ -452,10 +492,12 @@ setActiveC4Tab("c1");
     if (!entry) return;
     setState(prev => updateFromAnalysis(entry.data, prev ?? { pumlCode: "" }));
     const d = entry.data as any;
-    if (d.c1Context) setDiagram("c1", d.c1Context);
-    if (d.c2Containers) setDiagram("c2", d.c2Containers);
+    // Очищаем вкладки, которых нет в новом проекте — иначе в Swagger-редакторе
+    // останется спека предыдущего проекта («данные старых проектов»).
+    if (d.c1Context) setDiagram("c1", d.c1Context); else setDiagram("c1", undefined);
+    if (d.c2Containers) setDiagram("c2", d.c2Containers); else setDiagram("c2", undefined);
     for (const tab of ["c3", "deploy", "sequence", "er", "api"] as C4Tab[]) {
-      if (d["_" + tab]) setDiagram(tab, d["_" + tab]);
+      setDiagram(tab, d["_" + tab] ? normalizeStoredDiagram(d["_" + tab]) : undefined);
     }
     setActiveTabProjectId(id);
     setIsRendering(true);

@@ -47,10 +47,11 @@ func (s *JobProcessorSet) jobRouter(ctx context.Context, author string) *ai.Rout
 // Processors возвращает map процессоров для jobs.Manager.
 func (s *JobProcessorSet) Processors() map[jobs.JobType]jobs.Processor {
 	return map[jobs.JobType]jobs.Processor{
-		jobs.JobAnalyze:   s.analyzeProcessor,
-		jobs.JobReanalyze: s.reanalyzeProcessor,
-		jobs.JobDiagram:   s.diagramProcessor,
-		jobs.JobWBSTasks:  s.wbsProcessor,
+		jobs.JobAnalyze:    s.analyzeProcessor,
+		jobs.JobReanalyze:  s.reanalyzeProcessor,
+		jobs.JobDiagram:    s.diagramProcessor,
+		jobs.JobDiagramAll: s.diagramAllProcessor,
+		jobs.JobWBSTasks:   s.wbsProcessor,
 	}
 }
 
@@ -128,8 +129,8 @@ func (s *JobProcessorSet) reanalyzeProcessor(ctx context.Context, job *jobs.Job,
 
 	var c1Diagram *C4Diagram
 	c1Prompt := BuildPrompt(PTC1Context, req.Requirements, "") + feedback
-	if resp, err := callAIWithChunking(ctx, s.Queue, router, c1Prompt); err == nil {
-		c1Diagram = parseC4Response(resp.Content)
+	if resp, err := callAIWithChunkingPurpose(ctx, s.Queue, router, c1Prompt, "diagram.c1"); err == nil {
+		c1Diagram = parseC4Response(ctx, resp.Content)
 		if c1Diagram == nil {
 			slog.Warn("C1 re-gen parse failed", "preview", truncate(resp.Content, 200))
 		}
@@ -143,8 +144,8 @@ func (s *JobProcessorSet) reanalyzeProcessor(ctx context.Context, job *jobs.Job,
 		c1PumlCode = c1Diagram.PumlCode
 	}
 	c2Prompt := BuildPrompt(PTC2Containers, req.Requirements, c1PumlCode) + feedback
-	if resp, err := callAIWithChunking(ctx, s.Queue, router, c2Prompt); err == nil {
-		c2Diagram = parseC4Response(resp.Content)
+	if resp, err := callAIWithChunkingPurpose(ctx, s.Queue, router, c2Prompt, "diagram.c2"); err == nil {
+		c2Diagram = parseC4Response(ctx, resp.Content)
 		if c2Diagram == nil {
 			slog.Warn("C2 re-gen parse failed", "err", truncate(resp.Content, 200))
 		}
@@ -217,17 +218,18 @@ func (s *JobProcessorSet) diagramProcessor(ctx context.Context, job *jobs.Job, e
 
 	router := s.jobRouter(ctx, job.Author)
 
+	purpose := "diagram." + req.Type
 	promptText := BuildPrompt(pt, req.Requirements, req.Context)
-	resp, err := callAIWithChunking(ctx, s.Queue, router, promptText)
+	resp, err := callAIWithChunkingPurpose(ctx, s.Queue, router, promptText, purpose)
 	if err != nil {
 		return nil, "", fmt.Errorf("diagram generation failed: %w", err)
 	}
 
-	d := parseC4Response(resp.Content)
+	d := parseC4Response(ctx, resp.Content)
 	if d == nil {
 		// Один retry: модели иногда ломают JSON-обёртку ответа.
-		if resp2, err2 := callAIWithChunking(ctx, s.Queue, router, promptText); err2 == nil {
-			d = parseC4Response(resp2.Content)
+		if resp2, err2 := callAIWithChunkingPurpose(ctx, s.Queue, router, promptText, purpose); err2 == nil {
+			d = parseC4Response(ctx, resp2.Content)
 		}
 	}
 	if d == nil {
@@ -240,6 +242,150 @@ func (s *JobProcessorSet) diagramProcessor(ctx context.Context, job *jobs.Job, e
 	}
 	return resultJSON, "", nil
 }
+
+// DiagramAllReq — payload для batch-генерации всех 7 диаграмм.
+type DiagramAllReq struct {
+	Requirements string   `json:"requirements"`
+	Context      string   `json:"context,omitempty"`
+	ProjectID    string   `json:"projectId,omitempty"`
+	Types        []string `json:"types,omitempty"` // Если пусто — генерируются все 7
+}
+
+// diagramAllProcessor — batch-генерация всех 7 архитектурных диаграмм.
+// Генерирует диаграммы последовательно (не параллельно) для избежания
+// превышения rate limit. Результат сохраняется одним UPDATE в saved_projects.
+func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job, emit func(string, interface{})) ([]byte, string, error) {
+	var req DiagramAllReq
+	if err := json.Unmarshal(job.Payload, &req); err != nil {
+		return nil, "", err
+	}
+	req.Requirements = strings.TrimSpace(req.Requirements)
+	if req.Requirements == "" {
+		return nil, "", fmt.Errorf("requirements required")
+	}
+
+	// Определяем типы диаграмм для генерации
+	diagramTypes := req.Types
+	if len(diagramTypes) == 0 {
+		diagramTypes = []string{"c1", "c2", "c3", "deploy", "sequence", "er", "api"}
+	}
+
+	validTypes := map[string]PromptType{
+		"c1":       PTC1Context,
+		"c2":       PTC2Containers,
+		"c3":       PTC3Components,
+		"deploy":   PTDeploy,
+		"sequence": PTSequence,
+		"er":       PTER,
+		"api":      PTAPIMap,
+	}
+
+	router := s.jobRouter(ctx, job.Author)
+
+	// Результаты всех диаграмм
+	results := make(map[string]interface{})
+	total := len(diagramTypes)
+
+	for i, diagType := range diagramTypes {
+		pt, ok := validTypes[diagType]
+		if !ok {
+			slog.Warn("invalid diagram type skipped", "type", diagType)
+			continue
+		}
+
+		emit("progress", map[string]interface{}{
+			"current": i + 1,
+			"total":   total,
+			"type":    diagType,
+			"status":  "generating",
+		})
+
+		ctx2, cancel := context.WithTimeout(ctx, C4Timeout)
+
+		purpose := "diagram." + diagType
+		promptText := BuildPrompt(pt, req.Requirements, req.Context)
+		resp, err := callAIWithChunkingPurpose(ctx2, s.Queue, router, promptText, purpose)
+		if err != nil {
+			cancel()
+			slog.Warn("diagram generation failed, skipping", "type", diagType, "error", err)
+			results["_"+diagType+"_error"] = err.Error()
+			continue
+		}
+
+		d := parseC4Response(ctx2, resp.Content)
+		cancel()
+
+		if d == nil {
+			// Retry once
+			ctx3, cancel3 := context.WithTimeout(ctx, C4Timeout)
+			if resp2, err2 := callAIWithChunkingPurpose(ctx3, s.Queue, router, promptText, purpose); err2 == nil {
+				d = parseC4Response(ctx3, resp2.Content)
+			}
+			cancel3()
+		}
+
+		if d != nil {
+			results["_"+diagType] = d
+		} else {
+			results["_"+diagType+"_error"] = fmt.Sprintf("parse failed: %s", truncate(resp.Content, 200))
+		}
+	}
+
+	resultJSON, err := json.Marshal(results)
+	if err != nil {
+		return nil, "", err
+	}
+
+	// Авто-сейв в saved_projects если указан projectId
+	projectID := req.ProjectID
+	if projectID == "" {
+		projectID = job.ProjectName
+	}
+	if projectID != "" && s.Pool != nil {
+		if err := updateProjectDiagrams(ctx, s.Pool, projectID, results); err != nil {
+			slog.Warn("auto-save diagrams failed", "project", projectID, "error", err)
+		} else {
+			slog.Info("diagram_all job saved", "project", projectID, "diagrams", len(results))
+		}
+	}
+
+	emit("done", map[string]interface{}{"diagrams": len(results)})
+	return resultJSON, projectID, nil
+}
+
+// updateProjectDiagrams сохраняет сгенерированные диаграммы в saved_projects.
+// Использует UPDATE с мержем, чтобы не затирать другие данные.
+func updateProjectDiagrams(ctx context.Context, pool *pgxpool.Pool, projectID string, diagrams map[string]interface{}) error {
+	var existingResultJSON []byte
+	if err := pool.QueryRow(ctx,
+		`SELECT result FROM saved_projects WHERE id=$1`, projectID).Scan(&existingResultJSON); err != nil {
+		return fmt.Errorf("fetch project: %w", err)
+	}
+
+	// Merge с существующим результатом
+	existing := make(map[string]interface{})
+	if len(existingResultJSON) > 0 && string(existingResultJSON) != "null" {
+		if err := json.Unmarshal(existingResultJSON, &existing); err != nil {
+			return fmt.Errorf("parse existing: %w", err)
+		}
+	}
+
+	// Добавляем новые диаграммы
+	for k, v := range diagrams {
+		existing[k] = v
+	}
+
+	merged, err := json.Marshal(existing)
+	if err != nil {
+		return fmt.Errorf("merge: %w", err)
+	}
+
+	_, err = pool.Exec(ctx,
+		`UPDATE saved_projects SET result=$1, updated_at=NOW() WHERE id=$2`,
+		string(merged), projectID)
+	return err
+}
+
 
 // wbsProcessor — генерация задач WBS из stories проекта.
 func (s *JobProcessorSet) wbsProcessor(ctx context.Context, job *jobs.Job, emit func(string, interface{})) ([]byte, string, error) {
