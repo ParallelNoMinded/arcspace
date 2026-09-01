@@ -27,7 +27,7 @@ function isLikelyAPIKey(value: string): boolean {
   return patterns.some(p => p.test(value));
 }
 
-// Checks if value looks like an API key (security: prevents key leakage)
+// Masks value if it looks like an API key
 function maskIfAPIKey(value: string): string {
   if (isLikelyAPIKey(value)) {
     return '[API key saved]';
@@ -61,7 +61,7 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
   const [showCustom, setShowCustom] = useState(false);
   const [custom, setCustom] = useState({ name: "", baseUrl: "", model: "", apiKey: "" });
   const [forms, setForms] = useState<Record<string, ProviderForm>>({});
-  // Per-user vault: РјРѕРё Р·Р°С€РёС„СЂРѕРІР°РЅРЅС‹Рµ РєР»СЋС‡Рё (РїСЂРёРѕСЂРёС‚РµС‚ РІС‹С€Рµ РіР»РѕР±Р°Р»СЊРЅС‹С…)
+  // Per-user vault: encrypted keys (higher priority than global)
   const [myKeys, setMyKeys] = useState<VaultEntry[]>([]);
   const [personal, setPersonal] = useState<Record<string, { apiKey: string; model: string }>>({});
   const [savingPersonal, setSavingPersonal] = useState<Record<string, boolean>>({});
@@ -94,85 +94,57 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
         for (const pr of list) initP[pr.name] = { apiKey: "", model: keys.find(k => k.provider === pr.name)?.model || "" };
         setPersonal(initP);
       } catch {
-        setMyKeys([]); // viewer Р±РµР· РїСЂР°РІ РёР»Рё vault РѕС‚РєР»СЋС‡С‘РЅ вЂ” РїР°РЅРµР»СЊ РїСЂРѕСЃС‚Рѕ РїСѓСЃС‚Р°СЏ
+        setMyKeys([]); // viewer without rights or vault disabled - panel hidden
+        console.log("Vault not available or user has no access");
       }
-    } catch (err) {
-      setError("РќРµ СѓРґР°Р»РѕСЃСЊ Р·Р°РіСЂСѓР·РёС‚СЊ РїСЂРѕРІР°Р№РґРµСЂРѕРІ");
+    } catch {
+      setError("Failed to load providers");
     } finally {
       setLoading(false);
     }
   };
 
-  const savePersonal = async (name: string) => {
-    const f = personal[name];
-    if (!f?.apiKey) return;
-    setSavingPersonal(s => ({ ...s, [name]: true }));
+  const handleSave = async (providerName: string) => {
+    const form = forms[providerName];
+    setSavingCards(prev => ({ ...prev, [providerName]: true }));
     try {
-      await saveVaultKey(name, f.apiKey.trim(), f.model.trim());
+      await updateProvider(providerName, { model: form.model, baseUrl: form.baseUrl, apiKey: form.apiKey || undefined });
+      await loadProviders();
+    } catch {
+      setError(`Failed to save provider ${providerName}`);
+    } finally {
+      setSavingCards(prev => ({ ...prev, [providerName]: false }));
+    }
+  };
+
+  const handleSavePersonal = async (providerName: string) => {
+    const personalKey = personal[providerName];
+    if (!personalKey) return;
+    setSavingPersonal(prev => ({ ...prev, [providerName]: true }));
+    try {
+      await saveVaultKey(providerName, personalKey.apiKey, personalKey.model);
       const keys = await fetchMyVaultKeys();
       setMyKeys(keys);
-      setPersonal(s => ({ ...s, [name]: { apiKey: "", model: s[name]?.model ?? "" } }));
-      setError(null);
-    } catch {
-      setError(`РќРµ СѓРґР°Р»РѕСЃСЊ СЃРѕС…СЂР°РЅРёС‚СЊ Р»РёС‡РЅС‹Р№ РєР»СЋС‡ В«${name}В»`);
-    } finally {
-      setSavingPersonal(s => ({ ...s, [name]: false }));
-    }
-  };
-
-  const removePersonal = async (name: string) => {
-    try {
-      await deleteVaultKey(name);
-      setMyKeys(await fetchMyVaultKeys());
-    } catch {
-      setError(`РќРµ СѓРґР°Р»РѕСЃСЊ СѓРґР°Р»РёС‚СЊ Р»РёС‡РЅС‹Р№ РєР»СЋС‡ В«${name}В»`);
-    }
-  };
-
-  const handleProceed = async () => {
-    if (!selected) return;
-    setSaving(true);
-    setError(null);
-    try {
-      const form = forms[selected];
-      if (form) {
-        const patchData: Record<string, unknown> = { enabled: true };
-        if (form.apiKey) patchData.apiKey = form.apiKey;
-        if (form.model && form.model !== providers.find(p => p.name === selected)?.model) {
-          patchData.model = form.model;
-        }
-        if (form.baseUrl && form.baseUrl !== providers.find(p => p.name === selected)?.baseUrl) {
-          patchData.baseUrl = form.baseUrl;
-        }
-        if (Object.keys(patchData).length > 0) {
-          await updateProvider(selected, patchData);
-        }
-      }
-      onStartAnalysis(selected);
-    } catch (err) {
-      setError("РћС€РёР±РєР° РїСЂРё СЃРѕС…СЂР°РЅРµРЅРёРё РїСЂРѕРІР°Р№РґРµСЂР°");
-      setSaving(false);
-    }
-  };
-
-  const saveCard = async (name: string) => {
-    const f = forms[name];
-    if (!f) return;
-    setSavingCards(s => ({ ...s, [name]: true }));
-    setError(null);
-    try {
-      const cur = providers.find(p => p.name === name);
-      const patch: Record<string, unknown> = { enabled: true };
-      if (f.apiKey) patch.apiKey = f.apiKey;
-      if (f.model && (!cur || f.model !== cur.model)) patch.model = f.model;
-      if (f.baseUrl && (!cur || f.baseUrl !== cur.baseUrl)) patch.baseUrl = f.baseUrl;
-      await updateProvider(name, patch);
       await loadProviders();
-      setSelected(name);
-    } catch {
-      setError(`РќРµ СѓРґР°Р»РѕСЃСЊ СЃРѕС…СЂР°РЅРёС‚СЊ РєР»СЋС‡ РґР»СЏ ${name}`);
+    } catch (err) {
+      setError(`Failed to save personal key for "${providerName}"`);
     } finally {
-      setSavingCards(s => ({ ...s, [name]: false }));
+      setSavingPersonal(prev => ({ ...prev, [providerName]: false }));
+    }
+  };
+
+  const handleDeletePersonal = async (providerName: string) => {
+    setSavingPersonal(prev => ({ ...prev, [providerName]: true }));
+    try {
+      await deleteVaultKey(providerName);
+      const keys = await fetchMyVaultKeys();
+      setMyKeys(keys);
+      setPersonal(prev => ({ ...prev, [providerName]: { apiKey: "", model: "" } }));
+      await loadProviders();
+    } catch {
+      setError(`Failed to delete personal key for "${providerName}"`);
+    } finally {
+      setSavingPersonal(prev => ({ ...prev, [providerName]: false }));
     }
   };
 
@@ -180,338 +152,297 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
     if (!custom.name || !custom.baseUrl || !custom.apiKey) return;
     setSaving(true);
     try {
-      await createProvider({
-        name: custom.name,
-        baseUrl: custom.baseUrl,
-        model: custom.model || "gpt-4o",
-        apiKey: custom.apiKey,
-        enabled: true,
-      });
-      setShowCustom(false);
+      await createProvider({ name: custom.name, baseUrl: custom.baseUrl, model: custom.model, apiKey: custom.apiKey });
       setCustom({ name: "", baseUrl: "", model: "", apiKey: "" });
+      setShowCustom(false);
       await loadProviders();
-      setSelected(custom.name);
-    } catch (err) {
-      setError("РћС€РёР±РєР° РїСЂРё РґРѕР±Р°РІР»РµРЅРёРё РїСЂРѕРІР°Р№РґРµСЂР°");
+    } catch {
+      setError("Error adding provider");
     } finally {
       setSaving(false);
     }
   };
 
-  const containerSpin = 72 / p.speedMultiplier;
-  const containerReverse = 54 / p.speedMultiplier;
+  const handleProceed = async () => {
+    if (!selected) return;
+    setSaving(true);
+    try {
+      const form = forms[selected];
+      if (form?.apiKey) {
+        await updateProvider(selected, { model: form.model, baseUrl: form.baseUrl, apiKey: form.apiKey });
+      }
+      onStartAnalysis?.(selected);
+    } catch {
+      setError("Error saving provider configuration");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const Icon = ({ name }: { name: string }) => {
+    const Comp = PROVIDER_ICONS[name.toLowerCase()] || Cpu;
+    return <Comp className="w-5 h-5" />;
+  };
 
   return (
-    <div className="h-dvh flex flex-col items-center justify-center px-6 relative overflow-hidden">
-      {p.rings.map((ring) => (
-        <div
-          key={ring.id}
-          className="fixed top-1/2 left-1/2 w-[260px] h-[260px] rounded-full border-[2px] pointer-events-none z-50"
-          style={{
-            animation: `ring-wave ${ring.duration}ms ease-out forwards`,
-            animationDelay: `${ring.delay}ms`,
-            opacity: 0,
-            borderColor: 'rgba(6, 182, 212, 0.6)',
-            boxShadow: '0 0 20px rgba(6, 182, 212, 0.3), 0 0 40px rgba(59, 130, 246, 0.15), inset 0 0 20px rgba(6, 182, 212, 0.1)',
-          }}
-        />
-      ))}
-      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[580px] h-[580px] animate-glow-ring rounded-full pointer-events-none">
-        <div className="absolute inset-0 bg-gradient-radial from-blue-600/8 via-cyan-900/3 to-transparent blur-[120px] rounded-full"></div>
-      </div>
-      {p.phase === "starry" && (
-        <div className="absolute inset-0 pointer-events-none">
-          {p.stars.map((s) => (
-            <div
-              key={s.id}
-              className="absolute rounded-full animate-twinkle animate-star-drift"
-              style={{
-                left: `${s.x}%`,
-                top: `${s.y}%`,
-                width: `${s.size}px`,
-                height: `${s.size}px`,
-                background: s.color,
-                boxShadow: `0 0 ${s.size * 2}px ${s.color}, 0 0 ${s.size * 4}px ${s.color}`,
-                "--twinkle-duration": `${s.twinkleDuration}s`,
-                animationDelay: `${s.twinkleDelay}s`,
-              } as React.CSSProperties}
-            />
-          ))}
-        </div>
-      )}
-      {p.phase !== "starry" && (
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[520px] h-[520px] pointer-events-none">
-          <div className="absolute inset-0 animate-spin-forward" style={{ animationDuration: `${containerSpin}s` } as React.CSSProperties}>
-            {Array.from({ length: p.forwardCount }).map((_, i) => {
-              const dur = 72 * (1 + (i / p.forwardCount - 0.5) * 0.25) / p.speedMultiplier;
-              return (
-                <div key={`fw-${i}`} className="absolute top-1/2 left-1/2 w-[3px] h-[3px] -mt-[1.5px] -ml-[1.5px] animate-orbit-dot"
-                  style={{ animationDelay: `${(i / p.forwardCount) * 12}s`, animationDuration: `${dur}s`, "--orbit-r": "260px" } as React.CSSProperties}>
-                  <div className="w-full h-full rounded-full" style={{ background: 'var(--dot-fw)' }}></div>
-                </div>
-              );
-            })}
-          </div>
-          <div className="absolute inset-0 animate-reverse-spin" style={{ animationDuration: `${containerReverse}s` } as React.CSSProperties}>
-            {Array.from({ length: p.reverseCount }).map((_, i) => {
-              const dur = 60 * (1 + (i / p.reverseCount - 0.5) * 0.3) / p.speedMultiplier;
-              return (
-                <div key={`rv-${i}`} className="absolute top-1/2 left-1/2 w-[4px] h-[4px] -mt-[2px] -ml-[2px] animate-orbit-dot-reverse"
-                  style={{ animationDelay: `${(i / p.reverseCount) * 10}s`, animationDuration: `${dur}s`, "--orbit-r": "170px" } as React.CSSProperties}>
-                  <div className="w-full h-full rounded-full" style={{ background: 'var(--dot-rv)' }}></div>
-                </div>
-              );
-            })}
-          </div>
-          <div className="absolute inset-0 animate-spin-forward" style={{ animationDuration: `${containerReverse * 0.55}s` } as React.CSSProperties}>
-            {Array.from({ length: p.innerCount }).map((_, i) => {
-              const dur = 35 * (1 + (i / p.innerCount - 0.5) * 0.2) / p.speedMultiplier;
-              return (
-                <div key={`in-${i}`} className="absolute top-1/2 left-1/2 w-[2px] h-[2px] -mt-[1px] -ml-[1px] animate-orbit-dot"
-                  style={{ animationDelay: `${(i / p.innerCount) * 7}s`, animationDuration: `${dur}s`, "--orbit-r": "90px" } as React.CSSProperties}>
-                  <div className="w-full h-full rounded-full" style={{ background: 'var(--dot-in)' }}></div>
-                </div>
-              );
-            })}
-          </div>
-          <svg className="absolute inset-8 w-[calc(100%-64px)] h-[calc(100%-64px)]" viewBox="0 0 100 100" fill="none">
-            <circle cx="50" cy="50" r="46" stroke="url(#ringGrad2)" strokeWidth="0.4" strokeDasharray="8 8" opacity="0.25"
-              className="animate-reverse-spin" style={{ transformOrigin: "center", animationDuration: `${containerReverse}s` }} />
-            <circle cx="50" cy="50" r="46" stroke="url(#ringGrad2)" strokeWidth="0.15" opacity="0.12" />
-            <defs>
-              <linearGradient id="ringGrad2" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stopColor="#06b6d4" stopOpacity="0.6" />
-                <stop offset="50%" stopColor="#06b6d4" stopOpacity="0.1" />
-                <stop offset="100%" stopColor="#06b6d4" stopOpacity="0.6" />
-              </linearGradient>
-            </defs>
-          </svg>
-        </div>
-      )}
-
-      <div className="w-full max-w-5xl z-10 flex flex-col gap-5 animate-fade-in" style={{ maxHeight: '85vh' }}>
-        <div className="flex flex-col items-center gap-2">
-          <h1 className="text-2xl font-bold tracking-tight text-heading font-sans">
-            Р’С‹Р±РѕСЂ <span className="text-cyan-400">РР-РїСЂРѕРІР°Р№РґРµСЂР°</span>
+    <div className="min-h-screen flex flex-col" style={{ background: p.bg, position: "relative", overflow: "hidden" }}>
+      <div dangerouslySetInnerHTML={{ __html: p.canvas }} style={{ position: "absolute", top: 0, left: 0, width: "100%", height: "100%", pointerEvents: "none" }} />
+      <div className="relative z-10 max-w-2xl mx-auto px-4 py-8 w-full">
+        <div className="flex items-center gap-3 mb-6">
+          <button onClick={onBack} className="p-2 hover:bg-white/10 rounded-lg transition-colors cursor-pointer">
+            <ArrowLeft className="w-5 h-5 text-secondary" />
+          </button>
+          <h1 className="text-lg font-mono font-bold text-primary tracking-tight">
+            Select <span className="text-cyan-400">AI Provider</span>
           </h1>
-          <p className="text-secondary text-xs font-mono tracking-wide">
-            Р’С‹Р±РµСЂРёС‚Рµ РїСЂРѕРІР°Р№РґРµСЂР° РґР»СЏ Р°РЅР°Р»РёР·Р° PRD РёР»Рё РґРѕР±Р°РІСЊС‚Рµ СЃРІРѕРµРіРѕ
-          </p>
-          <div className="h-px w-24 bg-gradient-to-r from-transparent via-cyan-500/50 to-transparent"></div>
         </div>
 
         {error && (
-          <div className="px-4 py-2 bg-red-950/30 border border-red-800/30 rounded-lg text-[13.75px] font-mono text-red-300 text-center">
+          <div className="mb-4 p-3 bg-red-950/50 border border-red-800 rounded-lg text-red-300 text-xs font-mono">
             {error}
           </div>
         )}
 
-        <div className="flex-1 overflow-y-auto min-h-0 scroll-smooth">
-          {loading ? (
-            <div className="flex items-center justify-center py-20">
-              <div className="w-6 h-6 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin"></div>
-              <span className="ml-3 text-xs font-mono text-secondary">Р—Р°РіСЂСѓР·РєР° РїСЂРѕРІР°Р№РґРµСЂРѕРІ...</span>
+        {loading ? (
+          <div className="flex items-center justify-center py-16">
+            <div className="animate-pulse text-secondary text-sm font-mono">Loading providers...</div>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="text-sm text-secondary font-mono mb-2">
+              Select provider for PRD analysis or add your own
             </div>
-          ) : providers.filter(p => p.hasKey).length === 0 ? (
-            <div className="flex items-center justify-center py-20">
-              <span className="text-xs font-mono text-muted">РќРµС‚ РїСЂРѕРІР°Р№РґРµСЂРѕРІ СЃ РЅР°СЃС‚СЂРѕРµРЅРЅС‹РјРё РєР»СЋС‡Р°РјРё</span>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 px-1">
-              {providers.filter(p => p.hasKey).map((provider) => {
-                const Icon = PROVIDER_ICONS[provider.name] || Cpu;
-                const isSelected = selected === provider.name;
-                const form = forms[provider.name] || { apiKey: "", model: provider.model || "", baseUrl: provider.baseUrl || "" };
-                return (
-                  <div
-                    key={provider.name}
-                    onClick={() => setSelected(provider.name)}
-                    className={`relative p-4 rounded-xl border-2 cursor-pointer transition-all duration-200 ${
-                      isSelected
-                        ? "border-emerald-500 bg-emerald-950/20"
-                        : "border-panel bg-card/80 hover:border-cyan-500/40 hover:shadow-[0_0_15px_rgba(6,182,212,0.06)]"
-                    }`}
+
+            {providers.map((provider) => {
+              const isSelected = selected === provider.name;
+              const isSaving = savingCards[provider.name];
+              const form = forms[provider.name] || { apiKey: "", model: provider.model || "", baseUrl: provider.baseUrl || "" };
+              const mk = myKeys.find(k => k.provider === provider.name);
+              const hasPersonalKey = !!mk;
+
+              return (
+                <div
+                  key={provider.name}
+                  onClick={() => !hasPersonalKey && setSelected(provider.name)}
+                  className={`
+                    relative p-4 rounded-xl border-2 transition-all cursor-pointer
+                    ${isSelected
+                      ? "border-emerald-500/80 bg-emerald-950/20 shadow-lg shadow-emerald-500/10"
+                      : "border-panel bg-card/40 hover:border-panel/80 hover:bg-card/60"
+                    }
+                    ${!provider.enabled && "opacity-50"}
+                  `}
+                >
+                  {isSelected && (
+                    <div className="absolute top-2 right-2">
+                      <Check className="w-4 h-4 text-emerald-500" />
+                    </div>
+                  )}
+
+                  <div className="flex items-start gap-3 mb-3">
+                    <div className={`p-2 rounded-lg ${isSelected ? "bg-emerald-500/20 text-emerald-400" : "bg-panel text-secondary"}`}>
+                      <Icon name={provider.name} />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="font-mono font-semibold text-primary text-sm truncate">
+                        {provider.name}
+                      </div>
+                      <div className="flex items-center gap-2 mt-0.5">
+                        {provider.hasKey ? (
+                          <span className="text-[11px] font-mono text-emerald-400">&#x2713; active</span>
+                        ) : provider.builtIn ? (
+                          <span className="text-[11px] font-mono text-amber-400">&#x26A0; no key</span>
+                        ) : (
+                          <span className="text-[11px] font-mono text-red-400">&#x2717; disabled</span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div>
+                      <label className="text-[10px] font-mono text-muted uppercase tracking-wide mb-1 block">API Key</label>
+                      <input
+                        type="password"
+                        value={form.apiKey}
+                        onChange={(e) => setForms(f => ({ ...f, [provider.name]: { ...f[provider.name], apiKey: e.target.value } }))}
+                        placeholder={provider.hasKey ? "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022 (replace)" : "Enter API key"}
+                        className="w-full bg-input border border-panel/80 rounded px-3 py-2 text-xs font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
+                        onClick={(e) => e.stopPropagation()}
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-mono text-muted uppercase tracking-wide mb-1 block">Model</label>
+                      <input
+                        type="text"
+                        value={form.model}
+                        onChange={(e) => setForms(f => ({ ...f, [provider.name]: { ...f[provider.name], model: e.target.value } }))}
+                        placeholder="Model..."
+                        className="w-full bg-input border border-panel/80 rounded px-3 py-2 text-xs font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
+                        onClick={(e) => e.stopPropagation()}
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    onClick={(e) => { e.stopPropagation(); handleSave(provider.name); }}
+                    disabled={isSaving || (!form.apiKey && !provider.hasKey)}
+                    title={!form.apiKey && !provider.hasKey ? "Enter API Key first" : "Save key and enable"}
+                    className="mt-3 w-full py-2 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 text-white text-xs font-mono rounded-lg transition-colors cursor-pointer flex items-center justify-center gap-1.5"
                   >
-                    {isSelected && (
-                      <div className="absolute top-2 right-2 w-5 h-5 rounded-full bg-emerald-500 flex items-center justify-center">
-                        <Check className="w-3 h-3 text-white" />
-                      </div>
-                    )}
-                    <div className="flex items-center gap-2 mb-3">
-                      <Icon className={`w-4 h-4 ${isSelected ? "text-cyan-400" : "text-secondary"}`} />
-                      <span className="text-sm font-mono font-semibold text-primary capitalize">{provider.name.replace(/_/g, " ")}</span>
-                      <span className={`ml-auto text-[11.25px] font-mono px-1.5 py-0.5 rounded-full border flex items-center gap-1 ${
-                        provider.hasKey
-                          ? "text-emerald-300 border-emerald-800/30 bg-emerald-950/20"
-                          : "text-amber-300 border-amber-800/30 bg-amber-950/20"
-                      }`}>
-                        {provider.hasKey ? "вњ…" : "вљ пёЏ"} {isSelected ? "Р°РєС‚РёРІРµРЅ" : (provider.hasKey ? "РєР»СЋС‡ РµСЃС‚СЊ" : "РЅРµС‚ РєР»СЋС‡Р°")}
-                      </span>
-                    </div>
-                    <div className="space-y-2" onClick={(e) => e.stopPropagation()}>
-                      <div>
-                        <label className="text-[11.25px] font-mono text-muted uppercase tracking-wider flex items-center gap-1 mb-0.5">
-                          <Key className="w-2.5 h-2.5" /> API Key
-                        </label>
-                        <input
-                          type="password"
-                          value={form.apiKey}
-                          onChange={(e) => setForms(f => ({ ...f, [provider.name]: { ...f[provider.name], apiKey: e.target.value } }))}
-                          placeholder={provider.hasKey ? "вЂўвЂўвЂўвЂўвЂўвЂўвЂўвЂў (Р·Р°РјРµРЅРёС‚СЊ)" : "Р’РІРµРґРёС‚Рµ API РєР»СЋС‡..."}
-                          className="w-full bg-input border border-panel/80 rounded px-2 py-1.5 text-[13.75px] font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-[11.25px] font-mono text-muted uppercase tracking-wider flex items-center gap-1 mb-0.5">
-                          <Cpu className="w-2.5 h-2.5" /> Model
-                        </label>
-                        <input
-                          type="text"
-                          value={form.model}
-                          onChange={(e) => setForms(f => ({ ...f, [provider.name]: { ...f[provider.name], model: e.target.value } }))}
-                          placeholder="РњРѕРґРµР»СЊ..."
-                          className="w-full bg-input border border-panel/80 rounded px-2 py-1.5 text-[13.75px] font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
-                        />
-                      </div>
-                      {isAdmin && !provider.hasKey ? (
-                        <button
-                          onClick={() => saveCard(provider.name)}
-                          disabled={savingCards[provider.name] || (!form.apiKey && !provider.hasKey)}
-                          title={!form.apiKey && !provider.hasKey ? "РЎРЅР°С‡Р°Р»Р° РІРІРµРґРёС‚Рµ API РєР»СЋС‡" : undefined}
-                          className="w-full px-3 py-1.5 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-[11.25px] font-mono rounded-lg transition-colors cursor-pointer flex items-center justify-center gap-1.5"
-                        >
-                          <Check className="w-3 h-3" />
-                          {savingCards[provider.name]
-                            ? "РЎРѕС…СЂР°РЅРµРЅРёРµ..."
-                            : "РЎРѕС…СЂР°РЅРёС‚СЊ РєР»СЋС‡ Рё РІРєР»СЋС‡РёС‚СЊ"}
-                        </button>
-                      ) : !isAdmin ? (
-                        <div className="text-[10.5px] font-mono text-muted text-center">
-                          РљР»СЋС‡Рё РѕР±С‰РёРµ Р·Р°РґР°С‘С‚ Р°РґРјРёРЅРёСЃС‚СЂР°С‚РѕСЂ вЂ” РґРѕР±Р°РІСЊС‚Рµ СЃРІРѕР№ РЅРёР¶Рµ
-                        </div>
-                      ) : null}
-                    </div>
-                  </div>
-                );
-              })}
+                    {isSaving ? "Saving..." : (provider.hasKey ? "Update" : "Save & Enable")}
+                  </button>
 
-              {/* РњРѕРё РєР»СЋС‡Рё (per-user vault): С€РёС„СЂСѓСЋС‚СЃСЏ AES-256-GCM, РїСЂРёРѕСЂРёС‚РµС‚
-                  РІС‹С€Рµ РіР»РѕР±Р°Р»СЊРЅС‹С…; РїР»РµР№РЅС‚РµРєСЃС‚ РЅР°СЂСѓР¶Сѓ РЅРµ РІРѕР·РІСЂР°С‰Р°РµС‚СЃСЏ. */}
-              <div className="col-span-1 md:col-span-2 lg:col-span-3 rounded-xl border border-cyan-500/30 bg-cyan-950/10 p-4">
-                <h3 className="text-xs font-mono font-semibold text-cyan-300 mb-1 flex items-center gap-1.5">
-                  <Key className="w-3 h-3" /> РњРѕРё РєР»СЋС‡Рё вЂ” Р·Р°С‰РёС‰С‘РЅРЅРѕРµ С…СЂР°РЅРёР»РёС‰Рµ
-                </h3>
-                <p className="text-[11px] text-muted mb-3">
-                  Р›РёС‡РЅС‹Р№ РєР»СЋС‡ РёСЃРїРѕР»СЊР·СѓРµС‚СЃСЏ РІ С‡Р°С‚Рµ Р°РІС‚РѕРјР°С‚РёС‡РµСЃРєРё СЃ РїСЂРёРѕСЂРёС‚РµС‚РѕРј РЅР°Рґ РѕР±С‰РёРј.
-                  РљР»СЋС‡Рё С€РёС„СЂСѓСЋС‚СЃСЏ РјР°СЃС‚РµСЂ-РєР»СЋС‡РѕРј СЃРµСЂРІРµСЂР°, РЅР°СЂСѓР¶Сѓ РѕС‚РґР°С‘С‚СЃСЏ С‚РѕР»СЊРєРѕ РјР°СЃРєР° В«вЂўвЂўвЂўвЂўXXXXВ».
-                </p>
-                <div className="grid grid-cols-3 gap-3">
-                  {providers.filter(pr => ["openrouter", "claude", "mistral"].includes(pr.name)).map(provider => {
-                    const mk = myKeys.find(k => k.provider === provider.name);
-                    const pf = personal[provider.name] ?? { apiKey: "", model: "" };
-                    return (
-                      <div key={`pv-${provider.name}`} className="rounded-lg border border-panel/60 p-3 space-y-2">
-                        <div className="flex items-center justify-between">
-                          <span className="font-mono text-[12.5px] text-primary">{provider.name}</span>
-                          {mk && (
-                            <span className="text-[10.5px] font-mono text-emerald-400" title={`РњРѕР№ РєР»СЋС‡ Р°РєС‚РёРІРµРЅ (СЃРѕС…СЂР°РЅС‘РЅ ${mk.updated_at ?? ""})`}>
-                              вЂўвЂўвЂўвЂў{mk.last4}
+                  {provider.builtIn && (
+                    <div className="mt-2 text-[10px] font-mono text-muted/60 italic">
+                      Common keys set by admin - add your personal key below for priority
+                    </div>
+                  )}
+
+                  {/* My keys (per-user vault): encrypted AES-256-GCM, priority above global; plaintext never returned */}
+                  {(isAdmin || hasPersonalKey) && (
+                    <div className="mt-4 pt-3 border-t border-panel/50">
+                      <div className="flex items-center gap-2 mb-2">
+                        <Key className="w-3 h-3 text-amber-400" />
+                        <span className="text-[11px] font-mono font-semibold text-amber-400">My Keys - Secure Storage</span>
+                      </div>
+                      <div className="text-[10px] font-mono text-muted/80 mb-3 space-y-0.5">
+                        <div>Personal key used in chat with priority over common. Keys encrypted with server master-key.</div>
+                        <div>Only mask displayed externally: "\u2022\u2022\u2022\u2022XXXX".</div>
+                      </div>
+
+                      {hasPersonalKey ? (
+                        <div className="space-y-2">
+                          <div className="flex items-center gap-2">
+                            <span className="text-[10.5px] font-mono text-emerald-400" title={`Model: ${maskIfAPIKey(mk.model)}`}>
+                              \u2022\u2022\u2022\u2022{mk.last4}
                             </span>
-                          )}
-                        </div>
-                        <input
-                          type="password"
-                          value={pf.apiKey}
-                          onChange={(e) => setPersonal(s => ({ ...s, [provider.name]: { apiKey: e.target.value, model: s[provider.name]?.model ?? "" } }))}
-                          placeholder={mk ? "Р—Р°РјРµРЅРёС‚СЊ Р»РёС‡РЅС‹Р№ РєР»СЋС‡..." : "Р›РёС‡РЅС‹Р№ API РєР»СЋС‡..."}
-                          autoComplete="off"
-                          className="w-full bg-input border border-panel/80 rounded px-2 py-1.5 text-[12.5px] font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
-                        />
-                        <input
-                          type="text"
-                          value={maskIfAPIKey(pf.model)}
-                          onChange={(e) => setPersonal(s => ({ ...s, [provider.name]: { apiKey: s[provider.name]?.apiKey ?? "", model: e.target.value } }))}
-                          placeholder={`РњРѕРґРµР»СЊ (РїРѕ СѓРјРѕР»С‡Р°РЅРёСЋ: ${provider.model || "вЂ”"})`}
-                          className="w-full bg-input border border-panel/80 rounded px-2 py-1.5 text-[12.5px] font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
-                        />
-                        <div className="flex gap-2">
-                          <button
-                            onClick={() => savePersonal(provider.name)}
-                            disabled={savingPersonal[provider.name] || !pf.apiKey.trim()}
-                            className="flex-1 px-2 py-1.5 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-[11px] font-mono rounded-lg transition-colors cursor-pointer flex items-center justify-center gap-1"
-                          >
-                            <Check className="w-3 h-3" />
-                            {savingPersonal[provider.name] ? "..." : mk ? "Р—Р°РјРµРЅРёС‚СЊ" : "РЎРѕС…СЂР°РЅРёС‚СЊ"}
-                          </button>
-                          {mk && (
+                            <span className="text-[10px] font-mono text-muted">| {maskIfAPIKey(mk.model)}</span>
+                          </div>
+                          <div className="flex gap-2">
+                            <input
+                              type="password"
+                              value={personal[provider.name]?.apiKey || ""}
+                              onChange={(e) => setPersonal(p => ({ ...p, [provider.name]: { ...p[provider.name], apiKey: e.target.value } }))}
+                              placeholder={mk ? "Replace personal key..." : "Personal API key..."}
+                              className="flex-1 bg-input border border-panel/80 rounded px-2 py-1.5 text-xs font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
+                              onClick={(e) => e.stopPropagation()}
+                            />
+                            <input
+                              type="text"
+                              value={personal[provider.name]?.model || ""}
+                              onChange={(e) => setPersonal(p => ({ ...p, [provider.name]: { ...p[provider.name], model: e.target.value } }))}
+                              placeholder={`Model (default: ${provider.model || "-"})`}
+                              className="flex-1 bg-input border border-panel/80 rounded px-2 py-1.5 text-xs font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
+                              onClick={(e) => e.stopPropagation()}
+                            />
+                          </div>
+                          <div className="flex gap-2">
                             <button
-                              onClick={() => removePersonal(provider.name)}
-                              title="РЈРґР°Р»РёС‚СЊ РјРѕР№ РєР»СЋС‡ Рё РІРµСЂРЅСѓС‚СЊСЃСЏ Рє РіР»РѕР±Р°Р»СЊРЅРѕРјСѓ"
-                              className="px-2 py-1.5 border border-red-500/40 hover:bg-red-500/10 text-red-400 rounded-lg cursor-pointer"
+                              onClick={(e) => { e.stopPropagation(); handleSavePersonal(provider.name); }}
+                              disabled={savingPersonal[provider.name]}
+                              className="flex-1 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-[11px] font-mono rounded transition-colors cursor-pointer"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              {savingPersonal[provider.name] ? "..." : mk ? "Replace" : "Save"}
                             </button>
-                          )}
+                            <button
+                              onClick={(e) => { e.stopPropagation(); handleDeletePersonal(provider.name); }}
+                              disabled={savingPersonal[provider.name]}
+                              title="Delete my key and return to global"
+                              className="px-3 py-1.5 text-red-400 hover:text-red-300 text-[11px] font-mono rounded border border-red-900/50 hover:border-red-700 transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })}
+                      ) : (
+                        <div className="space-y-2">
+                          <input
+                            type="password"
+                            value={personal[provider.name]?.apiKey || ""}
+                            onChange={(e) => setPersonal(p => ({ ...p, [provider.name]: { ...p[provider.name], apiKey: e.target.value } }))}
+                            placeholder="Personal API key..."
+                            className="w-full bg-input border border-panel/80 rounded px-2 py-1.5 text-xs font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
+                            onClick={(e) => e.stopPropagation()}
+                          />
+                          <input
+                            type="text"
+                            value={personal[provider.name]?.model || ""}
+                            onChange={(e) => setPersonal(p => ({ ...p, [provider.name]: { ...p[provider.name], model: e.target.value } }))}
+                            placeholder={`Model (default: ${provider.model || "-"})`}
+                            className="w-full bg-input border border-panel/80 rounded px-2 py-1.5 text-xs font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
+                            onClick={(e) => e.stopPropagation()}
+                          />
+                          <button
+                            onClick={(e) => { e.stopPropagation(); handleSavePersonal(provider.name); }}
+                            disabled={savingPersonal[provider.name] || !personal[provider.name]?.apiKey}
+                            className="w-full py-1.5 bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white text-[11px] font-mono rounded transition-colors cursor-pointer"
+                          >
+                            {savingPersonal[provider.name] ? "Saving..." : "Save Personal Key"}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
-              </div>
+              );
+            })}
 
-              {showCustom ? (
-                <div className="p-4 rounded-xl border-2 border-cyan-400/50 bg-cyan-950/10 col-span-1 md:col-span-2 lg:col-span-3">
-                  <h3 className="text-xs font-mono font-semibold text-cyan-300 mb-3">РќРѕРІС‹Р№ РїСЂРѕРІР°Р№РґРµСЂ</h3>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    <input
-                      value={custom.name}
-                      onChange={(e) => setCustom(c => ({ ...c, name: e.target.value }))}
-                      placeholder="РќР°Р·РІР°РЅРёРµ (РЅР°РїСЂРёРјРµСЂ: my-llm)"
-                      className="bg-input border border-panel/80 rounded px-3 py-2 text-xs font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
-                    />
-                    <input
-                      value={custom.baseUrl}
-                      onChange={(e) => setCustom(c => ({ ...c, baseUrl: e.target.value }))}
-                      placeholder="Base URL (https://api.example.com/v1)"
-                      className="bg-input border border-panel/80 rounded px-3 py-2 text-xs font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
-                    />
-                    <input
-                      value={custom.model}
-                      onChange={(e) => setCustom(c => ({ ...c, model: e.target.value }))}
-                      placeholder="РњРѕРґРµР»СЊ (gpt-4o)"
-                      className="bg-input border border-panel/80 rounded px-3 py-2 text-xs font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
-                    />
-                    <input
-                      type="password"
-                      value={custom.apiKey}
-                      onChange={(e) => setCustom(c => ({ ...c, apiKey: e.target.value }))}
-                      placeholder="API Key"
-                      className="bg-input border border-panel/80 rounded px-3 py-2 text-xs font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
-                    />
-                  </div>
+            {/* Custom provider */}
+            {showCustom ? (
+                <div className="p-4 rounded-xl border-2 border-dashed border-panel bg-card/40 space-y-3">
+                  <h3 className="text-xs font-mono font-semibold text-cyan-300 mb-3">New Provider</h3>
+                  <input
+                    type="text"
+                    value={custom.name}
+                    onChange={(e) => setCustom(c => ({ ...c, name: e.target.value }))}
+                    placeholder="Name (e.g. my-llm)"
+                    className="w-full bg-input border border-panel/80 rounded px-3 py-2 text-xs font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
+                  />
+                  <input
+                    type="text"
+                    value={custom.baseUrl}
+                    onChange={(e) => setCustom(c => ({ ...c, baseUrl: e.target.value }))}
+                    placeholder="Base URL (https://api.example.com/v1)"
+                    className="w-full bg-input border border-panel/80 rounded px-3 py-2 text-xs font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
+                  />
+                  <input
+                    type="text"
+                    value={custom.model}
+                    onChange={(e) => setCustom(c => ({ ...c, model: e.target.value }))}
+                    placeholder="Model (gpt-4o)"
+                    className="w-full bg-input border border-panel/80 rounded px-3 py-2 text-xs font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
+                  />
+                  <input
+                    type="password"
+                    value={custom.apiKey}
+                    onChange={(e) => setCustom(c => ({ ...c, apiKey: e.target.value }))}
+                    placeholder="API Key"
+                    className="w-full bg-input border border-panel/80 rounded px-3 py-2 text-xs font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
+                  />
                   <div className="flex gap-2 mt-3">
                     <button
                       onClick={handleAddCustom}
                       disabled={saving || !custom.name || !custom.baseUrl || !custom.apiKey}
-                      className="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white text-xs font-mono rounded-lg transition-colors"
+                      className="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white text-xs font-mono rounded-lg transition-colors cursor-pointer"
                     >
-                      {saving ? "РЎРѕС…СЂР°РЅРµРЅРёРµ..." : "РЎРѕС…СЂР°РЅРёС‚СЊ"}
+                      {saving ? "Saving..." : "Save"}
                     </button>
                     <button
                       onClick={() => setShowCustom(false)}
-                      className="px-4 py-2 text-xs font-mono text-secondary hover:text-primary transition-colors"
+                      className="px-4 py-2 text-xs font-mono text-secondary hover:text-primary transition-colors cursor-pointer"
                     >
-                      РћС‚РјРµРЅР°
+                      Cancel
                     </button>
                   </div>
                 </div>
               ) : (
                 <button
                   onClick={() => setShowCustom(true)}
-                  className="p-4 rounded-xl border-2 border-dashed border-panel bg-card/40 hover:border-cyan-500/40 hover:bg-cyan-950/5 transition-all flex items-center justify-center gap-2 text-secondary hover:text-cyan-300"
+                  className="p-4 rounded-xl border-2 border-dashed border-panel bg-card/40 hover:border-cyan-500/40 hover:bg-cyan-950/5 transition-all flex items-center justify-center gap-2 text-secondary hover:text-cyan-300 cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
-                  <span className="text-xs font-mono">Р”РѕР±Р°РІРёС‚СЊ СЃРІРѕРµРіРѕ РїСЂРѕРІР°Р№РґРµСЂР°</span>
+                  <span className="text-xs font-mono">Add Custom Provider</span>
                 </button>
               )}
             </div>
@@ -523,20 +454,20 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
             onClick={onBack}
             className="px-5 py-2.5 bg-elevated border-2 border-panel hover:border-cyan-500/60 rounded-lg text-xs font-mono text-primary transition-colors flex items-center gap-1.5 cursor-pointer"
           >
-            <ArrowLeft className="w-3.5 h-3.5" /> РќР°Р·Р°Рґ
+            <ArrowLeft className="w-3.5 h-3.5" /> Back
           </button>
           <div className="flex items-center gap-2">
             <span className="text-[12.5px] font-mono text-muted">
               {requirementsInput.length > 100
                 ? `PRD: ${requirementsInput.slice(0, 100)}...`
-                : `PRD: ${requirementsInput || "вЂ”"}`}
+                : `PRD: ${requirementsInput || "-"}`}
             </span>
             <button
               onClick={handleProceed}
               disabled={!selected || saving || loading}
               className="px-5 py-2.5 bg-accent hover:opacity-80 disabled:opacity-40 dark:text-white text-heading rounded-lg text-xs font-bold tracking-wider uppercase shadow-lg transition-all flex items-center gap-1.5 group cursor-pointer border border-accent/30 whitespace-nowrap"
             >
-              {saving ? "РЎРѕС…СЂР°РЅРµРЅРёРµ..." : "Р”Р°Р»РµРµ"}
+              {saving ? "Saving..." : "Next"}
               <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
             </button>
           </div>
