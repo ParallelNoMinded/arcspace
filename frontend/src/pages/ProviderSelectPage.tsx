@@ -13,6 +13,29 @@ import {
 import { PROVIDER_ICONS } from "../domain/providers";
 import { useAuth } from "../hooks/useAuth";
 
+// Проверяет, похоже ли значение на API-ключ (защита от утечки)
+function isLikelyAPIKey(value: string): boolean {
+  if (!value) return false;
+  const patterns = [
+    /^sk-/,
+    /^[A-Za-z0-9]{20,}$/,
+    /\.01\./,
+    /^ghp?_/,
+    /^glpat-/,
+    /^[A-Za-z0-9]{40,}$/,
+  ];
+  return patterns.some(p => p.test(value));
+}
+
+// Маскирует значение если похоже на API-ключ
+function maskIfAPIKey(value: string): string {
+  if (isLikelyAPIKey(value)) {
+    return '[API ключ сохранён]';
+  }
+  return value;
+}
+
+
 interface Props {
   requirementsInput?: string;
   onStartAnalysis?: (providerName: string) => void;
@@ -317,12 +340,12 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
                     <div className="flex items-center gap-2 mb-3">
                       <Icon className={`w-4 h-4 ${isSelected ? "text-cyan-400" : "text-secondary"}`} />
                       <span className="text-sm font-mono font-semibold text-primary capitalize">{provider.name.replace(/_/g, " ")}</span>
-                      <span className={`ml-auto text-[11.25px] font-mono px-1.5 py-0.5 rounded-full border ${
+                      <span className={`ml-auto text-[11.25px] font-mono px-1.5 py-0.5 rounded-full border flex items-center gap-1 ${
                         provider.hasKey
                           ? "text-emerald-300 border-emerald-800/30 bg-emerald-950/20"
                           : "text-amber-300 border-amber-800/30 bg-amber-950/20"
                       }`}>
-                        {provider.hasKey ? "✅ ключ есть" : "⚠️ нет ключа"}
+                        {provider.hasKey ? "✅" : "⚠️"} {isSelected ? "активен" : (provider.hasKey ? "ключ есть" : "нет ключа")}
                       </span>
                     </div>
                     <div className="space-y-2" onClick={(e) => e.stopPropagation()}>
@@ -406,7 +429,7 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
                         />
                         <input
                           type="text"
-                          value={pf.model}
+                          value={maskIfAPIKey(pf.model)}
                           onChange={(e) => setPersonal(s => ({ ...s, [provider.name]: { apiKey: s[provider.name]?.apiKey ?? "", model: e.target.value } }))}
                           placeholder={`Модель (по умолчанию: ${provider.model || "—"})`}
                           className="w-full bg-input border border-panel/80 rounded px-2 py-1.5 text-[12.5px] font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
