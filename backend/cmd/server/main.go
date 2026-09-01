@@ -1,4 +1,5 @@
-﻿// Build: 2026-09-01 - force rebuild to fix prod image cache issue`npackage main
+﻿// Build: 2026-09-01 - force rebuild to fix prod image cache issue
+package main
 
 import (
 	"context"
