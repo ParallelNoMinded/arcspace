@@ -50,7 +50,7 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
       if (hasKey) setSelected(hasKey.name);
       else if (list.length > 0) setSelected(list[0].name);
     } catch (err) {
-      setError("╨Э╨╡ ╤Г╨┤╨░╨╗╨╛╤Б╤М ╨╖╨░╨│╤А╤Г╨╖╨╕╤В╤М ╨┐╤А╨╛╨▓╨░╨╣╨┤╨╡╤А╨╛╨▓");
+      setError("Не удалось загрузить провайдеров");
     } finally {
       setLoading(false);
     }
@@ -77,7 +77,7 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
       }
       onStartAnalysis(selected);
     } catch (err) {
-      setError("╨Ю╤И╨╕╨▒╨║╨░ ╨┐╤А╨╕ ╤Б╨╛╤Е╤А╨░╨╜╨╡╨╜╨╕╨╕ ╨┐╤А╨╛╨▓╨░╨╣╨┤╨╡╤А╨░");
+      setError("Ошибка при сохранении провайдера");
       setSaving(false);
     }
   };
@@ -98,7 +98,7 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
       await loadProviders();
       setSelected(custom.name);
     } catch (err) {
-      setError("╨Ю╤И╨╕╨▒╨║╨░ ╨┐╤А╨╕ ╨┤╨╛╨▒╨░╨▓╨╗╨╡╨╜╨╕╨╕ ╨┐╤А╨╛╨▓╨░╨╣╨┤╨╡╤А╨░");
+      setError("Ошибка при добавлении провайдера");
     } finally {
       setSaving(false);
     }
@@ -198,10 +198,10 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
       <div className="w-full max-w-5xl z-10 flex flex-col gap-5 animate-fade-in" style={{ maxHeight: '85vh' }}>
         <div className="flex flex-col items-center gap-2">
           <h1 className="text-2xl font-bold tracking-tight text-heading font-sans">
-            ╨Т╤Л╨▒╨╛╤А <span className="text-cyan-400">╨Ш╨Ш-╨┐╤А╨╛╨▓╨░╨╣╨┤╨╡╤А╨░</span>
+            Выбор <span className="text-cyan-400">ИИ-провайдера</span>
           </h1>
           <p className="text-secondary text-xs font-mono tracking-wide">
-            ╨Т╤Л╨▒╨╡╤А╨╕╤В╨╡ ╨┐╤А╨╛╨▓╨░╨╣╨┤╨╡╤А╨░ ╨┤╨╗╤П ╨░╨╜╨░╨╗╨╕╨╖╨░ PRD ╨╕╨╗╨╕ ╨┤╨╛╨▒╨░╨▓╤М╤В╨╡ ╤Б╨▓╨╛╨╡╨│╨╛
+            Выберите провайдера для анализа PRD или добавьте своего
           </p>
           <div className="h-px w-24 bg-gradient-to-r from-transparent via-cyan-500/50 to-transparent"></div>
         </div>
@@ -216,7 +216,7 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
           {loading ? (
             <div className="flex items-center justify-center py-20">
               <div className="w-6 h-6 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin"></div>
-              <span className="ml-3 text-xs font-mono text-secondary">╨Ч╨░╨│╤А╤Г╨╖╨║╨░ ╨┐╤А╨╛╨▓╨░╨╣╨┤╨╡╤А╨╛╨▓...</span>
+              <span className="ml-3 text-xs font-mono text-secondary">Загрузка провайдеров...</span>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 px-1">
@@ -247,7 +247,7 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
                           ? "text-emerald-300 border-emerald-800/30 bg-emerald-950/20"
                           : "text-amber-300 border-amber-800/30 bg-amber-950/20"
                       }`}>
-                        {provider.hasKey ? "тЬЕ ╨║╨╗╤О╤З ╨╡╤Б╤В╤М" : "тЪая╕П ╨╜╨╡╤В ╨║╨╗╤О╤З╨░"}
+                        {provider.hasKey ? "✅ ключ есть" : "⚠️ нет ключа"}
                       </span>
                     </div>
                     <div className="space-y-2" onClick={(e) => e.stopPropagation()}>
@@ -259,7 +259,7 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
                           type="password"
                           value={form.apiKey}
                           onChange={(e) => setForms(f => ({ ...f, [provider.name]: { ...f[provider.name], apiKey: e.target.value } }))}
-                          placeholder={provider.hasKey ? "тАвтАвтАвтАвтАвтАвтАвтАв (╨╖╨░╨╝╨╡╨╜╨╕╤В╤М)" : "╨Т╨▓╨╡╨┤╨╕╤В╨╡ API ╨║╨╗╤О╤З..."}
+                          placeholder={provider.hasKey ? "•••••••• (заменить)" : "Введите API ключ..."}
                           className="w-full bg-input border border-panel/80 rounded px-2 py-1.5 text-[11px] font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
                         />
                       </div>
@@ -271,7 +271,7 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
                           type="text"
                           value={form.model}
                           onChange={(e) => setForms(f => ({ ...f, [provider.name]: { ...f[provider.name], model: e.target.value } }))}
-                          placeholder="╨Ь╨╛╨┤╨╡╨╗╤М..."
+                          placeholder="Модель..."
                           className="w-full bg-input border border-panel/80 rounded px-2 py-1.5 text-[11px] font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
                         />
                       </div>
@@ -282,12 +282,12 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
 
               {showCustom ? (
                 <div className="p-4 rounded-xl border-2 border-cyan-400/50 bg-cyan-950/10 col-span-1 md:col-span-2 lg:col-span-3">
-                  <h3 className="text-xs font-mono font-semibold text-cyan-300 mb-3">╨Э╨╛╨▓╤Л╨╣ ╨┐╤А╨╛╨▓╨░╨╣╨┤╨╡╤А</h3>
+                  <h3 className="text-xs font-mono font-semibold text-cyan-300 mb-3">Новый провайдер</h3>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <input
                       value={custom.name}
                       onChange={(e) => setCustom(c => ({ ...c, name: e.target.value }))}
-                      placeholder="╨Э╨░╨╖╨▓╨░╨╜╨╕╨╡ (╨╜╨░╨┐╤А╨╕╨╝╨╡╤А: my-llm)"
+                      placeholder="Название (например: my-llm)"
                       className="bg-input border border-panel/80 rounded px-3 py-2 text-xs font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
                     />
                     <input
@@ -299,7 +299,7 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
                     <input
                       value={custom.model}
                       onChange={(e) => setCustom(c => ({ ...c, model: e.target.value }))}
-                      placeholder="╨Ь╨╛╨┤╨╡╨╗╤М (gpt-4o)"
+                      placeholder="Модель (gpt-4o)"
                       className="bg-input border border-panel/80 rounded px-3 py-2 text-xs font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
                     />
                     <input
@@ -316,13 +316,13 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
                       disabled={saving || !custom.name || !custom.baseUrl || !custom.apiKey}
                       className="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white text-xs font-mono rounded-lg transition-colors"
                     >
-                      {saving ? "╨б╨╛╤Е╤А╨░╨╜╨╡╨╜╨╕╨╡..." : "╨б╨╛╤Е╤А╨░╨╜╨╕╤В╤М"}
+                      {saving ? "Сохранение..." : "Сохранить"}
                     </button>
                     <button
                       onClick={() => setShowCustom(false)}
                       className="px-4 py-2 text-xs font-mono text-secondary hover:text-primary transition-colors"
                     >
-                      ╨Ю╤В╨╝╨╡╨╜╨░
+                      Отмена
                     </button>
                   </div>
                 </div>
@@ -332,7 +332,7 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
                   className="p-4 rounded-xl border-2 border-dashed border-panel bg-card/40 hover:border-cyan-500/40 hover:bg-cyan-950/5 transition-all flex items-center justify-center gap-2 text-secondary hover:text-cyan-300"
                 >
                   <Plus className="w-4 h-4" />
-                  <span className="text-xs font-mono">╨Ф╨╛╨▒╨░╨▓╨╕╤В╤М ╤Б╨▓╨╛╨╡╨│╨╛ ╨┐╤А╨╛╨▓╨░╨╣╨┤╨╡╤А╨░</span>
+                  <span className="text-xs font-mono">Добавить своего провайдера</span>
                 </button>
               )}
             </div>
@@ -344,7 +344,7 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
             onClick={onBack}
             className="px-5 py-2.5 bg-elevated border-2 border-panel hover:border-cyan-500/60 rounded-lg text-xs font-mono text-primary transition-colors flex items-center gap-1.5 cursor-pointer"
           >
-            <ArrowLeft className="w-3.5 h-3.5" /> ╨Э╨░╨╖╨░╨┤
+            <ArrowLeft className="w-3.5 h-3.5" /> Назад
           </button>
           <div className="flex items-center gap-2">
             <span className="text-[10px] font-mono text-muted">
@@ -357,7 +357,7 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
               disabled={!selected || saving || loading}
               className="px-5 py-2.5 bg-accent hover:opacity-80 disabled:opacity-40 dark:text-white text-heading rounded-lg text-xs font-bold tracking-wider uppercase shadow-lg transition-all flex items-center gap-1.5 group cursor-pointer border border-accent/30 whitespace-nowrap"
             >
-              {saving ? "╨б╨╛╤Е╤А╨░╨╜╨╡╨╜╨╕╨╡..." : "╨Ф╨░╨╗╨╡╨╡"}
+              {saving ? "Сохранение..." : "Далее"}
               <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
             </button>
           </div>
