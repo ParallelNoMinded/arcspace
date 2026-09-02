@@ -155,9 +155,14 @@ export function SwaggerEditorPane({ spec, theme = "dark", onValidateErrors, onSp
   const lastPostedSpecRef = useRef<string | null>(null);
   // Спека, по которой фактически собран текущий iframe; меняется только внешними изменениями.
   const [builtSpec, setBuiltSpec] = useState(spec);
+  // Генерационный счётчик: растёт при каждой внешней смене spec. Сообщения из
+  // старого iframe (с меньшим gen) игнорируются — не могут «откатить» новую спеку.
+  const GENERATION_REF = useRef<number>(0);
+  const reportedGenRef = useRef<number>(0);
 
   useEffect(() => {
     if (spec !== lastPostedSpecRef.current) {
+      GENERATION_REF.current += 1;
       setBuiltSpec(spec);
     }
   }, [spec]);
@@ -182,6 +187,7 @@ export function SwaggerEditorPane({ spec, theme = "dark", onValidateErrors, onSp
   <script src="${presetUrl}"></script>
   <script>
     window.onload = function() {
+      var builtGen = ${GENERATION_REF.current};
       var specData = ${specJSON};
       try {
         var editor = SwaggerEditorBundle({
@@ -196,6 +202,7 @@ export function SwaggerEditorPane({ spec, theme = "dark", onValidateErrors, onSp
             var issues = (obj && obj.errors) ? obj.errors : [];
             window.parent.postMessage({
               source: 'arcspace-swagger',
+              gen: builtGen,
               errors: issues.map(function(e) {
                 return {
                   type: e.level === 'error' ? 'semantic' : (e.type || 'warning'),
@@ -221,7 +228,7 @@ export function SwaggerEditorPane({ spec, theme = "dark", onValidateErrors, onSp
             if (lastSentSpec === null) { lastSentSpec = cur; return; }
             if (cur !== lastSentSpec) {
               lastSentSpec = cur;
-              window.parent.postMessage({ source: 'arcspace-swagger', spec: cur }, '*');
+              window.parent.postMessage({ source: 'arcspace-swagger', gen: builtGen, spec: cur }, '*');
             }
           } catch(e) {}
         }, 1000);
@@ -232,7 +239,7 @@ export function SwaggerEditorPane({ spec, theme = "dark", onValidateErrors, onSp
   </script>
 </body>
 </html>`;
-  }, [spec, styles]);
+  }, [builtSpec, styles]);
 
   const handleMessage = useCallback((ev: MessageEvent) => {
     const d = ev.data;
