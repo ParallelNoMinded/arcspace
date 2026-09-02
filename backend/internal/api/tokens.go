@@ -8,10 +8,8 @@ import (
 )
 
 const (
-	MaxContextTokens = 100000
-	// 16000 — безопасный потолок: часть моделей (NVIDIA NIM) ограничивает вывод
-	// 16384 токенами и отклоняет запрос с 400 при превышении лимита.
-	MaxResponseTokens = 16000
+	MaxContextTokens  = 100000
+	MaxResponseTokens = 24000
 	MinResponseTokens = 8000
 )
 

@@ -136,8 +136,21 @@ func (r *Router) CompleteWithQueuePreferred(ctx context.Context, q *RequestQueue
 		return resp, nil
 	}
 
-	// Non-strict mode: preserve original fallback behavior without queue limits.
+	// Non-strict mode: when a specific provider is requested, use it exclusively.
+	// When preferredProvider is empty, use defaultProvider (like strict mode).
+	// NO automatic fallback to other providers - generation uses ONLY the chosen model.
 	if preferredProvider == "" {
+		target := defaultProvider
+		if target == "" && len(r.providers) > 0 {
+			target = r.providers[0].name
+		}
+		if target != "" {
+			resp, err := r.Complete(ctx, target, req)
+			if err == nil {
+				return resp, nil
+			}
+			slog.Warn("default provider failed", "provider", target, "error", err)
+		}
 		return r.CompleteWithFallback(ctx, req)
 	}
 
