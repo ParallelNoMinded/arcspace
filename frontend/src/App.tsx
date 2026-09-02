@@ -27,6 +27,19 @@ interface OpenProjectEntry {
   data: AnalysisData;
 }
 
+// Заглушки OpenAPI: если в сохранённом проекте поле _api не похоже на OpenAPI (пустое,
+// содержит дефолтную заглушку вида «юридический переводчик» и т.п.) — трактуем его
+// как отсутствующее, чтобы вкладка генерировалась заново.
+function isApiPlaceholder(d: C4Diagram | undefined): boolean {
+  if (!d) return true;
+  const spec = (d.openapiSpec ?? "").trim();
+  if (!spec) return true;
+  if (spec.length < 40) return true;
+  if (!/^openapi:/im.test(spec)) return true;
+  if (/юридическ|переводчик|юрист/i.test(spec)) return true;
+  return false;
+}
+
 // Извлекает OpenAPI YAML из результата генерации API-диаграммы.
 // Нормальный путь — result.openapiSpec; защитный — YAML в pumlCode,
 // возможно завёрнутый моделью в ```-фенсы или @startuml/@enduml.
@@ -401,9 +414,14 @@ setActiveC4Tab("c1");
           setLoadingError("ИИ не вернул OpenAPI-спецификацию (получен PlantUML или пустой ответ) — повторите генерацию");
           return;
         }
-        setDiagram("api", { ...result, openapiSpec: spec, pumlCode: "" });
+        // Синхронно обновляем ref перед сохранением: saveCurrentProjectData читает
+        // diagramsRef.current.api, а setState асинхронный — иначе в БД запишется
+        // старая спека (заглушка) и вернётся после перезагрузки страницы.
+        const nextApi: C4Diagram = { ...result, openapiSpec: spec, pumlCode: "" };
+        diagramsRef.current = { ...diagramsRef.current, api: nextApi };
+        setDiagram("api", nextApi);
         setSwaggerErrors(null); // ошибки валидации прошлой спеки больше не актуальны
-        saveCurrentProjectData();
+        saveCurrentProjectData({ apiDiagram: nextApi });
         return;
       }
       setDiagram(tab, result);
@@ -462,7 +480,12 @@ setActiveC4Tab("c1");
       if (r.c1Context) setDiagram("c1", r.c1Context); else setDiagram("c1", undefined);
       if (r.c2Containers) setDiagram("c2", r.c2Containers); else setDiagram("c2", undefined);
       for (const tab of ["c3", "deploy", "sequence", "er", "api"] as C4Tab[]) {
-        setDiagram(tab, r["_" + tab] ? normalizeStoredDiagram(r["_" + tab]) : undefined);
+        const stored = r["_" + tab] ? normalizeStoredDiagram(r["_" + tab]) : undefined;
+        if (tab === "api" && isApiPlaceholder(stored)) {
+          setDiagram("api", undefined);
+          continue;
+        }
+        setDiagram(tab, stored);
       }
       const already = openProjects.find(p => p.id === id);
       if (!already) {
@@ -497,7 +520,12 @@ setActiveC4Tab("c1");
     if (d.c1Context) setDiagram("c1", d.c1Context); else setDiagram("c1", undefined);
     if (d.c2Containers) setDiagram("c2", d.c2Containers); else setDiagram("c2", undefined);
     for (const tab of ["c3", "deploy", "sequence", "er", "api"] as C4Tab[]) {
-      setDiagram(tab, d["_" + tab] ? normalizeStoredDiagram(d["_" + tab]) : undefined);
+      const stored = d["_" + tab] ? normalizeStoredDiagram(d["_" + tab]) : undefined;
+      if (tab === "api" && isApiPlaceholder(stored)) {
+        setDiagram("api", undefined);
+        continue;
+      }
+      setDiagram(tab, stored);
     }
     setActiveTabProjectId(id);
     setIsRendering(true);
