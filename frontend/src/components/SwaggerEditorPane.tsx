@@ -240,10 +240,10 @@ export function SwaggerEditorPane({ spec, theme = "dark", onValidateErrors, onSp
     // Сообщения от старого iframe (сгенерированного до последней внешней смены spec)
     // игнорируем — поллинг старого CodeMirror мог прочитать старую спеку и «откатить»
     // новую через автосохранение.
-    if (typeof d.gen === "number" && d.gen < builtGenRef.current) return;
+    if (typeof d.gen === "number" && d.gen < GENERATION_REF.current) return;
     if (typeof d.spec === "string") {
       lastPostedSpecRef.current = d.spec;
-      reportedGenRef.current = d.gen ?? builtGenRef.current;
+      reportedGenRef.current = d.gen ?? GENERATION_REF.current;
       onSpecChange?.(d.spec);
     }
     if (!Array.isArray(d.errors) || d.errors.length === 0) {
@@ -270,7 +270,7 @@ export function SwaggerEditorPane({ spec, theme = "dark", onValidateErrors, onSp
       srcDoc={srcdoc}
       className="w-full h-full border-2 border-panel rounded-xl bg-card"
       sandbox="allow-scripts allow-same-origin"
-      key={`swagger-gen-${builtSpec.length}-${builtGenRef.current}`}
+      key={`swagger-regen-${builtSpec.length}-${GENERATION_REF.current}`}
     />
   );
 }
