@@ -3,6 +3,7 @@ package ai
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"strconv"
@@ -164,14 +165,19 @@ func (r *Router) CompleteWithQueuePreferred(ctx context.Context, q *RequestQueue
 	}
 	r.mu.RUnlock()
 
+	// User explicitly chose a provider — use ONLY this provider, no fallback.
+	// If it fails, return the error so the user knows what went wrong.
 	if matchedProvider != nil {
 		resp, err := matchedProvider.Complete(ctx, req)
 		if err == nil {
 			return resp, nil
 		}
-		slog.Warn("preferred provider failed, falling back", "provider", preferredProvider, "error", err)
+		// Return the error from the user's chosen provider — do NOT fall back.
+		slog.Warn("user's chosen provider failed", "provider", preferredProvider, "error", err)
+		return nil, fmt.Errorf("%w: %v", ErrProviderRequestFailed, err)
 	}
 
+	// No matching provider found — fall back to default behavior.
 	return r.CompleteWithFallback(ctx, req)
 }
 
