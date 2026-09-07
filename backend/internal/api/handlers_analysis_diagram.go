@@ -44,8 +44,24 @@ func DiagramHandler(router *ai.Router, queue *ai.RequestQueue) http.HandlerFunc 
 		defer cancel()
 
 		promptText := BuildPrompt(pt, req.Requirements, req.Context)
+		purpose := "diagram." + diagramType
 
-		resp, err := callAIWithChunkingPurpose(ctx, queue, router, promptText, "diagram."+diagramType)
+		var resp *ai.CompletionResponse
+		var err error
+
+		if pt == PTAPIMap {
+			// OpenAPI-спеки объёмные: увеличенный лимит токенов + json_object mode
+			// заставляет модель гарантированно вернуть валидный JSON (обрезанный,
+			// но синтаксически корректный — парсер справится).
+			resp, err = callAIWithChunkingPurposeWithResponseFormat(
+				ctx, queue, router, promptText, purpose,
+				MaxAPIMapTokens,
+				&ai.ResponseFormat{Type: ai.ResponseFormatJSONObject},
+			)
+		} else {
+			resp, err = callAIWithChunkingPurpose(ctx, queue, router, promptText, purpose)
+		}
+
 		if err != nil {
 			slog.Warn("diagram generation failed", "type", diagramType, "error", err)
 			JSONError(w, "AI generation failed", http.StatusServiceUnavailable)

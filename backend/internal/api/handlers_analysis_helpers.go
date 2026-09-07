@@ -80,6 +80,40 @@ func parseC4Response(ctx context.Context, raw string) *C4Diagram {
 			}
 			return &C4Diagram{OpenAPISpec: strings.TrimSpace(cleaned)}
 		}
+		// Truncate-aware recovery: если JSON оборван на max_tokens,
+		// он начинается с '{' но не имеет закрывающего '}'.
+		// В этом случае пытаемся извлечь openapiSpec из середины обрезанного текста.
+		if strings.HasPrefix(cleaned, "{") && !strings.HasSuffix(cleaned, "}") {
+			if yamlStart := strings.Index(cleaned, `"openapiSpec"`); yamlStart >= 0 {
+				quotePos := strings.Index(cleaned[yamlStart:], `"`) + yamlStart + 1
+				if quotePos > yamlStart {
+					yamlValue := cleaned[quotePos:]
+					if len(yamlValue) > 0 {
+						var extractedYAML string
+						if strings.HasPrefix(yamlValue, `"`) {
+							extractedYAML = yamlValue[1:]
+							if endIdx := strings.Index(extractedYAML, `"`); endIdx >= 0 {
+								extractedYAML = extractedYAML[:endIdx]
+							}
+							extractedYAML = strings.ReplaceAll(extractedYAML, `\"`, `"`)
+							extractedYAML = strings.ReplaceAll(extractedYAML, `\\`, `\`)
+						} else {
+							extractedYAML = yamlValue
+						}
+						extractedYAML = strings.TrimSpace(extractedYAML)
+						if looksLikeOpenAPIYAML(extractedYAML) {
+							if span != nil {
+								span.SetAttributes(attribute.String("parse.result", "truncated_json_recovered"))
+							}
+							logger.WarnContext(ctx, "parseC4Response: recovered truncated JSON",
+								"yaml_len", len(extractedYAML))
+							return &C4Diagram{OpenAPISpec: extractedYAML}
+						}
+					}
+				}
+			}
+		}
+
 		if span != nil {
 			span.SetStatus(codes.Error, "unparseable AI response")
 			span.SetAttributes(attribute.String("parse.result", "unparseable"))

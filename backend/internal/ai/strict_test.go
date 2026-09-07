@@ -59,18 +59,15 @@ func TestStrict_UnknownProvider(t *testing.T) {
 	}
 }
 
-// Строгий выключен → прежнее поведение: сбой preferred уводит в фолбэк
-// на следующий доступный провайдер.
-func TestNonStrict_PreferredFails_FallsBack(t *testing.T) {
+// Строгий выключен + явно выбранный падающий провайдер → ошибка:
+// когда пользователь явно выбрал провайдера, fallback на другие НЕ происходит.
+func TestNonStrict_PreferredFails_NoFallback(t *testing.T) {
 	r := strictRouter()
 	r.Configure(false, "")
 	q := NewRequestQueue(1, time.Millisecond)
 
-	resp, err := r.CompleteWithQueuePreferred(context.Background(), q, "primary", CompletionRequest{})
-	if err != nil {
-		t.Fatalf("legacy fallback must succeed, got %v", err)
-	}
-	if resp == nil {
-		t.Fatal("expected non-nil response from secondary")
+	_, err := r.CompleteWithQueuePreferred(context.Background(), q, "primary", CompletionRequest{})
+	if !errors.Is(err, ErrProviderRequestFailed) {
+		t.Fatalf("want ErrProviderRequestFailed when preferred provider fails, got %v", err)
 	}
 }
