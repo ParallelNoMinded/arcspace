@@ -33,6 +33,25 @@ func callAIPurpose(ctx context.Context, queue *ai.RequestQueue, router *ai.Route
 	})
 }
 
+// callAIWithChunkingPurposeWithResponseFormat — версия с JSON object mode
+// (для OpenAPI-генерации). Использует MaxAPIMapTokens токенов и json_object.
+func callAIWithChunkingPurposeWithResponseFormat(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, promptText string, purpose string, maxTokens int, rf *ai.ResponseFormat, providerName ...string) (*ai.CompletionResponse, error) {
+	provider := ""
+	if len(providerName) > 0 {
+		provider = providerName[0]
+	}
+	return router.CompleteWithQueuePreferred(ctx, queue, provider, ai.CompletionRequest{
+		Messages: []ai.Message{
+			{Role: "system", Content: systemMessage},
+			{Role: "user", Content: promptText},
+		},
+		Temperature:    0.3,
+		MaxTokens:    maxTokens,
+		Purpose:      purpose,
+		ResponseFormat: rf,
+	})
+}
+
 func callAIWithChunking(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, promptText string, providerName ...string) (*ai.CompletionResponse, error) {
 	return callAIWithChunkingPurpose(ctx, queue, router, promptText, "", providerName...)
 }

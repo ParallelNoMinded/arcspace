@@ -196,29 +196,29 @@ func erInstructions() string {
 
 func apiInstructions() string {
 	return `
-## API — OpenAPI 3.0 YAML спецификация
+## API - OpenAPI 3.0 YAML specification (COMPACT)
 
-СТРОГО ЗАПРЕЩЕНО: генерировать PlantUML код, @startuml, @enduml, или любые C4-диаграммы.
-РАЗРЕШЕНО ТОЛЬКО: OpenAPI 3.0 YAML спецификация в поле openapiSpec.
+STRICTLY FORBIDDEN: PlantUML, @startuml, @enduml, or any C4 diagrams.
+ONLY: OpenAPI 3.0 YAML in the openapiSpec field.
 
-## Правила
+## Rules (keep the spec SMALL)
 - openapi: 3.0.3
-- info.title — название API строго из требований (НЕ "Voice Campaign API")
-- info.version — "1.0.0"
-- servers: минимум один URL (http://localhost:8080)
-- Все эндпоинты из требований, сгруппированные по тегам.
-- Каждый эндпоинт: summary, operationId, tags, parameters (path/query), requestBody, responses (200, 400, 500).
-- Схемы в components/schemas — минимум 3 модели.
-- Security schemes: bearerAuth (JWT).
-- openapiSpec должен быть ЧИСТЫЙ YAML без markdown-обрамления, без PlantUML, без @startuml/@enduml.
+- info.title - name from the requirements
+- info.version - 1.0.0
+- servers: one URL (http://localhost:8080)
+- ONLY 2-3 key endpoints covering the MAIN scenario from the requirements.
+- Each endpoint: summary, operationId, tags, responses (200, 400, 500).
+- NO pagination, filters, sorting, or optional query params.
+- requestBody / parameters - ONLY if truly required for the main scenario.
+- components/schemas: at most 2-3 simple models, no nesting or recursion.
+- Keep the whole spec under ~300-400 YAML lines so it fits token limits.
+- openapiSpec must be PURE YAML: no markdown fences, no PlantUML tags.
 
-## Формат ответа
-Верни JSON объект с полями summary и openapiSpec (чистый YAML).
-openapiSpec должен начинаться с "openapi: 3.0.3" и НЕ содержать PlantUML тегов.
+## Response format
+Return a JSON object with fields summary and openapiSpec (pure YAML).
+
 `
 }
-
-// C4PromptForType assembles the full prompt for a given diagram type.
 func C4PromptForType(pt PromptType, requirements, context string) string {
 	var typeName string
 	var typeInstructions string
@@ -282,10 +282,16 @@ func C4PromptForType(pt PromptType, requirements, context string) string {
 
 	startumlRule := "\n## ФОРМАТ ОТВЕТА\nОтвет должен начинаться с @startuml и заканчиваться @enduml.\nНикаких markdown-код-блоков (тройные кавычки) вокруг PlantUML кода.\nТолько чистый код между @startuml и @enduml.\n"
 
+	fmtRule := startumlRule
+	if pt == PTAPIMap {
+		fmtRule = "" // API Map возвращает JSON, а не PlantUML
+	}
+
+
 	return header + reqBlock + ctxBlock + "\n" +
 		antiCopy +
 		typeInstructions + "\n" +
-		startumlRule +
+		fmtRule +
 		buildBestPracticesBlock(pt) + "\n" +
 		baseJSONInstruction(jsonFields...)
 }

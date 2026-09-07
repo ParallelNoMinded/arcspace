@@ -155,10 +155,21 @@ export function SwaggerEditorPane({ spec, theme = "dark", onValidateErrors, onSp
   const lastPostedSpecRef = useRef<string | null>(null);
   // Спека, по которой фактически собран текущий iframe; меняется только внешними изменениями.
   const [builtSpec, setBuiltSpec] = useState(spec);
+  // Зеркало builtSpec для handleMessage: сравнение СИНХРОННОЕ, независимо от
+  // тайминга перерисовок — эхо автополлинга iframe не может проскочить между
+  // рендерами и откатить новую спеку.
+  const builtSpecRef = useRef(builtSpec);
+  builtSpecRef.current = builtSpec;
+  // Счётчик поколений: растёт на КАЖДОЕ внешнее изменение спеки. Каждый iframe
+  // рождается с номером поколения и шлёт его в postMessage. Родитель игнорирует
+  // сообщения от старого (ещё не пересобранного) iframe — они физически не могут
+  // откатить только что сгенерированную спеку на заглушку.
+  const genRef = useRef(0);
 
   useEffect(() => {
     if (spec !== lastPostedSpecRef.current) {
       setBuiltSpec(spec);
+      genRef.current += 1;
     }
   }, [spec]);
 
@@ -182,6 +193,10 @@ export function SwaggerEditorPane({ spec, theme = "dark", onValidateErrors, onSp
   <script src="${presetUrl}"></script>
   <script>
     window.onload = function() {
+      // wipe old swagger-editor draft from LS so its LocalStoragePlugin
+      // cannot overwrite freshly generated spec on startup
+      try { localStorage.removeItem('swagger-editor-content'); localStorage.removeItem('ngStorage-SwaggerEditorCache'); } catch(e) {}
+      var ARC_GEN = ${genRef.current};
       var specData = ${specJSON};
       try {
         var editor = SwaggerEditorBundle({
@@ -191,11 +206,21 @@ export function SwaggerEditorPane({ spec, theme = "dark", onValidateErrors, onSp
           layout: 'StandaloneLayout',
           locale: 'ru',
         });
+        // LocalStoragePlugin may have overwritten spec; force-show passed spec after it kicks in.
+        try {
+          setTimeout(function() {
+            if (editor && editor.specActions && typeof editor.specActions.updateSpec === 'function') {
+              editor.specActions.updateSpec(specData);
+            }
+          }, 60);
+        } catch(e) {}
+
         if (editor && typeof editor.onValidate === 'function') {
           editor.onValidate(function(obj) {
             var issues = (obj && obj.errors) ? obj.errors : [];
             window.parent.postMessage({
               source: 'arcspace-swagger',
+              gen: ARC_GEN,
               errors: issues.map(function(e) {
                 return {
                   type: e.level === 'error' ? 'semantic' : (e.type || 'warning'),
@@ -221,7 +246,7 @@ export function SwaggerEditorPane({ spec, theme = "dark", onValidateErrors, onSp
             if (lastSentSpec === null) { lastSentSpec = cur; return; }
             if (cur !== lastSentSpec) {
               lastSentSpec = cur;
-              window.parent.postMessage({ source: 'arcspace-swagger', spec: cur }, '*');
+              window.parent.postMessage({ source: 'arcspace-swagger', gen: ARC_GEN, spec: cur }, '*');
             }
           } catch(e) {}
         }, 1000);
@@ -232,14 +257,25 @@ export function SwaggerEditorPane({ spec, theme = "dark", onValidateErrors, onSp
   </script>
 </body>
 </html>`;
-  }, [spec, styles]);
+  }, [builtSpec, styles]);
 
   const handleMessage = useCallback((ev: MessageEvent) => {
     const d = ev.data;
     if (!d || d.source !== "arcspace-swagger") return;
+    // Сообщение от iframe ПРЕДЫДУЩЕГО поколения (спека сменилась, а старый
+    // iframe ещё жив и поллит свой CodeMirror) — игнорируем целиком. Иначе он
+    // эхом вернёт старую заглушку и откатит только что сгенерированную спеку.
+    // Guard: reject messages from current or older generations
+    if (typeof d.gen === "number" && d.gen < genRef.current) return;
+    // Guard: reject messages from current gen or older generations
     if (typeof d.spec === "string") {
       lastPostedSpecRef.current = d.spec;
-      onSpecChange?.(d.spec);
+      // попадать в состояние приложения: оно откатывало только что сгенерированную
+      // спеку и сохраняло заглушку в БД. Реальные правки пользователя всегда
+      // отличаются от builtSpec — они доходят до автосохранения как раньше.
+      if (d.spec !== builtSpecRef.current) {
+        onSpecChange?.(d.spec);
+      }
     }
     if (!Array.isArray(d.errors) || d.errors.length === 0) {
       onValidateErrors?.(null);

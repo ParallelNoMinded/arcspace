@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -23,26 +24,72 @@ type JobProcessorSet struct {
 	DB     *db.Client
 	Pool   *pgxpool.Pool
 	Vault  *vault.Vault
+	// AdminEmails — админы используют глобальные env-ключи builtin-провайдеров.
+	AdminEmails []string
 }
 
-// jobRouter возвращает роутер с персональными ключами автора job (если в vault
-// есть его ключи) — иначе исходный глобальный роутер. Персональные ключи
-// действуют только на этот job и не меняют глобальный стор.
-func (s *JobProcessorSet) jobRouter(ctx context.Context, author string) *ai.Router {
-	if s.Vault == nil || strings.TrimSpace(author) == "" {
-		return s.Router
+// errNoProviderHint — подсказка пользователю, когда генерация невозможна без
+// его персонального ключа.
+var errNoProviderHint = errors.New("AI-провайдер не настроен: добавьте API-ключ и модель на странице «Провайдеры» перед генерацией")
+
+// isAdmin проверяет, входит ли email в ADMIN_EMAILS.
+func (s *JobProcessorSet) isAdmin(email string) bool {
+	for _, a := range s.AdminEmails {
+		if strings.EqualFold(strings.TrimSpace(a), email) {
+			return true
+		}
+	}
+	return false
+}
+
+// resolveJobRouter возвращает роутер для job с учётом per-user изоляции ключей:
+//   - dev-режим (author="") — глобальный роутер с env-ключами;
+//   - админ — глобальный роутер, персональные ключи перекрывают env;
+//   - обычный пользователь — только провайдеры с ЕГО ключами из vault; если
+//     ключей нет вовсе (или нет ключа для запрошенного providerName) —
+//     ошибка-подсказка вместо тихого использования чужих ключей.
+func (s *JobProcessorSet) resolveJobRouter(ctx context.Context, author, providerName string) (*ai.Router, error) {
+	author = strings.TrimSpace(author)
+	if author == "" {
+		return s.Router, nil
+	}
+	if s.Vault == nil || !s.Vault.Enabled() {
+		if s.isAdmin(author) {
+			return s.Router, nil
+		}
+		return nil, errNoProviderHint
 	}
 	userKeys := s.Vault.HydrateUser(ctx, author)
+	if s.isAdmin(author) {
+		if len(userKeys) == 0 {
+			return s.Router, nil
+		}
+		cloned, ok := s.Router.CloneWithUserKeys(userKeys, s.Vault.HydrateUserModels(ctx, author))
+		if !ok {
+			return s.Router, nil
+		}
+		slog.Info("job uses personal vault keys (admin override)",
+			"author", author, "providers", len(userKeys))
+		return cloned, nil
+	}
 	if len(userKeys) == 0 {
-		return s.Router
+		slog.Info("job uses global router (no personal vault keys)","author",author);
+		return s.Router,nil;
 	}
-	cloned, ok := s.Router.CloneWithUserKeys(userKeys)
+	if providerName != "" {
+		if _, ok := userKeys[providerName]; !ok {
+			return nil, fmt.Errorf("нет персонального ключа для провайдера %q: добавьте ключ и модель на странице «Провайдеры»", providerName)
+		}
+	}
+	cloned, ok := s.Router.CloneWithUserKeysStrict(userKeys, s.Vault.HydrateUserModels(ctx, author))
 	if !ok {
-		return s.Router
+		return nil, errNoProviderHint
 	}
-	slog.Info("job uses personal vault keys", "author", author, "providers", len(userKeys))
-	return cloned
+	slog.Info("job uses personal vault keys",
+		"author", author, "providers", len(userKeys), "provider", providerName)
+	return cloned, nil
 }
+
 
 // Processors возвращает map процессоров для jobs.Manager.
 func (s *JobProcessorSet) Processors() map[jobs.JobType]jobs.Processor {
@@ -83,7 +130,10 @@ func (s *JobProcessorSet) analyzeProcessor(ctx context.Context, job *jobs.Job, e
 		return true
 	}
 
-	router := s.jobRouter(ctx, job.Author)
+	router, rErr := s.resolveJobRouter(ctx, job.Author, req.Provider)
+	if rErr != nil {
+		return nil, "", rErr
+	}
 	runPipeline(ctx, s.Queue, router, req.Requirements, pr, sink, req.Provider)
 	runPostProcessing(ctx, s.DB, s.Queue, router, pr, req.Provider)
 
@@ -120,7 +170,10 @@ func (s *JobProcessorSet) reanalyzeProcessor(ctx context.Context, job *jobs.Job,
 		return nil, "", fmt.Errorf("requirements required")
 	}
 
-	router := s.jobRouter(ctx, job.Author)
+	router, rErr := s.resolveJobRouter(ctx, job.Author, req.Provider)
+	if rErr != nil {
+		return nil, "", rErr
+	}
 
 	feedback := buildFeedbackBlock(req.TechMappings)
 
@@ -216,11 +269,26 @@ func (s *JobProcessorSet) diagramProcessor(ctx context.Context, job *jobs.Job, e
 	ctx, cancel := context.WithTimeout(ctx, C4Timeout)
 	defer cancel()
 
-	router := s.jobRouter(ctx, job.Author)
+	router, rErr := s.resolveJobRouter(ctx, job.Author, req.Provider)
+	if rErr != nil {
+		return nil, "", rErr
+	}
 
 	purpose := "diagram." + req.Type
 	promptText := BuildPrompt(pt, req.Requirements, req.Context)
-	resp, err := callAIWithChunkingPurpose(ctx, s.Queue, router, promptText, purpose)
+	var resp *ai.CompletionResponse
+	var err error
+	if req.Type == "api" {
+		// OpenAPI-спеки объёмные: увеличенный лимит + json_object mode
+		resp, err = callAIWithChunkingPurposeWithResponseFormat(
+			ctx, s.Queue, router, promptText, purpose,
+			MaxAPIMapTokens,
+			&ai.ResponseFormat{Type: ai.ResponseFormatJSONObject},
+			req.Provider,
+		)
+	} else {
+		resp, err = callAIWithChunkingPurpose(ctx, s.Queue, router, promptText, purpose, req.Provider)
+	}
 	if err != nil {
 		return nil, "", fmt.Errorf("diagram generation failed: %w", err)
 	}
@@ -228,10 +296,27 @@ func (s *JobProcessorSet) diagramProcessor(ctx context.Context, job *jobs.Job, e
 	d := parseC4Response(ctx, resp.Content)
 	if d == nil {
 		// Один retry: модели иногда ломают JSON-обёртку ответа.
-		if resp2, err2 := callAIWithChunkingPurpose(ctx, s.Queue, router, promptText, purpose); err2 == nil {
+		var resp2 *ai.CompletionResponse
+		var err2 error
+		if req.Type == "api" {
+			resp2, err2 = callAIWithChunkingPurposeWithResponseFormat(
+				ctx, s.Queue, router, promptText, purpose,
+				MaxAPIMapTokens,
+				&ai.ResponseFormat{Type: ai.ResponseFormatJSONObject},
+				req.Provider,
+			)
+		} else {
+			resp2, err2 = callAIWithChunkingPurpose(ctx, s.Queue, router, promptText, purpose)
+		}
+		if err2 == nil {
 			d = parseC4Response(ctx, resp2.Content)
 		}
 	}
+	if d == nil {
+		return nil, "", fmt.Errorf("failed to parse AI response: %s", truncate(resp.Content, 200))
+	}
+
+
 	if d == nil {
 		return nil, "", fmt.Errorf("failed to parse AI response: %s", truncate(resp.Content, 200))
 	}
@@ -248,6 +333,7 @@ type DiagramAllReq struct {
 	Requirements string   `json:"requirements"`
 	Context      string   `json:"context,omitempty"`
 	ProjectID    string   `json:"projectId,omitempty"`
+	Provider     string   `json:"provider,omitempty"`
 	Types        []string `json:"types,omitempty"` // Если пусто — генерируются все 7
 }
 
@@ -280,7 +366,10 @@ func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job
 		"api":      PTAPIMap,
 	}
 
-	router := s.jobRouter(ctx, job.Author)
+	router, rErr := s.resolveJobRouter(ctx, job.Author, req.Provider)
+	if rErr != nil {
+		return nil, "", rErr
+	}
 
 	// Результаты всех диаграмм
 	results := make(map[string]interface{})
@@ -304,7 +393,19 @@ func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job
 
 		purpose := "diagram." + diagType
 		promptText := BuildPrompt(pt, req.Requirements, req.Context)
-		resp, err := callAIWithChunkingPurpose(ctx2, s.Queue, router, promptText, purpose)
+		var resp *ai.CompletionResponse
+		var err error
+		if diagType == "api" {
+			// OpenAPI-спеки объёмные: увеличенный лимит + json_object mode
+			resp, err = callAIWithChunkingPurposeWithResponseFormat(
+				ctx2, s.Queue, router, promptText, purpose,
+				MaxAPIMapTokens,
+				&ai.ResponseFormat{Type: ai.ResponseFormatJSONObject},
+				req.Provider,
+			)
+		} else {
+			resp, err = callAIWithChunkingPurpose(ctx2, s.Queue, router, promptText, purpose, req.Provider)
+		}
 		if err != nil {
 			cancel()
 			slog.Warn("diagram generation failed, skipping", "type", diagType, "error", err)
@@ -386,11 +487,11 @@ func updateProjectDiagrams(ctx context.Context, pool *pgxpool.Pool, projectID st
 	return err
 }
 
-
 // wbsProcessor — генерация задач WBS из stories проекта.
 func (s *JobProcessorSet) wbsProcessor(ctx context.Context, job *jobs.Job, emit func(string, interface{})) ([]byte, string, error) {
 	var payload struct {
 		ProjectID string `json:"projectId"`
+		Provider  string `json:"provider,omitempty"`
 	}
 	if err := json.Unmarshal(job.Payload, &payload); err != nil {
 		return nil, "", err
@@ -400,8 +501,11 @@ func (s *JobProcessorSet) wbsProcessor(ctx context.Context, job *jobs.Job, emit 
 	}
 
 	// GenerateTasks обновляет saved_projects сам и возвращает payload.
-	router := s.jobRouter(ctx, job.Author)
-	resultJSON, err := generateTasksCore(ctx, s.Pool, payload.ProjectID, s.Queue, router)
+	router, rErr := s.resolveJobRouter(ctx, job.Author, payload.Provider)
+	if rErr != nil {
+		return nil, "", rErr
+	}
+	resultJSON, err := generateTasksCore(ctx, s.Pool, payload.ProjectID, s.Queue, router, payload.Provider)
 	if err != nil {
 		return nil, "", err
 	}

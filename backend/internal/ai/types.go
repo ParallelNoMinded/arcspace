@@ -6,9 +6,26 @@ type Message struct {
 	Role    string
 	Content string
 }
+// ResponseFormatType определяет режим ответа модели.
+// json_object заставляет модель гарантированно возвращать валидный JSON
+// (независимо от max_tokens), что критично для объёмных OpenAPI-спек.
+type ResponseFormatType string
+
+const (
+	ResponseFormatJSONObject ResponseFormatType = "json_object"
+	ResponseFormatText       ResponseFormatType = "text"
+)
+
+type ResponseFormat struct {
+	Type ResponseFormatType
+}
+
+
 
 type CompletionRequest struct {
 	Messages    []Message
+	ResponseFormat *ResponseFormat
+
 	Temperature float32
 	MaxTokens   int
 	// Purpose — семантическая метка вызова («diagram.c1», «wbs.tasks»,
