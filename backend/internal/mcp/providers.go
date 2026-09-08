@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 )
 
@@ -58,7 +59,18 @@ func LoadProviders(skillsDir string) *ProviderStore {
 
 	store.mergeBuiltIn()
 
+	for i := range store.Providers {
+		store.Providers[i].Model2 = NormalizeNvidiaModel(store.Providers[i].Name, store.Providers[i].Model2)
+	}
+
 	return store
+}
+
+func NormalizeNvidiaModel(name, model string) string {
+	if name != "nvidia" || model == "" || strings.HasPrefix(model, "nvidia/") {
+		return model
+	}
+	return "nvidia/" + model
 }
 
 func (ps *ProviderStore) mergeBuiltIn() {
@@ -176,6 +188,7 @@ func (ps *ProviderStore) Add(p AIProvider) error {
 		}
 	}
 	p.BuiltIn = false
+	p.Model2 = NormalizeNvidiaModel(p.Name, p.Model2)
 	ps.Providers = append(ps.Providers, p)
 	return ps.save()
 }
@@ -189,6 +202,7 @@ func (ps *ProviderStore) Update(name string, p AIProvider) error {
 			if p.Model2 == "" {
 				p.Model2 = existing.Model2
 			}
+			p.Model2 = NormalizeNvidiaModel(p.Name, p.Model2)
 			ps.Providers[i] = p
 			return ps.save()
 		}
