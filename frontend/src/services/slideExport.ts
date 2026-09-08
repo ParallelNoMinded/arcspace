@@ -3,6 +3,7 @@ import { jsPDF } from "jspdf";
 import html2canvas from "html2canvas";
 import { Slide } from "../types";
 import { renderPuml } from "./api";
+import { prepareSvgForExport } from "./svgExport";
 
 export interface RenderedPng {
   dataUrl: string;
@@ -22,9 +23,11 @@ function getSvgViewBox(svg: string): { w: number; h: number } {
 }
 
 export async function svgToPng(svg: string, scale = 2): Promise<RenderedPng> {
-  const clone = new DOMParser().parseFromString(svg, "image/svg+xml").documentElement;
+  // ТЗ п.7: экспорт всегда на прозрачном фоне — снимаем «запечённый» фон SVG.
+  const cleaned = prepareSvgForExport(svg);
+  const clone = new DOMParser().parseFromString(cleaned, "image/svg+xml").documentElement;
   if (!clone.hasAttribute("xmlns")) clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-  const vb = getSvgViewBox(svg);
+  const vb = getSvgViewBox(cleaned);
   clone.setAttribute("width", `${vb.w}px`);
   clone.setAttribute("height", `${vb.h}px`);
 
@@ -40,8 +43,7 @@ export async function svgToPng(svg: string, scale = 2): Promise<RenderedPng> {
     canvas.width = imgW * scale;
     canvas.height = imgH * scale;
     const ctx = canvas.getContext("2d")!;
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    // Фон не заливаем: PNG остаётся с альфа-каналом.
     ctx.scale(scale, scale);
     ctx.drawImage(img, 0, 0);
     const dataUrl = canvas.toDataURL("image/png");
@@ -52,7 +54,7 @@ export async function svgToPng(svg: string, scale = 2): Promise<RenderedPng> {
 }
 
 export async function renderDiagramPng(puml: string): Promise<RenderedPng> {
-  const svg = await renderPuml(puml, "light");
+  const svg = await renderPuml(puml, "light", true);
   if (!svg) throw new Error("Не удалось отрендерить схему");
   return svgToPng(svg, 2);
 }

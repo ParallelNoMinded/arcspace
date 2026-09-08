@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+- **Экспорт диаграмм выводился на непрозрачном фоне (то на белом, то на тёмном)**: PNG-экспорт в редакторе зависел от текущей темы (`skinparam BackgroundColor` «запекался» в SVG), а экспорт слайдов принудительно заливал фон `#ffffff`. Теперь все экспортные пути — PNG/SVG в редакторе, диаграммы в PPTX/PDF (`renderDiagramPng`) и PNG в GitLab-экспорте — всегда отдают прозрачный фон: `renderPuml` получил режим `transparent` (skinparam `BackgroundColor transparent` поверх блока темы), новый хелпер `services/svgExport.ts#prepareSvgForExport` снимает «запечённый» фон из SVG (style корня + полноэкранный rect), canvas больше не заливается белым; в GitLab-экспорте прозрачный фон инжектится только для рендера PNG (`.puml` в репозитории остаётся без изменений).
+
 ## [0.9.1] — 2026-08-04
 
 ### Fixed

@@ -401,10 +401,15 @@ skinparam ranksep 150
 skinparam nodesep 100
 `;
 
-function injectThemeSkinparams(code: string, theme: string): string {
-  if (theme === 'dark') return code.replace(/@startuml/, `@startuml${DARK_SKINPARAMS}`);
-  if (theme === 'light') return code.replace(/@startuml/, `@startuml${LIGHT_SKINPARAMS}`);
-  return code;
+function injectThemeSkinparams(code: string, theme: string, transparent = false): string {
+  let skin = "";
+  if (theme === 'dark') skin = DARK_SKINPARAMS;
+  if (theme === 'light') skin = LIGHT_SKINPARAMS;
+  // Прозрачный фон для экспорта (ТЗ п.7): задаётся после блока темы,
+  // чтобы перекрыть BackgroundColor из DARK/LIGHT_SKINPARAMS.
+  if (transparent) skin += "\nskinparam BackgroundColor transparent\n";
+  if (!skin) return code;
+  return code.replace(/@startuml/, `@startuml${skin}`);
 }
 
 function makeSvgResponsive(svg: string): string {
@@ -434,10 +439,10 @@ function makeSvgResponsive(svg: string): string {
   return result;
 }
 
-export async function renderPuml(code: string, theme = 'dark'): Promise<string> {
+export async function renderPuml(code: string, theme = 'dark', transparent = false): Promise<string> {
   const res = await request<{ svg: string; error?: string }>("/api/render-puml", {
     method: "POST",
-    body: JSON.stringify({ code: injectThemeSkinparams(code, theme) }),
+    body: JSON.stringify({ code: injectThemeSkinparams(code, theme, transparent) }),
   });
   if (res.error) throw new Error(res.error);
   return res.svg ? makeSvgResponsive(res.svg) : "";
