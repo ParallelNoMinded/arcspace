@@ -66,7 +66,16 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.error || `HTTP ${res.status}`);
+    let msg: string = body.error || `HTTP ${res.status}`;
+    // Диагностика AI-провайдера (ТЗ п.2): фактические модель/провайдер/ключ
+    // и короткая причина от upstream — чтобы 402 больше не был загадкой.
+    const parts: string[] = [];
+    if (body.model) parts.push(`модель: ${body.model}`);
+    if (body.provider) parts.push(`провайдер: ${body.provider}`);
+    if (body.keySource) parts.push(`ключ: ${body.keySource}`);
+    if (body.hint) parts.push(String(body.hint));
+    if (parts.length > 0) msg += ` — ${parts.join("; ")}`;
+    throw new Error(msg);
   }
   const text = await res.text();
   if (!text) return {} as T;

@@ -220,7 +220,7 @@ export function AgentChatProvider({ children }: { children: ReactNode }) {
       ]);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Unknown error";
-      setMsgs((prev) => [...prev, { role: "assistant", content: `Network error: ${msg}` }]);
+      setMsgs((prev) => [...prev, { role: "assistant", content: `Ошибка AI: ${msg}` }]);
     } finally {
       setBusy(false);
     }
