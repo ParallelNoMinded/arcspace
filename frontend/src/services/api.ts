@@ -321,6 +321,24 @@ skinparam SequenceGroupBorderColor #475569
 skinparam SequenceGroupBackgroundColor #1e293b
 skinparam SequenceReferenceBorderColor #475569
 skinparam SequenceReferenceBackgroundColor #1e293b
+skinparam ArrowFontColor #94a3b8
+skinparam DefaultFontColor #cbd5e1
+skinparam TitleFontColor #f1f5f9
+skinparam TitleBackgroundColor #0b1220
+skinparam TitleBorderColor #1e293b
+skinparam LegendBackgroundColor #0f172a
+skinparam LegendBorderColor #334155
+skinparam LegendFontColor #cbd5e1
+skinparam CaptionFontColor #94a3b8
+skinparam HeaderFontColor #64748b
+skinparam FooterFontColor #64748b
+skinparam SequenceLifeLineBorderColor #64748b
+skinparam SequenceLifeLineBackgroundColor #1e293b
+skinparam LifeLineBorderColor #64748b
+skinparam BoxBackgroundColor #0f172a
+skinparam BoxBorderColor #475569
+skinparam BoxFontColor #cbd5e1
+skinparam CircledCharacterFontColor #e2e8f0
 skinparam MinClassWidth 200
 skinparam ranksep 150
 skinparam nodesep 100
@@ -396,6 +414,24 @@ skinparam SequenceGroupBorderColor #94a3b8
 skinparam SequenceGroupBackgroundColor #f1f5f9
 skinparam SequenceReferenceBorderColor #94a3b8
 skinparam SequenceReferenceBackgroundColor #f1f5f9
+skinparam ArrowFontColor #64748b
+skinparam DefaultFontColor #1e293b
+skinparam TitleFontColor #0f172a
+skinparam TitleBackgroundColor #ffffff
+skinparam TitleBorderColor #e2e8f0
+skinparam LegendBackgroundColor #ffffff
+skinparam LegendBorderColor #cbd5e1
+skinparam LegendFontColor #334155
+skinparam CaptionFontColor #64748b
+skinparam HeaderFontColor #94a3b8
+skinparam FooterFontColor #94a3b8
+skinparam SequenceLifeLineBorderColor #64748b
+skinparam SequenceLifeLineBackgroundColor #ffffff
+skinparam LifeLineBorderColor #94a3b8
+skinparam BoxBackgroundColor #f8fafc
+skinparam BoxBorderColor #cbd5e1
+skinparam BoxFontColor #334155
+skinparam CircledCharacterFontColor #334155
 skinparam MinClassWidth 200
 skinparam ranksep 150
 skinparam nodesep 100
@@ -405,10 +441,21 @@ function injectThemeSkinparams(code: string, theme: string, transparent = false)
   let skin = "";
   if (theme === 'dark') skin = DARK_SKINPARAMS;
   if (theme === 'light') skin = LIGHT_SKINPARAMS;
-  // Прозрачный фон для экспорта (ТЗ п.7): задаётся после блока темы,
-  // чтобы перекрыть BackgroundColor из DARK/LIGHT_SKINPARAMS.
+  // Прозрачный фон для экспорта (ТЗ п.7): в том же блоке, после параметров темы.
   if (transparent) skin += "\nskinparam BackgroundColor transparent\n";
   if (!skin) return code;
+  // ТЗ п.6: skinparams должны идти ПОСЛЕ всех !include <C4/...> — иначе
+  // включённые stdlib-стили C4-PlantUML перебивают наши цвета (чёрные/серые
+  // линии и текст на тёмном фоне, особенно в Sequence diagram).
+  const lines = code.split("\n");
+  let lastInclude = -1;
+  for (let i = 0; i < lines.length; i++) {
+    if (/^\s*!include/.test(lines[i])) lastInclude = i;
+  }
+  if (lastInclude >= 0) {
+    lines.splice(lastInclude + 1, 0, skin);
+    return lines.join("\n");
+  }
   return code.replace(/@startuml/, `@startuml${skin}`);
 }
 
