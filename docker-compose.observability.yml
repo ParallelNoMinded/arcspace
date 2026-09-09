@@ -56,6 +56,11 @@ services:
       - "4318"
       - "9095"
       - "8888"
+    ports:
+      # ТЗ п.4: приём OTLP от нативно запущенного бэкенда (start-dev.ps1) —
+      # без публикации портов на хост трейсы/логи из-вне сети compose не доходят.
+      - "4317:4317"
+      - "4318:4318"
     depends_on:
       seaweedfs-init-buckets:
         condition: service_completed_successfully

@@ -90,6 +90,38 @@
 Все маршруты, кроме `/api/health`, требуют аутентификацию. Управление ролями —
 `GET/PATCH /api/admin/users[/{email}]` (admin).
 
+### Наблюдаемость (observability)
+
+Трейсы и логи экспортируются через OpenTelemetry только если задан
+`OTEL_EXPORTER_OTLP_ENDPOINT` (иначе no-op: stdout-логи, поведение как раньше).
+Метрики Prometheus всегда доступны на `METRICS_ADDR`.
+
+| Переменная | По умолчанию | Описание |
+|-----------|-------------|----------|
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | — | OTLP HTTP эндпоинт otel-collector (напр. `http://localhost:4318`); пусто → no-op |
+| `OTEL_EXPORTER_OTLP_INSECURE` | `true` | Без TLS (локальный collector) |
+| `OTEL_SERVICE_NAME` | `arcspace` | service.name в трейсах/логах |
+| `DEPLOY_ENV` | `dev` | deployment.environment.name |
+| `METRICS_ADDR` | `:9090` | Адрес `/metrics` (Prometheus); `"off"` отключает |
+| `GRAFANA_URL` | — | URL Grafana для iframe «Мониторинг → Обзор/Логи» (напр. `http://localhost:4181`) |
+| `PHOENIX_URL` | — | URL Phoenix для вкладки «LLM» (напр. `http://localhost:4182`) |
+| `TEMPO_URL` | — | URL Tempo для ссылок на трейсы из Jobs (напр. `http://localhost:3200`) |
+
+Вкладки «Мониторинг» (Обзор, Jobs, LLM, Логи) наполняются так:
+
+1. Поднять стек:
+   `docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d`
+   (Grafana на `:4181`, Phoenix на `:4182`, Tempo на `:3200`; otel-collector
+   публикует OTLP `4317/4318` на хост).
+2. Добавить в `.env` (вручную): `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318`,
+   `GRAFANA_URL=http://localhost:4181`, `PHOENIX_URL=http://localhost:4182`,
+   `TEMPO_URL=http://localhost:3200` — и перезапустить сервер (`start-dev.ps1`
+   подхватывает `.env` автоматически).
+3. Проверка: `GET /api/monitoring/status` → `{"grafana":true,"phoenix":true,"tempo":true,...}`.
+
+Для нативного бэкенда Prometheus скрейпит `host.docker.internal:9090`
+(см. `deploy/observability/prometheus.yml`); для контейнерного — `arcspace:9090`.
+
 ---
 
 ## 7.2. Пример .env файла
