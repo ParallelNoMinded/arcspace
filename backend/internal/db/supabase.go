@@ -154,6 +154,7 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		{"013_saved_projects_title", savedProjectsTitleSQL},
 		{"020_vault", vaultSQL},
 		{"021_analysis_jobs_trace_id", analysisJobsTraceIDSQL},
+		{"022_gpu_bandwidth", gpuBandwidthSQL},
 	}
 
 	for _, m := range migrations {
@@ -297,6 +298,12 @@ const gpuCalcDefaultsSQL = `
 ALTER TABLE gpu_models ADD COLUMN IF NOT EXISTS default_rps REAL DEFAULT 10;
 ALTER TABLE gpu_models ADD COLUMN IF NOT EXISTS default_latency REAL DEFAULT 0.5;
 ALTER TABLE gpu_models ADD COLUMN IF NOT EXISTS default_context_len INTEGER DEFAULT 8192;
+`
+
+// gpuBandwidthSQL — пропускная способность памяти GPU (ГБ/с) для throughput-модели
+// калькулятора (ТЗ п.3). 1000 ГБ/с — консервативный дефолт (уровень RTX 3090).
+const gpuBandwidthSQL = `
+ALTER TABLE gpu_hardware ADD COLUMN IF NOT EXISTS bandwidth_gb_s REAL DEFAULT 1000;
 `
 
 const savedProjectsSQL = `

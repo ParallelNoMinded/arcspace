@@ -144,7 +144,7 @@ export function WBSTreeEditor({ projectId, projectName }: WBSTreeEditorProps) {
 
   const buildExportRows = useCallback(() => {
     const rows: string[][] = [];
-    rows.push(["Phase", "Epic", "Story", "Ref Code", "Task Name", "Description", "Hours", "Vibecoding Hours", "Norm"]);
+    rows.push(["Phase", "Epic", "Story", "Ref Code", "Task Name", "Роль", "Description", "Hours", "Vibecoding Hours", "Norm"]);
     for (const t of data.tasks) {
       const story = data.stories.find(s => s.id === t.storyId);
       const epic = data.epics.find(e => e.id === story?.epicId);
@@ -155,6 +155,7 @@ export function WBSTreeEditor({ projectId, projectName }: WBSTreeEditorProps) {
         story?.name || "",
         t.id,
         t.name || "",
+        t.roleName || "",
         t.description || story?.description || "",
         String(t.estimatedHours ?? 0),
         String(Math.round((t.estimatedHours ?? 0) * 0.4)),

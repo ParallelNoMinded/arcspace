@@ -1,0 +1,87 @@
+package api
+
+import (
+	"testing"
+)
+
+func TestNormalizeTaskRole(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{"Бэкенд-разработчик", "Бэкенд-разработчик"},
+		{"бэкенд разработчик", "Бэкенд-разработчик"},
+		{"Backend Developer", "Бэкенд-разработчик"},
+		{"  фронтенд  ", "Фронтенд-разработчик"},
+		{"QA", "QA-инженер"},
+		{"Тестировщик", "QA-инженер"},
+		{"DevOps", "DevOps-инженер"},
+		{"тимлид", "Тим лид"},
+		{"Team Lead", "Тим лид"},
+		{"product manager", "Продакт-менеджер"},
+		{"data scientist", "ML-инженер"},
+		{"", ""},
+		{"   ", ""},
+		{"SRE-мастер", "SRE-мастер"}, // неизвестная роль — как есть
+	}
+	for _, c := range cases {
+		if got := normalizeTaskRole(c.in); got != c.want {
+			t.Errorf("normalizeTaskRole(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+func TestGuessTaskRole(t *testing.T) {
+	cases := []struct {
+		name string
+		desc string
+		want string
+	}{
+		{"Написать юнит-тесты для сервиса загрузки документов", "", "QA-инженер"},
+		{"Настроить CI/CD пайплайн: сборка, линтер, деплой", "", "DevOps-инженер"},
+		{"Разработать REST API для загрузки документов: POST /documents", "", "Бэкенд-разработчик"},
+		{"Сверстать страницу профиля по макету из Figma", "", "Дизайнер"},
+		{"Создать макет главного экрана", "", "Дизайнер"},
+		{"Реализовать UI-компонент таблицы транзакций", "", "Фронтенд-разработчик"},
+		{"Спроектировать и создать таблицу documents в PostgreSQL", "", "Бэкенд-разработчик"},
+		{"Обучить модель классификации документов", "", "ML-инженер"},
+		{"Спроектировать архитектуру модуля интеграций", "", "Архитектор"},
+		{"Описать требования и user story для модуля", "", "Аналитик"},
+		{"Реализовать бизнес-логику валидации PDF-файлов", "", "Бэкенд-разработчик"},
+	}
+	for _, c := range cases {
+		if got := guessTaskRole(c.name, c.desc); got != c.want {
+			t.Errorf("guessTaskRole(%q) = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+func TestEnsureTaskRoles(t *testing.T) {
+	tasks := []WBSTask{
+		{ID: "t1", Name: "Настроить деплой в Kubernetes", RoleName: ""},
+		{ID: "t2", Name: "Разработать эндпоинт поиска", RoleName: "backend"},
+	}
+	ensureTaskRoles(tasks)
+	if tasks[0].RoleName != "DevOps-инженер" {
+		t.Errorf("t1 role = %q, want DevOps-инженер", tasks[0].RoleName)
+	}
+	if tasks[1].RoleName != "Бэкенд-разработчик" {
+		t.Errorf("t2 role = %q, want Бэкенд-разработчик", tasks[1].RoleName)
+	}
+}
+
+func TestTaskEstimatorRoleID(t *testing.T) {
+	rolesByName := map[string]string{
+		"Бэкенд-разработчик": "role-backend",
+		"QA-инженер":         "role-qa",
+	}
+	if got := taskEstimatorRoleID(WBSTask{ID: "t1", Name: "API эндпоинт", RoleName: "Бэкенд-разработчик"}, rolesByName, "role-default"); got != "role-backend" {
+		t.Errorf("known role: got %q", got)
+	}
+	if got := taskEstimatorRoleID(WBSTask{ID: "t2", Name: "юнит-тесты"}, rolesByName, "role-default"); got != "role-qa" {
+		t.Errorf("guessed role: got %q", got)
+	}
+	if got := taskEstimatorRoleID(WBSTask{ID: "t3", Name: "задача", RoleName: "Художник"}, rolesByName, "role-default"); got != "role-default" {
+		t.Errorf("unknown role fallback: got %q", got)
+	}
+}

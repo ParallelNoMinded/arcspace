@@ -3,63 +3,93 @@
 /* ===== Base Sizing ===== */
 html { font-size: 18.75px; }
 
-/* ===== Theme Colors ===== */
+/* ===== Theme Colors (ТЗ п.5: две независимые палитры, не инверсия) ===== */
 :root,
 [data-theme="dark"] {
-  --bg-page: #020617;
-  --bg-panel: #0f172a;
-  --bg-elevated: #1e293b;
-  --bg-card: #050b1a;
-  --bg-input: #030712;
-  --bg-canvas: #04091a;
+  --bg-page: #0d0f12;
+  --bg-panel: #16191d;
+  --bg-elevated: #1e2227;
+  --bg-card: #16191d;
+  --bg-input: #101418;
+  --bg-canvas: #0a0d11;
   --bg-overlay: rgba(0, 0, 0, 0.6);
-  --text-primary: #cbd5e1;
-  --text-secondary: #94a3b8;
-  --text-muted: #64748b;
-  --text-heading: #ffffff;
-  --border-color: #1e293b;
-  --border-subtle: #0f172a;
-  --accent: #06b6d4;
-  --accent-hover: #22d3ee;
-  --accent-bg: rgba(6, 182, 212, 0.1);
-  --success: #34d399;
-  --warning: #fbbf24;
-  --danger: #ef4444;
-  --dot-fw: rgba(6, 182, 212, 0.4);
-  --dot-rv: rgba(6, 182, 212, 0.7);
-  --dot-in: rgba(6, 182, 212, 0.8);
-  --dot-center-bg: #06b6d4;
-  --dot-center-shadow: rgba(6, 182, 212, 0.9);
-  --dot-rg-stroke: #06b6d4;
-  --dot-rg-bg: rgba(6, 182, 212, 0.15);
+  --text-primary: #e8eaed;
+  --text-secondary: #9aa0a8;
+  --text-muted: #868c95;
+  --text-heading: #f5f7fa;
+  --border-color: #2a2f36;
+  --border-subtle: #232830;
+  --accent: #4f8cff;
+  --accent-hover: #6ba0ff;
+  --accent-bg: rgba(79, 140, 255, 0.12);
+  --accent-contrast: #ffffff;
+  --success: #3ecf8e;
+  --success-bg: rgba(62, 207, 142, 0.12);
+  --success-border: rgba(62, 207, 142, 0.35);
+  --warning: #e0a23c;
+  --warning-bg: rgba(224, 162, 60, 0.12);
+  --warning-border: rgba(224, 162, 60, 0.35);
+  --danger: #ef5b5b;
+  --danger-bg: rgba(239, 91, 91, 0.12);
+  --danger-border: rgba(239, 91, 91, 0.35);
+  --info: #4f8cff;
+  --info-bg: rgba(79, 140, 255, 0.12);
+  --info-border: rgba(79, 140, 255, 0.35);
+  --shadow-card: 0 2px 8px rgba(0, 0, 0, 0.4);
+  --hover-row: rgba(255, 255, 255, 0.04);
+  --focus-ring: 0 0 0 2px rgba(107, 160, 255, 0.7);
+  --disabled-bg: rgba(255, 255, 255, 0.05);
+  --disabled-text: #6b7178;
+  --dot-fw: rgba(79, 140, 255, 0.4);
+  --dot-rv: rgba(79, 140, 255, 0.7);
+  --dot-in: rgba(79, 140, 255, 0.8);
+  --dot-center-bg: #4f8cff;
+  --dot-center-shadow: rgba(79, 140, 255, 0.9);
+  --dot-rg-stroke: #4f8cff;
+  --dot-rg-bg: rgba(79, 140, 255, 0.15);
 }
 [data-theme="light"] {
-  --bg-page: #f8fafc;
+  --bg-page: #f5f6f8;
   --bg-panel: #ffffff;
-  --bg-elevated: #f1f5f9;
+  --bg-elevated: #ffffff;
   --bg-card: #ffffff;
   --bg-input: #ffffff;
   --bg-canvas: #f8fafc;
-  --bg-overlay: rgba(0, 0, 0, 0.2);
-  --text-primary: #0f172a;
-  --text-secondary: #334155;
-  --text-muted: #475569;
-  --text-heading: #0f172a;
-  --border-color: #e2e8f0;
-  --border-subtle: #e2e8f0;
-  --accent: #2563eb;
-  --accent-hover: #1d4ed8;
-  --accent-bg: rgba(37, 99, 235, 0.1);
-  --success: #059669;
-  --warning: #d97706;
-  --danger: #dc2626;
-  --dot-fw: rgba(21, 94, 117, 0.75);
-  --dot-rv: rgba(14, 116, 144, 0.85);
-  --dot-in: rgba(8, 51, 68, 0.95);
-  --dot-center-bg: #0e7490;
-  --dot-center-shadow: rgba(14, 116, 144, 0.8);
-  --dot-rg-stroke: #0e7490;
-  --dot-rg-bg: rgba(14, 116, 144, 0.15);
+  --bg-overlay: rgba(16, 24, 40, 0.4);
+  --text-primary: #1a1d21;
+  --text-secondary: #565c66;
+  --text-muted: #6b7178;
+  --text-heading: #1a1d21;
+  --border-color: #e2e4e8;
+  --border-subtle: #edeef1;
+  --accent: #2f5fdb;
+  --accent-hover: #274ec2;
+  --accent-bg: rgba(47, 95, 219, 0.08);
+  --accent-contrast: #ffffff;
+  --success: #147a56;
+  --success-bg: rgba(20, 122, 86, 0.1);
+  --success-border: rgba(20, 122, 86, 0.32);
+  --warning: #8f5a0d;
+  --warning-bg: rgba(143, 90, 13, 0.1);
+  --warning-border: rgba(143, 90, 13, 0.32);
+  --danger: #c33d3d;
+  --danger-bg: rgba(195, 61, 61, 0.08);
+  --danger-border: rgba(195, 61, 61, 0.3);
+  --info: #2f5fdb;
+  --info-bg: rgba(47, 95, 219, 0.08);
+  --info-border: rgba(47, 95, 219, 0.3);
+  --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.06), 0 4px 12px rgba(16, 24, 40, 0.08);
+  --hover-row: rgba(16, 24, 40, 0.03);
+  --focus-ring: 0 0 0 2px rgba(47, 95, 219, 0.5);
+  --disabled-bg: #eef0f3;
+  --disabled-text: #6b7178;
+  --dot-fw: rgba(47, 95, 219, 0.4);
+  --dot-rv: rgba(47, 95, 219, 0.7);
+  --dot-in: rgba(47, 95, 219, 0.8);
+  --dot-center-bg: #2f5fdb;
+  --dot-center-shadow: rgba(47, 95, 219, 0.8);
+  --dot-rg-stroke: #2f5fdb;
+  --dot-rg-bg: rgba(47, 95, 219, 0.15);
 }
 
 /* ===== Theme Utility Classes ===== */
@@ -77,6 +107,38 @@ html { font-size: 18.75px; }
 .border-subtle { border-color: var(--border-subtle); }
 .accent { color: var(--accent); }
 .accent-bg { background-color: var(--accent-bg); }
+
+/* ===== Semantic Utilities (ТЗ п.5) ===== */
+.bg-surface { background-color: var(--bg-panel); }
+.bg-raised { background-color: var(--bg-elevated); }
+.text-success { color: var(--success); }
+.text-warning { color: var(--warning); }
+.text-danger { color: var(--danger); }
+.text-info { color: var(--info); }
+.shadow-card { box-shadow: var(--shadow-card); }
+.hover-row { transition: background-color 120ms ease; }
+.hover-row:hover { background-color: var(--hover-row); }
+.focus-ring:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.badge {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--border-color);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+.badge-success { background: var(--success-bg); color: var(--success); border-color: var(--success-border); }
+.badge-warning { background: var(--warning-bg); color: var(--warning); border-color: var(--warning-border); }
+.badge-danger { background: var(--danger-bg); color: var(--danger); border-color: var(--danger-border); }
+.badge-info { background: var(--info-bg); color: var(--info); border-color: var(--info-border); }
+.badge-neutral { background: var(--bg-elevated); color: var(--text-secondary); }
+.btn-accent {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  transition: background-color 120ms ease;
+}
+.btn-accent:hover { background: var(--accent-bg); }
 
 /* ===== SVG Canvas Colors ===== */
 :root, [data-theme="dark"] {

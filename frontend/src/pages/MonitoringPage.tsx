@@ -15,11 +15,11 @@ const TABS: { id: MonitorTab; label: string; icon: ReactNode }[] = [
 ];
 
 const STATUS_COLOR: Record<string, string> = {
-  done: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30",
-  failed: "bg-red-500/15 text-red-400 border-red-500/30",
-  running: "bg-cyan-500/15 text-cyan-300 border-cyan-500/30",
-  queued: "bg-amber-500/15 text-amber-400 border-amber-500/30",
-  canceled: "bg-slate-500/15 text-slate-400 border-slate-500/30",
+  done: "badge badge-success",
+  failed: "badge badge-danger",
+  running: "badge badge-info",
+  queued: "badge badge-warning",
+  canceled: "badge badge-neutral",
 };
 
 function grafanaKioskUrl(base: string, theme: string): string {
@@ -126,10 +126,17 @@ export function MonitoringPage() {
         <div className="ml-auto text-[11px] font-mono text-muted mr-2">
           {status ? (
             <span className="flex items-center gap-2">
-              {status.grafana && <span className="text-emerald-400">● Grafana</span>}
-              {status.phoenix && <span className="text-purple-400">● Phoenix</span>}
-              {status.tempo && <span className="text-cyan-400">● Tempo</span>}
-              {!status.grafana && !status.phoenix && <span className="text-amber-400">observability-стек не подключён</span>}
+              {status.grafana && <span className="text-success">● Grafana</span>}
+              {status.phoenix && <span className="text-info">● Phoenix</span>}
+              {status.tempo && <span className="text-accent">● Tempo</span>}
+              {!status.grafana && !status.phoenix && (
+                <span
+                  className="text-warning"
+                  title="Поднимите стек: docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d, затем добавьте GRAFANA_URL/PHOENIX_URL/TEMPO_URL в .env и перезапустите сервер"
+                >
+                  observability-стек не подключён
+                </span>
+              )}
             </span>
           ) : (
             <span className="text-amber-400">статус недоступен</span>
@@ -151,7 +158,7 @@ export function MonitoringPage() {
             ) : (
               <EmptyState
                 title="Grafana не настроена"
-                hint="Задайте GRAFANA_URL в окружении (например, http://localhost:4181), чтобы видеть дашборды здесь."
+                hint="Поднимите стек: docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d, затем добавьте GRAFANA_URL=http://localhost:4181 в .env и перезапустите сервер."
               />
             )}
           </div>
@@ -170,12 +177,16 @@ export function MonitoringPage() {
             </div>
 
             {jobsError && (
-              <div className="text-xs font-mono text-red-400 border border-red-500/30 bg-red-500/10 rounded-lg px-3 py-2">
+              <div className="text-xs font-mono text-danger border border-danger-border bg-danger-bg rounded-lg px-3 py-2">
                 {jobsError}
               </div>
             )}
 
-            {jobs.length === 0 && !jobsError && (
+            {!isAdmin ? (
+              <div className="text-xs font-mono text-muted border border-dashed border-panel rounded-lg px-3 py-4 text-center">
+                Список job доступен только администраторам (роль admin).
+              </div>
+            ) : jobs.length === 0 && !jobsError && (
               <div className="text-xs font-mono text-muted border border-dashed border-panel rounded-lg px-3 py-4 text-center">
                 Пока нет AI-job. Запустите генерацию анализа или диаграммы.
               </div>
@@ -212,7 +223,7 @@ export function MonitoringPage() {
                               href={`${status.urls.tempo}/#/explore/use/${j.traceId}`}
                               target="_blank"
                               rel="noreferrer"
-                              className="text-cyan-400 hover:underline"
+                              className="text-accent hover:underline"
                               title={j.traceId}
                             >
                               ►
@@ -242,7 +253,7 @@ export function MonitoringPage() {
             ) : (
               <EmptyState
                 title="Phoenix не настроен"
-                hint="Задайте PHOENIX_URL (например, http://localhost:4182), чтобы видеть LLM-трейсы (Arize Phoenix OSS)."
+                hint="Поднимите стек (см. вкладку «Обзор») и добавьте PHOENIX_URL=http://localhost:4182 в .env — здесь появятся LLM-трейсы (Arize Phoenix OSS)."
               />
             )}
           </div>
@@ -256,7 +267,7 @@ export function MonitoringPage() {
             ) : (
               <EmptyState
                 title="Grafana не настроена"
-                hint="Логи ArcSpace (slog → otel-collector → Loki) можно смотреть через Grafana Explore."
+                hint="Логи ArcSpace (slog → otel-collector → Loki) смотрятся через Grafana Explore. Поднимите стек и добавьте GRAFANA_URL=http://localhost:4181 в .env."
               />
             )}
           </div>

@@ -1,0 +1,41 @@
+{
+  "project": "arcspace",
+  "description": "Золотой набор проверок-критериев ArcSpace. Каждая проверка должна проходить после любых изменений перед деплоем.",
+  "checks": [
+    {
+      "id": "backend-build-and-test",
+      "name": "Backend собирается и тесты зелёные",
+      "command": "cd backend && go build ./... && go test ./...",
+      "expected": "exit 0, все тесты PASS",
+      "severity": "blocker"
+    },
+    {
+      "id": "frontend-typecheck-build",
+      "name": "Frontend типизирован и собирается",
+      "command": "cd frontend && npx tsc --noEmit && npx vite build",
+      "expected": "exit 0, без ошибок TS",
+      "severity": "blocker"
+    },
+    {
+      "id": "health-endpoint",
+      "name": "Health endpoint живой после деплоя",
+      "command": "wget -qO- http://localhost:8080/api/health",
+      "expected": "{\"status\":\"ok\",\"mode\":\"prod\",\"db\":\"ok\"} (внутри контейнера)",
+      "severity": "blocker"
+    },
+    {
+      "id": "job-timeout-marker",
+      "name": "Защита от зависших AI-заданий присутствует",
+      "command": "grep -c AI_JOB_MAX_DURATION /usr/local/bin/arcspace",
+      "expected": "count >= 1 в бинарнике образа",
+      "severity": "critical"
+    },
+    {
+      "id": "secrets-not-tracked",
+      "name": "Секреты не в git, push в main заблокирован",
+      "command": "git ls-files | grep -E '(^\\.env$|^\\.gitlab-token$)' ; git config core.hooksPath && git push origin main",
+      "expected": "нет .env/.gitlab-token в трекинге; hooksPath=scripts/git-hooks; push в main отклонён pre-push hook",
+      "severity": "critical"
+    }
+  ]
+}
