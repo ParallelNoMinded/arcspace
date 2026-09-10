@@ -1,5 +1,17 @@
 # Changelog
 
+<<<<<<< HEAD
+=======
+## [Unreleased]
+
+### Changed
+- **Диагностика ошибок AI-чата (открытый вопрос «upstream error: 402»)**: причина 402 — модель из Vault-записи молча подменяла модель, выбранную в UI (прокси подставлял `userModel` из Vault безусловно). Теперь модель Vault применяется только если модель не указана явно в запросе (Claude Code CLI), а явный выбор `provider/model` из чата всегда приоритетен; ключ Vault по-прежнему приоритетнее env. Ошибка прокси (`upstream error: NNN`) теперь содержит фактические `provider`, `model`, источник ключа (`keySource: env | vault:last4`) и короткую причину из тела провайдера (`hint` — message/metadata.raw OpenRouter, обрезано до 300 символов); стриминговый путь стал проверять статус провайдера до `message_start` (раньше 402/429 «проглатывались» и чат получал пустой ответ). Фронтенд показывает всё это в сообщении об ошибке чата («Ошибка AI: … — модель/провайдер/ключ/hint»). Тесты: `upstream_error_test.go` (hint, last4).
+- **Диаграммы рисовались чёрными/серыми линиями и текстом на тёмном фоне (особенно Sequence)**: блок skinparams темы инжектился сразу после `@startuml`, а включаемые ниже `!include <C4/…>` stdlib-стили C4-PlantUML перебивали наши цвета. Теперь DARK/LIGHT_SKINPARAMS вставляются после последнего `!include` (наши параметры гарантированно приоритетны) и расширены недостающими параметрами: `ArrowFontColor`, `DefaultFontColor`, `Title*`, `Legend*`, `CaptionFontColor`, `Header/FooterFontColor`, `SequenceLifeLine*` (линии жизни и activation-бары), `Box*`, `CircledCharacterFontColor` — палитры симметрично подобраны для тёмной и светлой тем.
+
+### Fixed
+- **Экспорт диаграмм выводился на непрозрачном фоне (то на белом, то на тёмном)**: PNG-экспорт в редакторе зависел от текущей темы (`skinparam BackgroundColor` «запекался» в SVG), а экспорт слайдов принудительно заливал фон `#ffffff`. Теперь все экспортные пути — PNG/SVG в редакторе, диаграммы в PPTX/PDF (`renderDiagramPng`) и PNG в GitLab-экспорте — всегда отдают прозрачный фон: `renderPuml` получил режим `transparent` (skinparam `BackgroundColor transparent` поверх блока темы), новый хелпер `services/svgExport.ts#prepareSvgForExport` снимает «запечённый» фон из SVG (style корня + полноэкранный rect), canvas больше не заливается белым; в GitLab-экспорте прозрачный фон инжектится только для рендера PNG (`.puml` в репозитории остаётся без изменений).
+
+>>>>>>> no-jira-chat-402-diagnostics
 ## [0.9.1] — 2026-08-04
 
 ### Fixed

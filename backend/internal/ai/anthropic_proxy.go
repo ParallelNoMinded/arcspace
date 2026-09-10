@@ -64,6 +64,8 @@ type anthropicRequest struct {
 	apiKey  string
 	model   string
 	model2  string
+	provider  string // идентификатор провайдера — попадает в диагностику ошибок (ТЗ п.2)
+	keySource string // "env" или "vault:last4" — источник API-ключа (ТЗ п.2)
 	msgs    []openaiMsg
 	tools   []openaiTool
 	mcpHost *mcp.MCPHost
@@ -136,11 +138,18 @@ func AnthropicHandler(deps AnthropicDeps) http.HandlerFunc {
 		// Per-user ключ из vault'а: приоритет — персональный → глобальный
 		// (owner='') → глобальный из ProviderStore (env). Плейнтекст наружу
 		// не отдаётся; логируем только факт использования.
+		explicitModel := strings.Contains(areq.Model, "/")
 		apiKey := prov.APIKey
+		keySource := "env"
 		if deps.Vault != nil {
 			if k, userModel := deps.Vault.ResolveEffective(r.Context(), auth.ContextEmail(r.Context()), providerID); k != "" {
 				apiKey = k
-				if userModel != "" {
+				keySource = "vault:" + keyLast4(k)
+				// ТЗ п.2: модель из vault подменяет env-модель только когда
+				// модель не указана явно (форматы Claude Code CLI). Для явного
+				// выбора "provider/model" (чат UI) она перекрывала выбранную
+				// в UI модель — отсюда «upstream error: 402» на free-моделях.
+				if userModel != "" && !explicitModel {
 					modelName = mcp.NormalizeNvidiaModel(providerID, userModel)
 				}
 			}
@@ -170,18 +179,20 @@ func AnthropicHandler(deps AnthropicDeps) http.HandlerFunc {
 		}
 
 		req := &anthropicRequest{
-			areq:    &areq,
-			client:  client,
-			baseURL: baseURL,
-			apiKey:  apiKey,
-			model:   modelName,
-			model2:  prov.Model2,
-			msgs:    msgs,
-			tools:   tools,
-			mcpHost: deps.MCPHost,
-			role:    role,
-			session: sess,
-			deps:    &deps,
+			areq:      &areq,
+			client:    client,
+			baseURL:   baseURL,
+			apiKey:    apiKey,
+			model:     modelName,
+			model2:    prov.Model2,
+			provider:  providerID,
+			keySource: keySource,
+			msgs:      msgs,
+			tools:     tools,
+			mcpHost:   deps.MCPHost,
+			role:      role,
+			session:   sess,
+			deps:      &deps,
 		}
 
 		if areq.Stream {
@@ -442,6 +453,14 @@ func handleAnthropicStream(w http.ResponseWriter, r *http.Request, req *anthropi
 	}
 	defer httpResp.Body.Close()
 
+	// TZ p.2: streaming ignored the upstream status — 402/429 were swallowed
+	// and the chat returned an empty reply. Check before message_start.
+	if httpResp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(httpResp.Body, 8192))
+		writeUpstreamError(w, httpResp.StatusCode, req, body)
+		return
+	}
+
 	fmt.Fprintf(w, "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_%x\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"model\":\"%s\"}}\n\n", time.Now().UnixNano(), req.model)
 	flusher.Flush()
 
@@ -577,8 +596,7 @@ func handleAnthropicNonStreaming(w http.ResponseWriter, r *http.Request, req *an
 				round = -1
 				continue
 			}
-			slog.Error("anthropic proxy upstream error", "code", httpResp.StatusCode, "body", string(body))
-			http.Error(w, fmt.Sprintf(`{"error":"upstream error: %d"}`, httpResp.StatusCode), http.StatusBadGateway)
+			writeUpstreamError(w, httpResp.StatusCode, req, body)
 			return
 		}
 
