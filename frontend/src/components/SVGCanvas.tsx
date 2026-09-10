@@ -5,7 +5,6 @@ import { RegenerateModal } from "./RegenerateModal";
 import { NodeEditModal } from "./NodeEditModal";
 import { EdgeEditModal } from "./EdgeEditModal";
 import { sanitizeSvg } from "../utils/sanitize";
-import { prepareSvgForExport } from "../services/svgExport";
 
 interface SVGCanvasProps {
   backendSvg: string;
@@ -322,8 +321,7 @@ export function SVGCanvas({
     }
     clone.setAttribute('width', `${w}px`);
     clone.setAttribute('height', `${h}px`);
-    // ТЗ п.7: экспорт на прозрачном фоне — снимаем фон темы из SVG.
-    const data = prepareSvgForExport(new XMLSerializer().serializeToString(clone));
+    const data = new XMLSerializer().serializeToString(clone);
     const img = new Image();
     const blob = new Blob([data], { type: 'image/svg+xml;charset=utf-8' });
     const url = URL.createObjectURL(blob);
