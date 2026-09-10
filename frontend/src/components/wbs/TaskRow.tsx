@@ -35,8 +35,10 @@ export function TaskRow({ task, onEdit, onDelete }: TaskRowProps) {
         </button>
         <span className="text-[12.5px] font-mono text-muted w-14 flex-shrink-0">Задача</span>
         <span className="text-[12.5px] font-mono text-secondary truncate flex-1">{task.name || <span className="text-muted italic">без названия</span>}</span>
-        {roleLabel && (
+        {roleLabel ? (
           <span className="text-[11.25px] font-mono px-1.5 rounded bg-blue-900/30 text-blue-400 flex-shrink-0">{roleLabel}</span>
+        ) : (
+          <span className="text-[11.25px] font-mono px-1.5 rounded bg-elevated border border-subtle text-muted flex-shrink-0 italic">без роли</span>
         )}
         {task.normId && (
           <span className="text-[11.25px] font-mono px-1.5 rounded bg-amber-900/40 text-amber-400 flex-shrink-0" title={task.normTitle ? `Норматив: ${task.normTitle}` : "Взято из норматива"}>

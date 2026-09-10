@@ -227,10 +227,29 @@ func PushWBSToEstimator(w http.ResponseWriter, r *http.Request, pool *pgxpool.Po
 		Tasks:   make(map[string]string),
 	}
 
-	defaultRoleID, err := estimatorResolveRole(ctx, client, estimatorBaseURL, estimatorAPIKey, reqBody.DefaultRoleName)
+	roles, err := estimatorGetRoles(ctx, client, estimatorBaseURL, estimatorAPIKey)
 	if err != nil {
-		JSONError(w, err.Error(), http.StatusBadGateway)
+		JSONError(w, "estimator unreachable (roles): "+err.Error(), http.StatusBadGateway)
 		return
+	}
+	if len(roles) == 0 {
+		JSONError(w, "estimator has no active roles", http.StatusBadGateway)
+		return
+	}
+	// ТЗ п.1: у каждой задачи — своя роль; defaultRoleID только фолбэк
+	// для задач, чья роль не найдена в estimator'е.
+	rolesByName := make(map[string]string, len(roles))
+	for _, r := range roles {
+		rolesByName[r.Name] = r.ID
+	}
+	defaultRoleID := roles[0].ID
+	if reqBody.DefaultRoleName != "" {
+		if id, ok := rolesByName[reqBody.DefaultRoleName]; ok {
+			slog.Info("using default role", "roleID", id, "name", reqBody.DefaultRoleName)
+		} else {
+			JSONError(w, fmt.Sprintf("role %q not found in estimator", reqBody.DefaultRoleName), http.StatusBadGateway)
+			return
+		}
 	}
 
 	projectName := reqBody.EstimatorProjectName
@@ -258,7 +277,7 @@ func PushWBSToEstimator(w http.ResponseWriter, r *http.Request, pool *pgxpool.Po
 		failPushEstimator(w, estimatorProjectID, mapping, err)
 		return
 	}
-	if err := pushWBSTasks(ctx, client, estimatorBaseURL, estimatorAPIKey, defaultRoleID, mapping, resp.WBSTasks); err != nil {
+	if err := pushWBSTasks(ctx, client, estimatorBaseURL, estimatorAPIKey, defaultRoleID, rolesByName, mapping, resp.WBSTasks); err != nil {
 		failPushEstimator(w, estimatorProjectID, mapping, err)
 		return
 	}
@@ -278,28 +297,6 @@ func PushWBSToEstimator(w http.ResponseWriter, r *http.Request, pool *pgxpool.Po
 		"estimatorProjectId": estimatorProjectID,
 		"mapping":            mapping,
 	})
-}
-
-func estimatorResolveRole(ctx context.Context, client *http.Client, baseURL, apiKey, preferredName string) (string, error) {
-	roles, err := estimatorGetRoles(ctx, client, baseURL, apiKey)
-	if err != nil {
-		return "", fmt.Errorf("estimator unreachable (roles): %w", err)
-	}
-	if len(roles) == 0 {
-		return "", fmt.Errorf("estimator has no active roles")
-	}
-	if preferredName != "" {
-		for _, r := range roles {
-			if r.Name == preferredName {
-				slog.Info("using role", "roleID", r.ID, "name", preferredName)
-				return r.ID, nil
-			}
-		}
-		return "", fmt.Errorf("role %q not found in estimator", preferredName)
-	}
-	id := roles[0].ID
-	slog.Info("using default role", "roleID", id, "name", roles[0].Name)
-	return id, nil
 }
 
 func pushWBSPhases(ctx context.Context, client *http.Client, baseURL, apiKey, projectID string, phases []WBSPhase, m *EstimatorMapping) error {
@@ -348,13 +345,15 @@ func pushWBSStories(ctx context.Context, client *http.Client, baseURL, apiKey st
 	return nil
 }
 
-func pushWBSTasks(ctx context.Context, client *http.Client, baseURL, apiKey, roleID string, m *EstimatorMapping, tasks []WBSTask) error {
+func pushWBSTasks(ctx context.Context, client *http.Client, baseURL, apiKey, defaultRoleID string, rolesByName map[string]string, m *EstimatorMapping, tasks []WBSTask) error {
 	for _, task := range tasks {
 		estStoryID, ok := m.Stories[task.StoryID]
 		if !ok {
 			slog.Warn("task refers to unknown story, skipping", "taskName", task.Name, "storyID", task.StoryID)
 			continue
 		}
+		// ТЗ п.1: roleId — роль конкретной задачи, а не общий дефолт.
+		roleID := taskEstimatorRoleID(task, rolesByName, defaultRoleID)
 		id, err := estimatorCreate(ctx, client, baseURL, apiKey, "/api/tasks", taskBody(estStoryID, roleID, task))
 		if err != nil {
 			return fmt.Errorf("create task %q: %w", task.Name, err)
@@ -986,7 +985,7 @@ func ensureTasksPerStory(ctx context.Context, queue *ai.RequestQueue, router *ai
 		}
 	}
 	if len(missing) == 0 {
-		return tasks
+		return ensureTaskRoles(tasks)
 	}
 
 	missingIDs := make(map[string]bool, len(missing))
@@ -1072,5 +1071,6 @@ func ensureTasksPerStory(ctx context.Context, queue *ai.RequestQueue, router *ai
 			counts[m.ID]++
 		}
 	}
-	return tasks
+	// ТЗ п.1: placeholder-задачи тоже получают роль (эвристика по названию).
+	return ensureTaskRoles(tasks)
 }

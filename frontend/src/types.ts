@@ -242,6 +242,7 @@ export interface GpuHardware {
   id: string;
   name: string;
   vram_gb: number;
+  bandwidth_gb_s: number;
 }
 
 export interface ModelInput {
@@ -259,6 +260,7 @@ export interface ModelInput {
 export interface GpuInput {
   name: string;
   vram_gb: number;
+  bandwidth_gb_s: number;
 }
 
 export interface CalculateRequest {
@@ -267,6 +269,7 @@ export interface CalculateRequest {
   avg_latency: number;
   context_length: number;
   quant?: number;
+  output_tokens?: number;
 }
 
 export interface SizingResult {
@@ -281,4 +284,11 @@ export interface SizingResult {
   multi_gpu: number;
   avg_latency: number;
   quant: number;
+  kv_per_seq_gb: number;
+  max_batch_by_vram: number;
+  tokens_per_sec_per_gpu: number;
+  rps_capacity_per_gpu: number;
+  replicas: number;
+  batch_per_gpu: number;
+  output_tokens: number;
 }

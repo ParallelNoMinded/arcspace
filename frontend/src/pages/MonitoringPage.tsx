@@ -129,7 +129,14 @@ export function MonitoringPage() {
               {status.grafana && <span className="text-emerald-400">● Grafana</span>}
               {status.phoenix && <span className="text-purple-400">● Phoenix</span>}
               {status.tempo && <span className="text-cyan-400">● Tempo</span>}
-              {!status.grafana && !status.phoenix && <span className="text-amber-400">observability-стек не подключён</span>}
+              {!status.grafana && !status.phoenix && (
+                <span
+                  className="text-amber-400"
+                  title="Поднимите стек: docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d, затем добавьте GRAFANA_URL/PHOENIX_URL/TEMPO_URL в .env и перезапустите сервер"
+                >
+                  observability-стек не подключён
+                </span>
+              )}
             </span>
           ) : (
             <span className="text-amber-400">статус недоступен</span>
@@ -151,7 +158,7 @@ export function MonitoringPage() {
             ) : (
               <EmptyState
                 title="Grafana не настроена"
-                hint="Задайте GRAFANA_URL в окружении (например, http://localhost:4181), чтобы видеть дашборды здесь."
+                hint="Поднимите стек: docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d, затем добавьте GRAFANA_URL=http://localhost:4181 в .env и перезапустите сервер."
               />
             )}
           </div>
@@ -175,7 +182,11 @@ export function MonitoringPage() {
               </div>
             )}
 
-            {jobs.length === 0 && !jobsError && (
+            {!isAdmin ? (
+              <div className="text-xs font-mono text-muted border border-dashed border-panel rounded-lg px-3 py-4 text-center">
+                Список job доступен только администраторам (роль admin).
+              </div>
+            ) : jobs.length === 0 && !jobsError && (
               <div className="text-xs font-mono text-muted border border-dashed border-panel rounded-lg px-3 py-4 text-center">
                 Пока нет AI-job. Запустите генерацию анализа или диаграммы.
               </div>
@@ -242,7 +253,7 @@ export function MonitoringPage() {
             ) : (
               <EmptyState
                 title="Phoenix не настроен"
-                hint="Задайте PHOENIX_URL (например, http://localhost:4182), чтобы видеть LLM-трейсы (Arize Phoenix OSS)."
+                hint="Поднимите стек (см. вкладку «Обзор») и добавьте PHOENIX_URL=http://localhost:4182 в .env — здесь появятся LLM-трейсы (Arize Phoenix OSS)."
               />
             )}
           </div>
@@ -256,7 +267,7 @@ export function MonitoringPage() {
             ) : (
               <EmptyState
                 title="Grafana не настроена"
-                hint="Логи ArcSpace (slog → otel-collector → Loki) можно смотреть через Grafana Explore."
+                hint="Логи ArcSpace (slog → otel-collector → Loki) смотрятся через Grafana Explore. Поднимите стек и добавьте GRAFANA_URL=http://localhost:4181 в .env."
               />
             )}
           </div>

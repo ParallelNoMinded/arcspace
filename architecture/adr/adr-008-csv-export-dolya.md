@@ -10,7 +10,7 @@
 
 ## 2. Решение
 
-1. **CSV-формат** с колонками: Ref Code, Architecture Requirement, Category, Description, Traditional Hours, Vibecoding Hours, Recipe Steps.
+1. **CSV-формат** с колонками: Phase, Epic, Story, Ref Code, Task Name, **Роль** (роль исполнителя задачи, ТЗ п.1), Description, Hours, Vibecoding Hours, Norm.
 2. **Разделитель:** точка с запятой (;) для совместимости с русской локализацией Excel.
 3. **Кодировка:** UTF-8.
 4. **Генерация:** на стороне фронтенда (JavaScript) из данных, полученных с /api/normative-tasks.

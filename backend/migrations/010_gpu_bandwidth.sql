@@ -1,0 +1,1 @@
+ALTER TABLE gpu_hardware ADD COLUMN IF NOT EXISTS bandwidth_gb_s REAL DEFAULT 1000;
