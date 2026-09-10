@@ -25,17 +25,17 @@ type PushEstimatorReq struct {
 }
 
 type estimatorRoleDTO struct {
-	ID       string  `json:"id"`
-	Name     string  `json:"name"`
-	LabelRu  *string `json:"labelRu"`
+	ID          string  `json:"id"`
+	Name        string  `json:"name"`
+	LabelRu     *string `json:"labelRu"`
 	DefaultRate float64 `json:"defaultRate"`
 }
 
 type WBSFlatPayload struct {
-	Phases []WBSPhase `json:"phases"`
-	Epics  []WBSEpic  `json:"epics"`
+	Phases  []WBSPhase `json:"phases"`
+	Epics   []WBSEpic  `json:"epics"`
 	Stories []WBSStory `json:"stories"`
-	Tasks  []WBSTask  `json:"tasks"`
+	Tasks   []WBSTask  `json:"tasks"`
 }
 
 func GetWBSFlat(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, projectID string) {
@@ -158,10 +158,18 @@ func SyncWBSFromAnalysis(w http.ResponseWriter, r *http.Request, pool *pgxpool.P
 		json.Unmarshal(resultJSON, &resp)
 	}
 
-	if resp.WBSPhases == nil { resp.WBSPhases = []WBSPhase{} }
-	if resp.WBSEpics == nil { resp.WBSEpics = []WBSEpic{} }
-	if resp.WBSStories == nil { resp.WBSStories = []WBSStory{} }
-	if resp.WBSTasks == nil { resp.WBSTasks = []WBSTask{} }
+	if resp.WBSPhases == nil {
+		resp.WBSPhases = []WBSPhase{}
+	}
+	if resp.WBSEpics == nil {
+		resp.WBSEpics = []WBSEpic{}
+	}
+	if resp.WBSStories == nil {
+		resp.WBSStories = []WBSStory{}
+	}
+	if resp.WBSTasks == nil {
+		resp.WBSTasks = []WBSTask{}
+	}
 
 	updatedJSON, err := json.Marshal(resp)
 	if err != nil {

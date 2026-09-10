@@ -13,6 +13,20 @@ All architectural decisions for ArcSpace are recorded as ADR files in this direc
 | [007](007-generation-performance.md) | Performance Optimisation for AI Generation Pipeline | Accepted | 2026-07-19 |
 | [008](008-hf-import-raw-config.md) | HF Import — raw config.json для архитектурных параметров | Accepted | 2026-07-19 |
 | [009](009-job-queue.md) | Серверная очередь AI-заданий (job-модель) | Accepted | 2026-08-03 |
+| [010](010-structured-output.md) | Стандартизация на Structured Output (Gemini JSON Mode) | Accepted | 2026-06-30 |
+| [011](011-mvp-scope.md) | MVP ArcSpace — C4-диаграммы, WBS-каталог, CSV-экспорт | Accepted | 2026-06-30 |
+| [012](012-go-backend.md) | Go как единый язык бэкенда | Accepted | 2026-06-30 |
+| [013](013-d2-c4-model.md) | C4 Model для архитектурных диаграмм (D2) | Accepted | 2026-06-30 |
+| [014](014-multi-provider-ai-router.md) | Multi-Provider AI Router (Google / OpenAI / vLLM / Ollama) | Accepted | 2026-06-30 |
+| [015](015-air-gapped-llm.md) | Air-Gapped LLM контур (vLLM) | Accepted | 2026-06-30 |
+| [016](016-wbs-catalog-supabase.md) | WBS-каталог в Supabase с BDD-сценариями | Accepted | 2026-06-30 |
+| [017](017-csv-export-dolya.md) | Экспорт ведомости в CSV формат Доля | Accepted | 2026-06-30 |
+| [018](018-nvidia-glm-pipeline-agent-c4.md) | NVIDIA GLM Pipeline + FCC Agent + C4 Architecture Split | Accepted | 2026-07-12 |
+| [019](019-repository-structure.md) | Реструктуризация репозитория | Accepted | 2026-07-14 |
+| [020](020-arrow-directions.md) | Стрелки направлений в PlantUML C4 | Superseded | 2026-07-14 |
+| [021](021-parser-matchedtasks.md) | Сопоставление типов задач на C4-схеме — хардкод норм по matchedTasks | Accepted | 2026-07-16 |
+| [022](022-bdd-evaluation.md) | BDD-оценка — счётчик задач для вычисления AI-реалистичности | Accepted | 2026-07-16 |
+| [023](023-wbs-decomposition.md) | WBS-декомпозиция — добавление дерева Эпики→Стори→Задачи | Accepted | 2026-07-16 |
 
 ## ADR Lifecycle
 

@@ -211,19 +211,19 @@ func NewServer() (*Server, error) {
 	}
 
 	srv := &Server{
-		cfg:        cfg,
-		dbConn:     dbConn,
-		router:     router,
-		queue:      queue,
-		jobManager: jobManager,
-		mcpHost:    mcpHost,
-		providers:  providers,
-		skillStore: skillStore,
-		mr:         mr,
-		sfs:        staticFS{fs: embedded, sub: distFS},
-		skillsDir:  skillsDir,
-		authStore:  authStore,
-		vault:      vlt,
+		cfg:            cfg,
+		dbConn:         dbConn,
+		router:         router,
+		queue:          queue,
+		jobManager:     jobManager,
+		mcpHost:        mcpHost,
+		providers:      providers,
+		skillStore:     skillStore,
+		mr:             mr,
+		sfs:            staticFS{fs: embedded, sub: distFS},
+		skillsDir:      skillsDir,
+		authStore:      authStore,
+		vault:          vlt,
 		healthFailures: make(map[string]int),
 	}
 

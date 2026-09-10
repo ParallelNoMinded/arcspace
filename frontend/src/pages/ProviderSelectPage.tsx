@@ -1,8 +1,17 @@
-﻿import { useState, useEffect } from "react";
-import { ArrowRight, ArrowLeft, Plus, Check, Key, Cpu } from "lucide-react";
+import { useState, useEffect } from "react";
+import { ArrowRight, ArrowLeft, Plus, Check, Key, Cpu, Trash2 } from "lucide-react";
 import { useParticleAnimation } from "../hooks/useParticleAnimation";
-import { fetchFCCProviders, updateProvider, createProvider } from "../services/api";
+import {
+  fetchFCCProviders,
+  updateProvider,
+  createProvider,
+  fetchMyVaultKeys,
+  saveVaultKey,
+  deleteVaultKey,
+  type VaultEntry,
+} from "../services/api";
 import { PROVIDER_ICONS } from "../domain/providers";
+import { useAuth } from "../hooks/useAuth";
 
 interface Props {
   requirementsInput?: string;
@@ -19,14 +28,20 @@ interface ProviderForm {
 
 export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = () => {}, onBack }: Props) {
   const p = useParticleAnimation(6, 4, 6);
+  const { isAdmin } = useAuth();
   const [providers, setProviders] = useState<{ name: string; baseUrl: string; model: string; hasKey: boolean; enabled: boolean; builtIn: boolean }[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [savingCards, setSavingCards] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string | null>(null);
   const [showCustom, setShowCustom] = useState(false);
   const [custom, setCustom] = useState({ name: "", baseUrl: "", model: "", apiKey: "" });
   const [forms, setForms] = useState<Record<string, ProviderForm>>({});
+  // Per-user vault: мои зашифрованные ключи (приоритет выше глобальных)
+  const [myKeys, setMyKeys] = useState<VaultEntry[]>([]);
+  const [personal, setPersonal] = useState<Record<string, { apiKey: string; model: string }>>({});
+  const [savingPersonal, setSavingPersonal] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     loadProviders();
@@ -49,10 +64,45 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
       const hasKey = list.find(p => p.hasKey);
       if (hasKey) setSelected(hasKey.name);
       else if (list.length > 0) setSelected(list[0].name);
+      try {
+        const keys = await fetchMyVaultKeys();
+        setMyKeys(keys);
+        const initP: Record<string, { apiKey: string; model: string }> = {};
+        for (const pr of list) initP[pr.name] = { apiKey: "", model: keys.find(k => k.provider === pr.name)?.model || "" };
+        setPersonal(initP);
+      } catch {
+        setMyKeys([]); // viewer без прав или vault отключён — панель просто пустая
+      }
     } catch (err) {
       setError("Не удалось загрузить провайдеров");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const savePersonal = async (name: string) => {
+    const f = personal[name];
+    if (!f?.apiKey) return;
+    setSavingPersonal(s => ({ ...s, [name]: true }));
+    try {
+      await saveVaultKey(name, f.apiKey.trim(), f.model.trim());
+      const keys = await fetchMyVaultKeys();
+      setMyKeys(keys);
+      setPersonal(s => ({ ...s, [name]: { apiKey: "", model: s[name]?.model ?? "" } }));
+      setError(null);
+    } catch {
+      setError(`Не удалось сохранить личный ключ «${name}»`);
+    } finally {
+      setSavingPersonal(s => ({ ...s, [name]: false }));
+    }
+  };
+
+  const removePersonal = async (name: string) => {
+    try {
+      await deleteVaultKey(name);
+      setMyKeys(await fetchMyVaultKeys());
+    } catch {
+      setError(`Не удалось удалить личный ключ «${name}»`);
     }
   };
 
@@ -79,6 +129,27 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
     } catch (err) {
       setError("Ошибка при сохранении провайдера");
       setSaving(false);
+    }
+  };
+
+  const saveCard = async (name: string) => {
+    const f = forms[name];
+    if (!f) return;
+    setSavingCards(s => ({ ...s, [name]: true }));
+    setError(null);
+    try {
+      const cur = providers.find(p => p.name === name);
+      const patch: Record<string, unknown> = { enabled: true };
+      if (f.apiKey) patch.apiKey = f.apiKey;
+      if (f.model && (!cur || f.model !== cur.model)) patch.model = f.model;
+      if (f.baseUrl && (!cur || f.baseUrl !== cur.baseUrl)) patch.baseUrl = f.baseUrl;
+      await updateProvider(name, patch);
+      await loadProviders();
+      setSelected(name);
+    } catch {
+      setError(`Не удалось сохранить ключ для ${name}`);
+    } finally {
+      setSavingCards(s => ({ ...s, [name]: false }));
     }
   };
 
@@ -275,10 +346,95 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
                           className="w-full bg-input border border-panel/80 rounded px-2 py-1.5 text-[11px] font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
                         />
                       </div>
+                      {isAdmin ? (
+                        <button
+                          onClick={() => saveCard(provider.name)}
+                          disabled={savingCards[provider.name] || (!form.apiKey && !provider.hasKey)}
+                          title={!form.apiKey && !provider.hasKey ? "Сначала введите API ключ" : undefined}
+                          className="w-full px-3 py-1.5 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-[11.25px] font-mono rounded-lg transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+                        >
+                          <Check className="w-3 h-3" />
+                          {savingCards[provider.name]
+                            ? "Сохранение..."
+                            : provider.hasKey
+                              ? "Сохранить"
+                              : "Сохранить ключ и включить"}
+                        </button>
+                      ) : (
+                        <div className="text-[10.5px] font-mono text-muted text-center">
+                          Ключи общие задаёт администратор — добавьте свой ниже
+                        </div>
+                      )}
                     </div>
                   </div>
                 );
               })}
+
+              {/* Мои ключи (per-user vault): шифруются AES-256-GCM, приоритет
+                  выше глобальных; плейнтекст наружу не возвращается. */}
+              <div className="col-span-1 md:col-span-2 lg:col-span-3 rounded-xl border border-cyan-500/30 bg-cyan-950/10 p-4">
+                <h3 className="text-xs font-mono font-semibold text-cyan-300 mb-1 flex items-center gap-1.5">
+                  <Key className="w-3 h-3" /> Мои ключи — защищённое хранилище
+                </h3>
+                <p className="text-[11px] text-muted mb-3">
+                  Личный ключ используется в чате автоматически с приоритетом над общим.
+                  Ключи шифруются мастер-ключом сервера, наружу отдаётся только маска «••••XXXX».
+                </p>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {providers.filter(pr => pr.builtIn).map(provider => {
+                    const mk = myKeys.find(k => k.provider === provider.name);
+                    const pf = personal[provider.name] ?? { apiKey: "", model: "" };
+                    return (
+                      <div key={`pv-${provider.name}`} className="rounded-lg border border-panel/60 p-3 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="font-mono text-[12.5px] text-primary">{provider.name}</span>
+                          {mk ? (
+                            <span className="text-[10.5px] font-mono text-emerald-400" title={`Мой ключ активен (сохранён ${mk.updated_at ?? ""})`}>
+                              ••••{mk.last4}
+                            </span>
+                          ) : (
+                            <span className="text-[10.5px] font-mono text-muted">глобальный</span>
+                          )}
+                        </div>
+                        <input
+                          type="password"
+                          value={pf.apiKey}
+                          onChange={(e) => setPersonal(s => ({ ...s, [provider.name]: { apiKey: e.target.value, model: s[provider.name]?.model ?? "" } }))}
+                          placeholder={mk ? "Заменить личный ключ..." : "Личный API ключ..."}
+                          autoComplete="off"
+                          className="w-full bg-input border border-panel/80 rounded px-2 py-1.5 text-[12.5px] font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
+                        />
+                        <input
+                          type="text"
+                          value={pf.model}
+                          onChange={(e) => setPersonal(s => ({ ...s, [provider.name]: { apiKey: s[provider.name]?.apiKey ?? "", model: e.target.value } }))}
+                          placeholder={`Модель (по умолчанию: ${provider.model || "—"})`}
+                          className="w-full bg-input border border-panel/80 rounded px-2 py-1.5 text-[12.5px] font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
+                        />
+                        <div className="flex gap-2">
+                          <button
+                            onClick={() => savePersonal(provider.name)}
+                            disabled={savingPersonal[provider.name] || !pf.apiKey.trim()}
+                            className="flex-1 px-2 py-1.5 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-[11px] font-mono rounded-lg transition-colors cursor-pointer flex items-center justify-center gap-1"
+                          >
+                            <Check className="w-3 h-3" />
+                            {savingPersonal[provider.name] ? "..." : mk ? "Заменить" : "Сохранить"}
+                          </button>
+                          {mk && (
+                            <button
+                              onClick={() => removePersonal(provider.name)}
+                              title="Удалить мой ключ и вернуться к глобальному"
+                              className="px-2 py-1.5 border border-red-500/40 hover:bg-red-500/10 text-red-400 rounded-lg cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
 
               {showCustom ? (
                 <div className="p-4 rounded-xl border-2 border-cyan-400/50 bg-cyan-950/10 col-span-1 md:col-span-2 lg:col-span-3">

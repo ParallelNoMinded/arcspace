@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -154,15 +156,81 @@ func respUsage(resp *CompletionResponse) Usage {
 		return Usage{}
 	}
 	return resp.Usage
+} // maxTokensCap — жёсткий клиентский лимит на исходящий max_tokens.
+// Ряд API (например, Groq для qwen-моделей) отклоняет запросы с
+// max_tokens выше собственного лимита модели ошибкой 400
+// "`max_tokens` must be less than or equal to ...".
+// Переопределяется переменной окружения AI_MAX_TOKENS_CAP.
+var maxTokensCap = func() int {
+	if v := os.Getenv("AI_MAX_TOKENS_CAP"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			return n
+		}
+	}
+	return 16384
+}()
+
+func clampMaxTokens(n int) int {
+	if n <= 0 {
+		n = DefaultMaxTokens
+	}
+	if n > maxTokensCap {
+		return maxTokensCap
+	}
+	return n
+}
+
+// requestTokenBudget — примерный бюджет на весь запрос (prompt + completion).
+// Некоторые API считают "Requested = prompt_tokens + max_tokens" против
+// тарифного лимита (Groq on_demand: TPM 8000 -> HTTP 413 при превышении).
+// Задаётся переменной AI_REQUEST_TOKEN_BUDGET; 0 = выключено.
+var requestTokenBudget = func() int {
+	if v := os.Getenv("AI_REQUEST_TOKEN_BUDGET"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			return n
+		}
+	}
+	return 0
+}()
+
+// effectiveMaxTokens ужимает max_tokens так, чтобы примерная сумма
+// prompt + completion не превышала requestTokenBudget.
+// Оценка промпта грубая: ~4 символа на токен (+ служебные ~100B/сообщение,
+// что компенсируем запасом в 64 токена).
+func effectiveMaxTokens(reqMax, promptBytes int) int {
+	mt := clampMaxTokens(reqMax)
+	if requestTokenBudget <= 0 {
+		return mt
+	}
+	promptEst := promptBytes / 4
+	if room := requestTokenBudget - promptEst - 64; room < mt {
+		if room < 256 {
+			// Промпт сам по себе съел бюджет: оставить символный минимум —
+			// провайдер вернёт свою ошибку лимита, и сработает фолбэк.
+			room = 256
+		}
+		mt = room
+	}
+	return mt
+}
+
+func messagesByteSize(msgs []Message) int {
+	total := 0
+	for _, m := range msgs {
+		total += len(m.Content) + 100
+	}
+	return total
 }
 
 func NewOllamaProvider(baseURL, model string) *OpenAICompatibleProvider {
 	return NewOpenAICompatibleProvider(baseURL, "", model)
 }
 
-func (p *OpenAICompatibleProvider) Name() string            { return "openai-compatible" }
-func (p *OpenAICompatibleProvider) IsConfigured() bool      { return p.client != nil }
-func (p *OpenAICompatibleProvider) Models() []string        { return []string{p.model, "gpt-4o", "gpt-4o-mini", "llama3.2", "mistral"} }
+func (p *OpenAICompatibleProvider) Name() string       { return "openai-compatible" }
+func (p *OpenAICompatibleProvider) IsConfigured() bool { return p.client != nil }
+func (p *OpenAICompatibleProvider) Models() []string {
+	return []string{p.model, "gpt-4o", "gpt-4o-mini", "llama3.2", "mistral"}
+}
 
 // responseFormatToOpenAI конвертирует ai.ResponseFormat в openai.ChatCompletionResponseFormat.
 // nil или text → nil (режим по умолчанию).
@@ -224,10 +292,10 @@ func (p *OpenAICompatibleProvider) completeOnce(ctx context.Context, req Complet
 	}
 
 	resp, err := p.client.CreateChatCompletion(ctx, openai.ChatCompletionRequest{
-		Model:       p.model,
-		Messages:    openaiMsgs,
-		Temperature: req.Temperature,
-		MaxTokens:   req.MaxTokens,
+		Model:          p.model,
+		Messages:       openaiMsgs,
+		Temperature:    req.Temperature,
+		MaxTokens:      effectiveMaxTokens(req.MaxTokens, messagesByteSize(msgs)),
 		ResponseFormat: responseFormatToOpenAI(req.ResponseFormat),
 	})
 	if err != nil {
@@ -263,10 +331,10 @@ func (p *OpenAICompatibleProvider) CompleteStream(ctx context.Context, req Compl
 	}
 
 	stream, err := p.client.CreateChatCompletionStream(spanCtx, openai.ChatCompletionRequest{
-		Model:       p.model,
-		Messages:    openaiMsgs,
-		Temperature: req.Temperature,
-		MaxTokens:   req.MaxTokens,
+		Model:          p.model,
+		Messages:       openaiMsgs,
+		Temperature:    req.Temperature,
+		MaxTokens:      effectiveMaxTokens(req.MaxTokens, messagesByteSize(msgs)),
 		ResponseFormat: responseFormatToOpenAI(req.ResponseFormat),
 	})
 	if err != nil {

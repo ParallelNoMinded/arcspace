@@ -103,6 +103,26 @@ func (ps *ProviderStore) mergeBuiltIn() {
 		},
 	}
 
+	// FIX(file-wins): env авторитетен для СЕКРЕТОВ встроенных провайдеров.
+	// Записи, созданные через UI и попавшие в providers.json, физически не
+	// могут хранить ключ (поле с тегом json:"-"), поэтому при загрузке
+	// обновляем ключ из env — иначе первый же рестарт процесса внутри
+	// контейнера обнулял бы ключи всех встроенных провайдеров.
+	for i := range ps.Providers {
+		p := &ps.Providers[i]
+		for _, bp := range builtIn {
+			if p.Name != bp.Name {
+				continue
+			}
+			if bp.APIKey != "" && p.APIKey != bp.APIKey {
+				slog.Info("builtin provider key refreshed from env", "provider", p.Name)
+				p.APIKey = bp.APIKey
+			}
+			break
+		}
+	}
+
+	// Add built-in providers that aren't already in the list
 	for _, bp := range builtIn {
 		found := false
 		for _, p := range ps.Providers {
@@ -117,6 +137,8 @@ func (ps *ProviderStore) mergeBuiltIn() {
 	}
 }
 
+// ApplyGlobalKeys заливает глобальные ключи из vault (owner='') в память
+// стора при старте/после сохранения через UI. Возвращает число обновлений.
 func (ps *ProviderStore) ApplyGlobalKeys(keys map[string]string) int {
 	ps.mu.Lock()
 	defer ps.mu.Unlock()

@@ -31,7 +31,7 @@
 | `NVIDIA_MODEL` | `meta/llama-3.1-8b-instruct` | Модель NVIDIA |
 | `OPENROUTER_API_KEY` | — | OpenRouter API key |
 | `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | OpenRouter base URL |
-| `OPENROUTER_MODEL` | `openrouter/free` | Модель OpenRouter |
+| `OPENROUTER_MODEL` | `nvidia/nemotron-3.5-lightning:free` | Модель OpenRouter (:free модели бесплатны) |
 | `GROQ_API_KEY` | — | Groq API key |
 | `GROQ_BASE_URL` | `https://api.groq.com/openai/v1` | Groq base URL |
 | `GROQ_MODEL` | `llama-3.1-8b-instant` | Модель Groq |

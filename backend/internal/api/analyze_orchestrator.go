@@ -190,7 +190,7 @@ func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router,
 			pr.appendThought(phaseErrMsg("C2: Containers", err))
 			return
 		}
-parsed := parseC4Response(ctx, c2Resp.Content)
+		parsed := parseC4Response(ctx, c2Resp.Content)
 
 		if parsed == nil {
 			slog.Warn("C2 parse failed", "raw_preview", truncate(c2Resp.Content, 200))
@@ -335,5 +335,3 @@ func phaseErrMsg(phase string, err error) string {
 	}
 	return msg
 }
-
-

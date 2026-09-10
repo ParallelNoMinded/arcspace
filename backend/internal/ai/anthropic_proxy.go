@@ -58,20 +58,20 @@ func toolAllowedFor(role auth.Role, skillName, toolName string) bool {
 }
 
 type anthropicRequest struct {
-	areq    *anthropicMsgReq
-	client  *http.Client
-	baseURL string
-	apiKey  string
-	model   string
-	model2  string
+	areq      *anthropicMsgReq
+	client    *http.Client
+	baseURL   string
+	apiKey    string
+	model     string
+	model2    string
 	provider  string // идентификатор провайдера — попадает в диагностику ошибок (ТЗ п.2)
 	keySource string // "env" или "vault:last4" — источник API-ключа (ТЗ п.2)
-	msgs    []openaiMsg
-	tools   []openaiTool
-	mcpHost *mcp.MCPHost
-	role    auth.Role
-	session *db.AgentSession
-	deps    *AnthropicDeps
+	msgs      []openaiMsg
+	tools     []openaiTool
+	mcpHost   *mcp.MCPHost
+	role      auth.Role
+	session   *db.AgentSession
+	deps      *AnthropicDeps
 }
 
 // AnthropicDeps bundles the optional dependencies for thread-aware chat.
@@ -79,11 +79,11 @@ type AnthropicDeps struct {
 	MR         *ModelRouter
 	Store      *mcp.ProviderStore
 	MCPHost    *mcp.MCPHost
-	Agent      *db.AgentClient  // nil — no session persistence
-	SkillStore *mcp.SkillStore  // nil — no skill context
-	ClaudeDir  string           // folder with claude.md files
-	Pool       *pgxpool.Pool    // nil — no project context
-	Vault      *vault.Vault     // nil/disabled — ключи только из глобального стора
+	Agent      *db.AgentClient // nil — no session persistence
+	SkillStore *mcp.SkillStore // nil — no skill context
+	ClaudeDir  string          // folder with claude.md files
+	Pool       *pgxpool.Pool   // nil — no project context
+	Vault      *vault.Vault    // nil/disabled — ключи только из глобального стора
 }
 
 func AnthropicHandler(deps AnthropicDeps) http.HandlerFunc {
@@ -221,10 +221,10 @@ func filterToolsByMCP(tools []openaiTool, mcpNames []string) []openaiTool {
 }
 
 const (
-	contextProjectLimit   = 16_000 // chars for all connected projects
-	contextClaudeMdLimit  = 8_000  // chars per claude.md file
-	contextRequirements   = 4_000  // chars of requirements per project
-	contextTotalLimit     = 60_000 // chars for the whole injected context
+	contextProjectLimit  = 16_000 // chars for all connected projects
+	contextClaudeMdLimit = 8_000  // chars per claude.md file
+	contextRequirements  = 4_000  // chars of requirements per project
+	contextTotalLimit    = 60_000 // chars for the whole injected context
 )
 
 // buildContextSystemPrompt renders the base prompt plus the context the user
