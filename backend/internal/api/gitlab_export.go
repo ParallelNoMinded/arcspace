@@ -172,7 +172,9 @@ func buildArchitectureFiles(resp *AnalysisResponse, requirements, slug, displayN
 			continue
 		}
 		files = append(files, gitlabFile{Path: "architecture/docs/diagrams/" + d.name + ".puml", Content: d.puml})
-		png, err := plantuml.RenderPNG(ctx, d.puml)
+		// ТЗ п.7: PNG-экспорт всегда на прозрачном фоне (.puml в репозитории — без изменений).
+		pngCode := injectAfterStartuml(d.puml, "\nskinparam BackgroundColor transparent\n")
+		png, err := plantuml.RenderPNG(ctx, pngCode)
 		if err != nil {
 			warnings = append(warnings, "render "+d.name+".png skipped: "+err.Error())
 			continue
