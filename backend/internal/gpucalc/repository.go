@@ -90,7 +90,7 @@ func (r *Repo) DeleteModel(ctx context.Context, id string) error {
 }
 
 func (r *Repo) ListGPUs(ctx context.Context) ([]GpuHardware, error) {
-	rows, err := r.pool.Query(ctx, "SELECT id, name, vram_gb FROM gpu_hardware ORDER BY vram_gb")
+	rows, err := r.pool.Query(ctx, "SELECT id, name, vram_gb, bandwidth_gb_s FROM gpu_hardware ORDER BY vram_gb")
 	if err != nil {
 		return nil, fmt.Errorf("list gpus: %w", err)
 	}
@@ -99,7 +99,7 @@ func (r *Repo) ListGPUs(ctx context.Context) ([]GpuHardware, error) {
 	var gpus []GpuHardware
 	for rows.Next() {
 		var g GpuHardware
-		if err := rows.Scan(&g.ID, &g.Name, &g.VRAMGB); err != nil {
+		if err := rows.Scan(&g.ID, &g.Name, &g.VRAMGB, &g.BandwidthGBs); err != nil {
 			return nil, fmt.Errorf("scan gpu: %w", err)
 		}
 		gpus = append(gpus, g)
@@ -109,11 +109,11 @@ func (r *Repo) ListGPUs(ctx context.Context) ([]GpuHardware, error) {
 
 func (r *Repo) CreateGPU(ctx context.Context, input GpuInput) (*GpuHardware, error) {
 	row := r.pool.QueryRow(ctx,
-		"INSERT INTO gpu_hardware (name, vram_gb) VALUES ($1,$2) RETURNING id, name, vram_gb",
-		input.Name, input.VRAMGB,
+		"INSERT INTO gpu_hardware (name, vram_gb, bandwidth_gb_s) VALUES ($1,$2,COALESCE(NULLIF($3,0),1000)) RETURNING id, name, vram_gb, bandwidth_gb_s",
+		input.Name, input.VRAMGB, input.BandwidthGBs,
 	)
 	var g GpuHardware
-	if err := row.Scan(&g.ID, &g.Name, &g.VRAMGB); err != nil {
+	if err := row.Scan(&g.ID, &g.Name, &g.VRAMGB, &g.BandwidthGBs); err != nil {
 		return nil, fmt.Errorf("create gpu: %w", err)
 	}
 	return &g, nil
@@ -121,11 +121,11 @@ func (r *Repo) CreateGPU(ctx context.Context, input GpuInput) (*GpuHardware, err
 
 func (r *Repo) UpdateGPU(ctx context.Context, id string, input GpuInput) (*GpuHardware, error) {
 	row := r.pool.QueryRow(ctx,
-		"UPDATE gpu_hardware SET name=$1, vram_gb=$2 WHERE id=$3 RETURNING id, name, vram_gb",
-		input.Name, input.VRAMGB, id,
+		"UPDATE gpu_hardware SET name=$1, vram_gb=$2, bandwidth_gb_s=COALESCE(NULLIF($3,0),bandwidth_gb_s) WHERE id=$4 RETURNING id, name, vram_gb, bandwidth_gb_s",
+		input.Name, input.VRAMGB, input.BandwidthGBs, id,
 	)
 	var g GpuHardware
-	if err := row.Scan(&g.ID, &g.Name, &g.VRAMGB); err != nil {
+	if err := row.Scan(&g.ID, &g.Name, &g.VRAMGB, &g.BandwidthGBs); err != nil {
 		return nil, fmt.Errorf("update gpu %s: %w", id, err)
 	}
 	return &g, nil
@@ -163,9 +163,9 @@ func (r *Repo) SeedDefaults(ctx context.Context) error {
 	}
 
 	gpus := []GpuInput{
-		{Name: "1x RTX 3090/4090 (24GB)", VRAMGB: 24},
-		{Name: "1x A6000 / L40S (48GB)", VRAMGB: 48},
-		{Name: "1x A100/H100 (80GB)", VRAMGB: 80},
+		{Name: "1x RTX 3090/4090 (24GB)", VRAMGB: 24, BandwidthGBs: 936},
+		{Name: "1x A6000 / L40S (48GB)", VRAMGB: 48, BandwidthGBs: 768},
+		{Name: "1x A100/H100 (80GB)", VRAMGB: 80, BandwidthGBs: 2039},
 	}
 	for _, g := range gpus {
 		if _, err := r.CreateGPU(ctx, g); err != nil {
