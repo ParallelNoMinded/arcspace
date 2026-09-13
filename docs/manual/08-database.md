@@ -244,5 +244,8 @@ Seed: PM, TL, Architect, Developer, Tester, DevOps, UI/UX, Analyst, Tech Writer,
 | `006_wbs_crud.sql` | WBS v1 таблицы |
 | `007_gpu_calc_defaults.sql` | ALTER: default_rps, latency, context_len |
 | `008_wbs_restructure.sql` | WBS v2: roles, projects, phases, epics, stories, tasks |
+| `009_analysis_jobs_trace_id.sql` | ALTER: analysis_jobs.trace_id |
+| `010_gpu_bandwidth.sql` | ALTER: gpu_hardware.bandwidth_gb_s |
+| `011_gpu_calc_v2.sql` | TFLOPS-колонки, исправление bandwidth (A100 2039 ГБ/с), NOT NULL |
 
 Миграции применяются автоматически при старте сервера (`RunMigrations()`), если таблица `_migrations` не содержит запись о данной миграции.

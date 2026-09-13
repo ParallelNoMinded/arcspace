@@ -38,11 +38,13 @@ type normativeLookupArgs struct {
 }
 
 type calculatorArgs struct {
-	TargetRPS  float64 `json:"target_rps"`
-	ContextLen int     `json:"context_length"`
-	Quant      int     `json:"quant"`
-	AvgLatency float64 `json:"avg_latency"`
-	ModelIDs   string  `json:"model_ids"`
+	TargetRPS     float64 `json:"target_rps"`
+	ContextLen    int     `json:"context_length"`
+	Quant         int     `json:"quant"`
+	OutputTokens  int     `json:"output_tokens"`
+	Mode          string  `json:"mode"`
+	MaxLatencySLA float64 `json:"max_latency_sla"`
+	ModelIDs      string  `json:"model_ids"`
 }
 
 type writeFileArgs struct {
@@ -370,11 +372,13 @@ func builtinCalculator(dbConn *db.Client) mcp.BuiltinFunc {
 		}
 
 		req := gpucalc.CalculateRequest{
-			TargetRPS:  args.TargetRPS,
-			ContextLen: args.ContextLen,
-			Quant:      args.Quant,
-			AvgLatency: args.AvgLatency,
-			ModelIDs:   modelIDs,
+			TargetRPS:     args.TargetRPS,
+			ContextLen:    args.ContextLen,
+			Quant:         args.Quant,
+			OutputTokens:  args.OutputTokens,
+			Mode:          args.Mode,
+			MaxLatencySLA: args.MaxLatencySLA,
+			ModelIDs:      modelIDs,
 		}
 
 		results := gpucalc.CalculateSizing(req, models, gpus)
@@ -519,15 +523,17 @@ func registerProjectBuiltins(mcpHost *mcp.MCPHost, dbConn *db.Client) {
 	mcpHost.RegisterBuiltin("builtin", mcp.BuiltinTool{
 		Tool: mcp.Tool{
 			Name:        "get_calculator_results",
-			Description: "Calculate GPU sizing for LLM models. Returns VRAM, vCPU, RAM estimates per model.",
+			Description: "Calculate GPU sizing for LLM models (physical TTFT/TPOT model). Returns GPU topology, latency breakdown and VRAM per model.",
 			InputSchema: mcp.InputSchema{
 				Type: "object",
 				Properties: map[string]mcp.ToolProperty{
-					"target_rps":    {Type: "number", Description: "Target requests per second (optional)"},
-					"context_length": {Type: "integer", Description: "Context length in tokens (optional)"},
-					"quant":         {Type: "integer", Description: "Quantization bits (4, 8, 16; default 4)"},
-					"avg_latency":   {Type: "number", Description: "Average latency per request in seconds (optional)"},
-					"model_ids":     {Type: "string", Description: "Comma-separated model IDs to calculate (optional, all if empty)"},
+					"target_rps":      {Type: "number", Description: "Target requests per second (optional)"},
+					"context_length":  {Type: "integer", Description: "Context length in tokens (optional)"},
+					"quant":           {Type: "integer", Description: "Quantization bits (4, 8, 16; default 16)"},
+					"output_tokens":   {Type: "integer", Description: "Generation tokens (optional, default 512)"},
+					"mode":            {Type: "string", Description: "latency (batch<=8) or throughput (batch<=32) (optional)"},
+					"max_latency_sla": {Type: "number", Description: "Max latency SLA in seconds, 0 = none (optional)"},
+					"model_ids":       {Type: "string", Description: "Comma-separated model IDs to calculate (optional, all if empty)"},
 				},
 			},
 		},

@@ -1,3 +1,12 @@
+import type {
+  CalculateRequest,
+  GpuHardware,
+  GpuInput,
+  LLMModel,
+  ModelInput,
+  SizingResult,
+} from "../types";
+
 const BASE = "/api/gpu-calc";
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
@@ -10,62 +19,60 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return res.json();
 }
 
-export async function listModels(): Promise<import("../types").LLMModel[]> {
-  return request(`${BASE}/models`);
-}
+// Единый API-клиент GPU-калькулятора: расчёт (физическая модель TTFT/TPOT),
+// CRUD каталогов моделей и GPU, импорт архитектуры с HuggingFace.
+export const gpuCalcApi = {
+  getModels: (): Promise<LLMModel[]> => request(`${BASE}/models`),
 
-export async function createModel(input: import("../types").ModelInput): Promise<import("../types").LLMModel> {
-  return request(`${BASE}/models`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  });
-}
+  // Совместимость со старыми вызовами каталогов.
+  listModels: (): Promise<LLMModel[]> => request(`${BASE}/models`),
 
-export async function updateModel(id: string, input: import("../types").ModelInput): Promise<import("../types").LLMModel> {
-  return request(`${BASE}/models/${encodeURIComponent(id)}`, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  });
-}
+  getGpus: (): Promise<GpuHardware[]> => request(`${BASE}/gpus`),
 
-export async function deleteModel(id: string): Promise<void> {
-  return request(`${BASE}/models/${encodeURIComponent(id)}`, { method: "DELETE" });
-}
+  // Совместимость со старыми вызовами.
+  listGPUs: (): Promise<GpuHardware[]> => request(`${BASE}/gpus`),
 
-export async function listGPUs(): Promise<import("../types").GpuHardware[]> {
-  return request(`${BASE}/gpus`);
-}
+  calculate: (req: CalculateRequest): Promise<SizingResult[]> =>
+    request(`${BASE}/calculate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(req),
+    }),
 
-export async function createGPU(input: import("../types").GpuInput): Promise<import("../types").GpuHardware> {
-  return request(`${BASE}/gpus`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  });
-}
+  createModel: (input: ModelInput): Promise<LLMModel> =>
+    request(`${BASE}/models`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    }),
 
-export async function updateGPU(id: string, input: import("../types").GpuInput): Promise<import("../types").GpuHardware> {
-  return request(`${BASE}/gpus/${encodeURIComponent(id)}`, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  });
-}
+  updateModel: (id: string, input: ModelInput): Promise<LLMModel> =>
+    request(`${BASE}/models/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    }),
 
-export async function deleteGPU(id: string): Promise<void> {
-  return request(`${BASE}/gpus/${encodeURIComponent(id)}`, { method: "DELETE" });
-}
+  deleteModel: (id: string): Promise<void> =>
+    request(`${BASE}/models/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
-export async function calculate(req: import("../types").CalculateRequest): Promise<import("../types").SizingResult[]> {
-  return request(`${BASE}/calculate`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(req),
-  });
-}
+  createGPU: (input: GpuInput): Promise<GpuHardware> =>
+    request(`${BASE}/gpus`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    }),
 
-export async function hfImport(url: string): Promise<import("../types").ModelInput> {
-  return request(`${BASE}/hf-import?url=${encodeURIComponent(url)}`);
-}
+  updateGPU: (id: string, input: GpuInput): Promise<GpuHardware> =>
+    request(`${BASE}/gpus/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    }),
+
+  deleteGPU: (id: string): Promise<void> =>
+    request(`${BASE}/gpus/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
+  hfImport: (url: string): Promise<ModelInput> =>
+    request(`${BASE}/hf-import?url=${encodeURIComponent(url)}`),
+};

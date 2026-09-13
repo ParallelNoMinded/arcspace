@@ -22,21 +22,21 @@ type hfModelInfo struct {
 }
 
 type hfConfig struct {
-	NumHiddenLayers   *int    `json:"num_hidden_layers"`
-	NLayer            *int    `json:"n_layer"`
-	NumLayers         *int    `json:"num_layers"`
-	DecoderLayers     *int    `json:"decoder_layers"`
-	NumKeyValueHeads  *int    `json:"num_key_value_heads"`
-	NHeadKV           *int    `json:"n_head_kv"`
-	NumKVHeads        *int    `json:"num_kv_heads"`
-	NumAttentionHeads *int    `json:"num_attention_heads"`
-	NHead             *int    `json:"n_head"`
-	NumHeads          *int    `json:"num_heads"`
-	HiddenSize        *int    `json:"hidden_size"`
-	DModel            *int    `json:"d_model"`
-	NEmbd             *int    `json:"n_embd"`
-	HeadDim           *int    `json:"head_dim"`
-	NumParams         *int64  `json:"num_parameters"`
+	NumHiddenLayers   *int   `json:"num_hidden_layers"`
+	NLayer            *int   `json:"n_layer"`
+	NumLayers         *int   `json:"num_layers"`
+	DecoderLayers     *int   `json:"decoder_layers"`
+	NumKeyValueHeads  *int   `json:"num_key_value_heads"`
+	NHeadKV           *int   `json:"n_head_kv"`
+	NumKVHeads        *int   `json:"num_kv_heads"`
+	NumAttentionHeads *int   `json:"num_attention_heads"`
+	NHead             *int   `json:"n_head"`
+	NumHeads          *int   `json:"num_heads"`
+	HiddenSize        *int   `json:"hidden_size"`
+	DModel            *int   `json:"d_model"`
+	NEmbd             *int   `json:"n_embd"`
+	HeadDim           *int   `json:"head_dim"`
+	NumParams         *int64 `json:"num_parameters"`
 }
 
 func ImportFromHF(rawURL string) (*ModelInput, error) {
@@ -47,6 +47,7 @@ func ImportFromHF(rawURL string) (*ModelInput, error) {
 
 	// Fetch model metadata (safetensors size, gating info, and API config as fallback)
 	var params int64
+	var safetensorsTotal int64
 	var apiConfig json.RawMessage
 	apiURL := fmt.Sprintf("https://huggingface.co/api/models/%s", id)
 	resp, err := hfClient.Get(apiURL)
@@ -63,6 +64,7 @@ func ImportFromHF(rawURL string) (*ModelInput, error) {
 		}
 		if info.Safetensors != nil && info.Safetensors.Total > 0 {
 			params = info.Safetensors.Total
+			safetensorsTotal = info.Safetensors.Total
 		}
 		apiConfig = info.Config
 		resp.Body.Close()
@@ -106,12 +108,19 @@ func ImportFromHF(rawURL string) (*ModelInput, error) {
 		headDim = *cfg.HeadDim
 	}
 
-	if params == 0 {
-		if cfg.NumParams != nil && *cfg.NumParams > 0 {
+	// Приоритет источников числа параметров: истинный num_parameters из
+	// config.json, затем safetensors.total (это БАЙТЫ весов — корректно как
+	// params только для FP16-чекпоинтов), затем грубая оценка 12·h²·L.
+	// Sanity-check: num_parameters меньше четверти байтов весов — это активные
+	// параметры MoE, а не полный размер; доверяем safetensors.total/2 (FP8) как
+	// нижней границе полного размера.
+	if cfg.NumParams != nil && *cfg.NumParams > 0 {
+		if safetensorsTotal <= 0 || float64(*cfg.NumParams) >= float64(safetensorsTotal)/4.0 {
 			params = *cfg.NumParams
-		} else {
-			params = int64(math.Pow(float64(*hiddenSize), 2) * float64(*layers) * 12)
 		}
+	}
+	if params == 0 {
+		params = int64(math.Pow(float64(*hiddenSize), 2) * float64(*layers) * 12)
 	}
 
 	name := id
@@ -123,13 +132,18 @@ func ImportFromHF(rawURL string) (*ModelInput, error) {
 		kvHeads = numAttnHeads
 	}
 
+	// Дефолты профиля нагрузки: без них модель попадает в БД с нулями и
+	// калькулятор молча подставляет скрытые фолбэки (5 RPS / 2048 ctx).
 	return &ModelInput{
-		Name:    name,
-		Params:  params,
-		Layers:  *layers,
-		KVHeads: *kvHeads,
-		HeadDim: headDim,
-		URL:     id,
+		Name:           name,
+		Params:         params,
+		Layers:         *layers,
+		KVHeads:        *kvHeads,
+		HeadDim:        headDim,
+		URL:            id,
+		DefaultRPS:     5,
+		DefaultLatency: 0,
+		DefaultCtxLen:  8192,
 	}, nil
 }
 
@@ -185,21 +199,51 @@ func mergeTextConfig(cfg *hfConfig, raw json.RawMessage) {
 	if err := json.Unmarshal(raw, &tc); err != nil {
 		return
 	}
-	if cfg.NumHiddenLayers == nil { cfg.NumHiddenLayers = tc.NumHiddenLayers }
-	if cfg.NLayer == nil { cfg.NLayer = tc.NLayer }
-	if cfg.NumLayers == nil { cfg.NumLayers = tc.NumLayers }
-	if cfg.DecoderLayers == nil { cfg.DecoderLayers = tc.DecoderLayers }
-	if cfg.NumKeyValueHeads == nil { cfg.NumKeyValueHeads = tc.NumKeyValueHeads }
-	if cfg.NHeadKV == nil { cfg.NHeadKV = tc.NHeadKV }
-	if cfg.NumKVHeads == nil { cfg.NumKVHeads = tc.NumKVHeads }
-	if cfg.NumAttentionHeads == nil { cfg.NumAttentionHeads = tc.NumAttentionHeads }
-	if cfg.NHead == nil { cfg.NHead = tc.NHead }
-	if cfg.NumHeads == nil { cfg.NumHeads = tc.NumHeads }
-	if cfg.HiddenSize == nil { cfg.HiddenSize = tc.HiddenSize }
-	if cfg.DModel == nil { cfg.DModel = tc.DModel }
-	if cfg.NEmbd == nil { cfg.NEmbd = tc.NEmbd }
-	if cfg.HeadDim == nil { cfg.HeadDim = tc.HeadDim }
-	if cfg.NumParams == nil { cfg.NumParams = tc.NumParams }
+	if cfg.NumHiddenLayers == nil {
+		cfg.NumHiddenLayers = tc.NumHiddenLayers
+	}
+	if cfg.NLayer == nil {
+		cfg.NLayer = tc.NLayer
+	}
+	if cfg.NumLayers == nil {
+		cfg.NumLayers = tc.NumLayers
+	}
+	if cfg.DecoderLayers == nil {
+		cfg.DecoderLayers = tc.DecoderLayers
+	}
+	if cfg.NumKeyValueHeads == nil {
+		cfg.NumKeyValueHeads = tc.NumKeyValueHeads
+	}
+	if cfg.NHeadKV == nil {
+		cfg.NHeadKV = tc.NHeadKV
+	}
+	if cfg.NumKVHeads == nil {
+		cfg.NumKVHeads = tc.NumKVHeads
+	}
+	if cfg.NumAttentionHeads == nil {
+		cfg.NumAttentionHeads = tc.NumAttentionHeads
+	}
+	if cfg.NHead == nil {
+		cfg.NHead = tc.NHead
+	}
+	if cfg.NumHeads == nil {
+		cfg.NumHeads = tc.NumHeads
+	}
+	if cfg.HiddenSize == nil {
+		cfg.HiddenSize = tc.HiddenSize
+	}
+	if cfg.DModel == nil {
+		cfg.DModel = tc.DModel
+	}
+	if cfg.NEmbd == nil {
+		cfg.NEmbd = tc.NEmbd
+	}
+	if cfg.HeadDim == nil {
+		cfg.HeadDim = tc.HeadDim
+	}
+	if cfg.NumParams == nil {
+		cfg.NumParams = tc.NumParams
+	}
 }
 
 func parseConfigRaw(raw json.RawMessage) (*hfConfig, error) {
@@ -210,6 +254,10 @@ func parseConfigRaw(raw json.RawMessage) (*hfConfig, error) {
 }
 
 func parseHFURL(rawURL string) string {
+	// Сокращённая запись "owner/model" — без домена.
+	if !strings.Contains(rawURL, "//") && strings.Count(rawURL, "/") == 1 && rawURL != "" {
+		return strings.Trim(rawURL, "/")
+	}
 	if !strings.Contains(rawURL, "//") {
 		rawURL = "https://" + rawURL
 	}
