@@ -1,5 +1,15 @@
 import { useState, useEffect } from "react";
-import * as api from "../services/gpuCalcApi";
+import {
+  Cpu,
+  Zap,
+  Gauge,
+  AlertTriangle,
+  Layers,
+  Server,
+  Sparkles,
+  HardDrive,
+} from "lucide-react";
+import { gpuCalcApi as api } from "../services/gpuCalcApi";
 import type { LLMModel, GpuHardware, SizingResult, ModelInput, GpuInput } from "../types";
 
 type CalcTab = "calc" | "models" | "gpus" | "hf";
@@ -35,47 +45,64 @@ export function GpuCalcPage() {
 
 function CalculatorTab() {
   const [models, setModels] = useState<LLMModel[]>([]);
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [targetRps, setTargetRps] = useState(10);
-  const [avgLatency, setAvgLatency] = useState(0.5);
-  const [ctxLen, setCtxLen] = useState(8192);
-  const [quant, setQuant] = useState(4);
-  const [outputTokens, setOutputTokens] = useState(512);
-  const [useModelDefaults, setUseModelDefaults] = useState(true);
-  const [results, setResults] = useState<SizingResult[] | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [gpus, setGpus] = useState<GpuHardware[]>([]);
+  const [selectedModelId, setSelectedModelId] = useState<string>("");
+  const [targetRPS, setTargetRPS] = useState<number>(5);
+  const [contextLen, setContextLen] = useState<number>(8192);
+  const [outputTokens, setOutputTokens] = useState<number>(512);
+  const [quant, setQuant] = useState<number>(16);
+  const [mode, setMode] = useState<"latency" | "throughput">("throughput");
+  const [slaSec, setSlaSec] = useState<string>("");
+  const [selectedGpuId, setSelectedGpuId] = useState<string>("");
+  const [loading, setLoading] = useState<boolean>(false);
+  const [error, setError] = useState<string>("");
+  const [results, setResults] = useState<SizingResult[]>([]);
 
   useEffect(() => {
-    api.listModels().then(setModels).catch(() => {});
+    Promise.all([api.getModels(), api.getGpus()])
+      .then(([m, g]) => {
+        setModels(m);
+        setGpus(g);
+        if (m.length > 0) setSelectedModelId(m[0].id);
+      })
+      .catch((e: any) => setError(String(e.message || e)));
   }, []);
 
-  const selectedModels = models.filter(m => selectedIds.includes(m.id));
-
-  const applyDefaults = () => {
-    if (selectedModels.length === 1) {
-      const m = selectedModels[0];
-      if (useModelDefaults) {
-        setTargetRps(m.default_rps || 10);
-        setAvgLatency(m.default_latency || 0.5);
-        setCtxLen(m.default_context_len || 8192);
-      }
+  const applyPreset = (preset: "rag" | "chat" | "summary") => {
+    if (preset === "rag") {
+      setContextLen(8192);
+      setOutputTokens(512);
+      setTargetRPS(5);
+      setMode("throughput");
+    } else if (preset === "chat") {
+      setContextLen(2048);
+      setOutputTokens(256);
+      setTargetRPS(10);
+      setMode("latency");
+    } else {
+      setContextLen(16384);
+      setOutputTokens(1024);
+      setTargetRPS(2);
+      setMode("throughput");
     }
   };
 
-  useEffect(() => { applyDefaults(); }, [selectedIds.join(","), useModelDefaults]);
-
-  const handleCalc = async () => {
+  const handleCalculate = async () => {
+    if (!selectedModelId) return;
     setLoading(true);
     setError("");
     try {
+      // Локаль-стойкий парсинг: запятая как десятичный разделитель допустима.
+      const slaFloat = parseFloat(slaSec.replace(",", "."));
       const res = await api.calculate({
-        model_ids: selectedIds.length > 0 ? selectedIds : models.map((m) => m.id),
-        target_rps: targetRps,
-        avg_latency: avgLatency,
-        context_length: ctxLen,
-        quant: quant,
+        model_ids: [selectedModelId],
+        target_rps: targetRPS,
+        context_length: contextLen,
         output_tokens: outputTokens,
+        quant,
+        mode,
+        max_latency_sla: isNaN(slaFloat) ? 0 : slaFloat,
+        gpu_hardware_id: selectedGpuId || undefined,
       });
       setResults(res);
     } catch (e: any) {
@@ -85,116 +112,399 @@ function CalculatorTab() {
     }
   };
 
-  const toggleModel = (id: string) => {
-    setSelectedIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-    );
-  };
+  const currentResult = results[0];
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap gap-2 mb-2">
-        {models.map((m) => (
-          <label key={m.id} className="flex items-center gap-1.5 text-xs font-mono text-secondary cursor-pointer">
-            <input
-              type="checkbox"
-              checked={selectedIds.includes(m.id)}
-              onChange={() => toggleModel(m.id)}
-              className="accent-cyan-500"
-            />
-            {m.name}
-          </label>
-        ))}
-      </div>
-      <div className="grid grid-cols-5 gap-3">
-        <label className="flex flex-col gap-1 text-xs font-mono text-secondary">
-          Target RPS
-          <input type="number" value={targetRps} onChange={(e) => { setTargetRps(+e.target.value); setUseModelDefaults(false); }} className="bg-panel border border-subtle rounded px-2 py-1 text-primary" />
-        </label>
-        <label className="flex flex-col gap-1 text-xs font-mono text-secondary">
-          Avg latency (s)
-          <input type="number" step={0.1} value={avgLatency} onChange={(e) => { setAvgLatency(+e.target.value); setUseModelDefaults(false); }} className="bg-panel border border-subtle rounded px-2 py-1 text-primary" />
-        </label>
-        <label className="flex flex-col gap-1 text-xs font-mono text-secondary">
-          Длина контекста
-          <input type="number" value={ctxLen} onChange={(e) => { setCtxLen(+e.target.value); setUseModelDefaults(false); }} className="bg-panel border border-subtle rounded px-2 py-1 text-primary" />
-        </label>
-        <label className="flex flex-col gap-1 text-xs font-mono text-secondary">
-          Quant (bits)
-          <select value={quant} onChange={(e) => setQuant(+e.target.value)} className="bg-panel border border-subtle rounded px-2 py-1 text-primary">
-            <option value={4}>INT4</option>
-            <option value={8}>INT8</option>
-            <option value={16}>FP16</option>
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-xs font-mono text-secondary">
-          Токенов в ответе
-          <input type="number" value={outputTokens} onChange={(e) => { setOutputTokens(+e.target.value); setUseModelDefaults(false); }} className="bg-panel border border-subtle rounded px-2 py-1 text-primary" title="Длина ответа в токенах — определяет требуемую decode-скорость GPU (RPS × токенов = токенов/сек)" />
-        </label>
-      </div>
-      <div className="flex items-center gap-3">
-        <button
-          onClick={handleCalc}
-          disabled={loading}
-          className="px-4 py-2 text-xs font-mono text-cyan-400 border border-cyan-800/40 rounded hover:bg-cyan-950/30 transition-colors disabled:opacity-40"
-        >
-          {loading ? "Расчёт..." : "Рассчитать"}
-        </button>
-        {selectedModels.length === 1 && (
-          <label className="flex items-center gap-1.5 text-[12.5px] font-mono text-muted cursor-pointer">
-            <input type="checkbox" checked={useModelDefaults} onChange={() => setUseModelDefaults(s => !s)} className="accent-cyan-500" />
-            Использовать дефолты модели
-          </label>
-        )}
-      </div>
-      {error && <p className="text-xs font-mono text-red-400">{error}</p>}
-      {results && (
+    <div className="bg-slate-900 text-slate-100 rounded-xl border border-slate-700/60">
+      <div className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-800">
         <div>
-          <p className="text-[11px] font-mono text-muted mb-2 max-w-4xl">
-            Модель двухкритериальная. VRAM: веса/N + KV-кэш × батч/N + overhead — ограничивает батч реплики (max batch). Скорость: decode ток/с ≈ BW / (веса/(N·B) + KV/N) — ограничивает RPS. Latency при фиксированном RPS растит одновременные запросы (закон Литтла: L = RPS·latency), а не VRAM одной GPU — масштабирование идёт репликами.
+          <h1 className="text-lg font-bold flex items-center gap-2 text-white">
+            <Cpu className="text-teal-400 w-5 h-5" />
+            GPU Sizing: физическая модель vLLM/TRT-LLM
+          </h1>
+          <p className="text-xs text-slate-400 mt-1">
+            Память + пропускная способность + TFLOPS: расчёт VRAM, TTFT, TPOT и параллелизма.
           </p>
-          <div className="overflow-x-auto">
-          <table className="w-full text-xs font-mono border-collapse">
-            <thead>
-              <tr className="text-secondary border-b border-subtle">
-                <th className="text-left py-1 pr-2">Модель</th>
-                <th className="text-right px-2" title="VRAM одной GPU реплики: веса/N + KV×батч/N + overhead">VRAM</th>
-                <th className="text-right px-2" title="KV-кэш одного запроса (ctx)">KV/запр</th>
-                <th className="text-right px-2" title="Потолок батча по VRAM реплики">Батч макс</th>
-                <th className="text-right px-2" title="Decode-скорость реплики (токенов/сек)">Ток/с</th>
-                <th className="text-right px-2" title="RPS реплики при заданной длине ответа">RPS макс</th>
-                <th className="text-right px-2" title="Число реплик: масштабирование по конкурентности и RPS">Реплик</th>
-                <th className="text-right px-2" title="Батч на реплику">Батч/репл</th>
-                <th className="text-right px-2">vCPU</th>
-                <th className="text-right px-2">RAM</th>
-                <th className="text-left px-2">GPU</th>
-                <th className="text-right px-2">Lat (s)</th>
-                <th className="text-right px-2">Quant</th>
-              </tr>
-            </thead>
-            <tbody>
-              {results.map((r, i) => (
-                <tr key={i} className="border-b border-subtle/50">
-                  <td className="py-1 pr-2 text-primary">{r.model_name}</td>
-                  <td className="text-right px-2 text-muted">{r.vram_gb.toFixed(1)} GB</td>
-                  <td className="text-right px-2 text-amber-400">{r.kv_per_seq_gb.toFixed(2)} GB</td>
-                  <td className="text-right px-2 text-muted">{r.max_batch_by_vram}</td>
-                  <td className="text-right px-2 text-muted">{r.tokens_per_sec_per_gpu.toFixed(0)}</td>
-                  <td className={`text-right px-2 ${r.rps_capacity_per_gpu < targetRps ? "text-amber-400" : "text-emerald-400"}`}>{r.rps_capacity_per_gpu.toFixed(1)}</td>
-                  <td className="text-right px-2 text-muted">{r.replicas}</td>
-                  <td className="text-right px-2 text-muted">{r.batch_per_gpu}</td>
-                  <td className="text-right px-2 text-muted">{r.vcpu}</td>
-                  <td className="text-right px-2 text-muted">{r.ram_gb.toFixed(0)} GB</td>
-                  <td className="px-2 text-cyan-300">{r.gpu}</td>
-                  <td className="text-right px-2 text-muted">{r.avg_latency.toFixed(2)}</td>
-                  <td className="text-right px-2 text-muted">INT{r.quant}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          </div>
+        </div>
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-xs text-slate-400 font-medium mr-1">Пресеты:</span>
+          <button onClick={() => applyPreset("chat")} className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-xs font-medium rounded-md border border-slate-700 transition">Чат-бот</button>
+          <button onClick={() => applyPreset("rag")} className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-xs font-medium rounded-md border border-slate-700 transition">RAG (8k)</button>
+          <button onClick={() => applyPreset("summary")} className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-xs font-medium rounded-md border border-slate-700 transition">Саммаризация (16k)</button>
+        </div>
+      </div>
+
+      {error && (
+        <div className="mx-5 mt-4 bg-red-950/40 border border-red-500/50 rounded-lg p-3 text-red-200 text-xs flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
+          <span>{error}</span>
         </div>
       )}
+
+      <div className="p-5 grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* ЛЕВАЯ КОЛОНКА: конфигурация */}
+        <div className="lg:col-span-5 space-y-5">
+          <div className="bg-slate-800/80 border border-slate-700/80 rounded-xl p-5 shadow-lg">
+            <label className="text-sm font-semibold text-slate-200 flex items-center gap-2 mb-3">
+              <Layers className="w-4 h-4 text-teal-400" />
+              1. Выбор модели
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              {models.map((m) => {
+                const isSelected = m.id === selectedModelId;
+                const paramsB = m.params > 0 ? (m.params / 1e9).toFixed(1) : "?";
+                return (
+                  <button
+                    key={m.id}
+                    onClick={() => setSelectedModelId(m.id)}
+                    className={`p-3 rounded-lg border text-left transition flex flex-col justify-between ${
+                      isSelected
+                        ? "border-teal-500 bg-teal-950/40 text-white"
+                        : "border-slate-700 bg-slate-900/50 text-slate-300 hover:bg-slate-700/50"
+                    }`}
+                  >
+                    <span className="font-semibold text-sm truncate">{m.name}</span>
+                    <div className="flex items-center gap-2 mt-2">
+                      <span className="text-[11px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">{paramsB}B</span>
+                      <span className="text-[11px] text-slate-400">{m.layers > 0 ? `${m.layers}L / ${m.kv_heads}KV` : "архитектура не задана"}</span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="bg-slate-800/80 border border-slate-700/80 rounded-xl p-5 shadow-lg">
+            <label className="text-sm font-semibold text-slate-200 flex items-center gap-2 mb-3">
+              <HardDrive className="w-4 h-4 text-teal-400" />
+              2. Точность весов (квантование)
+            </label>
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                { bits: 16, label: "FP16", desc: "Оригинал" },
+                { bits: 8, label: "FP8", desc: "Рекомендовано" },
+                { bits: 4, label: "INT4", desc: "AWQ/GPTQ" },
+              ].map((q) => (
+                <button
+                  key={q.bits}
+                  onClick={() => setQuant(q.bits)}
+                  className={`p-2.5 rounded-lg border text-center transition ${
+                    quant === q.bits
+                      ? "border-teal-500 bg-teal-950/40 text-white"
+                      : "border-slate-700 bg-slate-900/50 text-slate-400 hover:bg-slate-700/50"
+                  }`}
+                >
+                  <div className="text-sm font-bold">{q.label}</div>
+                  <div className="text-[10px] text-slate-400 mt-0.5">{q.desc}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="bg-slate-800/80 border border-slate-700/80 rounded-xl p-5 shadow-lg space-y-4">
+            <label className="text-sm font-semibold text-slate-200 flex items-center gap-2">
+              <Gauge className="w-4 h-4 text-teal-400" />
+              3. Профиль нагрузки
+            </label>
+
+            <div>
+              <div className="flex justify-between text-xs font-medium text-slate-300 mb-1">
+                <span>Целевой RPS:</span>
+                <span className="font-bold text-teal-400">{targetRPS}</span>
+              </div>
+              <input
+                type="range" min="1" max="50" step="1"
+                value={targetRPS}
+                onChange={(e) => setTargetRPS(parseInt(e.target.value))}
+                className="w-full h-1.5 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-teal-400"
+              />
+            </div>
+
+            <div>
+              <div className="flex justify-between text-xs font-medium text-slate-300 mb-1">
+                <span>Входной контекст (промпт):</span>
+                <span className="font-bold text-teal-400">{contextLen.toLocaleString()} ток.</span>
+              </div>
+              <div className="flex items-center gap-2 mb-2">
+                {[2048, 4096, 8192, 16384].map((v) => (
+                  <button
+                    key={v}
+                    onClick={() => setContextLen(v)}
+                    className={`px-2 py-1 rounded text-xs border ${
+                      contextLen === v ? "border-teal-500 text-teal-300 bg-teal-950/30" : "border-slate-700 text-slate-400"
+                    }`}
+                  >
+                    {v / 1024}k
+                  </button>
+                ))}
+              </div>
+              <input
+                type="number" step="256"
+                value={contextLen}
+                onChange={(e) => setContextLen(Math.max(128, parseInt(e.target.value) || 0))}
+                className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-slate-200"
+              />
+            </div>
+
+            <div>
+              <div className="flex justify-between text-xs font-medium text-slate-300 mb-1">
+                <span>Длина ответа:</span>
+                <span className="font-bold text-teal-400">{outputTokens} ток.</span>
+              </div>
+              <div className="flex items-center gap-2 mb-2">
+                {[256, 512, 1024, 2048].map((v) => (
+                  <button
+                    key={v}
+                    onClick={() => setOutputTokens(v)}
+                    className={`px-2 py-1 rounded text-xs border ${
+                      outputTokens === v ? "border-teal-500 text-teal-300 bg-teal-950/30" : "border-slate-700 text-slate-400"
+                    }`}
+                  >
+                    {v}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="number" step="64"
+                value={outputTokens}
+                onChange={(e) => setOutputTokens(Math.max(16, parseInt(e.target.value) || 0))}
+                className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-slate-200"
+              />
+            </div>
+          </div>
+
+          <div className="bg-slate-800/80 border border-slate-700/80 rounded-xl p-5 shadow-lg space-y-4">
+            <label className="text-sm font-semibold text-slate-200 flex items-center gap-2">
+              <Zap className="w-4 h-4 text-teal-400" />
+              4. Профиль оптимизации и SLA
+            </label>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                onClick={() => setMode("latency")}
+                className={`p-3 rounded-lg border text-left transition ${
+                  mode === "latency"
+                    ? "border-emerald-500 bg-emerald-950/30 text-emerald-200"
+                    : "border-slate-700 bg-slate-900/40 text-slate-400"
+                }`}
+              >
+                <div className="text-xs font-bold">Low Latency</div>
+                <div className="text-[11px] text-slate-400 mt-1">Чат, стриминг, батч до 8</div>
+              </button>
+              <button
+                onClick={() => setMode("throughput")}
+                className={`p-3 rounded-lg border text-left transition ${
+                  mode === "throughput"
+                    ? "border-amber-500 bg-amber-950/30 text-amber-200"
+                    : "border-slate-700 bg-slate-900/40 text-slate-400"
+                }`}
+              >
+                <div className="text-xs font-bold">Throughput</div>
+                <div className="text-[11px] text-slate-400 mt-1">Фон, RAG, батч до 32</div>
+              </button>
+            </div>
+
+            <div>
+              <label className="text-xs font-medium text-slate-300 flex items-center justify-between mb-1">
+                <span>Макс. задержка SLA (сек):</span>
+                <span className="text-[11px] text-slate-500">пусто = без лимита</span>
+              </label>
+              <input
+                type="text"
+                placeholder="Например: 5.0"
+                value={slaSec}
+                onChange={(e) => setSlaSec(e.target.value)}
+                className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-slate-200 placeholder-slate-600"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-medium text-slate-300 flex items-center justify-between mb-1">
+                <span>Целевая GPU:</span>
+                <span className="text-[11px] text-slate-500">пусто = самая ёмкая</span>
+              </label>
+              <select
+                value={selectedGpuId}
+                onChange={(e) => setSelectedGpuId(e.target.value)}
+                className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-slate-200"
+              >
+                <option value="">Авто (по VRAM)</option>
+                {gpus.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name} — {g.vram_gb} GB / {g.bandwidth_gb_s} ГБ/с
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <button
+            onClick={handleCalculate}
+            disabled={loading || !selectedModelId}
+            className="w-full py-3.5 px-4 bg-teal-500 hover:bg-teal-400 disabled:bg-slate-700 text-slate-950 font-bold rounded-xl shadow-lg shadow-teal-950/40 transition flex items-center justify-center gap-2 text-base"
+          >
+            {loading ? (
+              <span className="flex items-center gap-2">
+                <div className="w-4 h-4 border-2 border-slate-950 border-t-transparent rounded-full animate-spin" />
+                Расчёт физической модели...
+              </span>
+            ) : (
+              <>
+                <Sparkles className="w-5 h-5" />
+                Рассчитать конфигурацию
+              </>
+            )}
+          </button>
+
+        {/* ЛЕВАЯ КОЛОНКА завершена */}
+        </div>
+
+        {/* ПРАВАЯ КОЛОНКА: дашборд результатов */}
+        <div className="lg:col-span-7">
+          {currentResult ? (
+            <div className="space-y-6">
+              {currentResult.warnings && currentResult.warnings.length > 0 && (
+                <div className="bg-amber-950/40 border border-amber-500/50 rounded-xl p-4 text-amber-200 text-sm space-y-1">
+                  {currentResult.warnings.map((w, idx) => (
+                    <div key={idx} className="flex items-start gap-2">
+                      <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+                      <span>{w}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* HERO CARD: главный итог */}
+              <div className="bg-gradient-to-br from-slate-800 to-slate-900 border border-teal-500/40 rounded-2xl p-6 shadow-xl relative overflow-hidden">
+                <div className="absolute top-0 right-0 p-6 opacity-10 pointer-events-none">
+                  <Server className="w-32 h-32 text-teal-400" />
+                </div>
+                <div className="text-xs font-bold text-teal-400 tracking-wider uppercase">
+                  Рекомендуемая конфигурация
+                </div>
+                <div className="text-3xl font-extrabold text-white mt-1">
+                  {currentResult.gpu || "—"}
+                </div>
+                <p className="text-sm text-slate-400 mt-2">
+                  Топология: <span className="text-slate-200 font-semibold">{currentResult.replicas} реплик</span> по{" "}
+                  <span className="text-slate-200 font-semibold">TP={currentResult.tensor_parallel}</span> (всего {currentResult.total_gpus} GPU).
+                  Рабочий батч: <span className="text-slate-200 font-semibold">{currentResult.working_batch}</span> на реплику.
+                </p>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-6 pt-5 border-t border-slate-700/60">
+                  <div className="bg-slate-900/60 rounded-lg p-3">
+                    <div className="text-[11px] text-slate-400 font-medium">Полная задержка</div>
+                    <div className="text-xl font-bold text-white mt-0.5">{currentResult.avg_latency_sec} c</div>
+                    <div className="text-[10px] text-slate-500">1 запрос</div>
+                  </div>
+                  <div className="bg-slate-900/60 rounded-lg p-3">
+                    <div className="text-[11px] text-slate-400 font-medium">Старт стрима (TTFT)</div>
+                    <div className="text-xl font-bold text-teal-400 mt-0.5">{(currentResult.ttft_sec * 1000).toFixed(0)} мс</div>
+                    <div className="text-[10px] text-slate-500">префилл</div>
+                  </div>
+                  <div className="bg-slate-900/60 rounded-lg p-3">
+                    <div className="text-[11px] text-slate-400 font-medium">Скорость потока</div>
+                    <div className="text-xl font-bold text-emerald-400 mt-0.5">{currentResult.tokens_per_sec_stream}</div>
+                    <div className="text-[10px] text-slate-500">ток/с на юзера</div>
+                  </div>
+                  <div className="bg-slate-900/60 rounded-lg p-3">
+                    <div className="text-[11px] text-slate-400 font-medium">Ёмкость кластера</div>
+                    <div className="text-xl font-bold text-white mt-0.5">{currentResult.rps_capacity}</div>
+                    <div className="text-[10px] text-slate-500">макс RPS</div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Визуализатор VRAM Stack Bar */}
+              <div className="bg-slate-800/80 border border-slate-700/80 rounded-xl p-5 shadow-lg">
+                <div className="flex justify-between items-center mb-2">
+                  <span className="text-sm font-semibold text-slate-200 flex items-center gap-2">
+                    <HardDrive className="w-4 h-4 text-teal-400" />
+                    VRAM одной GPU ({currentResult.total_vram_per_gpu} / {currentResult.vram_capacity_gb} GB)
+                  </span>
+                  <span className="text-xs font-bold text-teal-400">{currentResult.vram_utilization_pct}% занято</span>
+                </div>
+
+                <div className="w-full h-4 bg-slate-900 rounded-full overflow-hidden flex border border-slate-700">
+                  <div
+                    style={{ width: `${(currentResult.weights_gb / currentResult.vram_capacity_gb) * 100}%` }}
+                    className="bg-blue-500 h-full"
+                    title={`Веса: ${currentResult.weights_gb} GB`}
+                  />
+                  <div
+                    style={{ width: `${(currentResult.kv_cache_gb / currentResult.vram_capacity_gb) * 100}%` }}
+                    className="bg-emerald-500 h-full"
+                    title={`KV-кэш: ${currentResult.kv_cache_gb} GB`}
+                  />
+                  <div
+                    style={{ width: `${(currentResult.overhead_gb / currentResult.vram_capacity_gb) * 100}%` }}
+                    className="bg-amber-500 h-full"
+                    title={`Оверхед CUDA: ${currentResult.overhead_gb} GB`}
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-4 mt-3 text-xs text-slate-400">
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-blue-500" />
+                    <span>Веса: <strong className="text-slate-200">{currentResult.weights_gb} GB</strong></span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+                    <span>KV-кэш: <strong className="text-slate-200">{currentResult.kv_cache_gb} GB</strong></span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
+                    <span>Оверхед: <strong className="text-slate-200">{currentResult.overhead_gb} GB</strong></span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-slate-700" />
+                    <span>Свободно: <strong className="text-slate-200">{(currentResult.vram_capacity_gb - currentResult.total_vram_per_gpu).toFixed(1)} GB</strong></span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Инженерные детали */}
+              <div className="bg-slate-800/80 border border-slate-700/80 rounded-xl p-5 shadow-lg">
+                <h3 className="text-sm font-semibold text-slate-200 mb-3">Инженерные детали инференса</h3>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-y-3 gap-x-6 text-xs">
+                  <div>
+                    <span className="text-slate-400">Time Per Output Token:</span>
+                    <div className="font-mono font-semibold text-slate-200 mt-0.5">{(currentResult.tpot_sec * 1000).toFixed(2)} мс/токен</div>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">Лимит батча по VRAM:</span>
+                    <div className="font-mono font-semibold text-slate-200 mt-0.5">{currentResult.max_batch_by_vram} запросов</div>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">Суммарный ток/с кластера:</span>
+                    <div className="font-mono font-semibold text-slate-200 mt-0.5">{currentResult.total_tokens_per_sec.toLocaleString()} ток/с</div>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">Требуемые vCPU (на реплику):</span>
+                    <div className="font-mono font-semibold text-slate-200 mt-0.5">{currentResult.vcpu} vCPU</div>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">Системная RAM хоста:</span>
+                    <div className="font-mono font-semibold text-slate-200 mt-0.5">{currentResult.ram_gb} GB</div>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">Точность вычислений:</span>
+                    <div className="font-mono font-semibold text-slate-200 mt-0.5">{currentResult.quant} бит</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="h-full min-h-[420px] flex flex-col items-center justify-center border-2 border-dashed border-slate-800 rounded-2xl p-8 text-center">
+              <Server className="w-16 h-16 text-slate-700 mb-3" />
+              <h3 className="text-base font-semibold text-slate-400">Параметры не рассчитаны</h3>
+              <p className="text-xs text-slate-500 max-w-sm mt-1">
+                Выберите модель, задайте профиль нагрузки и нажмите кнопку «Рассчитать конфигурацию».
+              </p>
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
@@ -372,7 +682,7 @@ function ModelsTab() {
 
 function GPUsTab() {
   const [gpus, setGpus] = useState<GpuHardware[]>([]);
-  const [edit, setEdit] = useState<GpuInput>({ name: "", vram_gb: 24, bandwidth_gb_s: 1000 });
+  const [edit, setEdit] = useState<GpuInput>({ name: "", vram_gb: 24, bandwidth_gb_s: 1000, tflops_fp16: 312, tflops_fp8: 0 });
   const [editingId, setEditingId] = useState<string | null>(null);
 
   useEffect(() => { api.listGPUs().then(setGpus); }, []);
@@ -386,7 +696,7 @@ function GPUsTab() {
       } else {
         await api.createGPU(edit);
       }
-      setEdit({ name: "", vram_gb: 24, bandwidth_gb_s: 1000 });
+      setEdit({ name: "", vram_gb: 24, bandwidth_gb_s: 1000, tflops_fp16: 312, tflops_fp8: 0 });
       setEditingId(null);
       refresh();
     } catch (e: any) {
@@ -408,7 +718,9 @@ function GPUsTab() {
       <div className="flex flex-wrap gap-2 items-end">
         <input placeholder="Name" value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} className="bg-panel border border-subtle rounded px-2 py-1 text-xs font-mono text-primary w-48" />
         <input type="number" placeholder="VRAM GB" value={edit.vram_gb || ""} onChange={(e) => setEdit({ ...edit, vram_gb: +e.target.value })} className="bg-panel border border-subtle rounded px-2 py-1 text-xs font-mono text-primary w-20" />
-        <input type="number" placeholder="BW GB/s" value={edit.bandwidth_gb_s || ""} onChange={(e) => setEdit({ ...edit, bandwidth_gb_s: +e.target.value })} className="bg-panel border border-subtle rounded px-2 py-1 text-xs font-mono text-primary w-24" title="Пропускная способность памяти (ГБ/с): RTX 3090/4090 ≈ 936/1008, A6000 ≈ 768, L40S ≈ 864, A100 80GB ≈ 2039, H100 ≈ 3350" />
+        <input type="number" placeholder="BW GB/s" value={edit.bandwidth_gb_s || ""} onChange={(e) => setEdit({ ...edit, bandwidth_gb_s: +e.target.value })} className="bg-panel border border-subtle rounded px-2 py-1 text-xs font-mono text-primary w-24" title="Пропускная способность памяти (ГБ/с): RTX 3090/4090 ≈ 1008, A6000 ≈ 768, L40S ≈ 864, A100 80GB ≈ 2039, H100 ≈ 3350" />
+        <input type="number" placeholder="TFLOPS FP16" value={edit.tflops_fp16 || ""} onChange={(e) => setEdit({ ...edit, tflops_fp16: +e.target.value })} className="bg-panel border border-subtle rounded px-2 py-1 text-xs font-mono text-primary w-28" title="Плотность FLOPS FP16 (TFLOPS): используется в расчёте TTFT (префилл). A100 ≈ 312, H100 ≈ 989, L40S ≈ 366, RTX 4090 ≈ 165" />
+        <input type="number" placeholder="TFLOPS FP8" value={edit.tflops_fp8 || ""} onChange={(e) => setEdit({ ...edit, tflops_fp8: +e.target.value })} className="bg-panel border border-subtle rounded px-2 py-1 text-xs font-mono text-primary w-28" title="Плотность FLOPS FP8 (TFLOPS), 0 = нет FP8-ядер. H100 ≈ 1978, L40S ≈ 733, RTX 4090 ≈ 330" />
         <button onClick={handleSave} className="px-3 py-1.5 text-xs font-mono text-cyan-400 border border-cyan-800/40 rounded hover:bg-cyan-950/30">
           {editingId ? "Update" : "Create"}
         </button>
@@ -429,7 +741,7 @@ function GPUsTab() {
               <td className="text-right px-2 text-muted">{g.vram_gb}</td>
               <td className="text-right px-2 text-muted">{g.bandwidth_gb_s}</td>
               <td className="text-right pl-2">
-                <button onClick={() => { setEdit({ name: g.name, vram_gb: g.vram_gb, bandwidth_gb_s: g.bandwidth_gb_s }); setEditingId(g.id); }} className="text-cyan-400 hover:text-cyan-300 mr-2">E</button>
+                <button onClick={() => { setEdit({ name: g.name, vram_gb: g.vram_gb, bandwidth_gb_s: g.bandwidth_gb_s, tflops_fp16: g.tflops_fp16, tflops_fp8: g.tflops_fp8 }); setEditingId(g.id); }} className="text-cyan-400 hover:text-cyan-300 mr-2">E</button>
                 <button onClick={() => handleDelete(g.id)} className="text-red-400 hover:text-red-300">D</button>
               </td>
             </tr>

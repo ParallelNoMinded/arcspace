@@ -155,6 +155,7 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		{"020_vault", vaultSQL},
 		{"021_analysis_jobs_trace_id", analysisJobsTraceIDSQL},
 		{"022_gpu_bandwidth", gpuBandwidthSQL},
+		{"023_gpu_calc_v2", gpuCalcV2SQL},
 	}
 
 	for _, m := range migrations {
@@ -267,7 +268,7 @@ ON CONFLICT (name) DO NOTHING;
 `
 
 // vaultSQL — per-user защищённое хранилище API-ключей (см. internal/vault).
-// owner_email='' — sentinel глобального системного ключа.
+// owner_email=” — sentinel глобального системного ключа.
 const vaultSQL = `
 CREATE TABLE IF NOT EXISTS vault_secrets (
     owner_email TEXT        NOT NULL DEFAULT '',
@@ -304,6 +305,27 @@ ALTER TABLE gpu_models ADD COLUMN IF NOT EXISTS default_context_len INTEGER DEFA
 // калькулятора (ТЗ п.3). 1000 ГБ/с — консервативный дефолт (уровень RTX 3090).
 const gpuBandwidthSQL = `
 ALTER TABLE gpu_hardware ADD COLUMN IF NOT EXISTS bandwidth_gb_s REAL DEFAULT 1000;
+`
+
+// gpuCalcV2SQL — физическая модель калькулятора (ТЗ v2): TFLOPS для префилла
+// (TTFT) + исправление bandwidth существующих строк (A100 считалась как
+// 1000 ГБ/с из-за дефолта миграции 010 — занижение вдвое). Идемпотентна.
+const gpuCalcV2SQL = `
+ALTER TABLE gpu_hardware
+    ADD COLUMN IF NOT EXISTS tflops_fp16 NUMERIC(10, 2) NOT NULL DEFAULT 312.0,
+    ADD COLUMN IF NOT EXISTS tflops_fp8  NUMERIC(10, 2) NOT NULL DEFAULT 0.0;
+
+UPDATE gpu_hardware SET bandwidth_gb_s = 2039.0, tflops_fp16 = 312.0, tflops_fp8 = 0.0
+WHERE (name ILIKE '%A100%') AND (bandwidth_gb_s IS NULL OR bandwidth_gb_s <= 1000.0);
+UPDATE gpu_hardware SET bandwidth_gb_s = 3350.0, tflops_fp16 = 989.0, tflops_fp8 = 1978.0
+WHERE (name ILIKE '%H100%') AND (bandwidth_gb_s IS NULL OR bandwidth_gb_s <= 1000.0);
+UPDATE gpu_hardware SET bandwidth_gb_s = 864.0, tflops_fp16 = 366.0, tflops_fp8 = 733.0
+WHERE name ILIKE '%L40S%';
+UPDATE gpu_hardware SET bandwidth_gb_s = 1008.0, tflops_fp16 = 165.0, tflops_fp8 = 330.0
+WHERE name ILIKE '%4090%';
+UPDATE gpu_hardware SET bandwidth_gb_s = 1000.0 WHERE bandwidth_gb_s IS NULL;
+ALTER TABLE gpu_hardware ALTER COLUMN bandwidth_gb_s SET NOT NULL;
+ALTER TABLE gpu_hardware ALTER COLUMN bandwidth_gb_s SET DEFAULT 2039.0;
 `
 
 const savedProjectsSQL = `
