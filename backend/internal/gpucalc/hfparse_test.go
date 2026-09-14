@@ -69,3 +69,35 @@ func TestParseConfigGPTJNames(t *testing.T) {
 		t.Errorf("n_head_kv не распознан: %+v", cfg.NHeadKV)
 	}
 }
+
+// TestParseConfigGemmaSWA — Gemma: sliding_window и layer_types в text_config
+// (живой случай google/gemma-*: окно 1024, часть слоёв full-attention).
+func TestParseConfigGemmaSWA(t *testing.T) {
+	body := []byte(`{"architectures":["Gemma4ForConditionalGeneration"],"text_config":{"num_hidden_layers":60,"hidden_size":5376,"num_attention_heads":32,"num_key_value_heads":16,"head_dim":256,"sliding_window":1024,"layer_types":["sliding_attention","full_attention","sliding_attention"]}}`)
+	cfg, err := parseConfigBytes(body)
+	if err != nil {
+		t.Fatalf("parseConfigBytes: %v", err)
+	}
+	if cfg.SlidingWindow == nil || *cfg.SlidingWindow != 1024 {
+		t.Errorf("text_config.sliding_window не смержён: %+v", cfg.SlidingWindow)
+	}
+	if len(cfg.LayerTypes) != 3 {
+		t.Errorf("text_config.layer_types не смержён: %d элементов", len(cfg.LayerTypes))
+	}
+}
+
+// TestParseConfigMLA — DeepSeek: kv_lora_rank и qk_rope_head_dim
+// (MLA-латент: 512 + 64 = 576 эл./токен/слой).
+func TestParseConfigMLA(t *testing.T) {
+	body := []byte(`{"num_hidden_layers":61,"hidden_size":7168,"num_attention_heads":128,"num_key_value_heads":128,"kv_lora_rank":512,"qk_rope_head_dim":64}`)
+	cfg, err := parseConfigBytes(body)
+	if err != nil {
+		t.Fatalf("parseConfigBytes: %v", err)
+	}
+	if cfg.KvLoraRank == nil || *cfg.KvLoraRank != 512 {
+		t.Errorf("kv_lora_rank не распознан: %+v", cfg.KvLoraRank)
+	}
+	if cfg.QkRopeHeadDim == nil || *cfg.QkRopeHeadDim != 64 {
+		t.Errorf("qk_rope_head_dim не распознан: %+v", cfg.QkRopeHeadDim)
+	}
+}

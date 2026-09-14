@@ -2,6 +2,10 @@ package gpucalc
 
 // LLMModel — запись каталога gpu_models. DefaultLatency сохранён для
 // совместимости схемы БД/UI; физическая модель v3 его не использует.
+// Архитектурные поля v4 (0 = dense с полным вниманием):
+// SlidingWindow — окно SWA (Gemma), FullAttnLayers — число full-attention
+// слоёв, ActiveParams — активные параметры MoE (для TTFT), MlaKvPerToken —
+// размер MLA-латента на токен на слой (DeepSeek: kv_lora+rope).
 type LLMModel struct {
 	ID             string  `json:"id"`
 	Name           string  `json:"name"`
@@ -13,6 +17,10 @@ type LLMModel struct {
 	DefaultRPS     float64 `json:"default_rps"`
 	DefaultLatency float64 `json:"default_latency"`
 	DefaultCtxLen  int     `json:"default_context_len"`
+	SlidingWindow  int     `json:"sliding_window"`
+	FullAttnLayers int     `json:"full_attn_layers"`
+	ActiveParams   int64   `json:"active_params"`
+	MlaKvPerToken  int     `json:"mla_kv_per_token"`
 }
 
 // GpuHardware — запись каталога gpu_hardware: память, пропускная способность
@@ -27,7 +35,9 @@ type GpuHardware struct {
 }
 
 // CalculateRequest — вход расчёта сайзинга. MaxLatencySLA — опциональный
-// Speed-of-Light порог (0 = не задан); GPUHardwareID фиксирует конкретную GPU.
+// Speed-of-Light порог (0 = не задан); GPUHardwareID фиксирует конкретную GPU;
+// MaxGPUs — бюджет кластера (0 = без лимита; при превышении выдаётся
+// конфигурация под бюджет + стратегия внедрения).
 type CalculateRequest struct {
 	ModelIDs      []string `json:"model_ids"`
 	TargetRPS     float64  `json:"target_rps"`
@@ -37,6 +47,20 @@ type CalculateRequest struct {
 	Mode          string   `json:"mode"`
 	MaxLatencySLA float64  `json:"max_latency_sla"`
 	GPUHardwareID string   `json:"gpu_hardware_id"`
+	MaxGPUs       int      `json:"max_gpus"`
+}
+
+// QuantAlternative — альтернативная конфигурация при другом квантовании
+// (карточка «а если квантовать»).
+type QuantAlternative struct {
+	Quant              int     `json:"quant"`
+	TotalGPUs          int     `json:"total_gpus"`
+	Replicas           int     `json:"replicas"`
+	AvgLatencySec      float64 `json:"avg_latency_sec"`
+	TokensPerSecStream float64 `json:"tokens_per_sec_stream"`
+	RPSCapacity        float64 `json:"rps_capacity"`
+	FitsBudget         bool    `json:"fits_budget"`
+	SlaOk              bool    `json:"sla_ok"`
 }
 
 // SizingResult — инженерный отчёт: топология, двухфазная задержка (TTFT +
@@ -68,6 +92,11 @@ type SizingResult struct {
 	RAMGB    int      `json:"ram_gb"`
 	Quant    int      `json:"quant"`
 	Warnings []string `json:"warnings,omitempty"`
+
+	// Стратегия внедрения под заданный RPS (v4).
+	DeploymentStrategy []string           `json:"deployment_strategy,omitempty"`
+	GpusPerRps         float64            `json:"gpus_per_rps"`
+	QuantAlternatives  []QuantAlternative `json:"quant_alternatives,omitempty"`
 }
 
 // ModelInput — payload CRUD gpu_models (и результат HF-import).
@@ -81,6 +110,10 @@ type ModelInput struct {
 	DefaultRPS     float64 `json:"default_rps"`
 	DefaultLatency float64 `json:"default_latency"`
 	DefaultCtxLen  int     `json:"default_context_len"`
+	SlidingWindow  int     `json:"sliding_window"`
+	FullAttnLayers int     `json:"full_attn_layers"`
+	ActiveParams   int64   `json:"active_params"`
+	MlaKvPerToken  int     `json:"mla_kv_per_token"`
 }
 
 // GpuInput — payload CRUD gpu_hardware.

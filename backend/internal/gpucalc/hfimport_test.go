@@ -78,6 +78,13 @@ func TestImportFromHF_QwenMoE(t *testing.T) {
 	if result.HeadDim <= 0 {
 		t.Errorf("expected head_dim > 0, got %d", result.HeadDim)
 	}
+	// v4: MoE — активные параметры для TTFT (128 экспертов, 8 на токен).
+	if result.ActiveParams <= 0 {
+		t.Errorf("expected active_params > 0 (MoE), got %d", result.ActiveParams)
+	}
+	if result.ActiveParams >= result.Params/2 {
+		t.Errorf("active_params = %d должен быть заметно меньше полных %d", result.ActiveParams, result.Params)
+	}
 }
 
 func TestImportFromHF_Phi4(t *testing.T) {
@@ -128,6 +135,28 @@ func TestImportFromHF_DeepSeekV3(t *testing.T) {
 	}
 	if result.HeadDim <= 0 {
 		t.Errorf("expected head_dim > 0, got %d", result.HeadDim)
+	}
+	// v4: MLA — латент kv_lora_rank + qk_rope_head_dim (512 + 64 = 576).
+	if result.MlaKvPerToken != 576 {
+		t.Errorf("expected mla_kv_per_token = 576 (DeepSeek MLA), got %d", result.MlaKvPerToken)
+	}
+}
+
+// TestImportFromHF_GemmaSWA — Gemma: импорт захватывает sliding_window и
+// число full-attention слоёв из layer_types (живой случай регресса 28 GPU).
+func TestImportFromHF_GemmaSWA(t *testing.T) {
+	result, err := ImportFromHF("https://huggingface.co/google/gemma-4-31B-it")
+	if err != nil {
+		t.Fatalf("Gemma import: %v", err)
+	}
+	t.Logf("Gemma: name=%s params=%d layers=%d sliding_window=%d full_attn_layers=%d",
+		result.Name, result.Params, result.Layers, result.SlidingWindow, result.FullAttnLayers)
+
+	if result.SlidingWindow != 1024 {
+		t.Errorf("expected sliding_window = 1024, got %d", result.SlidingWindow)
+	}
+	if result.FullAttnLayers <= 0 || result.FullAttnLayers >= result.Layers {
+		t.Errorf("expected 0 < full_attn_layers < layers (%d), got %d", result.Layers, result.FullAttnLayers)
 	}
 }
 

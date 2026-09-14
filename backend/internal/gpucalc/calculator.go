@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"math"
 	"slices"
+	"strings"
 )
 
 // GiB — байт в гибибайте. Bandwidth задаётся в ГБ/с (для оценки ≈ ГиБ/с).
@@ -22,25 +23,47 @@ const (
 	memEfficiency     = 0.65 // MBU — эффективность vLLM по памяти (decode, memory-bound)
 	computeEfficiency = 0.40 // MFU — эффективность Tensor Core (prefill, compute-bound)
 	overheadRatio     = 0.10 // VRAM-резерв под CUDA runtime, активации и PagedAttention
+	vramSafetyMargin  = 0.90 // максимум VRAM под веса+KV (аналог gpu_memory_utilization=0.9)
 )
 
-// CalculateSizing — физическая двухфазная модель LLM-инференса (ТЗ v2).
-// Формулы:
+// tpEfficiency — эмпирические коэффициенты эффективности тензорного
+// параллелизма: NCCL all-reduce после каждого слоя не даёт TP=4/8 линейного
+// прироста ни TFLOPS (prefill), ни bandwidth (decode).
+var tpEfficiency = map[int]float64{1: 1.0, 2: 0.92, 4: 0.85, 8: 0.78}
+
+func tpEff(tp int) float64 {
+	if v, ok := tpEfficiency[tp]; ok {
+		return v
+	}
+	return 1.0
+}
+
+// modelSizing — сырые метрики расчёта для одного квантования (без округления).
+type modelSizing struct {
+	tp, maxBatch, workingBatch, replicas    int
+	ttftSec, tpotSec, tpotB1Sec             float64
+	latencySec, rpsPerReplica               float64
+	rpsCapacity, streamTPS, totalTPS        float64
+	perGpuWeights, perGpuKV, perGpuOverhead float64
+	vramPerGPU, vramUtilPct, totalWeightsGB float64
+	neededGPUs                              int
+}
+
+// CalculateSizing — физическая двухфазная модель LLM-инференса (v4).
 //
-//	prefill (compute-bound):
-//		TTFT = 2·Params·Ctx / (TP·TFLOPS·1e12·MFU)
-//	decode (memory-bound), TPOT для батча B:
-//		TPOT(B) = (WeightsBytes/TP + KVPerSeqBytes·B/TP) / (BandwidthBytesSec·MBU)
-//	полная задержка запроса и ёмкость реплики:
-//		Latency(B) = TTFT + OutputTokens·TPOT(B);  RPS_replica = B / Latency(B)
+//	prefill (compute-bound): TTFT = 2·Params_eff·Ctx / (TP·TFLOPS·1e12·MFU·tpEff)
+//	decode (memory-bound):   TPOT(B) = (Weights/TP + KV·B/TP) / (BW·MBU·tpEff)
+//	задержка и ёмкость:      Latency = TTFT + Out·TPOT;  RPS_replica = B/Latency
 //
-// Параметр latency пользователя убран: одновременные запросы — СЛЕДСТВИЕ
-// модели (закон Литтла), а не вход: concurrency = ceil(RPS·Latency),
-// activeReplicas = ceil(concurrency/B) — простаивающие реплики больше не
-// попадают в смету. TP ∈ {1,2,4,8} — степень двойки, делящая число KV-голов
-// нацело; B — рабочий батч по профилю оптимизации (latency ≤ 8,
-// throughput ≤ 32, default 16), ограниченный maxBatch. Недостающие RPS
-// закрываются репликами (Replicas).
+// Учёт архитектур (v4):
+//   - MLA (DeepSeek): KV-латент mla_kv_per_token эл./токен/слой, K/V слиты (без ×2);
+//   - Sliding-window (Gemma): оконные слои хранят min(window, seq) токенов;
+//   - MoE (Qwen-A3B): TTFT по активным параметрам, VRAM по полным весам;
+//   - VRAM-лимит батча — 90% карты (vramSafetyMargin), а не 100%;
+//   - tpEff понижает эффективность TP≥4 (NCCL all-reduce на каждом слое);
+//   - MaxGPUs — бюджет: при превышении конфигурация урезается, разрыв RPS
+//     честно показывается вместе со стратегией внедрения и альтернативами
+//     квантования (QuantAlternatives).
 func CalculateSizing(req CalculateRequest, models []LLMModel, gpus []GpuHardware) []SizingResult {
 	gpusSorted := slices.Clone(gpus)
 	slices.SortFunc(gpusSorted, func(a, b GpuHardware) int {
@@ -93,122 +116,285 @@ func CalculateSizing(req CalculateRequest, models []LLMModel, gpus []GpuHardware
 			quant = defaultQuant
 		}
 
-		bpe := float64(quant) / 8.0
-		weightsBytes := float64(m.Params) * bpe
-		weightsGB := weightsBytes / GiB
-		overheadGB := weightsGB * overheadRatio
-
-		// KV-кэш растёт до полной длины последовательности (промпт + ответ).
-		totalSeqLen := float64(ctxLen + outputTokens)
-		kvPerSeqBytes := 2.0 * float64(m.Layers) * float64(m.KVHeads) * float64(m.HeadDim) * totalSeqLen * bpe
-		kvPerSeqGB := kvPerSeqBytes / GiB
-
 		gpu := pickGPU(gpusSorted, req.GPUHardwareID)
-		bw := gpu.BandwidthGBs
-		if bw <= 0 {
+		if gpu.BandwidthGBs <= 0 {
 			slog.Warn("GPU bandwidth is zero or unset, falling back to default", "gpu", gpu.Name, "fallback", defaultBandwidthGBs)
-			bw = defaultBandwidthGBs
 		}
 
-		// FP8/INT8 decode использует FP8-ядра, если GPU их имеет.
-		tflops := gpu.TFlopsFP16
-		if quant <= 8 && gpu.TFlopsFP8 > 0 {
-			tflops = gpu.TFlopsFP8
-		}
-		if tflops <= 0 {
-			tflops = defaultTFLOPSFP16
+		primary := sizeModel(m, gpu, quant, req, targetRPS, float64(ctxLen), float64(outputTokens))
+
+		// Бюджет GPU (max_gpus): конфигурация урезается, разрыв RPS — честно.
+		maxGpus := req.MaxGPUs
+		if maxGpus > 0 && primary.neededGPUs > maxGpus {
+			budgetReplicas := maxGpus / primary.tp
+			if budgetReplicas < 1 {
+				budgetReplicas = 1
+			}
+			neededGPUs := primary.neededGPUs
+			primary = clampToBudget(primary, budgetReplicas, targetRPS)
+			warnings = append(warnings, fmt.Sprintf(
+				"Целевой RPS %.1f требует %d GPU; бюджет %d GPU урезает конфигурацию до %d реплик — покрывается %.1f RPS из %.1f. См. стратегию внедрения и альтернативы квантования.",
+				targetRPS, neededGPUs, maxGpus, primary.replicas, primary.rpsCapacity, targetRPS))
 		}
 
-		tp := selectValidTP(weightsGB+overheadGB, gpu.VRAMGB, m.KVHeads)
-		maxBatch := maxBatchForVRAM(gpu, tp, weightsGB, overheadGB, kvPerSeqGB)
-		if maxBatch < 1 {
-			maxBatch = 1
-			warnings = append(warnings, "Недостаточно VRAM для безопасного батчинга. Увеличьте квантование или выберите GPU большего объёма.")
+		// Consumer-GPU без NVLink: TP≥2 идёт через PCIe.
+		if primary.tp >= 2 && isConsumerGPU(gpu.Name) {
+			warnings = append(warnings, fmt.Sprintf(
+				"%s — consumer-GPU без NVLink: TP=%d идёт через PCIe, реальная скорость ниже расчётной. Для TP≥2 рекомендуются A100/H100/L40S.",
+				gpu.Name, primary.tp))
 		}
 
-		ttftSec := calcPrefillTime(float64(m.Params), float64(ctxLen), tp, tflops)
-		tpotMinSec := calcDecodeStepTime(tp, 1, bw, weightsBytes, kvPerSeqBytes)
-		minAchievableLatency := ttftSec + (float64(outputTokens) * tpotMinSec)
+		// Честное предупреждение о высокой задержке (decode-память).
+		if primary.latencySec > 15 {
+			warnings = append(warnings, fmt.Sprintf(
+				"Полная задержка %.1f c высока: генерация %d токенов упирается в decode-память. Уменьшите контекст/длину ответа, возьмите FP8/INT4 (альтернативы ниже) или GPU с большей bandwidth.",
+				primary.latencySec, outputTokens))
+		}
 
 		// Speed-of-Light Gate: физический предел одного потока.
-		if req.MaxLatencySLA > 0 && req.MaxLatencySLA < minAchievableLatency {
+		minLatency := primary.ttftSec + float64(outputTokens)*primary.tpotB1Sec
+		if req.MaxLatencySLA > 0 && req.MaxLatencySLA < minLatency {
 			warnings = append(warnings, fmt.Sprintf(
-				"Заданный SLA (%.2f с) физически недостижим: генерация 1 запроса требует минимум %.2f с (скорость decode %.1f ток/с). Расчёт выполнен по физическому пределу.",
-				req.MaxLatencySLA, minAchievableLatency, 1.0/tpotMinSec,
-			))
+				"Заданный SLA (%.2f c) физически недостижим: генерация 1 запроса требует минимум %.2f c (скорость decode %.1f ток/с). Расчёт выполнен по физическому пределу.",
+				req.MaxLatencySLA, minLatency, 1.0/primary.tpotB1Sec))
 		}
 
-		workingBatch := selectWorkingBatch(req.Mode, maxBatch)
-		tpotSec := calcDecodeStepTime(tp, workingBatch, bw, weightsBytes, kvPerSeqBytes)
-		latencySec := ttftSec + (float64(outputTokens) * tpotSec)
-		rpsPerReplica := float64(workingBatch) / latencySec
-		if rpsPerReplica <= 0 {
-			rpsPerReplica = 1
+		strategy, gpusPerRps := buildStrategy(m, primary, targetRPS, primary.tp, maxGpus)
+
+		// Альтернативы квантования: те же формулы для FP8 и INT4
+		// (карточки «а если квантовать» на дашборде).
+		var alts []QuantAlternative
+		for _, aq := range []int{8, 4} {
+			if aq == quant {
+				continue
+			}
+			alt := sizeModel(m, gpu, aq, req, targetRPS, float64(ctxLen), float64(outputTokens))
+			alts = append(alts, QuantAlternative{
+				Quant:              aq,
+				TotalGPUs:          alt.neededGPUs,
+				Replicas:           alt.replicas,
+				AvgLatencySec:      round2(alt.latencySec),
+				TokensPerSecStream: round1(alt.streamTPS),
+				RPSCapacity:        round2(alt.rpsCapacity),
+				FitsBudget:         maxGpus <= 0 || alt.neededGPUs <= maxGpus,
+				SlaOk:              req.MaxLatencySLA <= 0 || alt.latencySec <= req.MaxLatencySLA,
+			})
 		}
 
-		replicas := int(math.Ceil(targetRPS / rpsPerReplica))
-		if replicas < 1 {
-			replicas = 1
-		}
-
-		// Параллелизм запросов — следствие модели (закон Литтла).
-		concurrency := int(math.Ceil(targetRPS * latencySec))
-		activeReplicas := int(math.Ceil(float64(concurrency) / float64(workingBatch)))
-		if activeReplicas > replicas {
-			activeReplicas = replicas
-		}
-		if activeReplicas < 1 {
-			activeReplicas = 1
-		}
-
-		actualClusterRPS := float64(activeReplicas) * rpsPerReplica
-		tokensPerSecStream := 1.0 / tpotSec
-		totalClusterTPS := float64(activeReplicas*workingBatch) / tpotSec
-
-		// VRAM одной GPU реплики: свой кусок весов + KV своего батча + overhead.
-		perGpuWeights := weightsGB / float64(tp)
-		perGpuOverhead := overheadGB / float64(tp)
-		perGpuKV := (kvPerSeqGB * float64(workingBatch)) / float64(tp)
-		totalVRAMPerGPU := perGpuWeights + perGpuKV + perGpuOverhead
-		vramUtilPct := (totalVRAMPerGPU / gpu.VRAMGB) * 100.0
-
-		vcpu := 4 * tp
-		ramGB := int(math.Ceil((weightsGB + overheadGB) * 1.25))
-
-		totalGPUs := tp * replicas
 		gpuName := gpu.Name
-		if totalGPUs > 1 {
-			gpuName = formatMultiGPU(totalGPUs, gpu.Name)
+		if primary.neededGPUs > 1 {
+			gpuName = formatMultiGPU(primary.neededGPUs, gpu.Name)
 		}
+		vcpu := 4 * primary.tp
+		ramGB := int(math.Ceil(primary.totalWeightsGB * 1.25))
 
 		results = append(results, SizingResult{
 			ModelName:          m.Name,
 			GPUType:            gpuName,
-			TotalGPUs:          totalGPUs,
-			Replicas:           replicas,
-			TensorParallel:     tp,
-			WorkingBatch:       workingBatch,
-			MaxBatchByVRAM:     maxBatch,
-			TTFTSec:            round3(ttftSec),
-			TPOTSec:            round4(tpotSec),
-			AvgLatencySec:      round2(latencySec),
-			TokensPerSecStream: round1(tokensPerSecStream),
-			RPSCapacity:        round2(actualClusterRPS),
-			TotalTokensPerSec:  round1(totalClusterTPS),
-			WeightsGB:          round2(perGpuWeights),
-			KVCacheGB:          round2(perGpuKV),
-			OverheadGB:         round2(perGpuOverhead),
-			TotalVRAMPerGPU:    round2(totalVRAMPerGPU),
+			TotalGPUs:          primary.neededGPUs,
+			Replicas:           primary.replicas,
+			TensorParallel:     primary.tp,
+			WorkingBatch:       primary.workingBatch,
+			MaxBatchByVRAM:     primary.maxBatch,
+			TTFTSec:            round3(primary.ttftSec),
+			TPOTSec:            round4(primary.tpotSec),
+			AvgLatencySec:      round2(primary.latencySec),
+			TokensPerSecStream: round1(primary.streamTPS),
+			RPSCapacity:        round2(primary.rpsCapacity),
+			TotalTokensPerSec:  round1(primary.totalTPS),
+			WeightsGB:          round2(primary.perGpuWeights),
+			KVCacheGB:          round2(primary.perGpuKV),
+			OverheadGB:         round2(primary.perGpuOverhead),
+			TotalVRAMPerGPU:    round2(primary.vramPerGPU),
 			VRAMCapacityGB:     gpu.VRAMGB,
-			VRAMUtilizationPct: round1(vramUtilPct),
+			VRAMUtilizationPct: round1(primary.vramUtilPct),
 			VCPU:               vcpu,
 			RAMGB:              ramGB,
 			Quant:              quant,
 			Warnings:           warnings,
+			DeploymentStrategy: strategy,
+			GpusPerRps:         round2(gpusPerRps),
+			QuantAlternatives:  alts,
 		})
 	}
 
 	return results
+}
+
+// sizeModel — полный расчёт для одного квантования. Используется и для
+// основной конфигурации, и для альтернатив квантования. Бюджет max_gpus
+// здесь НЕ применяется: вызывающий урезает replicas через clampToBudget.
+func sizeModel(m LLMModel, gpu GpuHardware, quant int, req CalculateRequest, targetRPS, ctxLen, outputTokens float64) modelSizing {
+	bpe := float64(quant) / 8.0
+	weightsBytes := float64(m.Params) * bpe
+	weightsGB := weightsBytes / GiB
+	overheadGB := weightsGB * overheadRatio
+
+	// KV-кэш растёт до полной длины последовательности (промпт + ответ),
+	// с поправками на MLA и sliding-window (см. kvPerSeqBytes).
+	totalSeqLen := ctxLen + outputTokens
+	kvBytes := kvPerSeqBytes(m, totalSeqLen, bpe)
+	kvGB := kvBytes / GiB
+
+	bw := gpu.BandwidthGBs
+	if bw <= 0 {
+		bw = defaultBandwidthGBs
+	}
+	// FP8/INT8 decode использует FP8-ядра, если GPU их имеет.
+	tflops := gpu.TFlopsFP16
+	if quant <= 8 && gpu.TFlopsFP8 > 0 {
+		tflops = gpu.TFlopsFP8
+	}
+	if tflops <= 0 {
+		tflops = defaultTFLOPSFP16
+	}
+
+	tp := selectValidTP(weightsGB+overheadGB, gpu.VRAMGB, m.KVHeads)
+	maxBatch := maxBatchForVRAM(gpu, tp, weightsGB, overheadGB, kvGB)
+	if maxBatch < 1 {
+		maxBatch = 1
+	}
+
+	// MoE: FLOPs префилла — по активным параметрам, VRAM — по полным весам.
+	ttftParams := float64(m.Params)
+	if m.ActiveParams > 0 && m.ActiveParams < m.Params {
+		ttftParams = float64(m.ActiveParams)
+	}
+
+	ttftSec := calcPrefillTime(ttftParams, ctxLen, tp, tflops)
+	tpotB1 := calcDecodeStepTime(tp, 1, bw, weightsBytes, kvBytes)
+
+	workingBatch := selectWorkingBatch(req.Mode, maxBatch)
+	tpotSec := calcDecodeStepTime(tp, workingBatch, bw, weightsBytes, kvBytes)
+	latencySec := ttftSec + outputTokens*tpotSec
+	rpsPerReplica := float64(workingBatch) / latencySec
+	if rpsPerReplica <= 0 {
+		rpsPerReplica = 1
+	}
+
+	replicas := int(math.Ceil(targetRPS / rpsPerReplica))
+	if replicas < 1 {
+		replicas = 1
+	}
+
+	// Параллелизм запросов — следствие модели (закон Литтла):
+	// активные реплики не превышают доступные.
+	concurrency := int(math.Ceil(targetRPS * latencySec))
+	active := int(math.Ceil(float64(concurrency) / float64(workingBatch)))
+	if active > replicas {
+		active = replicas
+	}
+	if active < 1 {
+		active = 1
+	}
+
+	perGpuWeights := weightsGB / float64(tp)
+	perGpuOverhead := overheadGB / float64(tp)
+	perGpuKV := kvGB * float64(workingBatch) / float64(tp)
+	vramPerGPU := perGpuWeights + perGpuKV + perGpuOverhead
+
+	return modelSizing{
+		tp:             tp,
+		maxBatch:       maxBatch,
+		workingBatch:   workingBatch,
+		replicas:       replicas,
+		ttftSec:        ttftSec,
+		tpotSec:        tpotSec,
+		tpotB1Sec:      tpotB1,
+		latencySec:     latencySec,
+		rpsPerReplica:  rpsPerReplica,
+		rpsCapacity:    float64(active) * rpsPerReplica,
+		streamTPS:      1.0 / tpotSec,
+		totalTPS:       float64(active*workingBatch) / tpotSec,
+		perGpuWeights:  perGpuWeights,
+		perGpuKV:       perGpuKV,
+		perGpuOverhead: perGpuOverhead,
+		vramPerGPU:     vramPerGPU,
+		vramUtilPct:    vramPerGPU / gpu.VRAMGB * 100.0,
+		totalWeightsGB: weightsGB,
+		neededGPUs:     tp * replicas,
+	}
+}
+
+// clampToBudget — урезание конфигурации под бюджет GPU: ёмкость кластера
+// пересчитывается по фактически доступным репликам (разрыв RPS — честно).
+func clampToBudget(s modelSizing, budgetReplicas int, targetRPS float64) modelSizing {
+	concurrency := int(math.Ceil(targetRPS * s.latencySec))
+	active := int(math.Ceil(float64(concurrency) / float64(s.workingBatch)))
+	if active > budgetReplicas {
+		active = budgetReplicas
+	}
+	if active < 1 {
+		active = 1
+	}
+	s.replicas = budgetReplicas
+	s.rpsCapacity = float64(active) * s.rpsPerReplica
+	s.totalTPS = float64(active*s.workingBatch) / s.tpotSec
+	s.neededGPUs = s.replicas * s.tp
+	return s
+}
+
+// buildStrategy — поэтапный план внедрения под заданный RPS: от одной реплики
+// до целевой конфигурации, с ценой масштабирования (GPU на 1 RPS) и вариантами
+// закрытия разрыва при ограниченном бюджете.
+func buildStrategy(m LLMModel, s modelSizing, targetRPS float64, tp, maxGpus int) ([]string, float64) {
+	gpusPerRps := float64(tp) / s.rpsPerReplica
+	neededReplicas := int(math.Ceil(targetRPS / s.rpsPerReplica))
+	neededGPUs := neededReplicas * tp
+
+	st := []string{
+		fmt.Sprintf("Этап 1: 1 реплика (TP=%d, %d GPU) ≈ %.1f RPS при latency %.1f c (рабочий батч %d).",
+			tp, tp, s.rpsPerReplica, s.latencySec, s.workingBatch),
+	}
+	if s.rpsPerReplica < 1 {
+		st = append(st, "RPS на реплику < 1: для real-time модель тяжела — рассмотрите FP8/INT4 (альтернативы ниже), сокращение контекста или асинхронную батч-обработку через очередь.")
+	}
+	if m.ActiveParams > 0 && m.ActiveParams < m.Params {
+		st = append(st, fmt.Sprintf(
+			"MoE: префилл считается по активным %.1fB (полных %.1fB) — TTFT дешёвый, RPS упирается в decode-память: каждый шаг читает все веса.",
+			float64(m.ActiveParams)/1e9, float64(m.Params)/1e9))
+	}
+	if m.SlidingWindow > 0 && m.FullAttnLayers > 0 && m.FullAttnLayers < m.Layers {
+		st = append(st, fmt.Sprintf(
+			"Sliding-window %d ток.: KV-кэш растёт с контекстом только в %d из %d слоёв — длинный контекст дешевле полного внимания.",
+			m.SlidingWindow, m.FullAttnLayers, m.Layers))
+	}
+	if m.MlaKvPerToken > 0 {
+		st = append(st, fmt.Sprintf(
+			"MLA: KV-латент %d эл./токен/слой — кэш кратно компактнее классического multi-head внимания.", m.MlaKvPerToken))
+	}
+	st = append(st, fmt.Sprintf(
+		"Масштабирование: +1 реплика = +%d GPU и +≈%.1f RPS (цена ≈ %.1f GPU на 1 RPS).",
+		tp, s.rpsPerReplica, gpusPerRps))
+	if maxGpus > 0 && neededGPUs > maxGpus {
+		st = append(st, fmt.Sprintf(
+			"Бюджет %d GPU покрывает ≈%.0f%% целевых %.1f RPS. Закрыть разрыв: квантование FP8/INT4, сокращение контекста, асинхронная очередь, prefix-кэш, спекулятивный декодинг, GPU класса H100.",
+			maxGpus, float64(maxGpus)/float64(neededGPUs)*100, targetRPS))
+	} else {
+		st = append(st, fmt.Sprintf(
+			"Итог для %.1f RPS: %d реплик / %d GPU; далее автоскейлинг реплик по утилизации KV-кэша (>85%%).",
+			targetRPS, neededReplicas, neededGPUs))
+	}
+	return st, gpusPerRps
+}
+
+// kvPerSeqBytes — KV-кэш одного запроса с учётом архитектуры внимания:
+//   - MLA (DeepSeek): латент kv_lora_rank + rope на токен на слой, K/V слиты — без ×2;
+//   - Sliding-window (Gemma): оконные слои хранят min(window, seq) токенов;
+//   - классическое MHA/GQA: 2·L·kv_heads·head_dim·seq.
+//
+// Слой-токены считаются явно: layerTokens = full·seq + windowed·min(w, seq) —
+// подстановка effSeq вместо seq в формулу с множителем L ошибочно давала L·effSeq.
+func kvPerSeqBytes(m LLMModel, totalSeqLen, bpe float64) float64 {
+	if m.MlaKvPerToken > 0 {
+		return float64(m.Layers) * float64(m.MlaKvPerToken) * totalSeqLen * bpe
+	}
+	layerTokens := float64(m.Layers) * totalSeqLen
+	if m.SlidingWindow > 0 && m.FullAttnLayers > 0 && m.FullAttnLayers < m.Layers {
+		windowed := float64(m.Layers - m.FullAttnLayers)
+		layerTokens = float64(m.FullAttnLayers)*totalSeqLen + windowed*math.Min(float64(m.SlidingWindow), totalSeqLen)
+	}
+	return 2.0 * float64(m.KVHeads) * float64(m.HeadDim) * layerTokens * bpe
 }
 
 // pickGPU — выбранная пользователем GPU, иначе самая ёмкая из каталога
@@ -266,10 +452,10 @@ func selectWorkingBatch(mode string, maxBatch int) int {
 }
 
 // calcPrefillTime — время префилла (compute-bound): 2·Params·Ctx FLOPs на
-// кластере TP GPU с эффективностью MFU.
+// кластере TP GPU с эффективностью MFU и потерями NCCL (tpEff).
 func calcPrefillTime(params, promptTokens float64, tp int, gpuTFlops float64) float64 {
 	flops := 2.0 * params * promptTokens
-	effectiveTFlops := float64(tp) * gpuTFlops * 1e12 * computeEfficiency
+	effectiveTFlops := float64(tp) * gpuTFlops * 1e12 * computeEfficiency * tpEff(tp)
 	if effectiveTFlops <= 0 {
 		return 0
 	}
@@ -278,25 +464,32 @@ func calcPrefillTime(params, promptTokens float64, tp int, gpuTFlops float64) fl
 
 // calcDecodeStepTime — время одного шага decode для батча B (memory-bound):
 // каждая GPU реплики читает свой кусок весов и свой кусок KV всех B
-// последовательностей с эффективной bandwidth (MBU).
+// последовательностей с эффективной bandwidth (MBU и потери NCCL).
 func calcDecodeStepTime(tp, batch int, bwGBs, weightsBytes, kvPerSeqBytes float64) float64 {
 	readBytesPerGPU := (weightsBytes / float64(tp)) + (kvPerSeqBytes * float64(batch) / float64(tp))
-	effectiveBandwidthBytesSec := bwGBs * GiB * memEfficiency
+	effectiveBandwidthBytesSec := bwGBs * GiB * memEfficiency * tpEff(tp)
 	if effectiveBandwidthBytesSec <= 0 || readBytesPerGPU <= 0 {
 		return 0
 	}
 	return readBytesPerGPU / effectiveBandwidthBytesSec
 }
 
-// maxBatchForVRAM — сколько одновременных запросов (B) влезает в VRAM
-// реплики из TP GPU: кусок весов+overhead на GPU + KV по kv/TP на запрос.
+// maxBatchForVRAM — сколько одновременных запросов (B) влезает в VRAM реплики
+// из TP GPU с запасом vramSafetyMargin (90%): активации, фрагментация и пик
+// PagedAttention не должны приводить к OOM на ровном месте.
 func maxBatchForVRAM(g GpuHardware, tp int, weightsGB, overheadGB, kvPerSeqGB float64) int {
-	usableVRAM := g.VRAMGB - ((weightsGB + overheadGB) / float64(tp))
+	usableVRAM := g.VRAMGB*vramSafetyMargin - ((weightsGB + overheadGB) / float64(tp))
 	if usableVRAM <= 0 || kvPerSeqGB <= 0 {
 		return 0
 	}
 	kvPerGPU := kvPerSeqGB / float64(tp)
 	return int(math.Floor(usableVRAM / kvPerGPU))
+}
+
+// isConsumerGPU — потребительские GPU без NVLink: TP≥2 упирается в PCIe.
+func isConsumerGPU(name string) bool {
+	l := strings.ToLower(name)
+	return strings.Contains(l, "3090") || strings.Contains(l, "4090") || strings.Contains(l, "5090")
 }
 
 func round1(v float64) float64 { return math.Round(v*10) / 10 }

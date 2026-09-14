@@ -54,6 +54,7 @@ function CalculatorTab() {
   const [mode, setMode] = useState<"latency" | "throughput">("throughput");
   const [slaSec, setSlaSec] = useState<string>("");
   const [selectedGpuId, setSelectedGpuId] = useState<string>("");
+  const [maxGpus, setMaxGpus] = useState<string>("");
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string>("");
   const [results, setResults] = useState<SizingResult[]>([]);
@@ -102,6 +103,7 @@ function CalculatorTab() {
         quant,
         mode,
         max_latency_sla: isNaN(slaFloat) ? 0 : slaFloat,
+        max_gpus: parseInt(maxGpus, 10) > 0 ? parseInt(maxGpus, 10) : 0,
         gpu_hardware_id: selectedGpuId || undefined,
       });
       setResults(res);
@@ -164,8 +166,17 @@ function CalculatorTab() {
                     }`}
                   >
                     <span className="font-semibold text-sm truncate">{m.name}</span>
-                    <div className="flex items-center gap-2 mt-2">
+                    <div className="flex items-center gap-1.5 mt-2 flex-wrap">
                       <span className="text-[11px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">{paramsB}B</span>
+                      {m.active_params > 0 && m.active_params < m.params && (
+                        <span className="text-[10px] px-1 py-0.5 rounded bg-purple-950/40 text-purple-300 border border-purple-800/60">MoE</span>
+                      )}
+                      {m.sliding_window > 0 && (
+                        <span className="text-[10px] px-1 py-0.5 rounded bg-sky-950/40 text-sky-300 border border-sky-800/60">SWA</span>
+                      )}
+                      {m.mla_kv_per_token > 0 && (
+                        <span className="text-[10px] px-1 py-0.5 rounded bg-rose-950/40 text-rose-300 border border-rose-800/60">MLA</span>
+                      )}
                       <span className="text-[11px] text-slate-400">{m.layers > 0 ? `${m.layers}L / ${m.kv_heads}KV` : "архитектура не задана"}</span>
                     </div>
                   </button>
@@ -336,6 +347,20 @@ function CalculatorTab() {
                 ))}
               </select>
             </div>
+
+            <div>
+              <label className="text-xs font-medium text-slate-300 flex items-center justify-between mb-1">
+                <span>Бюджет GPU (макс. всего):</span>
+                <span className="text-[11px] text-slate-500">пусто = без лимита</span>
+              </label>
+              <input
+                type="number" min="0" step="1"
+                placeholder="Например: 8"
+                value={maxGpus}
+                onChange={(e) => setMaxGpus(e.target.value)}
+                className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-slate-200 placeholder-slate-600"
+              />
+            </div>
           </div>
 
           <button
@@ -491,8 +516,67 @@ function CalculatorTab() {
                     <span className="text-slate-400">Точность вычислений:</span>
                     <div className="font-mono font-semibold text-slate-200 mt-0.5">{currentResult.quant} бит</div>
                   </div>
+                  <div>
+                    <span className="text-slate-400">Цена масштабирования:</span>
+                    <div className="font-mono font-semibold text-slate-200 mt-0.5">{currentResult.gpus_per_rps} GPU / 1 RPS</div>
+                  </div>
                 </div>
               </div>
+
+              {/* Стратегия внедрения под заданный RPS */}
+              {currentResult.deployment_strategy && currentResult.deployment_strategy.length > 0 && (
+                <div className="bg-slate-800/80 border border-slate-700/80 rounded-xl p-5 shadow-lg">
+                  <h3 className="text-sm font-semibold text-slate-200 mb-3">Стратегия внедрения под {targetRPS} RPS</h3>
+                  <ol className="space-y-2">
+                    {currentResult.deployment_strategy.map((s, idx) => (
+                      <li key={idx} className="flex items-start gap-2 text-xs text-slate-300">
+                        <span className="shrink-0 w-5 h-5 rounded-full bg-teal-950/50 border border-teal-700/50 text-teal-300 text-[10px] font-bold flex items-center justify-center mt-0.5">
+                          {idx + 1}
+                        </span>
+                        <span>{s}</span>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              )}
+
+              {/* Альтернативы квантования: карточки «а если квантовать» */}
+              {currentResult.quant_alternatives && currentResult.quant_alternatives.length > 0 && (
+                <div className="bg-slate-800/80 border border-slate-700/80 rounded-xl p-5 shadow-lg">
+                  <h3 className="text-sm font-semibold text-slate-200 mb-3">Альтернативы квантования</h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {currentResult.quant_alternatives.map((a) => (
+                      <div key={a.quant} className="bg-slate-900/60 rounded-lg p-4 border border-slate-700/60">
+                        <div className="flex items-center justify-between">
+                          <span className="text-sm font-bold text-white">{a.quant === 8 ? "FP8" : "INT4"}</span>
+                          <div className="flex gap-1.5">
+                            <span className={`text-[10px] px-1.5 py-0.5 rounded border ${a.fits_budget ? "bg-emerald-950/40 text-emerald-300 border-emerald-800/60" : "bg-slate-800 text-slate-400 border-slate-700"}`}>
+                              {a.total_gpus} GPU
+                            </span>
+                            {a.sla_ok && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-950/40 text-emerald-300 border border-emerald-800/60">SLA ok</span>
+                            )}
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 mt-3 text-[11px]">
+                          <div>
+                            <div className="text-slate-500">Latency</div>
+                            <div className="font-mono text-slate-200">{a.avg_latency_sec} c</div>
+                          </div>
+                          <div>
+                            <div className="text-slate-500">Поток</div>
+                            <div className="font-mono text-slate-200">{a.tokens_per_sec_stream} т/с</div>
+                          </div>
+                          <div>
+                            <div className="text-slate-500">Макс RPS</div>
+                            <div className="font-mono text-slate-200">{a.rps_capacity}</div>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
             <div className="h-full min-h-[420px] flex flex-col items-center justify-center border-2 border-dashed border-slate-800 rounded-2xl p-8 text-center">

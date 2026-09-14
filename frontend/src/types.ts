@@ -236,6 +236,10 @@ export interface LLMModel {
   default_rps: number;
   default_latency: number;
   default_context_len: number;
+  sliding_window: number;
+  full_attn_layers: number;
+  active_params: number;
+  mla_kv_per_token: number;
 }
 
 export interface GpuHardware {
@@ -257,6 +261,10 @@ export interface ModelInput {
   default_rps: number;
   default_latency: number;
   default_context_len: number;
+  sliding_window?: number;
+  full_attn_layers?: number;
+  active_params?: number;
+  mla_kv_per_token?: number;
 }
 
 export interface GpuInput {
@@ -275,6 +283,7 @@ export interface CalculateRequest {
   quant?: number;
   mode?: "latency" | "throughput";
   max_latency_sla?: number;
+  max_gpus?: number;
   gpu_hardware_id?: string;
 }
 
@@ -302,4 +311,18 @@ export interface SizingResult {
   ram_gb: number;
   quant: number;
   warnings?: string[];
+  gpus_per_rps: number;
+  deployment_strategy?: string[];
+  quant_alternatives?: QuantAlternative[];
+}
+
+export interface QuantAlternative {
+  quant: number;
+  total_gpus: number;
+  replicas: number;
+  avg_latency_sec: number;
+  tokens_per_sec_stream: number;
+  rps_capacity: number;
+  fits_budget: boolean;
+  sla_ok: boolean;
 }
