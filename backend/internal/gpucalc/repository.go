@@ -17,7 +17,9 @@ func NewRepo(pool *pgxpool.Pool) *Repo {
 
 func (r *Repo) ListModels(ctx context.Context) ([]LLMModel, error) {
 	rows, err := r.pool.Query(ctx, `SELECT id, name, params, layers, kv_heads, head_dim, url,
-		default_rps, default_latency, default_context_len FROM gpu_models ORDER BY name`)
+		default_rps, default_latency, default_context_len,
+		sliding_window, full_attn_layers, active_params, mla_kv_per_token
+		FROM gpu_models ORDER BY name`)
 	if err != nil {
 		return nil, fmt.Errorf("list models: %w", err)
 	}
@@ -27,7 +29,8 @@ func (r *Repo) ListModels(ctx context.Context) ([]LLMModel, error) {
 	for rows.Next() {
 		var m LLMModel
 		if err := rows.Scan(&m.ID, &m.Name, &m.Params, &m.Layers, &m.KVHeads, &m.HeadDim, &m.URL,
-			&m.DefaultRPS, &m.DefaultLatency, &m.DefaultCtxLen); err != nil {
+			&m.DefaultRPS, &m.DefaultLatency, &m.DefaultCtxLen,
+			&m.SlidingWindow, &m.FullAttnLayers, &m.ActiveParams, &m.MlaKvPerToken); err != nil {
 			return nil, fmt.Errorf("scan model: %w", err)
 		}
 		models = append(models, m)
@@ -37,10 +40,13 @@ func (r *Repo) ListModels(ctx context.Context) ([]LLMModel, error) {
 
 func (r *Repo) GetModel(ctx context.Context, id string) (*LLMModel, error) {
 	row := r.pool.QueryRow(ctx, `SELECT id, name, params, layers, kv_heads, head_dim, url,
-		default_rps, default_latency, default_context_len FROM gpu_models WHERE id = $1`, id)
+		default_rps, default_latency, default_context_len,
+		sliding_window, full_attn_layers, active_params, mla_kv_per_token
+		FROM gpu_models WHERE id = $1`, id)
 	var m LLMModel
 	if err := row.Scan(&m.ID, &m.Name, &m.Params, &m.Layers, &m.KVHeads, &m.HeadDim, &m.URL,
-		&m.DefaultRPS, &m.DefaultLatency, &m.DefaultCtxLen); err != nil {
+		&m.DefaultRPS, &m.DefaultLatency, &m.DefaultCtxLen,
+		&m.SlidingWindow, &m.FullAttnLayers, &m.ActiveParams, &m.MlaKvPerToken); err != nil {
 		return nil, fmt.Errorf("get model %s: %w", id, err)
 	}
 	return &m, nil
@@ -48,15 +54,19 @@ func (r *Repo) GetModel(ctx context.Context, id string) (*LLMModel, error) {
 
 func (r *Repo) CreateModel(ctx context.Context, input ModelInput) (*LLMModel, error) {
 	row := r.pool.QueryRow(ctx,
-		`INSERT INTO gpu_models (name, params, layers, kv_heads, head_dim, url, default_rps, default_latency, default_context_len)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-		 RETURNING id, name, params, layers, kv_heads, head_dim, url, default_rps, default_latency, default_context_len`,
+		`INSERT INTO gpu_models (name, params, layers, kv_heads, head_dim, url, default_rps, default_latency, default_context_len,
+			sliding_window, full_attn_layers, active_params, mla_kv_per_token)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+		 RETURNING id, name, params, layers, kv_heads, head_dim, url, default_rps, default_latency, default_context_len,
+			sliding_window, full_attn_layers, active_params, mla_kv_per_token`,
 		input.Name, input.Params, input.Layers, input.KVHeads, input.HeadDim, input.URL,
 		input.DefaultRPS, input.DefaultLatency, input.DefaultCtxLen,
+		input.SlidingWindow, input.FullAttnLayers, input.ActiveParams, input.MlaKvPerToken,
 	)
 	var m LLMModel
 	if err := row.Scan(&m.ID, &m.Name, &m.Params, &m.Layers, &m.KVHeads, &m.HeadDim, &m.URL,
-		&m.DefaultRPS, &m.DefaultLatency, &m.DefaultCtxLen); err != nil {
+		&m.DefaultRPS, &m.DefaultLatency, &m.DefaultCtxLen,
+		&m.SlidingWindow, &m.FullAttnLayers, &m.ActiveParams, &m.MlaKvPerToken); err != nil {
 		return nil, fmt.Errorf("create model: %w", err)
 	}
 	return &m, nil
@@ -65,14 +75,19 @@ func (r *Repo) CreateModel(ctx context.Context, input ModelInput) (*LLMModel, er
 func (r *Repo) UpdateModel(ctx context.Context, id string, input ModelInput) (*LLMModel, error) {
 	row := r.pool.QueryRow(ctx,
 		`UPDATE gpu_models SET name=$1, params=$2, layers=$3, kv_heads=$4, head_dim=$5, url=$6,
-		 default_rps=$7, default_latency=$8, default_context_len=$9 WHERE id=$10
-		 RETURNING id, name, params, layers, kv_heads, head_dim, url, default_rps, default_latency, default_context_len`,
+		 default_rps=$7, default_latency=$8, default_context_len=$9,
+		 sliding_window=$10, full_attn_layers=$11, active_params=$12, mla_kv_per_token=$13
+		 WHERE id=$14
+		 RETURNING id, name, params, layers, kv_heads, head_dim, url, default_rps, default_latency, default_context_len,
+			sliding_window, full_attn_layers, active_params, mla_kv_per_token`,
 		input.Name, input.Params, input.Layers, input.KVHeads, input.HeadDim, input.URL,
-		input.DefaultRPS, input.DefaultLatency, input.DefaultCtxLen, id,
+		input.DefaultRPS, input.DefaultLatency, input.DefaultCtxLen,
+		input.SlidingWindow, input.FullAttnLayers, input.ActiveParams, input.MlaKvPerToken, id,
 	)
 	var m LLMModel
 	if err := row.Scan(&m.ID, &m.Name, &m.Params, &m.Layers, &m.KVHeads, &m.HeadDim, &m.URL,
-		&m.DefaultRPS, &m.DefaultLatency, &m.DefaultCtxLen); err != nil {
+		&m.DefaultRPS, &m.DefaultLatency, &m.DefaultCtxLen,
+		&m.SlidingWindow, &m.FullAttnLayers, &m.ActiveParams, &m.MlaKvPerToken); err != nil {
 		return nil, fmt.Errorf("update model %s: %w", id, err)
 	}
 	return &m, nil
@@ -157,10 +172,13 @@ func (r *Repo) SeedDefaults(ctx context.Context) error {
 		return nil
 	}
 
+	// Дефолты профиля нагрузки заданы явно: CreateModel вставляет значения
+	// как есть (NULL-дефолты БД не применяются к явным нулям), а без них
+	// калькулятор молча подставляет скрытые фолбэки (5 RPS / 2048 ctx).
 	models := []ModelInput{
-		{Name: "qwen2.5-32b", Params: 32500000000, Layers: 64, KVHeads: 8, HeadDim: 128, URL: "Qwen/Qwen2.5-32B"},
-		{Name: "llama3-8b", Params: 8000000000, Layers: 32, KVHeads: 8, HeadDim: 128, URL: "meta-llama/Llama-3-8B"},
-		{Name: "mistral-7b", Params: 7200000000, Layers: 32, KVHeads: 8, HeadDim: 128, URL: "mistralai/Mistral-7B-v0.1"},
+		{Name: "qwen2.5-32b", Params: 32500000000, Layers: 64, KVHeads: 8, HeadDim: 128, URL: "Qwen/Qwen2.5-32B", DefaultRPS: 5, DefaultCtxLen: 8192},
+		{Name: "llama3-8b", Params: 8000000000, Layers: 32, KVHeads: 8, HeadDim: 128, URL: "meta-llama/Llama-3-8B", DefaultRPS: 5, DefaultCtxLen: 8192},
+		{Name: "mistral-7b", Params: 7200000000, Layers: 32, KVHeads: 8, HeadDim: 128, URL: "mistralai/Mistral-7B-v0.1", DefaultRPS: 5, DefaultCtxLen: 8192},
 	}
 	for _, m := range models {
 		if _, err := r.CreateModel(ctx, m); err != nil {

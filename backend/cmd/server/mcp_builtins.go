@@ -44,6 +44,7 @@ type calculatorArgs struct {
 	OutputTokens  int     `json:"output_tokens"`
 	Mode          string  `json:"mode"`
 	MaxLatencySLA float64 `json:"max_latency_sla"`
+	MaxGPUs       int     `json:"max_gpus"`
 	ModelIDs      string  `json:"model_ids"`
 }
 
@@ -378,6 +379,7 @@ func builtinCalculator(dbConn *db.Client) mcp.BuiltinFunc {
 			OutputTokens:  args.OutputTokens,
 			Mode:          args.Mode,
 			MaxLatencySLA: args.MaxLatencySLA,
+			MaxGPUs:       args.MaxGPUs,
 			ModelIDs:      modelIDs,
 		}
 
@@ -533,6 +535,7 @@ func registerProjectBuiltins(mcpHost *mcp.MCPHost, dbConn *db.Client) {
 					"output_tokens":   {Type: "integer", Description: "Generation tokens (optional, default 512)"},
 					"mode":            {Type: "string", Description: "latency (batch<=8) or throughput (batch<=32) (optional)"},
 					"max_latency_sla": {Type: "number", Description: "Max latency SLA in seconds, 0 = none (optional)"},
+					"max_gpus":        {Type: "integer", Description: "GPU budget cap; when exceeded the config is trimmed with an honest RPS gap plus deployment strategy and quantization alternatives (optional, 0 = none)"},
 					"model_ids":       {Type: "string", Description: "Comma-separated model IDs to calculate (optional, all if empty)"},
 				},
 			},

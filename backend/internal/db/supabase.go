@@ -156,6 +156,7 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		{"021_analysis_jobs_trace_id", analysisJobsTraceIDSQL},
 		{"022_gpu_bandwidth", gpuBandwidthSQL},
 		{"023_gpu_calc_v2", gpuCalcV2SQL},
+		{"025_gpu_calc_v4", gpuCalcV4SQL},
 	}
 
 	for _, m := range migrations {
@@ -326,6 +327,17 @@ WHERE name ILIKE '%4090%';
 UPDATE gpu_hardware SET bandwidth_gb_s = 1000.0 WHERE bandwidth_gb_s IS NULL;
 ALTER TABLE gpu_hardware ALTER COLUMN bandwidth_gb_s SET NOT NULL;
 ALTER TABLE gpu_hardware ALTER COLUMN bandwidth_gb_s SET DEFAULT 2039.0;
+`
+
+// gpuCalcV4SQL — архитектурные параметры модели для корректного KV/TTFT:
+// sliding_window + full_attn_layers (SWA: Gemma), active_params (MoE: Qwen-A3B),
+// mla_kv_per_token (MLA: DeepSeek). 0 = dense с полным вниманием.
+const gpuCalcV4SQL = `
+ALTER TABLE gpu_models
+    ADD COLUMN IF NOT EXISTS sliding_window    INTEGER NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS full_attn_layers  INTEGER NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS active_params     BIGINT  NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS mla_kv_per_token  INTEGER NOT NULL DEFAULT 0;
 `
 
 const savedProjectsSQL = `

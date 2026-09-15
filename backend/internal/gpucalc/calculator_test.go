@@ -65,8 +65,8 @@ func TestQwen32BFix168GPUs(t *testing.T) {
 	if r.RPSCapacity < 5 {
 		t.Errorf("RPSCapacity = %v, want >= 5", r.RPSCapacity)
 	}
-	if r.VRAMUtilizationPct >= 100 {
-		t.Errorf("VRAMUtilizationPct = %v, want < 100", r.VRAMUtilizationPct)
+	if r.VRAMUtilizationPct > 92 {
+		t.Errorf("VRAMUtilizationPct = %v, want <= 92 (margin 90%%, v4)", r.VRAMUtilizationPct)
 	}
 }
 
