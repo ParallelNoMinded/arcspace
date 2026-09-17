@@ -558,6 +558,9 @@ function CalculatorTab() {
                             {a.sla_ok && (
                               <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-950/40 text-emerald-300 border border-emerald-800/60">SLA ok</span>
                             )}
+                            {!a.sla_ok && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-950/40 text-rose-300 border border-rose-800/60">SLA нарушен</span>
+                            )}
                           </div>
                         </div>
                         <div className="grid grid-cols-3 gap-2 mt-3 text-[11px]">

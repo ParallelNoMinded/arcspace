@@ -123,18 +123,16 @@ func CalculateSizing(req CalculateRequest, models []LLMModel, gpus []GpuHardware
 
 		primary := sizeModel(m, gpu, quant, req, targetRPS, float64(ctxLen), float64(outputTokens))
 
-		// Бюджет GPU (max_gpus): конфигурация урезается, разрыв RPS — честно.
+		if primary.tp == 0 {
+			results = append(results, SizingResult{ModelName: m.Name, Quant: quant,
+				Warnings: []string{"Нет допустимой конфигурации в пределах VRAM, TP и бюджета GPU. Увеличьте бюджет или выберите другое оборудование."}})
+			continue
+		}
 		maxGpus := req.MaxGPUs
-		if maxGpus > 0 && primary.neededGPUs > maxGpus {
-			budgetReplicas := maxGpus / primary.tp
-			if budgetReplicas < 1 {
-				budgetReplicas = 1
-			}
-			neededGPUs := primary.neededGPUs
-			primary = clampToBudget(primary, budgetReplicas, targetRPS)
+		if maxGpus > 0 && primary.rpsCapacity < targetRPS {
 			warnings = append(warnings, fmt.Sprintf(
-				"Целевой RPS %.1f требует %d GPU; бюджет %d GPU урезает конфигурацию до %d реплик — покрывается %.1f RPS из %.1f. См. стратегию внедрения и альтернативы квантования.",
-				targetRPS, neededGPUs, maxGpus, primary.replicas, primary.rpsCapacity, targetRPS))
+				"В пределах бюджета %d GPU лучшая найденная конфигурация покрывает %.2f из %.2f RPS. Постоянный избыток входящего потока приведёт к росту очереди.",
+				maxGpus, primary.rpsCapacity, targetRPS))
 		}
 
 		// Consumer-GPU без NVLink: TP≥2 идёт через PCIe.
@@ -177,7 +175,7 @@ func CalculateSizing(req CalculateRequest, models []LLMModel, gpus []GpuHardware
 				TokensPerSecStream: round1(alt.streamTPS),
 				RPSCapacity:        round2(alt.rpsCapacity),
 				FitsBudget:         maxGpus <= 0 || alt.neededGPUs <= maxGpus,
-				SlaOk:              req.MaxLatencySLA <= 0 || alt.latencySec <= req.MaxLatencySLA,
+				SlaOk:              req.MaxLatencySLA > 0 && alt.latencySec <= req.MaxLatencySLA,
 			})
 		}
 
@@ -221,10 +219,56 @@ func CalculateSizing(req CalculateRequest, models []LLMModel, gpus []GpuHardware
 	return results
 }
 
-// sizeModel — полный расчёт для одного квантования. Используется и для
-// основной конфигурации, и для альтернатив квантования. Бюджет max_gpus
-// здесь НЕ применяется: вызывающий урезает replicas через clampToBudget.
+// sizeModel searches TP and batch jointly. The performance equations remain
+// estimates; optimality here means only optimal within this candidate grid.
 func sizeModel(m LLMModel, gpu GpuHardware, quant int, req CalculateRequest, targetRPS, ctxLen, outputTokens float64) modelSizing {
+	var best modelSizing
+	for _, tp := range []int{1, 2, 4, 8} {
+		if m.KVHeads%tp != 0 || (req.MaxGPUs > 0 && tp > req.MaxGPUs) {
+			continue
+		}
+		for batch := 1; batch <= selectWorkingBatch(req.Mode, 32); batch++ {
+			candidate := sizeModelCandidate(m, gpu, quant, targetRPS, ctxLen, outputTokens, tp, batch)
+			if candidate.tp == 0 {
+				continue
+			}
+			if req.MaxGPUs > 0 && candidate.neededGPUs > req.MaxGPUs {
+				candidate = clampToBudget(candidate, req.MaxGPUs/tp, targetRPS)
+			}
+			if best.tp == 0 || betterSizing(candidate, best, req, targetRPS) {
+				best = candidate
+			}
+		}
+	}
+	return best
+}
+
+// Prefer meeting RPS, then SLA where possible, then minimum GPU count.
+// If the budget cannot cover RPS, maximize capacity instead of retaining
+// the topology chosen for an unlimited budget. Ties prefer lower latency.
+func betterSizing(a, b modelSizing, req CalculateRequest, targetRPS float64) bool {
+	aMeets, bMeets := a.rpsCapacity >= targetRPS, b.rpsCapacity >= targetRPS
+	if aMeets != bMeets {
+		return aMeets
+	}
+	if req.MaxLatencySLA > 0 {
+		aSLA, bSLA := a.latencySec <= req.MaxLatencySLA, b.latencySec <= req.MaxLatencySLA
+		if aSLA != bSLA {
+			return aSLA
+		}
+	}
+	if !aMeets && math.Abs(a.rpsCapacity-b.rpsCapacity) > 1e-9 {
+		return a.rpsCapacity > b.rpsCapacity
+	}
+	if a.neededGPUs != b.neededGPUs {
+		return a.neededGPUs < b.neededGPUs
+	}
+	return a.latencySec < b.latencySec
+}
+
+// sizeModelCandidate evaluates one topology without silently forcing an
+// impossible batch to fit. A zero result means this candidate is infeasible.
+func sizeModelCandidate(m LLMModel, gpu GpuHardware, quant int, targetRPS, ctxLen, outputTokens float64, tp, workingBatch int) modelSizing {
 	bpe := float64(quant) / 8.0
 	weightsBytes := float64(m.Params) * bpe
 	weightsGB := weightsBytes / GiB
@@ -249,10 +293,9 @@ func sizeModel(m LLMModel, gpu GpuHardware, quant int, req CalculateRequest, tar
 		tflops = defaultTFLOPSFP16
 	}
 
-	tp := selectValidTP(weightsGB+overheadGB, gpu.VRAMGB, m.KVHeads)
 	maxBatch := maxBatchForVRAM(gpu, tp, weightsGB, overheadGB, kvGB)
-	if maxBatch < 1 {
-		maxBatch = 1
+	if gpu.VRAMGB <= 0 || workingBatch < 1 || workingBatch > maxBatch {
+		return modelSizing{}
 	}
 
 	// MoE: FLOPs префилла — по активным параметрам, VRAM — по полным весам.
@@ -279,7 +322,6 @@ func sizeModel(m LLMModel, gpu GpuHardware, quant int, req CalculateRequest, tar
 	}
 	tpotB1 := decodeTimeFromRead(tp, bw, readStepBytes(1))
 
-	workingBatch := selectWorkingBatch(req.Mode, maxBatch)
 	tpotSec := decodeTimeFromRead(tp, bw, readStepBytes(float64(workingBatch)))
 	latencySec := ttftSec + outputTokens*tpotSec
 	rpsPerReplica := float64(workingBatch) / latencySec
