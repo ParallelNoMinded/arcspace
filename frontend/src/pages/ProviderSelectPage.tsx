@@ -28,7 +28,9 @@ interface ProviderForm {
 
 export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = () => {}, onBack }: Props) {
   const p = useParticleAnimation(6, 4, 6);
-  const { isAdmin } = useAuth();
+  const { auth, isAdmin } = useAuth();
+  // Личные ключи (vault) доступны только admin/architect — viewer получает 403.
+  const canVault = auth?.role === "admin" || auth?.role === "architect";
   const [providers, setProviders] = useState<{ name: string; baseUrl: string; model: string; hasKey: boolean; enabled: boolean; builtIn: boolean }[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -42,6 +44,8 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
   const [myKeys, setMyKeys] = useState<VaultEntry[]>([]);
   const [personal, setPersonal] = useState<Record<string, { apiKey: string; model: string }>>({});
   const [savingPersonal, setSavingPersonal] = useState<Record<string, boolean>>({});
+  const [showMyKeys, setShowMyKeys] = useState(false);
+  const [vaultAvailable, setVaultAvailable] = useState(true);
 
   useEffect(() => {
     loadProviders();
@@ -70,8 +74,11 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
         const initP: Record<string, { apiKey: string; model: string }> = {};
         for (const pr of list) initP[pr.name] = { apiKey: "", model: keys.find(k => k.provider === pr.name)?.model || "" };
         setPersonal(initP);
-      } catch {
-        setMyKeys([]); // viewer без прав или vault отключён — панель просто пустая
+      } catch (e) {
+        setMyKeys([]);
+        // 403 — нет прав (viewer), 503 — vault отключён на сервере: прячем панель.
+        const st = (e as { status?: number })?.status;
+        if (st === 403 || st === 503) setVaultAvailable(false);
       }
     } catch (err) {
       setError("Не удалось загрузить провайдеров");
@@ -90,8 +97,12 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
       setMyKeys(keys);
       setPersonal(s => ({ ...s, [name]: { apiKey: "", model: s[name]?.model ?? "" } }));
       setError(null);
-    } catch {
-      setError(`Не удалось сохранить личный ключ «${name}»`);
+    } catch (e) {
+      const st = (e as { status?: number })?.status;
+      if (st === 401) setError("Сессия не авторизована — войдите заново через SSO");
+      else if (st === 403) setError("Недостаточно прав для личных ключей (нужна роль architect)");
+      else if (st === 503) setError("Vault не настроен на сервере (нужен VAULT_MASTER_KEY)");
+      else setError(`Не удалось сохранить личный ключ «${name}»`);
     } finally {
       setSavingPersonal(s => ({ ...s, [name]: false }));
     }
@@ -371,13 +382,23 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
               })}
 
               {/* Мои ключи (per-user vault): шифруются AES-256-GCM, приоритет
-                  выше глобальных; плейнтекст наружу не возвращается. */}
+                  выше глобальных; привязаны к аккаунту; свёрнуто по умолчанию,
+                  скрыто для viewer и при отключённом vault. */}
+              {vaultAvailable && canVault && (
               <div className="col-span-1 md:col-span-2 lg:col-span-3 rounded-xl border border-cyan-500/30 bg-cyan-950/10 p-4">
-                <h3 className="text-xs font-mono font-semibold text-cyan-300 mb-1 flex items-center gap-1.5">
-                  <Key className="w-3 h-3" /> Мои ключи — защищённое хранилище
-                </h3>
+                <button
+                  onClick={() => setShowMyKeys(s => !s)}
+                  className="w-full flex items-center justify-between text-left cursor-pointer mb-1"
+                >
+                  <h3 className="text-xs font-mono font-semibold text-cyan-300 flex items-center gap-1.5">
+                    <Key className="w-3 h-3" /> Мои ключи — защищённое хранилище
+                  </h3>
+                  <span className="text-[10px] font-mono text-muted">{showMyKeys ? "скрыть ▲" : "показать ▼"}</span>
+                </button>
+                {showMyKeys && (
+                <>
                 <p className="text-[11px] text-muted mb-3">
-                  Личный ключ используется в чате автоматически с приоритетом над общим.
+                  Личный ключ используется в чате автоматически и перекрывает общий только для вашего аккаунта.
                   Ключи шифруются мастер-ключом сервера, наружу отдаётся только маска «••••XXXX».
                 </p>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -393,7 +414,9 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
                               ••••{mk.last4}
                             </span>
                           ) : (
-                            <span className="text-[10.5px] font-mono text-muted">глобальный</span>
+                            <span className="text-[10.5px] font-mono text-muted" title="Действует общий ключ администратора; ваш личный перекроет его только для вас">
+                              общий (админ)
+                            </span>
                           )}
                         </div>
                         <input
@@ -434,7 +457,10 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
                     );
                   })}
                 </div>
+                </>
+                )}
               </div>
+              )}
 
               {showCustom ? (
                 <div className="p-4 rounded-xl border-2 border-cyan-400/50 bg-cyan-950/10 col-span-1 md:col-span-2 lg:col-span-3">

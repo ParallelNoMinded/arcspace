@@ -75,7 +75,9 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
     if (body.keySource) parts.push(`ключ: ${body.keySource}`);
     if (body.hint) parts.push(String(body.hint));
     if (parts.length > 0) msg += ` — ${parts.join("; ")}`;
-    throw new Error(msg);
+    const err = new Error(msg) as Error & { status?: number };
+    err.status = res.status;
+    throw err;
   }
   const text = await res.text();
   if (!text) return {} as T;

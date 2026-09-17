@@ -21,6 +21,9 @@ type LLMModel struct {
 	FullAttnLayers int     `json:"full_attn_layers"`
 	ActiveParams   int64   `json:"active_params"`
 	MlaKvPerToken  int     `json:"mla_kv_per_token"`
+	NumExperts     int     `json:"num_experts"`
+	ExpertsPerTok  int     `json:"experts_per_tok"`
+	SharedParams   int64   `json:"shared_params"`
 }
 
 // GpuHardware — запись каталога gpu_hardware: память, пропускная способность
@@ -114,6 +117,9 @@ type ModelInput struct {
 	FullAttnLayers int     `json:"full_attn_layers"`
 	ActiveParams   int64   `json:"active_params"`
 	MlaKvPerToken  int     `json:"mla_kv_per_token"`
+	NumExperts     int     `json:"num_experts"`
+	ExpertsPerTok  int     `json:"experts_per_tok"`
+	SharedParams   int64   `json:"shared_params"`
 }
 
 // GpuInput — payload CRUD gpu_hardware.

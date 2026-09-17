@@ -240,6 +240,9 @@ export interface LLMModel {
   full_attn_layers: number;
   active_params: number;
   mla_kv_per_token: number;
+  num_experts: number;
+  experts_per_tok: number;
+  shared_params: number;
 }
 
 export interface GpuHardware {
@@ -265,6 +268,9 @@ export interface ModelInput {
   full_attn_layers?: number;
   active_params?: number;
   mla_kv_per_token?: number;
+  num_experts?: number;
+  experts_per_tok?: number;
+  shared_params?: number;
 }
 
 export interface GpuInput {

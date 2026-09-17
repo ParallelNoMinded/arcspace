@@ -18,7 +18,8 @@ func NewRepo(pool *pgxpool.Pool) *Repo {
 func (r *Repo) ListModels(ctx context.Context) ([]LLMModel, error) {
 	rows, err := r.pool.Query(ctx, `SELECT id, name, params, layers, kv_heads, head_dim, url,
 		default_rps, default_latency, default_context_len,
-		sliding_window, full_attn_layers, active_params, mla_kv_per_token
+		sliding_window, full_attn_layers, active_params, mla_kv_per_token,
+		num_experts, experts_per_tok, shared_params
 		FROM gpu_models ORDER BY name`)
 	if err != nil {
 		return nil, fmt.Errorf("list models: %w", err)
@@ -30,7 +31,8 @@ func (r *Repo) ListModels(ctx context.Context) ([]LLMModel, error) {
 		var m LLMModel
 		if err := rows.Scan(&m.ID, &m.Name, &m.Params, &m.Layers, &m.KVHeads, &m.HeadDim, &m.URL,
 			&m.DefaultRPS, &m.DefaultLatency, &m.DefaultCtxLen,
-			&m.SlidingWindow, &m.FullAttnLayers, &m.ActiveParams, &m.MlaKvPerToken); err != nil {
+			&m.SlidingWindow, &m.FullAttnLayers, &m.ActiveParams, &m.MlaKvPerToken,
+			&m.NumExperts, &m.ExpertsPerTok, &m.SharedParams); err != nil {
 			return nil, fmt.Errorf("scan model: %w", err)
 		}
 		models = append(models, m)
@@ -41,12 +43,14 @@ func (r *Repo) ListModels(ctx context.Context) ([]LLMModel, error) {
 func (r *Repo) GetModel(ctx context.Context, id string) (*LLMModel, error) {
 	row := r.pool.QueryRow(ctx, `SELECT id, name, params, layers, kv_heads, head_dim, url,
 		default_rps, default_latency, default_context_len,
-		sliding_window, full_attn_layers, active_params, mla_kv_per_token
+		sliding_window, full_attn_layers, active_params, mla_kv_per_token,
+		num_experts, experts_per_tok, shared_params
 		FROM gpu_models WHERE id = $1`, id)
 	var m LLMModel
 	if err := row.Scan(&m.ID, &m.Name, &m.Params, &m.Layers, &m.KVHeads, &m.HeadDim, &m.URL,
 		&m.DefaultRPS, &m.DefaultLatency, &m.DefaultCtxLen,
-		&m.SlidingWindow, &m.FullAttnLayers, &m.ActiveParams, &m.MlaKvPerToken); err != nil {
+		&m.SlidingWindow, &m.FullAttnLayers, &m.ActiveParams, &m.MlaKvPerToken,
+		&m.NumExperts, &m.ExpertsPerTok, &m.SharedParams); err != nil {
 		return nil, fmt.Errorf("get model %s: %w", id, err)
 	}
 	return &m, nil
@@ -55,18 +59,22 @@ func (r *Repo) GetModel(ctx context.Context, id string) (*LLMModel, error) {
 func (r *Repo) CreateModel(ctx context.Context, input ModelInput) (*LLMModel, error) {
 	row := r.pool.QueryRow(ctx,
 		`INSERT INTO gpu_models (name, params, layers, kv_heads, head_dim, url, default_rps, default_latency, default_context_len,
-			sliding_window, full_attn_layers, active_params, mla_kv_per_token)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+			sliding_window, full_attn_layers, active_params, mla_kv_per_token,
+			num_experts, experts_per_tok, shared_params)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
 		 RETURNING id, name, params, layers, kv_heads, head_dim, url, default_rps, default_latency, default_context_len,
-			sliding_window, full_attn_layers, active_params, mla_kv_per_token`,
+			sliding_window, full_attn_layers, active_params, mla_kv_per_token,
+			num_experts, experts_per_tok, shared_params`,
 		input.Name, input.Params, input.Layers, input.KVHeads, input.HeadDim, input.URL,
 		input.DefaultRPS, input.DefaultLatency, input.DefaultCtxLen,
 		input.SlidingWindow, input.FullAttnLayers, input.ActiveParams, input.MlaKvPerToken,
+		input.NumExperts, input.ExpertsPerTok, input.SharedParams,
 	)
 	var m LLMModel
 	if err := row.Scan(&m.ID, &m.Name, &m.Params, &m.Layers, &m.KVHeads, &m.HeadDim, &m.URL,
 		&m.DefaultRPS, &m.DefaultLatency, &m.DefaultCtxLen,
-		&m.SlidingWindow, &m.FullAttnLayers, &m.ActiveParams, &m.MlaKvPerToken); err != nil {
+		&m.SlidingWindow, &m.FullAttnLayers, &m.ActiveParams, &m.MlaKvPerToken,
+		&m.NumExperts, &m.ExpertsPerTok, &m.SharedParams); err != nil {
 		return nil, fmt.Errorf("create model: %w", err)
 	}
 	return &m, nil
@@ -76,18 +84,22 @@ func (r *Repo) UpdateModel(ctx context.Context, id string, input ModelInput) (*L
 	row := r.pool.QueryRow(ctx,
 		`UPDATE gpu_models SET name=$1, params=$2, layers=$3, kv_heads=$4, head_dim=$5, url=$6,
 		 default_rps=$7, default_latency=$8, default_context_len=$9,
-		 sliding_window=$10, full_attn_layers=$11, active_params=$12, mla_kv_per_token=$13
-		 WHERE id=$14
+		 sliding_window=$10, full_attn_layers=$11, active_params=$12, mla_kv_per_token=$13,
+		 num_experts=$14, experts_per_tok=$15, shared_params=$16
+		 WHERE id=$17
 		 RETURNING id, name, params, layers, kv_heads, head_dim, url, default_rps, default_latency, default_context_len,
-			sliding_window, full_attn_layers, active_params, mla_kv_per_token`,
+			sliding_window, full_attn_layers, active_params, mla_kv_per_token,
+			num_experts, experts_per_tok, shared_params`,
 		input.Name, input.Params, input.Layers, input.KVHeads, input.HeadDim, input.URL,
 		input.DefaultRPS, input.DefaultLatency, input.DefaultCtxLen,
-		input.SlidingWindow, input.FullAttnLayers, input.ActiveParams, input.MlaKvPerToken, id,
+		input.SlidingWindow, input.FullAttnLayers, input.ActiveParams, input.MlaKvPerToken,
+		input.NumExperts, input.ExpertsPerTok, input.SharedParams, id,
 	)
 	var m LLMModel
 	if err := row.Scan(&m.ID, &m.Name, &m.Params, &m.Layers, &m.KVHeads, &m.HeadDim, &m.URL,
 		&m.DefaultRPS, &m.DefaultLatency, &m.DefaultCtxLen,
-		&m.SlidingWindow, &m.FullAttnLayers, &m.ActiveParams, &m.MlaKvPerToken); err != nil {
+		&m.SlidingWindow, &m.FullAttnLayers, &m.ActiveParams, &m.MlaKvPerToken,
+		&m.NumExperts, &m.ExpertsPerTok, &m.SharedParams); err != nil {
 		return nil, fmt.Errorf("update model %s: %w", id, err)
 	}
 	return &m, nil
