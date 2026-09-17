@@ -101,3 +101,19 @@ func TestParseConfigMLA(t *testing.T) {
 		t.Errorf("qk_rope_head_dim не распознан: %+v", cfg.QkRopeHeadDim)
 	}
 }
+
+// TestParseConfigMoEExperts — Qwen3.6-A3B: num_experts/num_experts_per_tok
+// в text_config (256 экспертов, 8 на токен) — вход MoE-модели decode.
+func TestParseConfigMoEExperts(t *testing.T) {
+	body := []byte(`{"architectures":["Qwen3MoeForCausalLM"],"text_config":{"num_hidden_layers":40,"hidden_size":2048,"num_attention_heads":32,"num_key_value_heads":2,"head_dim":256,"num_experts":256,"num_experts_per_tok":8}}`)
+	cfg, err := parseConfigBytes(body)
+	if err != nil {
+		t.Fatalf("parseConfigBytes: %v", err)
+	}
+	if cfg.NumExperts == nil || *cfg.NumExperts != 256 {
+		t.Errorf("text_config.num_experts не смержён: %+v", cfg.NumExperts)
+	}
+	if cfg.NumExpertsPerTok == nil || *cfg.NumExpertsPerTok != 8 {
+		t.Errorf("text_config.num_experts_per_tok не смержён: %+v", cfg.NumExpertsPerTok)
+	}
+}

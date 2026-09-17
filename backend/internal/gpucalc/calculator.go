@@ -262,10 +262,25 @@ func sizeModel(m LLMModel, gpu GpuHardware, quant int, req CalculateRequest, tar
 	}
 
 	ttftSec := calcPrefillTime(ttftParams, ctxLen, tp, tflops)
-	tpotB1 := calcDecodeStepTime(tp, 1, bw, weightsBytes, kvBytes)
+
+	// Decode-трафик шага (байты на всю реплику): dense читает все веса каждый
+	// шаг; MoE — shared-часть + только затронутых экспертов, доля которых
+	// растёт с батчем: 1-(1-k/E)^B (при больших батчах приближается к dense).
+	// B=1 читает ровно активные параметры — физика A3B-моделей.
+	readStepBytes := func(batch float64) float64 {
+		read := weightsBytes + kvBytes*batch
+		if m.SharedParams > 0 && m.NumExperts > 0 && m.ExpertsPerTok > 0 && m.ExpertsPerTok < m.NumExperts {
+			sharedBytes := float64(m.SharedParams) * bpe
+			routedBytes := math.Max(weightsBytes-sharedBytes, 0)
+			touchedFrac := 1.0 - math.Pow(1.0-float64(m.ExpertsPerTok)/float64(m.NumExperts), batch)
+			read = sharedBytes + routedBytes*touchedFrac + kvBytes*batch
+		}
+		return read / float64(tp)
+	}
+	tpotB1 := decodeTimeFromRead(tp, bw, readStepBytes(1))
 
 	workingBatch := selectWorkingBatch(req.Mode, maxBatch)
-	tpotSec := calcDecodeStepTime(tp, workingBatch, bw, weightsBytes, kvBytes)
+	tpotSec := decodeTimeFromRead(tp, bw, readStepBytes(float64(workingBatch)))
 	latencySec := ttftSec + outputTokens*tpotSec
 	rpsPerReplica := float64(workingBatch) / latencySec
 	if rpsPerReplica <= 0 {
@@ -351,7 +366,7 @@ func buildStrategy(m LLMModel, s modelSizing, targetRPS float64, tp, maxGpus int
 	}
 	if m.ActiveParams > 0 && m.ActiveParams < m.Params {
 		st = append(st, fmt.Sprintf(
-			"MoE: префилл считается по активным %.1fB (полных %.1fB) — TTFT дешёвый, RPS упирается в decode-память: каждый шаг читает все веса.",
+			"MoE: TTFT по активным %.1fB (полных %.1fB); decode на малом батче читает только затронутых экспертов — профиль Low Latency часто выгоднее по потоку на пользователя.",
 			float64(m.ActiveParams)/1e9, float64(m.Params)/1e9))
 	}
 	if m.SlidingWindow > 0 && m.FullAttnLayers > 0 && m.FullAttnLayers < m.Layers {
@@ -467,6 +482,12 @@ func calcPrefillTime(params, promptTokens float64, tp int, gpuTFlops float64) fl
 // последовательностей с эффективной bandwidth (MBU и потери NCCL).
 func calcDecodeStepTime(tp, batch int, bwGBs, weightsBytes, kvPerSeqBytes float64) float64 {
 	readBytesPerGPU := (weightsBytes / float64(tp)) + (kvPerSeqBytes * float64(batch) / float64(tp))
+	return decodeTimeFromRead(tp, bwGBs, readBytesPerGPU)
+}
+
+// decodeTimeFromRead — шаг decode по фактическому трафику чтения на GPU
+// (MoE читает только затронутых экспертов — см. sizeModel.readStepBytes).
+func decodeTimeFromRead(tp int, bwGBs, readBytesPerGPU float64) float64 {
 	effectiveBandwidthBytesSec := bwGBs * GiB * memEfficiency * tpEff(tp)
 	if effectiveBandwidthBytesSec <= 0 || readBytesPerGPU <= 0 {
 		return 0

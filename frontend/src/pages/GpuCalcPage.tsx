@@ -169,7 +169,9 @@ function CalculatorTab() {
                     <div className="flex items-center gap-1.5 mt-2 flex-wrap">
                       <span className="text-[11px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">{paramsB}B</span>
                       {m.active_params > 0 && m.active_params < m.params && (
-                        <span className="text-[10px] px-1 py-0.5 rounded bg-purple-950/40 text-purple-300 border border-purple-800/60">MoE</span>
+                        <span className="text-[10px] px-1 py-0.5 rounded bg-purple-950/40 text-purple-300 border border-purple-800/60">
+                          {m.num_experts > 0 && m.experts_per_tok > 0 ? `MoE ${m.num_experts}×${m.experts_per_tok}` : "MoE"}
+                        </span>
                       )}
                       {m.sliding_window > 0 && (
                         <span className="text-[10px] px-1 py-0.5 rounded bg-sky-950/40 text-sky-300 border border-sky-800/60">SWA</span>

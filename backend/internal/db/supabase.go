@@ -157,6 +157,7 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		{"022_gpu_bandwidth", gpuBandwidthSQL},
 		{"023_gpu_calc_v2", gpuCalcV2SQL},
 		{"025_gpu_calc_v4", gpuCalcV4SQL},
+		{"026_gpu_calc_v41", gpuCalcV41SQL},
 	}
 
 	for _, m := range migrations {
@@ -338,6 +339,15 @@ ALTER TABLE gpu_models
     ADD COLUMN IF NOT EXISTS full_attn_layers  INTEGER NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS active_params     BIGINT  NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS mla_kv_per_token  INTEGER NOT NULL DEFAULT 0;
+`
+
+// gpuCalcV41SQL — MoE-модель decode-трафика: доля затронутых экспертов
+// зависит от батча (top-k из E); shared_params — не-экспертная часть весов.
+const gpuCalcV41SQL = `
+ALTER TABLE gpu_models
+    ADD COLUMN IF NOT EXISTS num_experts      INTEGER NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS experts_per_tok  INTEGER NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS shared_params    BIGINT  NOT NULL DEFAULT 0;
 `
 
 const savedProjectsSQL = `

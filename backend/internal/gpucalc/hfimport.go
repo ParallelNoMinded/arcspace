@@ -161,6 +161,7 @@ func ImportFromHF(rawURL string) (*ModelInput, error) {
 	// MoE: активные параметры для TTFT. Доля экспертов на токен применяется
 	// только к routed-части; shared (attention/embedding) ≈ 12·h²·L.
 	activeParams := int64(0)
+	sharedParams := int64(0)
 	experts := 0
 	if cfg.NumExperts != nil {
 		experts = *cfg.NumExperts
@@ -178,6 +179,7 @@ func ImportFromHF(rawURL string) (*ModelInput, error) {
 		if shared > params {
 			shared = params
 		}
+		sharedParams = shared
 		routed := params - shared
 		activeParams = shared + int64(float64(routed)*float64(perTok)/float64(experts))
 		if activeParams < 1 {
@@ -210,6 +212,9 @@ func ImportFromHF(rawURL string) (*ModelInput, error) {
 		FullAttnLayers: fullAttnLayers,
 		ActiveParams:   activeParams,
 		MlaKvPerToken:  mlaKvPerToken,
+		NumExperts:     experts,
+		ExpertsPerTok:  perTok,
+		SharedParams:   sharedParams,
 	}, nil
 }
 

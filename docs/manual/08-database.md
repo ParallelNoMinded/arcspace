@@ -248,5 +248,6 @@ Seed: PM, TL, Architect, Developer, Tester, DevOps, UI/UX, Analyst, Tech Writer,
 | `010_gpu_bandwidth.sql` | ALTER: gpu_hardware.bandwidth_gb_s |
 | `011_gpu_calc_v2.sql` | TFLOPS-колонки, исправление bandwidth (A100 2039 ГБ/с), NOT NULL |
 | `012_gpu_calc_v4.sql` | ALTER: gpu_models + sliding_window, full_attn_layers, active_params, mla_kv_per_token (SWA/MoE/MLA-архитектуры) |
+| `013_gpu_calc_v41.sql` | ALTER: gpu_models + num_experts, experts_per_tok, shared_params (MoE-модель decode-трафика) |
 
 Миграции применяются автоматически при старте сервера (`RunMigrations()`), если таблица `_migrations` не содержит запись о данной миграции.
