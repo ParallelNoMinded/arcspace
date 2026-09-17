@@ -53,6 +53,11 @@ func TestMoEDecodeTraffic(t *testing.T) {
 	if m.TTFTSec >= d.TTFTSec/4 {
 		t.Errorf("TTFT по активным параметрам: MoE %v должен быть < dense/4 (%v)", m.TTFTSec, d.TTFTSec/4)
 	}
+	// Оптимизатор: MoE-профиль decode дешевле dense на той же GPU —
+	// кластер MoE не должен быть больше dense-кластера.
+	if m.TotalGPUs > d.TotalGPUs {
+		t.Errorf("MoE кластер (%d GPU) не должен превышать dense (%d GPU)", m.TotalGPUs, d.TotalGPUs)
+	}
 
 	mLat := CalculateSizing(v41Req("latency"), []LLMModel{qwen36A3B}, []GpuHardware{a100GPU})[0]
 	dLat := CalculateSizing(v41Req("latency"), []LLMModel{dense}, []GpuHardware{a100GPU})[0]

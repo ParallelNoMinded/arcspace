@@ -49,8 +49,12 @@ func TestGemmaSWAFix28GPUs(t *testing.T) {
 	swa := CalculateSizing(req, []LLMModel{gemma31B()}, testGPUs())[0]
 	naive := CalculateSizing(req, []LLMModel{gemmaNaive()}, testGPUs())[0]
 
-	if swa.MaxBatchByVRAM < naive.MaxBatchByVRAM*3 {
-		t.Errorf("SWA maxBatch = %d, наивный = %d — выигрыш меньше 3×", swa.MaxBatchByVRAM, naive.MaxBatchByVRAM)
+	// Capacity ratio must use the same TP; the optimizer may choose different TP.
+	weights := float64(gemma31B().Params) * 2 / GiB
+	swaMax := maxBatchForVRAM(testGPUs()[0], 2, weights, weights*overheadRatio, kvPerSeqBytes(gemma31B(), 8704, 2)/GiB)
+	naiveMax := maxBatchForVRAM(testGPUs()[0], 2, weights, weights*overheadRatio, kvPerSeqBytes(gemmaNaive(), 8704, 2)/GiB)
+	if swaMax < naiveMax*3 {
+		t.Errorf("SWA maxBatch = %d, naive = %d at TP=2", swaMax, naiveMax)
 	}
 	if swa.TotalGPUs >= naive.TotalGPUs {
 		t.Errorf("SWA TotalGPUs = %d должен быть меньше наивного %d", swa.TotalGPUs, naive.TotalGPUs)
@@ -75,24 +79,31 @@ func TestGemmaSWAFix28GPUs(t *testing.T) {
 	}
 }
 
-// TestMoEActiveParamsTTFT — MoE-модель: TTFT по активным параметрам
-// (Qwen3-30B-A3B: ~3.3B активных из 30B) — ускорение префилла ≈9×;
-// VRAM-профиль не меняется (веса в памяти — полные).
+// TestMoEActiveParamsTTFT - MoE TTFT (active params) and MoE decode traffic
+// are compared at the SAME fixed topology (TP=2, batch=8), not across
+// differently optimized clusters. Fixture needs full MoE fields (like a
+// catalog row after HF-import), otherwise MoE decode path stays dormant.
 func TestMoEActiveParamsTTFT(t *testing.T) {
 	moe := LLMModel{ID: "m", Name: "qwen3-a3b", Params: 30000000000, ActiveParams: 3300000000,
-		Layers: 48, KVHeads: 4, HeadDim: 128, DefaultRPS: 5, DefaultCtxLen: 8192}
+		Layers: 48, KVHeads: 4, HeadDim: 128, DefaultRPS: 5, DefaultCtxLen: 8192,
+		NumExperts: 256, ExpertsPerTok: 8, SharedParams: 6000000000}
 	dense := moe
-	dense.ActiveParams = 0
+	dense.ActiveParams, dense.NumExperts, dense.ExpertsPerTok, dense.SharedParams = 0, 0, 0, 0
 
-	req := CalculateRequest{TargetRPS: 5, ContextLen: 8192, OutputTokens: 512, Quant: 16, Mode: "throughput"}
-	rMoe := CalculateSizing(req, []LLMModel{moe}, testGPUs())[0]
-	rDense := CalculateSizing(req, []LLMModel{dense}, testGPUs())[0]
-
-	if rMoe.TTFTSec >= rDense.TTFTSec/5 {
-		t.Errorf("TTFT MoE = %v не ускорился ≥5× против dense %v", rMoe.TTFTSec, rDense.TTFTSec)
+	const tp, batch = 2, 8
+	ttftMoe := calcPrefillTime(float64(moe.ActiveParams), 8192, tp, testGPUs()[0].TFlopsFP16)
+	ttftDense := calcPrefillTime(float64(dense.Params), 8192, tp, testGPUs()[0].TFlopsFP16)
+	if ttftMoe >= ttftDense/5 {
+		t.Errorf("TTFT MoE %v must be < dense/5 %v", ttftMoe, ttftDense)
 	}
-	if rMoe.TotalVRAMPerGPU != rDense.TotalVRAMPerGPU {
-		t.Errorf("VRAM MoE = %v должен совпадать с dense %v (веса полные)", rMoe.TotalVRAMPerGPU, rDense.TotalVRAMPerGPU)
+
+	smMoe := sizeModelCandidate(moe, testGPUs()[0], 16, 5, 8192, 512, tp, batch)
+	smDense := sizeModelCandidate(dense, testGPUs()[0], 16, 5, 8192, 512, tp, batch)
+	if smMoe.tpotSec >= smDense.tpotSec {
+		t.Errorf("TPOT MoE %v must be < dense %v at TP=%d/B=%d", smMoe.tpotSec, smDense.tpotSec, tp, batch)
+	}
+	if smMoe.vramPerGPU != smDense.vramPerGPU {
+		t.Errorf("VRAM MoE %v must equal dense %v at same topology (full weights)", smMoe.vramPerGPU, smDense.vramPerGPU)
 	}
 }
 

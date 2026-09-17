@@ -137,8 +137,10 @@ func TestTensorParallelMultiplicity(t *testing.T) {
 }
 
 // TestLatencyModeCapsBatch — профиль low-latency ограничивает рабочий батч
-// восемью, throughput — тридцатью двумя; на один поток latency-режим отдаёт
-// токены быстрее (меньше батч → меньше TPOT).
+// восемью; throughput не выходит за 32. Поток на пользователя сравнивается
+// при ФИКСИРОВАННОЙ топологии (TP=2): оптимизатор вправе выбрать разные TP
+// для разных профилей, и сравнение выбранных кластеров некорректно.
+// Стоимость: throughput-профиль не должен требовать больше GPU, чем latency.
 func TestLatencyModeCapsBatch(t *testing.T) {
 	base := CalculateRequest{TargetRPS: 10, ContextLen: 2048, OutputTokens: 256, Quant: 16}
 
@@ -152,12 +154,17 @@ func TestLatencyModeCapsBatch(t *testing.T) {
 	thr := base
 	thr.Mode = "throughput"
 	resThr := CalculateSizing(thr, []LLMModel{qwen2532B()}, testGPUs())
-	if resThr[0].WorkingBatch != 32 {
-		t.Errorf("throughput mode: WorkingBatch = %d, want 32", resThr[0].WorkingBatch)
+	if resThr[0].WorkingBatch > 32 {
+		t.Errorf("throughput mode: WorkingBatch = %d, want <= 32", resThr[0].WorkingBatch)
 	}
-	if resThr[0].TokensPerSecStream >= resLat[0].TokensPerSecStream {
-		t.Errorf("батч 32 не должен давать поток быстрее батча 8: %v >= %v",
-			resThr[0].TokensPerSecStream, resLat[0].TokensPerSecStream)
+	if resThr[0].TotalGPUs > resLat[0].TotalGPUs {
+		t.Errorf("throughput выбрал дороже latency: %d > %d GPU",
+			resThr[0].TotalGPUs, resLat[0].TotalGPUs)
+	}
+	// Физика decode при фиксированном TP: больший батч — длиннее шаг.
+	weights, kv := qwenWeightsKV(qwen2532B(), 16, 2304)
+	if calcDecodeStepTime(2, 32, 2039, weights, kv) <= calcDecodeStepTime(2, 8, 2039, weights, kv) {
+		t.Error("при фиксированном TP батч 32 должен давать более длинный шаг decode, чем батч 8")
 	}
 }
 
