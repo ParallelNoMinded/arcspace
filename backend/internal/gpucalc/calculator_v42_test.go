@@ -90,6 +90,7 @@ func TestKVPerSeqBytesSWAWindow(t *testing.T) {
 		t.Errorf("SWA длинный контекст: got %.0f, want %.0f", long, want)
 	}
 }
+
 // TestKVQuantIndependentOfWeights — KV-квант влияет только на KV-байты:
 // INT8-KV вдвое легче, веса при этом считаются по своему кванту.
 func TestKVQuantIndependentOfWeights(t *testing.T) {
@@ -99,8 +100,8 @@ func TestKVQuantIndependentOfWeights(t *testing.T) {
 		t.Errorf("INT8 KV (%v) не вдвое легче FP16 KV (%v)", kv8, kv16)
 	}
 
-	fp16KV := sizeModelCandidate(m, gpu, 16, 16, 1, 2048, 128, 4, 1)
-	fp8KV := sizeModelCandidate(m, gpu, 16, 8, 1, 2048, 128, 4, 1)
+	fp16KV := sizeModelCandidate(m, gpu, 16, 16, 1, 2048, 128, 4, 1, 1)
+	fp8KV := sizeModelCandidate(m, gpu, 16, 8, 1, 2048, 128, 4, 1, 1)
 	if fp16KV.tp == 0 || fp8KV.tp == 0 {
 		t.Fatal("ожидалась допустимая топология TP=4 на RTX 3090")
 	}
@@ -116,7 +117,7 @@ func TestKVQuantIndependentOfWeights(t *testing.T) {
 // KV на GPU равен вкладу 16 full-attention слоёв, а не 64.
 func TestHybridPerGpuKVFixedTopology(t *testing.T) {
 	m, gpu := qwenHybrid27B(), rtx3090()
-	s := sizeModelCandidate(m, gpu, 16, 16, 1, 2048, 128, 4, 1)
+	s := sizeModelCandidate(m, gpu, 16, 16, 1, 2048, 128, 4, 1, 1)
 	if s.tp == 0 {
 		t.Fatal("TP=4 должен быть допустим для 27B FP16 на 4×24GiB")
 	}

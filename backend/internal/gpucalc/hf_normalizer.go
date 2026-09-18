@@ -22,29 +22,33 @@ type hfModelInfo struct {
 }
 
 type hfConfig struct {
-	NumHiddenLayers   *int     `json:"num_hidden_layers"`
-	NLayer            *int     `json:"n_layer"`
-	NumLayers         *int     `json:"num_layers"`
-	DecoderLayers     *int     `json:"decoder_layers"`
-	NumKeyValueHeads  *int     `json:"num_key_value_heads"`
-	NHeadKV           *int     `json:"n_head_kv"`
-	NumKVHeads        *int     `json:"num_kv_heads"`
-	NumAttentionHeads *int     `json:"num_attention_heads"`
-	NHead             *int     `json:"n_head"`
-	NumHeads          *int     `json:"num_heads"`
-	HiddenSize        *int     `json:"hidden_size"`
-	DModel            *int     `json:"d_model"`
-	NEmbd             *int     `json:"n_embd"`
-	HeadDim           *int     `json:"head_dim"`
-	NumParams         *int64   `json:"num_parameters"`
-	SlidingWindow     *int     `json:"sliding_window"`
-	LayerTypes        []string `json:"layer_types"`
-	NumExperts        *int     `json:"num_experts"`
-	NumExpertsPerTok  *int     `json:"num_experts_per_tok"`
-	NRoutedExperts    *int     `json:"n_routed_experts"`
-	NumRoutedExperts  *int     `json:"num_routed_experts"`
-	KvLoraRank        *int     `json:"kv_lora_rank"`
-	QkRopeHeadDim     *int     `json:"qk_rope_head_dim"`
+	NumHiddenLayers     *int     `json:"num_hidden_layers"`
+	NLayer              *int     `json:"n_layer"`
+	NumLayers           *int     `json:"num_layers"`
+	DecoderLayers       *int     `json:"decoder_layers"`
+	NumKeyValueHeads    *int     `json:"num_key_value_heads"`
+	NHeadKV             *int     `json:"n_head_kv"`
+	NumKVHeads          *int     `json:"num_kv_heads"`
+	NumAttentionHeads   *int     `json:"num_attention_heads"`
+	NHead               *int     `json:"n_head"`
+	NumHeads            *int     `json:"num_heads"`
+	HiddenSize          *int     `json:"hidden_size"`
+	DModel              *int     `json:"d_model"`
+	NEmbd               *int     `json:"n_embd"`
+	HeadDim             *int     `json:"head_dim"`
+	NumParams           *int64   `json:"num_parameters"`
+	SlidingWindow       *int     `json:"sliding_window"`
+	LayerTypes          []string `json:"layer_types"`
+	NumExperts          *int     `json:"num_experts"`
+	NumExpertsPerTok    *int     `json:"num_experts_per_tok"`
+	NRoutedExperts      *int     `json:"n_routed_experts"`
+	NumRoutedExperts    *int     `json:"num_routed_experts"`
+	KvLoraRank          *int     `json:"kv_lora_rank"`
+	QkRopeHeadDim       *int     `json:"qk_rope_head_dim"`
+	NumLocalExperts     *int     `json:"num_local_experts"`
+	LinearNumValueHeads *int     `json:"linear_num_value_heads"`
+	LinearValueHeadDim  *int     `json:"linear_value_head_dim"`
+	LinearKeyHeadDim    *int     `json:"linear_key_head_dim"`
 }
 
 // fullAttnLayersFromLayerTypes — число слоёв с полным вниманием по config.layer_types.
@@ -160,7 +164,7 @@ func ImportFromHF(rawURL string) (*ModelInput, error) {
 	if cfg.SlidingWindow != nil && *cfg.SlidingWindow > 0 {
 		slidingWindow = *cfg.SlidingWindow
 		fullAttnLayers = *layers // консервативный фолбэк
-		}
+	}
 
 	// layer_types — единственный источник числа full-attention слоёв: гибридные
 	// архитектуры (Qwen3-Next/GatedDeltaNet, Mamba-подобные) задают его без
@@ -181,6 +185,8 @@ func ImportFromHF(rawURL string) (*ModelInput, error) {
 		experts = *cfg.NRoutedExperts
 	} else if cfg.NumRoutedExperts != nil {
 		experts = *cfg.NumRoutedExperts
+	} else if cfg.NumLocalExperts != nil {
+		experts = *cfg.NumLocalExperts
 	}
 	perTok := 0
 	if cfg.NumExpertsPerTok != nil {
@@ -208,25 +214,34 @@ func ImportFromHF(rawURL string) (*ModelInput, error) {
 		}
 	}
 
+	// Рекуррентное состояние линейных слоёв (GatedDeltaNet): дельта-правило
+	// держит матрицу [d_k × d_v] на голову — элементов = v_heads·d_v·d_k.
+	// Выводится только когда config задаёт все три поля; иначе 0 (не моделируется).
+	linearStatePerLayer := 0
+	if cfg.LinearNumValueHeads != nil && cfg.LinearValueHeadDim != nil && cfg.LinearKeyHeadDim != nil {
+		linearStatePerLayer = *cfg.LinearNumValueHeads * *cfg.LinearValueHeadDim * *cfg.LinearKeyHeadDim
+	}
+
 	// Дефолты профиля нагрузки: без них модель попадает в БД с нулями и
 	// калькулятор молча подставляет скрытые фолбэки (5 RPS / 2048 ctx).
 	return &ModelInput{
-		Name:           name,
-		Params:         params,
-		Layers:         *layers,
-		KVHeads:        *kvHeads,
-		HeadDim:        headDim,
-		URL:            id,
-		DefaultRPS:     5,
-		DefaultLatency: 0,
-		DefaultCtxLen:  8192,
-		SlidingWindow:  slidingWindow,
-		FullAttnLayers: fullAttnLayers,
-		ActiveParams:   activeParams,
-		MlaKvPerToken:  mlaKvPerToken,
-		NumExperts:     experts,
-		ExpertsPerTok:  perTok,
-		SharedParams:   sharedParams,
+		Name:                name,
+		Params:              params,
+		Layers:              *layers,
+		KVHeads:             *kvHeads,
+		HeadDim:             headDim,
+		URL:                 id,
+		DefaultRPS:          5,
+		DefaultLatency:      0,
+		DefaultCtxLen:       8192,
+		SlidingWindow:       slidingWindow,
+		FullAttnLayers:      fullAttnLayers,
+		ActiveParams:        activeParams,
+		MlaKvPerToken:       mlaKvPerToken,
+		NumExperts:          experts,
+		ExpertsPerTok:       perTok,
+		SharedParams:        sharedParams,
+		LinearStatePerLayer: linearStatePerLayer,
 	}, nil
 }
 
@@ -350,6 +365,18 @@ func mergeTextConfig(cfg *hfConfig, raw json.RawMessage) {
 	}
 	if cfg.QkRopeHeadDim == nil {
 		cfg.QkRopeHeadDim = tc.QkRopeHeadDim
+	}
+	if cfg.NumLocalExperts == nil {
+		cfg.NumLocalExperts = tc.NumLocalExperts
+	}
+	if cfg.LinearNumValueHeads == nil {
+		cfg.LinearNumValueHeads = tc.LinearNumValueHeads
+	}
+	if cfg.LinearValueHeadDim == nil {
+		cfg.LinearValueHeadDim = tc.LinearValueHeadDim
+	}
+	if cfg.LinearKeyHeadDim == nil {
+		cfg.LinearKeyHeadDim = tc.LinearKeyHeadDim
 	}
 }
 
