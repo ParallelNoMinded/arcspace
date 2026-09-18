@@ -115,16 +115,27 @@ func CalculateSizing(req CalculateRequest, models []LLMModel, gpus []GpuHardware
 		if quant != 4 && quant != 8 && quant != 16 {
 			quant = defaultQuant
 		}
+		// KV-квант независим от кванта весов: 0 = как веса (совместимость),
+		// некорректное значение — откат к кванту весов вместо тихого FP16.
+		kvQuant := req.KVQuant
+		if kvQuant != 4 && kvQuant != 8 && kvQuant != 16 {
+			kvQuant = quant
+		}
 
 		gpu := pickGPU(gpusSorted, req.GPUHardwareID)
 		if gpu.BandwidthGBs <= 0 {
 			slog.Warn("GPU bandwidth is zero or unset, falling back to default", "gpu", gpu.Name, "fallback", defaultBandwidthGBs)
 		}
 
-		primary := sizeModel(m, gpu, quant, req, targetRPS, float64(ctxLen), float64(outputTokens))
+		primary := sizeModel(m, gpu, quant, kvQuant, req, targetRPS, float64(ctxLen), float64(outputTokens))
 
 		if primary.tp == 0 {
 			results = append(results, SizingResult{ModelName: m.Name, Quant: quant,
+				KVQuant:        kvQuant,
+				Feasible:       false,
+				Reason:         infeasibleReason(m, gpu, quant, kvQuant),
+				EstimateSource: estimateSourceAnalytical,
+				Limitations:    estimateLimitations(m),
 				Warnings: []string{"Нет допустимой конфигурации в пределах VRAM, TP и бюджета GPU. Увеличьте бюджет или выберите другое оборудование."}})
 			continue
 		}
@@ -157,16 +168,25 @@ func CalculateSizing(req CalculateRequest, models []LLMModel, gpus []GpuHardware
 				req.MaxLatencySLA, minLatency, 1.0/primary.tpotB1Sec))
 		}
 
+		if hasHybridLinearAttention(m) {
+			warnings = append(warnings, fmt.Sprintf(
+				"Гибридное внимание: полный KV-кэш только в %d из %d слоёв; линейные слои (GatedDeltaNet/Mamba-подобные) хранят фиксированное рекуррентное состояние, которое в этой модели не учтено — точность оценки по ним ниже.",
+				m.FullAttnLayers, m.Layers))
+		}
+
 		strategy, gpusPerRps := buildStrategy(m, primary, targetRPS, primary.tp, maxGpus)
 
 		// Альтернативы квантования: те же формулы для FP8 и INT4
 		// (карточки «а если квантовать» на дашборде).
 		var alts []QuantAlternative
+		// Альтернатива — полное квантование (веса и KV-кэш в aq бит): именно это
+		// снимает нагрузку по VRAM. Явно заданный KV-квант (req.KVQuant) при этом
+		// не подменяет основной расчёт — он остаётся в primary и SizingResult.
 		for _, aq := range []int{8, 4} {
 			if aq == quant {
 				continue
 			}
-			alt := sizeModel(m, gpu, aq, req, targetRPS, float64(ctxLen), float64(outputTokens))
+			alt := sizeModel(m, gpu, aq, aq, req, targetRPS, float64(ctxLen), float64(outputTokens))
 			alts = append(alts, QuantAlternative{
 				Quant:              aq,
 				TotalGPUs:          alt.neededGPUs,
@@ -209,6 +229,10 @@ func CalculateSizing(req CalculateRequest, models []LLMModel, gpus []GpuHardware
 			VCPU:               vcpu,
 			RAMGB:              ramGB,
 			Quant:              quant,
+			KVQuant:            kvQuant,
+			Feasible:           true,
+			EstimateSource:     estimateSourceAnalytical,
+			Limitations:        estimateLimitations(m),
 			Warnings:           warnings,
 			DeploymentStrategy: strategy,
 			GpusPerRps:         round2(gpusPerRps),
@@ -221,14 +245,14 @@ func CalculateSizing(req CalculateRequest, models []LLMModel, gpus []GpuHardware
 
 // sizeModel searches TP and batch jointly. The performance equations remain
 // estimates; optimality here means only optimal within this candidate grid.
-func sizeModel(m LLMModel, gpu GpuHardware, quant int, req CalculateRequest, targetRPS, ctxLen, outputTokens float64) modelSizing {
+func sizeModel(m LLMModel, gpu GpuHardware, quant, kvQuant int, req CalculateRequest, targetRPS, ctxLen, outputTokens float64) modelSizing {
 	var best modelSizing
 	for _, tp := range []int{1, 2, 4, 8} {
 		if m.KVHeads%tp != 0 || (req.MaxGPUs > 0 && tp > req.MaxGPUs) {
 			continue
 		}
 		for batch := 1; batch <= selectWorkingBatch(req.Mode, 32); batch++ {
-			candidate := sizeModelCandidate(m, gpu, quant, targetRPS, ctxLen, outputTokens, tp, batch)
+			candidate := sizeModelCandidate(m, gpu, quant, kvQuant, targetRPS, ctxLen, outputTokens, tp, batch)
 			if candidate.tp == 0 {
 				continue
 			}
@@ -268,8 +292,9 @@ func betterSizing(a, b modelSizing, req CalculateRequest, targetRPS float64) boo
 
 // sizeModelCandidate evaluates one topology without silently forcing an
 // impossible batch to fit. A zero result means this candidate is infeasible.
-func sizeModelCandidate(m LLMModel, gpu GpuHardware, quant int, targetRPS, ctxLen, outputTokens float64, tp, workingBatch int) modelSizing {
+func sizeModelCandidate(m LLMModel, gpu GpuHardware, quant, kvQuant int, targetRPS, ctxLen, outputTokens float64, tp, workingBatch int) modelSizing {
 	bpe := float64(quant) / 8.0
+	kvBpe := bpeFromBits(kvQuant)
 	weightsBytes := float64(m.Params) * bpe
 	weightsGB := weightsBytes / GiB
 	overheadGB := weightsGB * overheadRatio
@@ -277,7 +302,7 @@ func sizeModelCandidate(m LLMModel, gpu GpuHardware, quant int, targetRPS, ctxLe
 	// KV-кэш растёт до полной длины последовательности (промпт + ответ),
 	// с поправками на MLA и sliding-window (см. kvPerSeqBytes).
 	totalSeqLen := ctxLen + outputTokens
-	kvBytes := kvPerSeqBytes(m, totalSeqLen, bpe)
+	kvBytes := kvPerSeqBytes(m, totalSeqLen, kvBpe)
 	kvGB := kvBytes / GiB
 
 	bw := gpu.BandwidthGBs
@@ -442,17 +467,76 @@ func buildStrategy(m LLMModel, s modelSizing, targetRPS float64, tp, maxGpus int
 //
 // Слой-токены считаются явно: layerTokens = full·seq + windowed·min(w, seq) —
 // подстановка effSeq вместо seq в формулу с множителем L ошибочно давала L·effSeq.
-func kvPerSeqBytes(m LLMModel, totalSeqLen, bpe float64) float64 {
+func kvPerSeqBytes(m LLMModel, totalSeqLen, kvBpe float64) float64 {
 	if m.MlaKvPerToken > 0 {
-		return float64(m.Layers) * float64(m.MlaKvPerToken) * totalSeqLen * bpe
+		return float64(m.Layers) * float64(m.MlaKvPerToken) * totalSeqLen * kvBpe
 	}
-	layerTokens := float64(m.Layers) * totalSeqLen
-	if m.SlidingWindow > 0 && m.FullAttnLayers > 0 && m.FullAttnLayers < m.Layers {
-		windowed := float64(m.Layers - m.FullAttnLayers)
-		layerTokens = float64(m.FullAttnLayers)*totalSeqLen + windowed*math.Min(float64(m.SlidingWindow), totalSeqLen)
+	attnLayers, windowedLayers := attentionLayerSplit(m)
+	layerTokens := float64(attnLayers) * totalSeqLen
+	if windowedLayers > 0 {
+		layerTokens += float64(windowedLayers) * math.Min(float64(m.SlidingWindow), totalSeqLen)
 	}
-	return 2.0 * float64(m.KVHeads) * float64(m.HeadDim) * layerTokens * bpe
+	return 2.0 * float64(m.KVHeads) * float64(m.HeadDim) * layerTokens * kvBpe
 }
+
+// attentionLayerSplit — сколько слоёв держат растущий с контекстом KV-кэш и
+// сколько из них ограничены окном sliding-window.
+//
+//   - Sliding-window (Gemma): full_attention слои хранят всю последовательность,
+//     остальные — min(window, seq);
+//   - гибрид с линейными слоями (Qwen3-Next/GatedDeltaNet, Mamba-подобные):
+//     классический KV есть только у full_attention слоёв, линейные держат
+//     фиксированное рекуррентное состояние — оно не растёт с контекстом и здесь
+//     не моделируется (см. hasHybridLinearAttention), поэтому берётся нулевым;
+//   - dense/MHA/GQA (FullAttnLayers = 0 или = Layers): KV у всех слоёв.
+func attentionLayerSplit(m LLMModel) (attnLayers, windowedLayers int) {
+	if m.FullAttnLayers > 0 && m.FullAttnLayers < m.Layers {
+		if m.SlidingWindow > 0 {
+			return m.FullAttnLayers, m.Layers - m.FullAttnLayers
+		}
+		return m.FullAttnLayers, 0
+	}
+	return m.Layers, 0
+}
+
+// hasHybridLinearAttention — линейные (рекуррентные) слои вместо оконного
+// внимания: KV-кэш растёт с контекстом только у full-attention слоёв.
+func hasHybridLinearAttention(m LLMModel) bool {
+	return m.MlaKvPerToken == 0 && m.SlidingWindow == 0 &&
+		m.FullAttnLayers > 0 && m.FullAttnLayers < m.Layers
+}
+
+// estimateSourceAnalytical — числа получены из формул, а не из измерений.
+const estimateSourceAnalytical = "analytical"
+
+// estimateLimitations — что аналитика не моделирует. Ограничения обязаны быть
+// видны в UI: иначе оценка читается как обещание бенчмарка.
+func estimateLimitations(m LLMModel) []string {
+	l := []string{
+		"Префилл оценивается для первого запроса, без prefix-кэша.",
+		"Спекулятивный декод и engine-уровневые буферы не моделируются.",
+	}
+	if hasHybridLinearAttention(m) {
+		l = append(l, "Рекуррентное состояние линейных слоёв не моделируется.")
+	}
+	return l
+}
+
+// infeasibleReason — физическая причина, почему не подошла ни одна топология:
+// даже при максимальном TP=8 веса и минимальный KV (batch 1) не помещаются.
+func infeasibleReason(m LLMModel, gpu GpuHardware, quant, kvQuant int) string {
+	const probeSeq = 2048.0
+	const maxTP = 8
+	weightsGB := float64(m.Params) * bpeFromBits(quant) / GiB
+	kvGB := kvPerSeqBytes(m, probeSeq, bpeFromBits(kvQuant)) / GiB
+	availableGB := gpu.VRAMGB * maxTP * vramSafetyMargin
+	return fmt.Sprintf(
+		"Не помещается даже на %d GPU (TP=%d): веса %.1f GiB + KV %.2f GiB (batch 1, контекст %.0f) при доступных %.1f GiB. Уменьшите квантование весов (FP8/INT4), сократите контекст или возьмите GPU с большей VRAM.",
+		maxTP, maxTP, weightsGB, kvGB, probeSeq, availableGB)
+}
+
+// bpeFromBits — байт на элемент для битности квантования.
+func bpeFromBits(bits int) float64 { return float64(bits) / 8.0 }
 
 // pickGPU — выбранная пользователем GPU, иначе самая ёмкая из каталога
 // (отсортирован по убыванию VRAM), иначе виртуальная A100/H100 80GB.

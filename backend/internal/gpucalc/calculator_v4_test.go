@@ -97,8 +97,8 @@ func TestMoEActiveParamsTTFT(t *testing.T) {
 		t.Errorf("TTFT MoE %v must be < dense/5 %v", ttftMoe, ttftDense)
 	}
 
-	smMoe := sizeModelCandidate(moe, testGPUs()[0], 16, 5, 8192, 512, tp, batch)
-	smDense := sizeModelCandidate(dense, testGPUs()[0], 16, 5, 8192, 512, tp, batch)
+	smMoe := sizeModelCandidate(moe, testGPUs()[0], 16, 16, 5, 8192, 512, tp, batch)
+	smDense := sizeModelCandidate(dense, testGPUs()[0], 16, 16, 5, 8192, 512, tp, batch)
 	if smMoe.tpotSec >= smDense.tpotSec {
 		t.Errorf("TPOT MoE %v must be < dense %v at TP=%d/B=%d", smMoe.tpotSec, smDense.tpotSec, tp, batch)
 	}

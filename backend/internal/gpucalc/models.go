@@ -42,6 +42,10 @@ type GpuHardware struct {
 // MaxGPUs — бюджет кластера (0 = без лимита; при превышении выдаётся
 // конфигурация под бюджет + стратегия внедрения).
 type CalculateRequest struct {
+	// KVQuant — битность KV-кэша (16/8/4), независимо от кванта весов Quant:
+	// FP8-веса + FP16-KV и INT4-веса + FP8-KV физически допустимы.
+	// 0 = как Quant (обратная совместимость со старыми запросами).
+	KVQuant       int      `json:"kv_quant"`
 	ModelIDs      []string `json:"model_ids"`
 	TargetRPS     float64  `json:"target_rps"`
 	ContextLen    int      `json:"context_length"`
@@ -94,12 +98,21 @@ type SizingResult struct {
 	VCPU     int      `json:"vcpu"`
 	RAMGB    int      `json:"ram_gb"`
 	Quant    int      `json:"quant"`
+	KVQuant  int      `json:"kv_quant"`
 	Warnings []string `json:"warnings,omitempty"`
 
 	// Стратегия внедрения под заданный RPS (v4).
 	DeploymentStrategy []string           `json:"deployment_strategy,omitempty"`
 	GpusPerRps         float64            `json:"gpus_per_rps"`
 	QuantAlternatives  []QuantAlternative `json:"quant_alternatives,omitempty"`
+
+	// Feasible=false означает, что ни одна топология в пределах VRAM/TP/бюджета
+	// не подошла: числовые поля остаются нулевыми и не должны показываться как
+	// реальная конфигурация, Reason объясняет физическую причину.
+	Feasible       bool     `json:"feasible"`
+	Reason         string   `json:"reason,omitempty"`
+	EstimateSource string   `json:"estimate_source,omitempty"`
+	Limitations    []string `json:"limitations,omitempty"`
 }
 
 // ModelInput — payload CRUD gpu_models (и результат HF-import).
