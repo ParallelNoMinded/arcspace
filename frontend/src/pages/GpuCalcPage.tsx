@@ -51,6 +51,7 @@ function CalculatorTab() {
   const [contextLen, setContextLen] = useState<number>(8192);
   const [outputTokens, setOutputTokens] = useState<number>(512);
   const [quant, setQuant] = useState<number>(16);
+  const [kvQuant, setKvQuant] = useState<number>(16);
   const [mode, setMode] = useState<"latency" | "throughput">("throughput");
   const [slaSec, setSlaSec] = useState<string>("");
   const [selectedGpuId, setSelectedGpuId] = useState<string>("");
@@ -101,6 +102,7 @@ function CalculatorTab() {
         context_length: contextLen,
         output_tokens: outputTokens,
         quant,
+        kv_quant: kvQuant,
         mode,
         max_latency_sla: isNaN(slaFloat) ? 0 : slaFloat,
         max_gpus: parseInt(maxGpus, 10) > 0 ? parseInt(maxGpus, 10) : 0,
@@ -203,6 +205,33 @@ function CalculatorTab() {
                   onClick={() => setQuant(q.bits)}
                   className={`p-2.5 rounded-lg border text-center transition ${
                     quant === q.bits
+                      ? "border-teal-500 bg-teal-950/40 text-white"
+                      : "border-slate-700 bg-slate-900/50 text-slate-400 hover:bg-slate-700/50"
+                  }`}
+                >
+                  <div className="text-sm font-bold">{q.label}</div>
+                  <div className="text-[10px] text-slate-400 mt-0.5">{q.desc}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="bg-slate-800/80 border border-slate-700/80 rounded-xl p-5 shadow-lg">
+            <label className="text-sm font-semibold text-slate-200 flex items-center gap-2 mb-3">
+              <HardDrive className="w-4 h-4 text-teal-400" />
+              2b. Точность KV-кэша (независимо от весов)
+            </label>
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                { bits: 16, label: "FP16", desc: "Без потерь" },
+                { bits: 8, label: "FP8", desc: "KV в FP8" },
+                { bits: 4, label: "INT4", desc: "Агрессивно" },
+              ].map((q) => (
+                <button
+                  key={q.bits}
+                  onClick={() => setKvQuant(q.bits)}
+                  className={`p-2.5 rounded-lg border text-center transition ${
+                    kvQuant === q.bits
                       ? "border-teal-500 bg-teal-950/40 text-white"
                       : "border-slate-700 bg-slate-900/50 text-slate-400 hover:bg-slate-700/50"
                   }`}
@@ -401,23 +430,44 @@ function CalculatorTab() {
                 </div>
               )}
 
+              {currentResult.limitations && currentResult.limitations.length > 0 && (
+                <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-4 text-xs text-slate-300 space-y-1">
+                  <div className="font-semibold text-slate-200">
+                    Аналитическая оценка{currentResult.estimate_source ? ` (${currentResult.estimate_source})` : ""} — не бенчмарк
+                  </div>
+                  {currentResult.limitations.map((l, idx) => (
+                    <div key={idx} className="text-slate-400">• {l}</div>
+                  ))}
+                </div>
+              )}
+
               {/* HERO CARD: главный итог */}
               <div className="bg-gradient-to-br from-slate-800 to-slate-900 border border-teal-500/40 rounded-2xl p-6 shadow-xl relative overflow-hidden">
                 <div className="absolute top-0 right-0 p-6 opacity-10 pointer-events-none">
                   <Server className="w-32 h-32 text-teal-400" />
                 </div>
                 <div className="text-xs font-bold text-teal-400 tracking-wider uppercase">
-                  Рекомендуемая конфигурация
+                  {currentResult.feasible ? "Рекомендуемая конфигурация" : "Конфигурация не помещается"}
                 </div>
                 <div className="text-3xl font-extrabold text-white mt-1">
-                  {currentResult.gpu || "—"}
+                  {currentResult.feasible ? currentResult.gpu || "—" : "Нет допустимой топологии"}
                 </div>
                 <p className="text-sm text-slate-400 mt-2">
-                  Топология: <span className="text-slate-200 font-semibold">{currentResult.replicas} реплик</span> по{" "}
-                  <span className="text-slate-200 font-semibold">TP={currentResult.tensor_parallel}</span> (всего {currentResult.total_gpus} GPU).
-                  Рабочий батч: <span className="text-slate-200 font-semibold">{currentResult.working_batch}</span> на реплику.
+                  {currentResult.feasible ? (
+                    <>
+                      Топология: <span className="text-slate-200 font-semibold">{currentResult.replicas} реплик</span> по{" "}
+                      <span className="text-slate-200 font-semibold">TP={currentResult.tensor_parallel}</span> (всего {currentResult.total_gpus} GPU).
+                      Рабочий батч: <span className="text-slate-200 font-semibold">{currentResult.working_batch}</span> на реплику.
+                      KV-кэш: <span className="text-slate-200 font-semibold">{currentResult.kv_quant} бит</span>.
+                    </>
+                  ) : (
+                    <span className="text-rose-300">
+                      {currentResult.reason || "Увеличьте бюджет GPU, сократите контекст или выберите GPU с большей VRAM."}
+                    </span>
+                  )}
                 </p>
 
+                {currentResult.feasible && (
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-6 pt-5 border-t border-slate-700/60">
                   <div className="bg-slate-900/60 rounded-lg p-3">
                     <div className="text-[11px] text-slate-400 font-medium">Полная задержка</div>
@@ -440,6 +490,7 @@ function CalculatorTab() {
                     <div className="text-[10px] text-slate-500">макс RPS</div>
                   </div>
                 </div>
+                )}
               </div>
 
               {/* Визуализатор VRAM Stack Bar */}
@@ -703,9 +754,10 @@ function ModelsTab() {
     }
   };
 
-  const handleDelete = async (id: string) => {
+  const handleDelete = async (model: LLMModel) => {
+    if (!window.confirm(`Удалить модель «${model.name}»? Действие необратимо.`)) return;
     try {
-      await api.deleteModel(id);
+      await api.deleteModel(model.id);
       refresh();
     } catch (e: any) {
       alert(e.message);
@@ -723,6 +775,13 @@ function ModelsTab() {
         <input type="number" placeholder="RPS" value={edit.default_rps || ""} onChange={(e) => setEdit({ ...edit, default_rps: +e.target.value })} className="bg-panel border border-subtle rounded px-2 py-1 text-xs font-mono text-primary w-14" title="Default RPS" />
         <input type="number" step={0.1} placeholder="Lat" value={edit.default_latency || ""} onChange={(e) => setEdit({ ...edit, default_latency: +e.target.value })} className="bg-panel border border-subtle rounded px-2 py-1 text-xs font-mono text-primary w-14" title="Default latency (s)" />
         <input type="number" placeholder="Ctx" value={edit.default_context_len || ""} onChange={(e) => setEdit({ ...edit, default_context_len: +e.target.value })} className="bg-panel border border-subtle rounded px-2 py-1 text-xs font-mono text-primary w-14" title="Default context length" />
+        <input type="number" placeholder="SWA" value={edit.sliding_window || ""} onChange={(e) => setEdit({ ...edit, sliding_window: +e.target.value })} className="bg-panel border border-subtle rounded px-2 py-1 text-xs font-mono text-primary w-16" title="Sliding window (SWA); 0 = без окна" />
+        <input type="number" placeholder="Full" value={edit.full_attn_layers || ""} onChange={(e) => setEdit({ ...edit, full_attn_layers: +e.target.value })} className="bg-panel border border-subtle rounded px-2 py-1 text-xs font-mono text-primary w-16" title="Full-attention слоёв (гибрид/линейное внимание); 0 = все слои" />
+        <input type="number" placeholder="Active" value={edit.active_params || ""} onChange={(e) => setEdit({ ...edit, active_params: +e.target.value })} className="bg-panel border border-subtle rounded px-2 py-1 text-xs font-mono text-primary w-20" title="Активные параметры MoE (для TTFT)" />
+        <input type="number" placeholder="MLA" value={edit.mla_kv_per_token || ""} onChange={(e) => setEdit({ ...edit, mla_kv_per_token: +e.target.value })} className="bg-panel border border-subtle rounded px-2 py-1 text-xs font-mono text-primary w-16" title="MLA: элементов KV-латента на токен на слой" />
+        <input type="number" placeholder="Exp" value={edit.num_experts || ""} onChange={(e) => setEdit({ ...edit, num_experts: +e.target.value })} className="bg-panel border border-subtle rounded px-2 py-1 text-xs font-mono text-primary w-14" title="Число экспертов MoE" />
+        <input type="number" placeholder="TopK" value={edit.experts_per_tok || ""} onChange={(e) => setEdit({ ...edit, experts_per_tok: +e.target.value })} className="bg-panel border border-subtle rounded px-2 py-1 text-xs font-mono text-primary w-16" title="Экспертов на токен" />
+        <input type="number" placeholder="Shared" value={edit.shared_params || ""} onChange={(e) => setEdit({ ...edit, shared_params: +e.target.value })} className="bg-panel border border-subtle rounded px-2 py-1 text-xs font-mono text-primary w-20" title="Shared-параметры MoE" />
         <input placeholder="URL" value={edit.url} onChange={(e) => setEdit({ ...edit, url: e.target.value })} className="bg-panel border border-subtle rounded px-2 py-1 text-xs font-mono text-primary w-32" />
         <button onClick={handleSave} className="px-3 py-1.5 text-xs font-mono text-cyan-400 border border-cyan-800/40 rounded hover:bg-cyan-950/30">
           {editingId ? "Update" : "Create"}
@@ -745,9 +804,23 @@ function ModelsTab() {
             </tr>
           </thead>
           <tbody>
+            {models.length === 0 && (
+              <tr>
+                <td colSpan={10} className="py-3 text-xs font-mono text-secondary">
+                  Каталог моделей пуст — добавьте модель ниже или импортируйте её на вкладке «HF Import».
+                </td>
+              </tr>
+            )}
             {models.map((m) => (
               <tr key={m.id} className="border-b border-subtle/50">
-                <td className="py-1 pr-2 text-primary">{m.name}</td>
+                <td className="py-1 pr-2 text-primary">
+                  {m.name}
+                  {m.active_params > 0 && m.active_params < m.params && <span className="ml-1 text-[10px] text-amber-300">MoE</span>}
+                  {m.sliding_window > 0 && <span className="ml-1 text-[10px] text-cyan-300">SWA</span>}
+                  {m.sliding_window === 0 && m.full_attn_layers > 0 && m.full_attn_layers < m.layers && (
+                    <span className="ml-1 text-[10px] text-violet-300">гибрид {m.full_attn_layers}/{m.layers}</span>
+                  )}
+                </td>
                 <td className="text-right px-2 text-muted">{m.params.toLocaleString()}</td>
                 <td className="text-right px-2 text-muted">{m.layers}</td>
                 <td className="text-right px-2 text-muted">{m.kv_heads}</td>
@@ -757,8 +830,8 @@ function ModelsTab() {
                 <td className="text-right px-2 text-muted">{m.default_context_len}</td>
                 <td className="px-2 text-muted truncate max-w-[120px]">{m.url}</td>
                 <td className="text-right pl-2">
-                  <button onClick={() => { setEdit({ name: m.name, params: m.params, layers: m.layers, kv_heads: m.kv_heads, head_dim: m.head_dim, url: m.url, default_rps: m.default_rps, default_latency: m.default_latency, default_context_len: m.default_context_len }); setEditingId(m.id); }} className="text-cyan-400 hover:text-cyan-300 mr-2">E</button>
-                  <button onClick={() => handleDelete(m.id)} className="text-red-400 hover:text-red-300">D</button>
+                  <button onClick={() => { setEdit({ name: m.name, params: m.params, layers: m.layers, kv_heads: m.kv_heads, head_dim: m.head_dim, url: m.url, default_rps: m.default_rps, default_latency: m.default_latency, default_context_len: m.default_context_len, sliding_window: m.sliding_window, full_attn_layers: m.full_attn_layers, active_params: m.active_params, mla_kv_per_token: m.mla_kv_per_token, num_experts: m.num_experts, experts_per_tok: m.experts_per_tok, shared_params: m.shared_params }); setEditingId(m.id); }} className="text-cyan-400 hover:text-cyan-300 mr-2">Изменить</button>
+                  <button onClick={() => handleDelete(m)} className="text-red-400 hover:text-red-300">Удалить</button>
                 </td>
               </tr>
             ))}

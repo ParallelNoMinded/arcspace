@@ -287,6 +287,7 @@ export interface CalculateRequest {
   context_length: number;
   output_tokens: number;
   quant?: number;
+  kv_quant?: number;
   mode?: "latency" | "throughput";
   max_latency_sla?: number;
   max_gpus?: number;
@@ -316,6 +317,11 @@ export interface SizingResult {
   vcpu: number;
   ram_gb: number;
   quant: number;
+  kv_quant: number;
+  feasible: boolean;
+  reason?: string;
+  estimate_source?: string;
+  limitations?: string[];
   warnings?: string[];
   gpus_per_rps: number;
   deployment_strategy?: string[];

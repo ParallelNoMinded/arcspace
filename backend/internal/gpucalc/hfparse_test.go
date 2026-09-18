@@ -117,3 +117,25 @@ func TestParseConfigMoEExperts(t *testing.T) {
 		t.Errorf("text_config.num_experts_per_tok не смержён: %+v", cfg.NumExpertsPerTok)
 	}
 }
+// TestFullAttnLayersFromLayerTypes — гибрид без sliding_window (Qwen3-Next,
+// GatedDeltaNet) обязан отдавать число full-attention слоёв из layer_types:
+// без этого KV-кэш считался по всем слоям (завышение в разы).
+func TestFullAttnLayersFromLayerTypes(t *testing.T) {
+	hybrid := make([]string, 0, 64)
+	for i := 0; i < 64; i++ {
+		if i%4 == 0 {
+			hybrid = append(hybrid, "full_attention")
+		} else {
+			hybrid = append(hybrid, "linear_attention")
+		}
+	}
+	if got := fullAttnLayersFromLayerTypes(hybrid); got != 16 {
+		t.Errorf("гибрид: got %d, want 16", got)
+	}
+	if got := fullAttnLayersFromLayerTypes(nil); got != 0 {
+		t.Errorf("без layer_types: got %d, want 0 (фолбэк — все слои полные)", got)
+	}
+	if got := fullAttnLayersFromLayerTypes([]string{"full_attention", "sliding_attention"}); got != 1 {
+		t.Errorf("SWA-конфиг: got %d, want 1", got)
+	}
+}

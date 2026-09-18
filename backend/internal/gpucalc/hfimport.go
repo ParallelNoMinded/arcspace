@@ -47,6 +47,19 @@ type hfConfig struct {
 	QkRopeHeadDim     *int     `json:"qk_rope_head_dim"`
 }
 
+// fullAttnLayersFromLayerTypes — число слоёв с полным вниманием по config.layer_types.
+// 0 означает «неизвестно/не гибрид»: вызывающий сохраняет консервативный фолбэк
+// (все слои полные), чтобы не занизить KV-кэш неизвестной архитектуры.
+func fullAttnLayersFromLayerTypes(layerTypes []string) int {
+	full := 0
+	for _, lt := range layerTypes {
+		if lt == "full_attention" {
+			full++
+		}
+	}
+	return full
+}
+
 func ImportFromHF(rawURL string) (*ModelInput, error) {
 	id := parseHFURL(rawURL)
 	if id == "" {
@@ -147,15 +160,14 @@ func ImportFromHF(rawURL string) (*ModelInput, error) {
 	if cfg.SlidingWindow != nil && *cfg.SlidingWindow > 0 {
 		slidingWindow = *cfg.SlidingWindow
 		fullAttnLayers = *layers // консервативный фолбэк
-		full := 0
-		for _, lt := range cfg.LayerTypes {
-			if lt == "full_attention" {
-				full++
-			}
 		}
-		if len(cfg.LayerTypes) > 0 && full > 0 {
-			fullAttnLayers = full
-		}
+
+	// layer_types — единственный источник числа full-attention слоёв: гибридные
+	// архитектуры (Qwen3-Next/GatedDeltaNet, Mamba-подобные) задают его без
+	// sliding_window, поэтому разбор не привязан к SWA. Линейные слои не держат
+	// классический KV-кэш — их состояние обрабатывает attentionLayerSplit.
+	if full := fullAttnLayersFromLayerTypes(cfg.LayerTypes); full > 0 {
+		fullAttnLayers = full
 	}
 
 	// MoE: активные параметры для TTFT. Доля экспертов на токен применяется
