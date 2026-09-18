@@ -9,15 +9,15 @@ type AttentionStrategy interface {
 	Name() string
 	// BytesPerToken — байты KV на один токен по растущим с контекстом слоям.
 	BytesPerToken(kvBpe float64) float64
-	// EffectiveKVTokens — эффективное число слой-токенов при длине seqLen.
-	EffectiveKVTokens(seqLen float64) float64
+	// EffectiveKVTokens — эффективное число слой-токенов при длине seqLen (целое).
+	EffectiveKVTokens(seqLen int) float64
 	// StaticStateBytes — константное рекуррентное состояние, не растёт с seq.
 	StaticStateBytes(kvBpe float64) float64
 }
 
 // kvBytesFor — KV-кэш запроса: базовый размер × слой-токены + константный
-// стейт линейных слоёв.
-func kvBytesFor(s AttentionStrategy, seqLen, kvBpe float64) float64 {
+// стейт линейных слоёв. seqLen — целое (токены).
+func kvBytesFor(s AttentionStrategy, seqLen int, kvBpe float64) float64 {
 	return s.BytesPerToken(kvBpe)*s.EffectiveKVTokens(seqLen) + s.StaticStateBytes(kvBpe)
 }
 
@@ -31,7 +31,7 @@ func (s StandardGQAStrategy) BytesPerToken(kvBpe float64) float64 {
 	return 2.0 * float64(s.Layers) * float64(s.KVHeads) * float64(s.HeadDim) * kvBpe
 }
 
-func (s StandardGQAStrategy) EffectiveKVTokens(seqLen float64) float64 { return seqLen }
+func (s StandardGQAStrategy) EffectiveKVTokens(seqLen int) float64 { return float64(seqLen) }
 
 func (s StandardGQAStrategy) StaticStateBytes(kvBpe float64) float64 { return 0 }
 
@@ -48,9 +48,9 @@ func (s SlidingWindowStrategy) BytesPerToken(kvBpe float64) float64 {
 	return 2.0 * float64(s.KVHeads) * float64(s.HeadDim) * kvBpe
 }
 
-func (s SlidingWindowStrategy) EffectiveKVTokens(seqLen float64) float64 {
-	return float64(s.FullLayers)*seqLen +
-		float64(s.WindowedLayers)*math.Min(float64(s.Window), seqLen)
+func (s SlidingWindowStrategy) EffectiveKVTokens(seqLen int) float64 {
+	return float64(s.FullLayers)*float64(seqLen) +
+		float64(s.WindowedLayers)*math.Min(float64(s.Window), float64(seqLen))
 }
 
 func (s SlidingWindowStrategy) StaticStateBytes(kvBpe float64) float64 { return 0 }
@@ -65,8 +65,8 @@ func (s MultiHeadLatentAttentionStrategy) BytesPerToken(kvBpe float64) float64 {
 	return float64(s.Layers) * float64(s.LatentPerToken) * kvBpe
 }
 
-func (s MultiHeadLatentAttentionStrategy) EffectiveKVTokens(seqLen float64) float64 {
-	return seqLen
+func (s MultiHeadLatentAttentionStrategy) EffectiveKVTokens(seqLen int) float64 {
+	return float64(seqLen)
 }
 
 func (s MultiHeadLatentAttentionStrategy) StaticStateBytes(kvBpe float64) float64 {
@@ -87,7 +87,7 @@ func (s LinearHybridStrategy) BytesPerToken(kvBpe float64) float64 {
 	return 2.0 * float64(s.FullLayers) * float64(s.KVHeads) * float64(s.HeadDim) * kvBpe
 }
 
-func (s LinearHybridStrategy) EffectiveKVTokens(seqLen float64) float64 { return seqLen }
+func (s LinearHybridStrategy) EffectiveKVTokens(seqLen int) float64 { return float64(seqLen) }
 
 func (s LinearHybridStrategy) StaticStateBytes(kvBpe float64) float64 {
 	return float64(s.LinearLayers) * float64(s.StatePerLayer) * kvBpe
@@ -146,5 +146,5 @@ func hasHybridLinearAttention(m LLMModel) bool {
 // Слой-токены считаются явно (full·seq + windowed·min(w, seq)) — подстановка
 // effSeq вместо seq в формулу с множителем L ошибочно давала L·effSeq.
 func kvPerSeqBytes(m LLMModel, totalSeqLen, kvBpe float64) float64 {
-	return kvBytesFor(attentionStrategyFor(m), totalSeqLen, kvBpe)
+	return kvBytesFor(attentionStrategyFor(m), int(totalSeqLen), kvBpe)
 }

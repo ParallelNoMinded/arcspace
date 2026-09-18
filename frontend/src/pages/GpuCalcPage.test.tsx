@@ -11,7 +11,7 @@ const model: LLMModel = {
   kv_heads: 4, head_dim: 256, url: "", default_rps: 5, default_latency: 0,
   default_context_len: 8192, sliding_window: 0, full_attn_layers: 16,
   active_params: 0, mla_kv_per_token: 0, num_experts: 0, experts_per_tok: 0,
-  shared_params: 0,
+  shared_params: 0, linear_state_per_layer: 0,
 };
 
 const gpu: GpuHardware = {
@@ -21,7 +21,7 @@ const gpu: GpuHardware = {
 
 const infeasible: SizingResult = {
   model_name: model.name, gpu: "RTX 3090 (24GB)", total_gpus: 0, replicas: 0,
-  tensor_parallel: 0, working_batch: 0, max_batch_by_vram: 0, ttft_sec: 0, tpot_sec: 0,
+  tensor_parallel: 0, pipeline_parallel: 1, working_batch: 0, max_batch_by_vram: 0, ttft_sec: 0, tpot_sec: 0,
   avg_latency_sec: 0, tokens_per_sec_stream: 0, rps_capacity: 0, total_tokens_per_sec: 0,
   weights_gb: 0, kv_cache_gb: 0, overhead_gb: 0, total_vram_per_gpu: 0,
   vram_capacity_gb: 24, vram_utilization_pct: 0, vcpu: 0, ram_gb: 0, quant: 16,
