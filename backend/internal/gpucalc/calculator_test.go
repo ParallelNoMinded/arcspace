@@ -31,11 +31,12 @@ func qwenWeightsKV(m LLMModel, quant int, seqLen float64) (float64, float64) {
 }
 
 // TestQwen32BFix168GPUs — приёмочный тест ТЗ п.7.1. Старая модель требовала
-// 168x A100 80GB для 5 RPS (FP16, ctx 8192, ответ 512). Новая физическая
-// модель даёт 5 реплик × TP=2 = 10 GPU.
-// NOTE: диапазон latency [3.5, 6.0] из ТЗ п.7.1 при TP=2/FP16/A100 физически
-// недостижим: min latency = TTFT 2.1 c + 512·TPOT(B=1) ≈ 14 c. Честный
-// коридор для этой конфигурации — [10, 40] c.
+// 168x A100 80GB для 5 RPS (FP16, ctx 8192, ответ 512); v3–v4 давали 10 GPU
+// (TP=2). v5: десятичная BW (−7.4% decode) и guardrail 20 c профиля throughput
+// отбрасывают TP=2 (латентность 20.1 c при B≥9) — честный минимум TP=4,
+// 12 GPU, latency ≈16.7 c.
+// NOTE: диапазон latency [3.5, 6.0] из ТЗ п.7.1 физически недостижим на
+// TP=2/FP16/A100; коридор для выбранной топологии — [10, 40] c.
 func TestQwen32BFix168GPUs(t *testing.T) {
 	req := CalculateRequest{
 		TargetRPS:    5,
@@ -50,8 +51,8 @@ func TestQwen32BFix168GPUs(t *testing.T) {
 	}
 	r := res[0]
 
-	if r.TensorParallel != 2 {
-		t.Errorf("TensorParallel = %d, want 2", r.TensorParallel)
+	if r.TensorParallel != 4 {
+		t.Errorf("TensorParallel = %d, want 4 (guardrail 20 c отбрасывает TP=2)", r.TensorParallel)
 	}
 	if r.TotalGPUs > 12 {
 		t.Errorf("TotalGPUs = %d, want <= 12 (регресс к 168 GPU)", r.TotalGPUs)
@@ -79,7 +80,7 @@ func TestThroughputMonotonicInBatch(t *testing.T) {
 
 	prev := 0.0
 	for _, b := range []int{1, 4, 16, 32} {
-		tps := float64(b) / calcDecodeStepTime(2, b, g.BandwidthGBs, weights, kv)
+		tps := float64(b) / calcDecodeStepTime(2, 1, b, g.BandwidthGBs, weights, kv)
 		if tps <= prev {
 			t.Errorf("throughput не монотонен: B=%d tps=%.1f <= prev=%.1f", b, tps, prev)
 		}
@@ -163,7 +164,7 @@ func TestLatencyModeCapsBatch(t *testing.T) {
 	}
 	// Физика decode при фиксированном TP: больший батч — длиннее шаг.
 	weights, kv := qwenWeightsKV(qwen2532B(), 16, 2304)
-	if calcDecodeStepTime(2, 32, 2039, weights, kv) <= calcDecodeStepTime(2, 8, 2039, weights, kv) {
+	if calcDecodeStepTime(2, 1, 32, 2039, weights, kv) <= calcDecodeStepTime(2, 1, 8, 2039, weights, kv) {
 		t.Error("при фиксированном TP батч 32 должен давать более длинный шаг decode, чем батч 8")
 	}
 }
