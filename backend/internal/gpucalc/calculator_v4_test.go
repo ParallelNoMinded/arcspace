@@ -42,8 +42,9 @@ func TestSlidingWindowKVFraction(t *testing.T) {
 
 // TestGemmaSWAFix28GPUs — приёмочный тест регресса пользователя (28× A100,
 // latency 31.8 c при KV без SWA). С оконной формулой maxBatch ≥ 3× наивного,
-// кластер ≤ 14 GPU и ёмкость покрывает 5 RPS. Честная latency при B=32
-// остаётся высокой (FP16 31B — decode memory-bound) — фиксируется warning.
+// ёмкость покрывает 5 RPS. v5: guardrail 20 c профиля throughput удерживает
+// латентность в пределах, а оптимизатор берёт минимальную латентность при
+// минимуме GPU — warning о высокой latency больше не гарантирован.
 func TestGemmaSWAFix28GPUs(t *testing.T) {
 	req := CalculateRequest{TargetRPS: 5, ContextLen: 8192, OutputTokens: 512, Quant: 16, Mode: "throughput"}
 	swa := CalculateSizing(req, []LLMModel{gemma31B()}, testGPUs())[0]
@@ -51,8 +52,8 @@ func TestGemmaSWAFix28GPUs(t *testing.T) {
 
 	// Capacity ratio must use the same TP; the optimizer may choose different TP.
 	weights := float64(gemma31B().Params) * 2 / GiB
-	swaMax := maxBatchForVRAM(testGPUs()[0], 2, weights, weights*overheadRatio, kvPerSeqBytes(gemma31B(), 8704, 2)/GiB)
-	naiveMax := maxBatchForVRAM(testGPUs()[0], 2, weights, weights*overheadRatio, kvPerSeqBytes(gemmaNaive(), 8704, 2)/GiB)
+	swaMax := maxBatchForVRAM(testGPUs()[0], 2, 1, weights, weights*overheadRatio, kvPerSeqBytes(gemma31B(), 8704, 2)/GiB)
+	naiveMax := maxBatchForVRAM(testGPUs()[0], 2, 1, weights, weights*overheadRatio, kvPerSeqBytes(gemmaNaive(), 8704, 2)/GiB)
 	if swaMax < naiveMax*3 {
 		t.Errorf("SWA maxBatch = %d, naive = %d at TP=2", swaMax, naiveMax)
 	}
@@ -68,14 +69,9 @@ func TestGemmaSWAFix28GPUs(t *testing.T) {
 	if swa.VRAMUtilizationPct > 92 {
 		t.Errorf("VRAMUtilizationPct = %v, want <= 92 (margin 90%%)", swa.VRAMUtilizationPct)
 	}
-	hasLatencyWarning := false
-	for _, w := range swa.Warnings {
-		if strings.Contains(w, "задержка") {
-			hasLatencyWarning = true
-		}
-	}
-	if !hasLatencyWarning {
-		t.Errorf("ожидался warning о высокой latency (FP16 31B, B=32): %v", swa.Warnings)
+	// Guardrail профиля throughput: латентность не должна выходить за 20 c.
+	if swa.AvgLatencySec > 20 {
+		t.Errorf("AvgLatencySec = %v, want <= 20 (guardrail профиля)", swa.AvgLatencySec)
 	}
 }
 
@@ -91,14 +87,14 @@ func TestMoEActiveParamsTTFT(t *testing.T) {
 	dense.ActiveParams, dense.NumExperts, dense.ExpertsPerTok, dense.SharedParams = 0, 0, 0, 0
 
 	const tp, batch = 2, 8
-	ttftMoe := calcPrefillTime(float64(moe.ActiveParams), 8192, tp, testGPUs()[0].TFlopsFP16)
-	ttftDense := calcPrefillTime(float64(dense.Params), 8192, tp, testGPUs()[0].TFlopsFP16)
+	ttftMoe := calcPrefillTime(float64(moe.ActiveParams), 8192, tp, 1, testGPUs()[0].TFlopsFP16)
+	ttftDense := calcPrefillTime(float64(dense.Params), 8192, tp, 1, testGPUs()[0].TFlopsFP16)
 	if ttftMoe >= ttftDense/5 {
 		t.Errorf("TTFT MoE %v must be < dense/5 %v", ttftMoe, ttftDense)
 	}
 
-	smMoe := sizeModelCandidate(moe, testGPUs()[0], 16, 5, 8192, 512, tp, batch)
-	smDense := sizeModelCandidate(dense, testGPUs()[0], 16, 5, 8192, 512, tp, batch)
+	smMoe := sizeModelCandidate(moe, testGPUs()[0], 16, 16, 5, 8192, 512, tp, 1, batch)
+	smDense := sizeModelCandidate(dense, testGPUs()[0], 16, 16, 5, 8192, 512, tp, 1, batch)
 	if smMoe.tpotSec >= smDense.tpotSec {
 		t.Errorf("TPOT MoE %v must be < dense %v at TP=%d/B=%d", smMoe.tpotSec, smDense.tpotSec, tp, batch)
 	}
@@ -165,8 +161,15 @@ func TestBudgetStrategyAndAlternatives(t *testing.T) {
 	if fp8.Quant != 8 || int4.Quant != 4 {
 		t.Errorf("квантования альтернатив = %d/%d, want 8/4", fp8.Quant, int4.Quant)
 	}
-	if int4.TotalGPUs >= fp8.TotalGPUs || fp8.TotalGPUs >= r.TotalGPUs {
-		t.Errorf("ожидалось INT4 < FP8 < FP16 по GPU: %d/%d/%d", int4.TotalGPUs, fp8.TotalGPUs, r.TotalGPUs)
+	// v5: сравнение по GPU некорректно, когда FP16 не покрывает RPS в бюджете —
+	// каждый квант оптимизируется сам. Честные инварианты: альтернативы с
+	// меньшей битностью покрывают 5 RPS в бюджете, и INT4 требует меньше GPU,
+	// чем FP8 (обе — «встречающие» конфигурации).
+	if int4.TotalGPUs >= fp8.TotalGPUs {
+		t.Errorf("ожидалось INT4 < FP8 по GPU среди покрывающих RPS: %d/%d", int4.TotalGPUs, fp8.TotalGPUs)
+	}
+	if int4.RPSCapacity < 5 || fp8.RPSCapacity < 5 {
+		t.Errorf("FP8/INT4 должны покрывать 5 RPS в бюджете 6: %.2f/%.2f", fp8.RPSCapacity, int4.RPSCapacity)
 	}
 	for _, a := range r.QuantAlternatives {
 		if a.TotalGPUs <= 0 || a.AvgLatencySec <= 0 || a.RPSCapacity <= 0 {

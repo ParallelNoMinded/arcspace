@@ -158,6 +158,7 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		{"023_gpu_calc_v2", gpuCalcV2SQL},
 		{"025_gpu_calc_v4", gpuCalcV4SQL},
 		{"026_gpu_calc_v41", gpuCalcV41SQL},
+		{"027_gpu_calc_v5", gpuCalcV5SQL},
 	}
 
 	for _, m := range migrations {
@@ -348,6 +349,14 @@ ALTER TABLE gpu_models
     ADD COLUMN IF NOT EXISTS num_experts      INTEGER NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS experts_per_tok  INTEGER NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS shared_params    BIGINT  NOT NULL DEFAULT 0;
+`
+
+// gpuCalcV5SQL — рекуррентное состояние линейных слоёв (GatedDeltaNet/Mamba):
+// элементов на слой на последовательность; константа — не растёт с контекстом.
+// 0 = состояние не моделируется (поведение v4.3 + warning в ответе).
+const gpuCalcV5SQL = `
+ALTER TABLE gpu_models
+    ADD COLUMN IF NOT EXISTS linear_state_per_layer INTEGER NOT NULL DEFAULT 0;
 `
 
 const savedProjectsSQL = `

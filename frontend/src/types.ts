@@ -243,6 +243,7 @@ export interface LLMModel {
   num_experts: number;
   experts_per_tok: number;
   shared_params: number;
+  linear_state_per_layer: number;
 }
 
 export interface GpuHardware {
@@ -271,6 +272,7 @@ export interface ModelInput {
   num_experts?: number;
   experts_per_tok?: number;
   shared_params?: number;
+  linear_state_per_layer?: number;
 }
 
 export interface GpuInput {
@@ -287,6 +289,7 @@ export interface CalculateRequest {
   context_length: number;
   output_tokens: number;
   quant?: number;
+  kv_quant?: number;
   mode?: "latency" | "throughput";
   max_latency_sla?: number;
   max_gpus?: number;
@@ -299,6 +302,7 @@ export interface SizingResult {
   total_gpus: number;
   replicas: number;
   tensor_parallel: number;
+  pipeline_parallel: number;
   working_batch: number;
   max_batch_by_vram: number;
   ttft_sec: number;
@@ -316,10 +320,25 @@ export interface SizingResult {
   vcpu: number;
   ram_gb: number;
   quant: number;
+  kv_quant: number;
+  feasible: boolean;
+  reason?: string;
+  estimate_source?: string;
+  limitations?: string[];
   warnings?: string[];
+  remediation?: RemediationAdvice;
   gpus_per_rps: number;
   deployment_strategy?: string[];
   quant_alternatives?: QuantAlternative[];
+}
+
+// RemediationAdvice (v5) — graceful auto-remediation при feasible=false:
+// минимальная рабочая альтернатива (квант/топология) вместо экрана с нулями.
+export interface RemediationAdvice {
+  min_gpus_needed: number;
+  suggested_topology: string;
+  quantization_alternative?: string;
+  reason: string;
 }
 
 export interface QuantAlternative {
