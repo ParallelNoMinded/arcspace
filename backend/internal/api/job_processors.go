@@ -222,6 +222,11 @@ func (s *JobProcessorSet) diagramProcessor(ctx context.Context, job *jobs.Job, e
 	promptText := BuildPrompt(pt, req.Requirements, req.Context)
 	resp, err := callAIWithChunkingPurpose(ctx, s.Queue, router, promptText, purpose)
 	if err != nil {
+		slog.Warn("diagram generation failed, retrying", "type", req.Type, "error", err)
+		time.Sleep(500 * time.Millisecond)
+		resp, err = callAIWithChunkingPurpose(ctx, s.Queue, router, promptText, purpose)
+	}
+	if err != nil {
 		return nil, "", fmt.Errorf("diagram generation failed: %w", err)
 	}
 
@@ -305,6 +310,11 @@ func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job
 		purpose := "diagram." + diagType
 		promptText := BuildPrompt(pt, req.Requirements, req.Context)
 		resp, err := callAIWithChunkingPurpose(ctx2, s.Queue, router, promptText, purpose)
+		if err != nil {
+			slog.Warn("diagram generation failed, retrying", "type", diagType, "error", err)
+			time.Sleep(500 * time.Millisecond)
+			resp, err = callAIWithChunkingPurpose(ctx2, s.Queue, router, promptText, purpose)
+		}
 		if err != nil {
 			cancel()
 			slog.Warn("diagram generation failed, skipping", "type", diagType, "error", err)

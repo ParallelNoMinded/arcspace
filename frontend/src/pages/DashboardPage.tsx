@@ -7,7 +7,7 @@ import { PresentationModal } from "../components/PresentationModal";
 import { Footer } from "../components/Footer";
 import { RiskPanel } from "../components/RiskPanel";
 import { RegenerateModal } from "../components/RegenerateModal";
-import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, ExternalLink, Wrench, Link as LinkIcon, MessageSquare, RefreshCw, Activity, Gauge } from "lucide-react";
+import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, ExternalLink, Wrench, Link as LinkIcon, MessageSquare, RefreshCw, Activity, Gauge, KeyRound } from "lucide-react";
 import { useUIState, useUIActions } from "../context/DashboardContext";
 import { useDiagramState, useDiagramActions } from "../context/DiagramContext";
 import { useNormsState, useNormsActions } from "../context/NormsContext";
@@ -23,6 +23,7 @@ import { MonitoringPage } from "./MonitoringPage";
 import { MCPPage } from "./MCPPage";
 import { ClaudeMdPage } from "./ClaudeMdPage";
 import { ProviderSelectPage } from "./ProviderSelectPage";
+import { AdminVaultPage } from "./AdminVaultPage";
 import { NavDropdown } from "../components/NavDropdown";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../hooks/useAuth";
@@ -100,7 +101,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
           <NavDropdown
             label="Агенты"
             icon={<Bot className="w-3.5 h-3.5" />}
-            active={["agents", "skills", "mcp", "providers"].includes(s.activeSection)}
+            active={["agents", "skills", "mcp", "providers", "admin-vault"].includes(s.activeSection)}
             activeClass="border-purple-400 text-purple-300 bg-purple-950/20"
             items={[
               {
@@ -132,6 +133,13 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                       icon: <Cpu className="w-3.5 h-3.5 text-cyan-400" />,
                       onClick: () => a.onSetActiveSection("providers"),
                       active: s.activeSection === "providers",
+                    },
+                    {
+                      id: "agents-vault",
+                      label: "Ключи пользователей",
+                      icon: <KeyRound className="w-3.5 h-3.5 text-amber-400" />,
+                      onClick: () => a.onSetActiveSection("admin-vault"),
+                      active: s.activeSection === "admin-vault",
                     },
                   ]
                 : []),
@@ -392,6 +400,10 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
           <MCPPage onBack={() => a.onSetActiveSection("agents")} />
         )}
 
+        {isAdmin && s.activeSection === "admin-vault" && (
+          <AdminVaultPage onBack={() => a.onSetActiveSection("agents")} />
+        )}
+
         {s.activeSection === "agents" && (
           <AgentChatProvider>
             <AgentPage
@@ -400,9 +412,9 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
           </AgentChatProvider>
         )}
 
-        {(isAdmin || auth?.role === "architect") && s.activeSection === "providers" && (
-          <ProviderSelectPage onBack={() => a.onSetActiveSection("agents")} onStartAnalysis={() => a.onSetActiveSection("agents")} />
-        )}
+         {(isAdmin || auth?.role === "architect") && s.activeSection === "providers" && (
+           <ProviderSelectPage onBack={() => a.onSetActiveSection("agents")} onStartAnalysis={(_prov, model) => { a.onSetActiveSection("agents"); a.onSetActiveModel(model); }} />
+         )}
 
         {s.activeSection === "norms" && (
           <NormsPage onBack={() => a.onSetActiveSection("architecture")} />

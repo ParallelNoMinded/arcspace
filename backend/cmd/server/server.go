@@ -59,23 +59,9 @@ func NewServer() (*Server, error) {
 
 	dbConn, err := db.NewClient(ctx)
 	if err != nil {
-		slog.Warn("supabase offline", "error", err)
+		slog.Warn("PostgreSQL offline", "error", err)
 	} else {
-		slog.Info("supabase connected")
-	}
-
-	if dbConn != nil {
-		if vaultCreds, fetchErr := db.FetchAICredentials(dbConn.Pool); fetchErr == nil {
-			if vaultCreds.MistralAPIKey != "" {
-				os.Setenv("MISTRAL_API_KEY", vaultCreds.MistralAPIKey)
-			}
-			if vaultCreds.OpenRouterKey != "" {
-				os.Setenv("OPENROUTER_API_KEY", vaultCreds.OpenRouterKey)
-			}
-			slog.Info("vault keys merged into env")
-		} else {
-			slog.Warn("vault offline, using env keys")
-		}
+		slog.Info("PostgreSQL connected")
 	}
 
 	authStore := auth.NewStore(nil, cfg.AdminEmails)

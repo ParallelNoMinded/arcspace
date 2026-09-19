@@ -332,7 +332,7 @@ func ProvidersHandler(ps *mcp.ProviderStore, router *ai.Router, vlt *vault.Vault
 		w.Header().Set("Content-Type", "application/json")
 		switch r.Method {
 		case http.MethodGet:
-			json.NewEncoder(w).Encode(ps.ListSafe())
+			json.NewEncoder(w).Encode(ps.ListSafeWithEffective(r.Context(), auth.ContextEmail(r.Context()), vlt))
 		case http.MethodPost:
 			var input mcp.ProviderInput
 			if err := json.NewDecoder(r.Body).Decode(&input); err != nil {

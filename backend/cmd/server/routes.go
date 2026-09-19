@@ -138,8 +138,8 @@ func registerRoutes(
 	mux.HandleFunc("/api/tools/rename", gate(auth.RoleAdmin, handleRename()))
 	mux.HandleFunc("/api/tools/delete", gate(auth.RoleAdmin, handleDelete()))
 
-	// FCC-совместимый API: чат — architect+, чтение — viewer, управление — admin
-	mux.HandleFunc("/api/fcc/v1/messages", gate(auth.RoleArchitect, ai.AnthropicHandler(ai.AnthropicDeps{
+	// FCC-совместимый API: чат — viewer (общий openrouter доступен всем ролям), чтение — viewer, управление — admin.
+	mux.HandleFunc("/api/fcc/v1/messages", gate(auth.RoleViewer, ai.AnthropicHandler(ai.AnthropicDeps{
 		MR:         mr,
 		Store:      providers,
 		MCPHost:    mcpHost,
@@ -149,7 +149,7 @@ func registerRoutes(
 		Pool:       pool,
 		Vault:      vlt,
 	})))
-	mux.HandleFunc("/api/fcc/v1/messages/count_tokens", gate(auth.RoleArchitect, ai.AnthropicTokenCountHandler()))
+	mux.HandleFunc("/api/fcc/v1/messages/count_tokens", gate(auth.RoleViewer, ai.AnthropicTokenCountHandler()))
 	mux.HandleFunc("/api/fcc/v1/models", gate(auth.RoleViewer, ai.AnthropicModelsHandler(providers)))
 	mux.HandleFunc("/api/fcc/health", gate(auth.RoleViewer, api.JSONHandler(map[string]string{"status": "healthy"})))
 	mux.HandleFunc("/api/ai/status", gate(auth.RoleViewer, api.AIStatusHandler(router)))
@@ -194,12 +194,12 @@ func registerRoutes(
 		mux.HandleFunc("/api/projects", gateRW(auth.RoleViewer, auth.RoleArchitect, ph.ServeHTTP))
 		mux.HandleFunc("/api/projects/", gateRW(auth.RoleViewer, auth.RoleArchitect, ph.ServeHTTP))
 
-		mux.HandleFunc("/api/agent/sessions", gate(auth.RoleArchitect, api.AgentSessionHandler(agentClient)))
-		mux.HandleFunc("/api/agent/sessions/", gate(auth.RoleArchitect, api.AgentSessionHandler(agentClient)))
+		mux.HandleFunc("/api/agent/sessions", gate(auth.RoleViewer, api.AgentSessionHandler(agentClient)))
+		mux.HandleFunc("/api/agent/sessions/", gate(auth.RoleViewer, api.AgentSessionHandler(agentClient)))
 	}
 
-	mux.HandleFunc("/api/agent/claude-md", gate(auth.RoleArchitect, api.ClaudeMdHandler(claudeDir)))
-	mux.HandleFunc("/api/agent/claude-md/", gate(auth.RoleArchitect, api.ClaudeMdHandler(claudeDir)))
+	mux.HandleFunc("/api/agent/claude-md", gateRW(auth.RoleViewer, auth.RoleArchitect, api.ClaudeMdHandler(claudeDir)))
+	mux.HandleFunc("/api/agent/claude-md/", gateRW(auth.RoleViewer, auth.RoleArchitect, api.ClaudeMdHandler(claudeDir)))
 
 	mux.Handle("/", spaCacheHandler(http.FileServer(http.FS(sfs.sub))))
 }

@@ -8,6 +8,7 @@ import {
   fetchMyVaultKeys,
   saveVaultKey,
   deleteVaultKey,
+  type ProviderInfo,
   type VaultEntry,
 } from "../services/api";
 import { PROVIDER_ICONS } from "../domain/providers";
@@ -15,7 +16,7 @@ import { useAuth } from "../hooks/useAuth";
 
 interface Props {
   requirementsInput?: string;
-  onStartAnalysis?: (providerName: string) => void;
+  onStartAnalysis?: (providerName: string, model: string) => void;
   onBack: () => void;
 }
 
@@ -31,7 +32,7 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
   const { auth, isAdmin } = useAuth();
   // Личные ключи (vault) доступны только admin/architect — viewer получает 403.
   const canVault = auth?.role === "admin" || auth?.role === "architect";
-  const [providers, setProviders] = useState<{ name: string; baseUrl: string; model: string; hasKey: boolean; enabled: boolean; builtIn: boolean }[]>([]);
+  const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -60,7 +61,7 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
       for (const p of list) {
         initialForms[p.name] = {
           apiKey: "",
-          model: p.model || "",
+          model: p.effectiveModel || p.model || "",
           baseUrl: p.baseUrl || "",
         };
       }
@@ -124,19 +125,23 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
     try {
       const form = forms[selected];
       if (form) {
+        const prov = providers.find(p => p.name === selected);
+        const defaultModel = prov?.effectiveModel || prov?.model || "";
         const patchData: Record<string, unknown> = { enabled: true };
         if (form.apiKey) patchData.apiKey = form.apiKey;
-        if (form.model && form.model !== providers.find(p => p.name === selected)?.model) {
+        if (form.model && form.model !== defaultModel) {
           patchData.model = form.model;
         }
-        if (form.baseUrl && form.baseUrl !== providers.find(p => p.name === selected)?.baseUrl) {
+        if (form.baseUrl && form.baseUrl !== prov?.baseUrl) {
           patchData.baseUrl = form.baseUrl;
         }
         if (Object.keys(patchData).length > 0) {
           await updateProvider(selected, patchData);
         }
       }
-      onStartAnalysis(selected);
+      const prov = providers.find(p => p.name === selected);
+      const model = forms[selected]?.model || prov?.effectiveModel || prov?.model || "";
+      onStartAnalysis(selected, model);
     } catch (err) {
       setError("Ошибка при сохранении провайдера");
       setSaving(false);
@@ -431,7 +436,7 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
                           type="text"
                           value={pf.model}
                           onChange={(e) => setPersonal(s => ({ ...s, [provider.name]: { apiKey: s[provider.name]?.apiKey ?? "", model: e.target.value } }))}
-                          placeholder={`Модель (по умолчанию: ${provider.model || "—"})`}
+                          placeholder={`Модель (по умолчанию: ${provider.effectiveModel || provider.model || "—"})`}
                           className="w-full bg-input border border-panel/80 rounded px-2 py-1.5 text-[12.5px] font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
                         />
                         <div className="flex gap-2">

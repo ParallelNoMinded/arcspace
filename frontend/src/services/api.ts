@@ -53,6 +53,7 @@ export interface ProviderInfo {
   name: string;
   baseUrl: string;
   model: string;
+  effectiveModel: string;
   hasKey: boolean;
   enabled: boolean;
   builtIn: boolean;
@@ -515,6 +516,16 @@ export interface VaultEntry {
   updated_at?: string;
 }
 
+export interface AdminUserInfo {
+  email: string;
+  role: string;
+  created_at?: string;
+}
+
+export async function fetchAdminUsers(): Promise<AdminUserInfo[]> {
+  return request<AdminUserInfo[]>("/api/admin/users");
+}
+
 export async function fetchMyVaultKeys(): Promise<VaultEntry[]> {
   return request<VaultEntry[]>("/api/vault/keys");
 }
@@ -532,6 +543,17 @@ export async function deleteVaultKey(provider: string): Promise<void> {
 
 export async function fetchAdminVault(): Promise<{ entries: VaultEntry[] }> {
   return request<{ entries: VaultEntry[] }>("/api/admin/vault");
+}
+
+export async function adminSetVaultKey(owner: string, provider: string, apiKey: string, model?: string): Promise<{ status: string; last4: string }> {
+  return request<{ status: string; last4: string }>(`/api/admin/vault/${encodeURIComponent(owner)}/${encodeURIComponent(provider)}`, {
+    method: "PUT",
+    body: JSON.stringify({ apiKey, model }),
+  });
+}
+
+export async function adminDeleteVaultKey(owner: string, provider: string): Promise<void> {
+  await request(`/api/admin/vault/${encodeURIComponent(owner)}/${encodeURIComponent(provider)}`, { method: "DELETE" });
 }
 
 export async function toggleSkill(name: string, enabled: boolean): Promise<void> {

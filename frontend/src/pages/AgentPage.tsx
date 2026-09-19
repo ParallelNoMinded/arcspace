@@ -49,18 +49,19 @@ export function AgentPage({ onGoToArchitecture }: Props) {
   const [editSaving, setEditSaving] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
-  const providerGroups = providers
-    .map((p) => {
-      const list = models.filter((m) => m.id.startsWith(`${p.name}/`));
-      const opts = list.length > 0
-        ? list.map((m) => ({ value: m.id, label: m.id.replace(`${p.name}/`, "") }))
-        : [{ value: `${p.name}/${p.model}`, label: p.model }];
-      return {
-        label: p.enabled ? p.name : `${p.name} (выкл)`,
-        onSelectGroup: () => selectProvider(p.name),
-        options: opts,
-      };
-    });
+   const providerGroups = providers
+     .map((p) => {
+       const list = models.filter((m) => m.id.startsWith(`${p.name}/`));
+       const defaultModel = p.effectiveModel || p.model;
+       const opts = list.length > 0
+         ? list.map((m) => ({ value: m.id, label: m.id.replace(`${p.name}/`, "") }))
+         : [{ value: `${p.name}/${defaultModel}`, label: defaultModel }];
+       return {
+         label: p.enabled ? p.name : `${p.name} (выкл)`,
+         onSelectGroup: () => selectProvider(p.name),
+         options: opts,
+       };
+     });
 
   const mcpOptions: DropdownOption[] = mcpServers.map((s) => ({ value: s.name, label: s.name, sub: s.url || s.config?.command, edit: isAdmin }));
   const claudeMdOptions: DropdownOption[] = claudeMdFiles.map((f) => ({ value: f.name, label: f.name, sub: `${f.size} b`, edit: canEditMd }));
@@ -74,10 +75,10 @@ export function AgentPage({ onGoToArchitecture }: Props) {
     }
   };
 
-  const selectProvider = (value: string) => {
-    const p = providers.find((x) => x.name === value);
-    updateThreadConfig({ provider: value, model: p ? `${p.name}/${p.model}` : value });
-  };
+   const selectProvider = (value: string) => {
+     const p = providers.find((x) => x.name === value);
+     updateThreadConfig({ provider: value, model: `${value}/${p?.effectiveModel || p?.model || ""}` });
+   };
 
   const handleDeleteThread = (id: string) => {
     if (window.confirm("Удалить этот диалог? История будет удалена навсегда.")) {

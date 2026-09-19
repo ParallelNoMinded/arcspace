@@ -14,6 +14,7 @@ export interface UIState {
   copiedRecipe: boolean;
   hasWorkingProvider: boolean;
   activeProvider: string | null;
+  activeModel: string | null;
   aiLoading: boolean;
   renderError: string | null;
   swaggerErrors: string | null;
@@ -34,6 +35,7 @@ export interface UIActions {
   onOpenFriction: () => void;
   onSetSwaggerErrors: (e: string | null) => void;
   onSetSwaggerSpec: (yaml: string) => void;
+  onSetActiveModel: (m: string | null) => void;
 }
 
 const StateCtx = createContext<UIState | null>(null);
