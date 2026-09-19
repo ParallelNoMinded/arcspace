@@ -2,6 +2,7 @@ package ai
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -22,6 +23,7 @@ type OpenAICompatibleProvider struct {
 	client  *openai.Client
 	model   string
 	baseURL string
+	name    string
 }
 
 // NewOpenAICompatibleProvider создаёт провайдера без площадко-специфичных
@@ -38,10 +40,15 @@ func newOpenAICompatibleProvider(name, baseURL, apiKey, model string) *OpenAICom
 		cfg.BaseURL = baseURL
 	}
 	cfg.HTTPClient = httpClientForProvider(name)
+	label := name
+	if label == "" {
+		label = baseURLHost(baseURL)
+	}
 	return &OpenAICompatibleProvider{
 		client:  openai.NewClientWithConfig(cfg),
 		model:   model,
 		baseURL: baseURL,
+		name:    label,
 	}
 }
 
@@ -74,13 +81,38 @@ func (t *agentrouterTransport) RoundTrip(req *http.Request) (*http.Response, err
 // providerLabel — человекочитаемый идентификатор провайдера для метрик:
 // хост base URL (api.mistral.ai, openrouter.ai, ...) либо "local".
 func (p *OpenAICompatibleProvider) providerLabel() string {
-	if p.baseURL == "" {
-		return "local"
+	if label := baseURLHost(p.baseURL); label != "" {
+		return label
 	}
-	if u, err := url.Parse(p.baseURL); err == nil && u.Host != "" {
+	return "local"
+}
+
+// baseURLHost возвращает хост base URL либо пустую строку.
+func baseURLHost(baseURL string) string {
+	if baseURL == "" {
+		return ""
+	}
+	if u, err := url.Parse(baseURL); err == nil && u.Host != "" {
 		return u.Host
 	}
-	return "unknown"
+	return ""
+}
+
+// wrapUpstream оборачивает ошибку от go-openai, добавляя имя провайдера и
+// разобранную строку upstream-ошибки (upstreamErrorHint) для диагностики.
+func (p *OpenAICompatibleProvider) wrapUpstream(op string, err error) error {
+	if err == nil {
+		return nil
+	}
+	var reqErr *openai.RequestError
+	if errors.As(err, &reqErr) {
+		hint := upstreamErrorHint(reqErr.Body)
+		if hint != "" {
+			hint = "; " + hint
+		}
+		return fmt.Errorf("%s %s: upstream %d%s: %w", op, p.name, reqErr.HTTPStatusCode, hint, err)
+	}
+	return fmt.Errorf("%s %s: %w", op, p.name, err)
 }
 
 // genaiSpan создаёт LLM-спан по OpenInference/GenAI-конвенциям (понятен и
@@ -280,7 +312,10 @@ func (p *OpenAICompatibleProvider) Complete(ctx context.Context, req CompletionR
 		span.End()
 	}
 	p.recordAIMetrics(time.Since(start), respUsage(resp), err, req.Purpose)
-	return resp, err
+	if err != nil {
+		return nil, p.wrapUpstream("complete", err)
+	}
+	return resp, nil
 }
 
 // completeOnce — тело запроса к провайдеру (вынесено для обвязки спаном).
@@ -344,7 +379,7 @@ func (p *OpenAICompatibleProvider) CompleteStream(ctx context.Context, req Compl
 			span.End()
 		}
 		p.recordAIMetrics(time.Since(start), Usage{}, err, req.Purpose)
-		return nil, fmt.Errorf("complete stream: %w", err)
+		return nil, p.wrapUpstream("complete stream", err)
 	}
 
 	ch := make(chan StreamChunk, 64)
@@ -365,7 +400,7 @@ func (p *OpenAICompatibleProvider) CompleteStream(ctx context.Context, req Compl
 					span.SetStatus(codes.Error, err.Error())
 				}
 				p.recordAIMetrics(time.Since(start), Usage{CompletionTokens: completionLen}, err, req.Purpose)
-				ch <- StreamChunk{Done: true, Error: err}
+				ch <- StreamChunk{Done: true, Error: p.wrapUpstream("complete stream recv", err)}
 				return
 			}
 			if len(resp.Choices) == 0 {

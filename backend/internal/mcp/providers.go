@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -8,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"arcspace/backend/internal/vault"
 )
 
 type AIProvider struct {
@@ -21,13 +24,14 @@ type AIProvider struct {
 }
 
 type SafeProvider struct {
-	Name    string `json:"name"`
-	BaseURL string `json:"baseUrl"`
-	Model   string `json:"model"`
-	HasKey  bool   `json:"hasKey"`
-	Enabled bool   `json:"enabled"`
-	BuiltIn bool   `json:"builtIn"`
-	KeyHint string `json:"keyHint,omitempty"`
+	Name          string `json:"name"`
+	BaseURL       string `json:"baseUrl"`
+	Model         string `json:"model"`
+	EffectiveModel string `json:"effectiveModel,omitempty"`
+	HasKey        bool   `json:"hasKey"`
+	Enabled       bool   `json:"enabled"`
+	BuiltIn       bool   `json:"builtIn"`
+	KeyHint       string `json:"keyHint,omitempty"`
 }
 
 type ProviderInput struct {
@@ -178,6 +182,25 @@ func (ps *ProviderStore) ListSafe() []SafeProvider {
 	out := make([]SafeProvider, len(ps.Providers))
 	for i, p := range ps.Providers {
 		out[i] = ToSafe(p)
+	}
+	return out
+}
+
+func (ps *ProviderStore) ListSafeWithEffective(ctx context.Context, email string, vlt *vault.Vault) []SafeProvider {
+	ps.mu.RLock()
+	defer ps.mu.RUnlock()
+	out := make([]SafeProvider, len(ps.Providers))
+	for i, p := range ps.Providers {
+		s := ToSafe(p)
+		if vlt != nil && vlt.Enabled() && email != "" {
+			if _, m := vlt.ResolveEffective(ctx, email, p.Name); m != "" {
+				s.EffectiveModel = m
+			}
+		}
+		if s.EffectiveModel == "" {
+			s.EffectiveModel = s.Model
+		}
+		out[i] = s
 	}
 	return out
 }

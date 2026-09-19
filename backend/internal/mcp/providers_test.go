@@ -1,8 +1,11 @@
 package mcp
 
 import (
+	"context"
 	"os"
 	"testing"
+
+	"arcspace/backend/internal/vault"
 )
 
 func TestProviderStore_AddAndGet(t *testing.T) {
@@ -106,6 +109,36 @@ func TestNormalizeNvidiaModel(t *testing.T) {
 	for _, c := range cases {
 		if got := NormalizeNvidiaModel(c.name, c.model); got != c.want {
 			t.Errorf("NormalizeNvidiaModel(%q, %q) = %q, want %q", c.name, c.model, got, c.want)
+		}
+	}
+}
+
+func TestListSafeWithEffective_FallsBackToModel(t *testing.T) {
+	store := &ProviderStore{
+		path: os.DevNull,
+		Providers: []AIProvider{
+			{Name: "groq", Model: "llama-3.3-70b", APIKey: "sk-groq"},
+			{Name: "openrouter", Model: "openrouter/free", APIKey: "sk-or"},
+		},
+	}
+
+	// Без vault (nil) и при выключенном vault (без KEK) effectiveModel обязан
+	// совпадать с заданной в конфиге моделью — ничего не деградирует.
+	for _, vlt := range []*vault.Vault{nil, &vault.Vault{}} {
+		out := store.ListSafeWithEffective(context.Background(), "user@raftds.com", vlt)
+		if len(out) != 2 {
+			t.Fatalf("expected 2 providers, got %d", len(out))
+		}
+		for i, p := range out {
+			if p.EffectiveModel == "" {
+				t.Errorf("provider %s: effectiveModel must not be empty", p.Name)
+			}
+			if p.EffectiveModel != store.Providers[i].Model {
+				t.Errorf("provider %s: effectiveModel = %q, want %q", p.Name, p.EffectiveModel, store.Providers[i].Model)
+			}
+			if p.EffectiveModel != p.Model {
+				t.Errorf("provider %s: effectiveModel %q != model %q", p.Name, p.EffectiveModel, p.Model)
+			}
 		}
 	}
 }

@@ -123,13 +123,9 @@ func AdminVaultListHandler(v *vault.Vault) http.HandlerFunc {
 	}
 }
 
-// DELETE /api/admin/vault/{owner}/{provider} — отзыв любого ключа (admin).
+// PUT/POST/DELETE /api/admin/vault/{owner}/{provider} — выдача/замена/отзыв ключа (admin).
 func AdminVaultItemHandler(v *vault.Vault) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodDelete {
-			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
-			return
-		}
 		admin := auth.ContextEmail(r.Context())
 		if !vault.Allow(admin) {
 			writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "rate limit exceeded"})
@@ -142,10 +138,30 @@ func AdminVaultItemHandler(v *vault.Vault) http.HandlerFunc {
 			return
 		}
 		owner, provider := parts[0], parts[1]
-		if err := v.Delete(r.Context(), admin, owner, provider); err != nil {
-			vaultErr(w, err)
-			return
+		switch r.Method {
+		case http.MethodPut, http.MethodPost:
+			var body struct {
+				APIKey string `json:"apiKey"`
+				Model  string `json:"model,omitempty"`
+			}
+			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&body); err != nil || strings.TrimSpace(body.APIKey) == "" {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "apiKey required"})
+				return
+			}
+			l4, err := v.Set(r.Context(), admin, owner, provider, strings.TrimSpace(body.APIKey), body.Model)
+			if err != nil {
+				vaultErr(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]string{"status": "saved", "provider": provider, "owner": owner, "last4": l4})
+		case http.MethodDelete:
+			if err := v.Delete(r.Context(), admin, owner, provider); err != nil {
+				vaultErr(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+		default:
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		}
-		writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 	}
 }

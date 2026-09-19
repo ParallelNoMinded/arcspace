@@ -107,6 +107,7 @@ export default function App() {
   const [thoughtProgress, setThoughtProgress] = useState(0);
 
   const { loading: aiLoading, activeProvider } = useAIStatus();
+  const [activeModel, setActiveModel] = useState<string | null>(null);
 
   // Navigation state
   const [activeSection, setActiveSection] = useState<SectionTab>("architecture");
@@ -665,7 +666,7 @@ setActiveC4Tab("c1");
                   isProductView, showHelp, isRegenerating,
                   isSlidesOpen, currentSlideIdx,
                   copiedRecipe, hasWorkingProvider: !!activeProvider,
-                  activeProvider, aiLoading,
+                  activeProvider, activeModel, aiLoading,
                   renderError: loadingError,
                   swaggerErrors,
                 }}
@@ -681,6 +682,7 @@ setActiveC4Tab("c1");
                   onOpenFriction: () => setShowFriction(true),
                   onSetSwaggerErrors: setSwaggerErrors,
                   onSetSwaggerSpec: handleSwaggerSpecChange,
+                  onSetActiveModel: setActiveModel,
                 }}
               >
                 <DashboardPage projectName={projectName} />

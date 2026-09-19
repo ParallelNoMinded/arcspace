@@ -1,8 +1,11 @@
 package ai
 
 import (
+	"errors"
 	"strings"
 	"testing"
+
+	"github.com/sashabaranov/go-openai"
 )
 
 func TestUpstreamErrorHint(t *testing.T) {
@@ -31,5 +34,38 @@ func TestKeyLast4(t *testing.T) {
 	}
 	if got := keyLast4("abc"); got != "****" {
 		t.Errorf("keyLast4 short: got %q", got)
+	}
+}
+
+func TestWrapUpstream_RequestError(t *testing.T) {
+	p := &OpenAICompatibleProvider{name: "groq"}
+	err := &openai.RequestError{
+		HTTPStatusCode: 402,
+		Body:           []byte(`{"error":{"message":"You exceeded your quota","code":"insufficient_quota"}}`),
+	}
+	wrapped := p.wrapUpstream("complete", err)
+	if !strings.Contains(wrapped.Error(), "groq") {
+		t.Errorf("missing provider name in %q", wrapped)
+	}
+	if !strings.Contains(wrapped.Error(), "402") {
+		t.Errorf("missing status code in %q", wrapped)
+	}
+	if !strings.Contains(wrapped.Error(), "You exceeded your quota") {
+		t.Errorf("missing upstream hint in %q", wrapped)
+	}
+	if !errors.Is(wrapped, err) {
+		t.Error("wrapUpstream must preserve the original error chain")
+	}
+}
+
+func TestWrapUpstream_PlainError(t *testing.T) {
+	p := &OpenAICompatibleProvider{name: "ollama"}
+	base := errors.New("connection refused")
+	wrapped := p.wrapUpstream("complete stream", base)
+	if !strings.Contains(wrapped.Error(), "ollama") || !strings.Contains(wrapped.Error(), "connection refused") {
+		t.Errorf("unexpected wrapped message: %q", wrapped)
+	}
+	if !errors.Is(wrapped, base) {
+		t.Error("wrapUpstream must preserve the original error chain")
 	}
 }
