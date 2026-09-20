@@ -79,7 +79,7 @@ func VaultKeyItemHandler(v *vault.Vault) http.HandlerFunc {
 			}
 			writeJSON(w, http.StatusOK, map[string]string{"status": "saved", "provider": provider, "last4": l4})
 		case http.MethodDelete:
-			if err := v.Delete(ctx, email, email, provider); err != nil {
+			if err := v.DeleteProvider(ctx, email, email, provider); err != nil {
 				vaultErr(w, err)
 				return
 			}
@@ -154,8 +154,29 @@ func AdminVaultItemHandler(v *vault.Vault) http.HandlerFunc {
 				return
 			}
 			writeJSON(w, http.StatusOK, map[string]string{"status": "saved", "provider": provider, "owner": owner, "last4": l4})
+		case http.MethodPatch:
+			var body struct {
+				Model  string `json:"model"`
+				Shared bool   `json:"shared"`
+			}
+			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&body); err != nil || strings.TrimSpace(body.Model) == "" {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "model required"})
+				return
+			}
+			var err error
+			mdl := strings.TrimSpace(body.Model)
+			if body.Shared {
+				err = v.Share(r.Context(), admin, owner, provider, mdl)
+			} else {
+				err = v.Unshare(r.Context(), admin, owner, provider, mdl)
+			}
+			if err != nil {
+				vaultErr(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"status": "updated", "provider": provider, "owner": owner, "model": mdl, "shared": body.Shared})
 		case http.MethodDelete:
-			if err := v.Delete(r.Context(), admin, owner, provider); err != nil {
+			if err := v.DeleteProvider(r.Context(), admin, owner, provider); err != nil {
 				vaultErr(w, err)
 				return
 			}

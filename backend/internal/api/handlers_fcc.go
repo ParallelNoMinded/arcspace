@@ -400,7 +400,7 @@ func ProvidersItemHandler(ps *mcp.ProviderStore, router *ai.Router, vlt *vault.V
 				// переживает рестарты; в памяти остаётся для текущего роутера.
 				if vlt != nil {
 					if *update.APIKey == "" {
-						if err := vlt.Delete(r.Context(), actor, vault.GlobalOwner, name); err != nil && !errors.Is(err, vault.ErrNotConfigured) {
+						if err := vlt.DeleteProvider(r.Context(), actor, vault.GlobalOwner, name); err != nil && !errors.Is(err, vault.ErrNotConfigured) {
 							slog.Warn("vault delete on provider patch", "kind", "best_effort")
 						}
 					} else if _, err := vlt.Set(r.Context(), actor, vault.GlobalOwner, name, *update.APIKey, ""); err != nil && !errors.Is(err, vault.ErrNotConfigured) {

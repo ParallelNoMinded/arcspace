@@ -150,7 +150,7 @@ func registerRoutes(
 		Vault:      vlt,
 	})))
 	mux.HandleFunc("/api/fcc/v1/messages/count_tokens", gate(auth.RoleViewer, ai.AnthropicTokenCountHandler()))
-	mux.HandleFunc("/api/fcc/v1/models", gate(auth.RoleViewer, ai.AnthropicModelsHandler(providers)))
+	mux.HandleFunc("/api/fcc/v1/models", gate(auth.RoleViewer, ai.AnthropicModelsHandler(providers, vlt)))
 	mux.HandleFunc("/api/fcc/health", gate(auth.RoleViewer, api.JSONHandler(map[string]string{"status": "healthy"})))
 	mux.HandleFunc("/api/ai/status", gate(auth.RoleViewer, api.AIStatusHandler(router)))
 	mux.HandleFunc("/api/fcc/skills", gateRW(auth.RoleViewer, auth.RoleAdmin, api.SkillsHandler(skillStore, mcpHost)))
@@ -162,6 +162,11 @@ func registerRoutes(
 	mux.HandleFunc("/api/vault/keys/", gate(auth.RoleArchitect, api.VaultKeyItemHandler(vlt)))
 	mux.HandleFunc("/api/admin/vault", gate(auth.RoleAdmin, api.AdminVaultListHandler(vlt)))
 	mux.HandleFunc("/api/admin/vault/", gate(auth.RoleAdmin, api.AdminVaultItemHandler(vlt)))
+	mux.HandleFunc("/api/vault/share", gateRW(auth.RoleArchitect, auth.RoleAdmin, api.VaultShareHandler(vlt)))
+	mux.HandleFunc("/api/vault/unshare", gateRW(auth.RoleArchitect, auth.RoleAdmin, api.VaultUnshareHandler(vlt)))
+	mux.HandleFunc("/api/vault/shared/list", gateRW(auth.RoleArchitect, auth.RoleAdmin, api.VaultSharedListHandler(vlt)))
+	mux.HandleFunc("/api/vault/default", gateRW(auth.RoleArchitect, auth.RoleAdmin, api.VaultUserDefaultHandler(vlt)))
+	mux.HandleFunc("/api/admin/vault/default", gate(auth.RoleAdmin, api.AdminVaultSystemDefaultHandler(vlt)))
 	mux.HandleFunc("/api/fcc/mcp", gateRW(auth.RoleViewer, auth.RoleAdmin, api.MCPHandler(skillsDir)))
 	mux.HandleFunc("/api/fcc/mcp/", gateRW(auth.RoleViewer, auth.RoleAdmin, api.MCPItemHandler(skillsDir)))
 
