@@ -37,6 +37,10 @@ func NewOpenAICompatibleProvider(baseURL, apiKey, model string) *OpenAICompatibl
 func newOpenAICompatibleProvider(name, baseURL, apiKey, model string) *OpenAICompatibleProvider {
 	cfg := openai.DefaultConfig(apiKey)
 	if baseURL != "" {
+		baseURL = strings.TrimRight(baseURL, "/")
+		if !strings.HasSuffix(baseURL, "/v1") {
+			baseURL = baseURL + "/v1"
+		}
 		cfg.BaseURL = baseURL
 	}
 	cfg.HTTPClient = httpClientForProvider(name)
