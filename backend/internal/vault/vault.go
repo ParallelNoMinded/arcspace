@@ -489,7 +489,7 @@ func (v *Vault) ResolveShared(ctx context.Context, provider, model string) (stri
 	if err != nil {
 		return "", "", ""
 	}
-	return owner, string(key), mdl
+	return owner, strings.TrimSpace(string(key)), strings.TrimSpace(mdl)
 }
 
 // ResolveModel - поиск ключа по точному (owner, provider, model).
@@ -516,7 +516,7 @@ func (v *Vault) ResolveModel(ctx context.Context, owner, provider, model string)
 	if err != nil {
 		return "", ""
 	}
-	return string(key), mdl
+	return strings.TrimSpace(string(key)), strings.TrimSpace(mdl)
 }
 
 // Resolve - ���������� (key, model) �� SEKK ��� (owner, provider):
@@ -544,7 +544,7 @@ func (v *Vault) Resolve(ctx context.Context, owner, provider string) (string, st
 	if err != nil {
 		return "", ""
 	}
-	return string(key), string(mdl)
+	return strings.TrimSpace(string(key)), string(mdl)
 }
 
 // ResolveEffective — приоритет: персональный ключ → глобальный.
