@@ -81,17 +81,13 @@ func NewServer() (*Server, error) {
 
 	providers := mcp.LoadProviders(skillsDir)
 
-	// Vault per-user ключей: инициализируем сразу после БД; глобальные ключи
-	// (owner='') гидрируем в стор ДО создания роутера — рестарт контейнера
-	// не теряет ключи, введённые через UI, а env остаётся fallback'ом.
+	// Vault per-user ключей: инициализируем сразу после БД. С миграцией 028
+	// ключи больше не воскрешаются из env: глобальные записи (owner='')
+	// переносятся в личные админа и оживают только через UI/API. ENV остаётся
+	// серверным дефолтом исключительно для CLI/headless-агентов.
 	var vlt *vault.Vault
 	if dbConn != nil {
 		vlt = vault.Load(dbConn.Pool)
-		if vlt.Enabled() {
-			if n := providers.ApplyGlobalKeys(vlt.HydrateGlobal(ctx)); n > 0 {
-				slog.Info("vault global keys hydrated", "count", n)
-			}
-		}
 	} else {
 		vlt = vault.Load(nil)
 	}

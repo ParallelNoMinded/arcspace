@@ -159,6 +159,7 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		{"025_gpu_calc_v4", gpuCalcV4SQL},
 		{"026_gpu_calc_v41", gpuCalcV41SQL},
 		{"027_gpu_calc_v5", gpuCalcV5SQL},
+		{"028_vault_shared_models", vaultSharedModelsSQL},
 	}
 
 	for _, m := range migrations {
@@ -296,6 +297,30 @@ CREATE TABLE IF NOT EXISTS vault_audit (
     created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_vault_audit_created_at ON vault_audit(created_at DESC);
+`
+
+// vaultSharedModelsSQL — общие модели с ключами их владельцев (Sponsored/Team Keys).
+// PK переезжает на (owner_email, provider, model): один владелец может держать
+// несколько моделей одного провайдера (например, openrouter/free и
+// openrouter/anthropic/claude-opus-5 у админа). `shared=true` + частичный
+// unique index гарантируют: каждой общей модели соответствует ровно один ключ
+// — поэтому запрос `provider/model` однозначно резолвится в ключ владельца.
+const vaultSharedModelsSQL = `
+ALTER TABLE vault_secrets DROP CONSTRAINT IF EXISTS vault_secrets_pkey;
+ALTER TABLE vault_secrets ADD PRIMARY KEY (owner_email, provider, model);
+ALTER TABLE vault_secrets ADD COLUMN IF NOT EXISTS shared BOOL NOT NULL DEFAULT false;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_vault_shared_unique
+    ON vault_secrets (provider, model) WHERE shared;
+ALTER TABLE vault_audit DROP CONSTRAINT IF EXISTS vault_audit_action_check;
+ALTER TABLE vault_audit ADD CONSTRAINT vault_audit_action_check
+    CHECK (action IN ('set','delete','admin_delete','share','unshare','rotate','system_default','user_default'));
+ALTER TABLE agent_sessions ADD COLUMN IF NOT EXISTS model_owner TEXT NOT NULL DEFAULT '';
+ALTER TABLE app_users ADD COLUMN IF NOT EXISTS default_model TEXT NOT NULL DEFAULT '';
+CREATE TABLE IF NOT EXISTS app_settings (
+    key TEXT PRIMARY KEY,
+    value JSONB NOT NULL DEFAULT '{}',
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 `
 
 const gpuCalcDefaultsSQL = `

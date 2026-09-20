@@ -23,6 +23,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
+    "encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -32,6 +33,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -48,6 +50,9 @@ const (
 	maxNameLen         = 80
 	maxActorLen        = 254
 	rateLimitPerMinute = 30
+
+	// SystemDefaultModelKey — ключ системной дефолт-модели в app_settings.
+	SystemDefaultModelKey = "system_default_model"
 )
 
 var (
@@ -63,6 +68,7 @@ type Entry struct {
 	Provider  string    `json:"provider"`
 	Model     string    `json:"model,omitempty"`
 	Last4     string    `json:"last4"`
+	Shared    bool      `json:"shared,omitempty"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
@@ -72,7 +78,12 @@ type cacheEntry struct {
 	expires time.Time
 }
 
-type cKey struct{ owner, provider string }
+// cKey включает модель: с миграцией 028 запись ключа стала (owner, provider, model),
+// один владелец может хранить несколько моделей одного провайдера.
+type cKey struct{ owner, provider, model string }
+
+// ErrAlreadyShared — запись (provider, model) уже общая у другого владельца.
+var ErrAlreadyShared = errors.New("vault: model is already shared by another owner")
 
 // Vault — стор ключей: Postgres + GCM + KEK из файла/окружения.
 type Vault struct {
@@ -199,7 +210,10 @@ func VerifyRoundTrip(kek []byte, owner, provider, secret string) (bool, error) {
 	return ok && tamperedErr != nil, nil
 }
 
-// Set сохраняет (или заменяет) ключ владельца для провайдера. Возвращает last4.
+// Set сохраняет (или заменяет) ключ владельца для (provider, model).
+// Возвращает last4. Совпадение по композитному ключу (owner, provider, model);
+// существующий флаг shared сохраняется — менять его можно только через Share/Unshare.
+// Замена ключа на тот же (owner, provider, model) пишется в аудит как "rotate".
 func (v *Vault) Set(ctx context.Context, actor, owner, provider, apiKey, model string) (string, error) {
 	if !v.Enabled() {
 		return "", ErrNotConfigured
@@ -218,22 +232,54 @@ func (v *Vault) Set(ctx context.Context, actor, owner, provider, apiKey, model s
 		return "", fmt.Errorf("seal: %w", err)
 	}
 	l4 := last4(apiKey)
+
+	var prevLast4 string
+	_ = v.pool.QueryRow(ctx,
+		`SELECT COALESCE(last4,'') FROM vault_secrets WHERE owner_email=$1 AND provider=$2 AND model=$3`,
+		owner, provider, model).Scan(&prevLast4)
+
+	action := "set"
+	if prevLast4 != "" && prevLast4 != l4 {
+		action = "rotate"
+	}
 	if _, err := v.pool.Exec(ctx, `
 		INSERT INTO vault_secrets (owner_email, provider, ciphertext, nonce, kek_version, last4, model, updated_at)
 		VALUES ($1,$2,$3,$4,1,$5,$6,NOW())
-		ON CONFLICT (owner_email, provider) DO UPDATE
+		ON CONFLICT (owner_email, provider, model) DO UPDATE
 		SET ciphertext=EXCLUDED.ciphertext, nonce=EXCLUDED.nonce, kek_version=EXCLUDED.kek_version,
-		    last4=EXCLUDED.last4, model=EXCLUDED.model, updated_at=NOW()`,
+		    last4=EXCLUDED.last4, updated_at=NOW()`,
 		owner, provider, ct, nonce, l4, model); err != nil {
 		return "", err
 	}
-	v.invalidate(owner, provider)
-	v.audit(ctx, actor, "set", owner, provider, "")
+	v.invalidate(owner, provider, model)
+	v.audit(ctx, actor, action, owner, provider, "")
 	return l4, nil
 }
 
-// Delete удаляет ключ владельца для провайдера.
-func (v *Vault) Delete(ctx context.Context, actor, owner, provider string) error {
+// Delete удаляет ровно одну запись (владелец, провайдер, модель).
+func (v *Vault) Delete(ctx context.Context, actor, owner, provider, model string) error {
+	if !v.Enabled() {
+		return ErrNotConfigured
+	}
+	provider = strings.TrimSpace(provider)
+	if !validName(provider) {
+		return errInvalidName
+	}
+	tag, err := v.pool.Exec(ctx,
+		`DELETE FROM vault_secrets WHERE owner_email=$1 AND provider=$2 AND model=$3`, owner, provider, model)
+	if err != nil {
+		return err
+	}
+	v.invalidate(owner, provider, model)
+	if tag.RowsAffected() > 0 {
+		v.audit(ctx, actor, "delete", owner, provider, "")
+	}
+	return nil
+}
+
+// DeleteProvider удаляет все записи (владелец, провайдер) — для отзыва глобального
+// ключа кастомного провайдера через PATCH провайдеров.
+func (v *Vault) DeleteProvider(ctx context.Context, actor, owner, provider string) error {
 	if !v.Enabled() {
 		return ErrNotConfigured
 	}
@@ -246,47 +292,259 @@ func (v *Vault) Delete(ctx context.Context, actor, owner, provider string) error
 	if err != nil {
 		return err
 	}
-	v.invalidate(owner, provider)
+	v.invalidate(owner, provider, "")
 	if tag.RowsAffected() > 0 {
-		v.audit(ctx, actor, "delete", owner, provider, "")
+		v.audit(ctx, actor, "admin_delete", owner, provider, "")
 	}
 	return nil
 }
 
-// Resolve расшифровывает конкретную пару (владелец, провайдер).
-// Отсутствие записи или ошибка БД — пустые строки без паники.
+const (
+	// systemDefaultModelKey — ключ системной default-модели в app_settings.
+	systemDefaultModelKey = "system_default_model"
+)
+
+// GetUserDefaultModel возвращает персональную default-модель пользователя
+// (app_users.default_model). Пустая строка — не задана.
+func (v *Vault) GetUserDefaultModel(ctx context.Context, owner string) string {
+	if !v.Enabled() || v.pool == nil {
+		return ""
+	}
+	var mdl string
+	err := v.pool.QueryRow(ctx,
+		`SELECT COALESCE(default_model,'') FROM app_users WHERE email=$1`, owner).Scan(&mdl)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(mdl)
+}
+
+// SetUserDefaultModel сохраняет персональную default-модель пользователя.
+func (v *Vault) SetUserDefaultModel(ctx context.Context, actor, owner, model string) error {
+	if !v.Enabled() {
+		return ErrNotConfigured
+	}
+	model = truncate(strings.TrimSpace(model), 200)
+	if model == "" {
+		return errInvalidName
+	}
+	tag, err := v.pool.Exec(ctx,
+		`UPDATE app_users SET default_model=$2, updated_at=NOW() WHERE email=$1`, owner, model)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		if _, err := v.pool.Exec(ctx,
+			`INSERT INTO app_users (email, default_model) VALUES ($1,$2)`, owner, model); err != nil {
+			return err
+		}
+	}
+	v.audit(ctx, actor, "user_default", owner, "", "")
+	return nil
+}
+
+// GetSystemDefaultModel возвращает системную default-модель (app_settings).
+func (v *Vault) GetSystemDefaultModel(ctx context.Context) string {
+	if !v.Enabled() || v.pool == nil {
+		return ""
+	}
+	var raw []byte
+	err := v.pool.QueryRow(ctx,
+		`SELECT COALESCE(value,'""') FROM app_settings WHERE key=$1`, systemDefaultModelKey).Scan(&raw)
+	if err != nil {
+		return ""
+	}
+	var mdl string
+	if json.Unmarshal(raw, &mdl) != nil {
+		return ""
+	}
+	return strings.TrimSpace(mdl)
+}
+
+// SetSystemDefaultModel сохраняет системную default-модель (только админ).
+func (v *Vault) SetSystemDefaultModel(ctx context.Context, actor, model string) error {
+	if !v.Enabled() {
+		return ErrNotConfigured
+	}
+	model = truncate(strings.TrimSpace(model), 200)
+	if model == "" {
+		return errInvalidName
+	}
+	if _, err := v.pool.Exec(ctx,
+		`INSERT INTO app_settings (key, value, updated_at) VALUES ($1,to_jsonb($2),NOW())
+		 ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=NOW()`,
+		systemDefaultModelKey, model); err != nil {
+		return err
+	}
+	v.audit(ctx, actor, "system_default", GlobalOwner, "", "")
+	return nil
+}
+
+// ResolveDefaultModel возвращает эффективную default-модель:
+// персональная (если задана), иначе системная.
+func (v *Vault) ResolveDefaultModel(ctx context.Context, owner string) string {
+	if mdl := v.GetUserDefaultModel(ctx, owner); mdl != "" {
+		return mdl
+	}
+	return v.GetSystemDefaultModel(ctx)
+}
+
+// Share делает запись (owner, provider, model) общей. Ошибка, если эту модель
+// уже шерит другой владелец (уникальность общей модели по (provider, model)).
+func (v *Vault) Share(ctx context.Context, actor, owner, provider, model string) error {
+	if !v.Enabled() {
+		return ErrNotConfigured
+	}
+	provider = strings.TrimSpace(provider)
+	model = truncate(strings.TrimSpace(model), 200)
+	if !validName(provider) {
+		return errInvalidName
+	}
+	if model == "" {
+		return errors.New("vault: model required to share")
+	}
+	tag, err := v.pool.Exec(ctx,
+		`UPDATE vault_secrets SET shared=true, updated_at=NOW()
+		 WHERE owner_email=$1 AND provider=$2 AND model=$3`,
+		owner, provider, model)
+	if err != nil {
+		if isUniqueViolation(err) {
+			return ErrAlreadyShared
+		}
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return errors.New("vault: entry not found")
+	}
+	v.invalidate(owner, provider, model)
+	v.audit(ctx, actor, "share", owner, provider, "")
+	return nil
+}
+
+// Unshare снимает общий доступ с записи (owner, provider, model).
+func (v *Vault) Unshare(ctx context.Context, actor, owner, provider, model string) error {
+	if !v.Enabled() {
+		return ErrNotConfigured
+	}
+	if _, err := v.pool.Exec(ctx,
+		`UPDATE vault_secrets SET shared=false, updated_at=NOW()
+		 WHERE owner_email=$1 AND provider=$2 AND model=$3`,
+		owner, provider, model); err != nil {
+		return err
+	}
+	v.invalidate(owner, provider, model)
+	v.audit(ctx, actor, "unshare", owner, provider, "")
+	return nil
+}
+
+// ListShared — все общие модели (владелец, провайдер, модель, last4).
+func (v *Vault) ListShared(ctx context.Context) []Entry {
+	if !v.Enabled() || v.pool == nil {
+		return []Entry{}
+	}
+	rows, err := v.pool.Query(ctx,
+		`SELECT owner_email, provider, COALESCE(model,''), COALESCE(last4,''), updated_at
+		 FROM vault_secrets WHERE shared=true ORDER BY provider, model`)
+	if err != nil {
+		return []Entry{}
+	}
+	defer rows.Close()
+	out := []Entry{}
+	for rows.Next() {
+		var e Entry
+		if err := rows.Scan(&e.Owner, &e.Provider, &e.Model, &e.Last4, &e.UpdatedAt); err == nil {
+			e.Shared = true
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+func isUniqueViolation(err error) bool {
+	var pg *pgconn.PgError
+	return errors.As(err, &pg) && pg.Code == "23505"
+}
+
+
+// ResolveShared - поиск ключа общих (shared=true) записей для (provider, model).
+// Возвращает (owner, key, model): последняя подходящая общая запись.
+func (v *Vault) ResolveShared(ctx context.Context, provider, model string) (string, string, string) {
+	if !v.Enabled() || v.pool == nil {
+		return "", "", ""
+	}
+	provider = strings.TrimSpace(provider)
+	model = strings.TrimSpace(model)
+	var owner, mdl string
+	var ct, nonce []byte
+	var ver int
+	row := v.pool.QueryRow(ctx,
+		`SELECT owner_email, ciphertext, nonce, kek_version, COALESCE(model,'') FROM vault_secrets
+		 WHERE provider=$1 AND shared=true AND ($2='' OR model=$2)
+		 ORDER BY updated_at DESC LIMIT 1`,
+		provider, model)
+	if err := row.Scan(&owner, &ct, &nonce, &ver, &mdl); err != nil {
+		return "", "", ""
+	}
+	key, err := open(v.kek, aad(owner, provider), nonce, ct)
+	if err != nil {
+		return "", "", ""
+	}
+	return owner, string(key), mdl
+}
+
+// ResolveModel - поиск ключа по точному (owner, provider, model).
+// Возвращает (key, model).
+func (v *Vault) ResolveModel(ctx context.Context, owner, provider, model string) (string, string) {
+	if !v.Enabled() || v.pool == nil {
+		return "", ""
+	}
+	owner = strings.TrimSpace(owner)
+	provider = strings.TrimSpace(provider)
+	model = strings.TrimSpace(model)
+	var ct, nonce []byte
+	var ver int
+	var mdl string
+	row := v.pool.QueryRow(ctx,
+		`SELECT ciphertext, nonce, kek_version, COALESCE(model,'') FROM vault_secrets
+		 WHERE owner_email=$1 AND provider=$2 AND model=$3
+		 ORDER BY updated_at DESC LIMIT 1`,
+		owner, provider, model)
+	if err := row.Scan(&ct, &nonce, &ver, &mdl); err != nil {
+		return "", ""
+	}
+	key, err := open(v.kek, aad(owner, provider), nonce, ct)
+	if err != nil {
+		return "", ""
+	}
+	return string(key), mdl
+}
+
+// Resolve - ���������� (key, model) �� SEKK ��� (owner, provider):
 func (v *Vault) Resolve(ctx context.Context, owner, provider string) (string, string) {
 	if !v.Enabled() || v.pool == nil {
 		return "", ""
 	}
-	ck := cKey{owner, provider}
-	v.mu.Lock()
-	ce, ok := v.cache[ck]
-	v.mu.Unlock()
-	if ok && time.Now().Before(ce.expires) {
-		return ce.key, ce.model
+	owner = strings.TrimSpace(owner)
+	provider = strings.TrimSpace(provider)
+	if owner == "" {
+		owner = GlobalOwner
 	}
-
 	var ct, nonce []byte
 	var ver int
-	var model string
+	var mdl string
 	err := v.pool.QueryRow(ctx,
-		`SELECT ciphertext, nonce, kek_version, COALESCE(model,'') FROM vault_secrets WHERE owner_email=$1 AND provider=$2`,
-		owner, provider).Scan(&ct, &nonce, &ver, &model)
+		`SELECT ciphertext, nonce, kek_version, COALESCE(model,'') FROM vault_secrets
+		 WHERE owner_email=$1 AND provider=$2
+		 ORDER BY updated_at DESC LIMIT 1`,
+		owner, provider).Scan(&ct, &nonce, &ver, &mdl)
 	if err != nil {
 		return "", ""
 	}
-	pt, err := open(v.kek, aad(owner, provider), nonce, ct)
+	key, err := open(v.kek, aad(owner, provider), nonce, ct)
 	if err != nil {
-		// Наружу не логируем ничего содержательного — только факт отказа.
-		slog.Error("vault decrypt failed", "kind", "aad_or_kek_mismatch", "has_owner", owner != "")
 		return "", ""
 	}
-	key := string(pt)
-	v.mu.Lock()
-	v.cache[ck] = cacheEntry{key: key, model: model, expires: time.Now().Add(cacheTTL)}
-	v.mu.Unlock()
-	return key, model
+	return string(key), string(mdl)
 }
 
 // ResolveEffective — приоритет: персональный ключ → глобальный.
@@ -315,13 +573,13 @@ func (v *Vault) list(ctx context.Context, owner string, all bool) ([]Entry, erro
 	if !v.Enabled() || v.pool == nil {
 		return []Entry{}, nil
 	}
-	q := `SELECT owner_email, provider, COALESCE(model,''), COALESCE(last4,''), updated_at FROM vault_secrets`
+	q := `SELECT owner_email, provider, COALESCE(model,''), COALESCE(last4,''), shared, updated_at FROM vault_secrets`
 	args := []any{}
 	if !all {
 		q += ` WHERE owner_email=$1`
 		args = append(args, owner)
 	}
-	q += ` ORDER BY provider`
+	q += ` ORDER BY provider, model`
 	rows, err := v.pool.Query(ctx, q, args...)
 	if err != nil {
 		return []Entry{}, nil
@@ -330,7 +588,7 @@ func (v *Vault) list(ctx context.Context, owner string, all bool) ([]Entry, erro
 	out := []Entry{}
 	for rows.Next() {
 		var e Entry
-		if err := rows.Scan(&e.Owner, &e.Provider, &e.Model, &e.Last4, &e.UpdatedAt); err == nil {
+		if err := rows.Scan(&e.Owner, &e.Provider, &e.Model, &e.Last4, &e.Shared, &e.UpdatedAt); err == nil {
 			out = append(out, e)
 		}
 	}
@@ -414,9 +672,9 @@ func (v *Vault) audit(ctx context.Context, actor, action, owner, provider, detai
 	}
 }
 
-func (v *Vault) invalidate(owner, provider string) {
+func (v *Vault) invalidate(owner, provider, model string) {
 	v.mu.Lock()
-	delete(v.cache, cKey{owner, provider})
+	delete(v.cache, cKey{owner, provider, model})
 	v.mu.Unlock()
 }
 

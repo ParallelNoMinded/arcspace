@@ -15,6 +15,7 @@ type AgentSession struct {
 	UserID         string    `json:"-"`
 	Provider       string    `json:"provider"`
 	Model          string    `json:"model"`
+	ModelOwner     string    `json:"modelOwner"`
 	SkillNames     []string  `json:"skillNames"`
 	MCPNames       []string  `json:"mcpNames"`
 	ClaudeMdPaths  []string  `json:"claudeMdPaths"`
@@ -45,6 +46,7 @@ func NewAgentClient(pool *pgxpool.Pool) *AgentClient {
 }
 
 const agentSessionCols = `id, title, user_id, provider, model,
+	COALESCE(model_owner,''),
 	COALESCE(skill_names::text, '[]'), COALESCE(mcp_names::text, '[]'),
 	COALESCE(claude_md_paths::text, '[]'), COALESCE(project_ids::text, '[]'),
 	created_at, updated_at`
@@ -52,7 +54,7 @@ const agentSessionCols = `id, title, user_id, provider, model,
 func scanSession(row interface{ Scan(...any) error }) (*AgentSession, error) {
 	var s AgentSession
 	var skills, mcp, claude, projects []byte
-	if err := row.Scan(&s.ID, &s.Title, &s.UserID, &s.Provider, &s.Model,
+	if err := row.Scan(&s.ID, &s.Title, &s.UserID, &s.Provider, &s.Model, &s.ModelOwner,
 		&skills, &mcp, &claude, &projects, &s.CreatedAt, &s.UpdatedAt); err != nil {
 		return nil, err
 	}
@@ -125,12 +127,12 @@ func (c *AgentClient) GetSession(ctx context.Context, id, userID string) (*Agent
 func (c *AgentClient) UpdateSessionConfig(ctx context.Context, id, userID string, patch AgentSession) (*AgentSession, error) {
 	row := c.pool.QueryRow(ctx,
 		`UPDATE agent_sessions SET
-			title = $3, provider = $4, model = $5,
-			skill_names = $6, mcp_names = $7, claude_md_paths = $8, project_ids = $9,
+			title = $3, provider = $4, model = $5, model_owner = $6,
+			skill_names = $7, mcp_names = $8, claude_md_paths = $9, project_ids = $10,
 			updated_at = now()
 		 WHERE id = $1 AND user_id = $2
 		 RETURNING `+agentSessionCols,
-		id, userID, patch.Title, patch.Provider, patch.Model,
+		id, userID, patch.Title, patch.Provider, patch.Model, patch.ModelOwner,
 		jsonb(patch.SkillNames), jsonb(patch.MCPNames), jsonb(patch.ClaudeMdPaths), jsonb(patch.ProjectIDs))
 	s, err := scanSession(row)
 	if err != nil {

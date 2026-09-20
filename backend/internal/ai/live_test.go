@@ -4,7 +4,6 @@ package ai
 
 import (
 	"context"
-	"net/http"
 	"os"
 	"testing"
 	"time"
@@ -12,10 +11,9 @@ import (
 	"arcspace/backend/internal/config"
 
 	"github.com/joho/godotenv"
-	"github.com/sashabaranov/go-openai"
 )
 
-func loadEnv(t *testing.T) {
+func loadLiveEnv(t *testing.T) {
 	t.Helper()
 	err := godotenv.Load("../../../.env")
 	if err != nil && !os.IsNotExist(err) {
@@ -28,7 +26,6 @@ func testComplete(t *testing.T, name string, p Provider, skipMsg string, timeout
 	if skipMsg != "" {
 		t.Skip(skipMsg)
 	}
-
 	if timeout == 0 {
 		timeout = 30 * time.Second
 	}
@@ -36,11 +33,10 @@ func testComplete(t *testing.T, name string, p Provider, skipMsg string, timeout
 	defer cancel()
 
 	resp, err := p.Complete(ctx, CompletionRequest{
-		Messages:    []Message{{Role: "user", Content: "Say exactly 'ok' and nothing else."}},
+		Messages: []Message{{Role: "user", Content: "Say exactly 'ok' and nothing else."}},
 		Temperature: 0,
 		MaxTokens:   500,
 	})
-
 	if err != nil {
 		t.Fatalf("%s: Complete() error: %v", name, err)
 	}
@@ -51,7 +47,7 @@ func testComplete(t *testing.T, name string, p Provider, skipMsg string, timeout
 }
 
 func TestLive_Mistral(t *testing.T) {
-	loadEnv(t)
+	loadLiveEnv(t)
 	cfg := config.Load()
 	skip := ""
 	if cfg.MistralAPIKey == "" {
@@ -62,7 +58,7 @@ func TestLive_Mistral(t *testing.T) {
 }
 
 func TestLive_OpenRouter(t *testing.T) {
-	loadEnv(t)
+	loadLiveEnv(t)
 	cfg := config.Load()
 	skip := ""
 	if cfg.OpenRouterAPIKey == "" {
@@ -73,40 +69,26 @@ func TestLive_OpenRouter(t *testing.T) {
 }
 
 func TestLive_Ollama(t *testing.T) {
-	loadEnv(t)
+	loadLiveEnv(t)
 	cfg := config.Load()
+	skip := ""
 	if cfg.OllamaBaseURL == "" {
-		t.Skip("OLLAMA_BASE_URL not set")
+		skip = "OLLAMA_BASE_URL not set"
 	}
-
-	apiCfg := openai.DefaultConfig("")
-	apiCfg.BaseURL = cfg.OllamaBaseURL
-	apiCfg.HTTPClient = &http.Client{Timeout: 120 * time.Second}
-	p := &OpenAICompatibleProvider{
-		client: openai.NewClientWithConfig(apiCfg),
-		model:  cfg.OllamaModel,
-	}
-	testComplete(t, "ollama", p, "", 120*time.Second)
+	p := NewOllamaProvider(cfg.OllamaBaseURL, cfg.OllamaModel)
+	testComplete(t, "ollama", p, skip, 30*time.Second)
 }
 
-func TestLive_Google(t *testing.T) {
-	loadEnv(t)
-	cfg := config.Load()
+func TestLive_AgentRouter(t *testing.T) {
+	loadLiveEnv(t)
 	skip := ""
-	if cfg.GoogleAPIKey == "" {
-		skip = "GOOGLE_GENERATIVE_AI_API_KEY not set"
+	if os.Getenv("AGENTROUTER_API_KEY") == "" || os.Getenv("AGENTROUTER_MODEL") == "" {
+		skip = "AGENTROUTER_API_KEY/MODEL not set"
 	}
-	p := NewGoogleProvider(cfg.GoogleAPIKey, cfg.GoogleModel)
-	testComplete(t, "google", p, skip, 0)
-}
-
-func TestLive_Claude(t *testing.T) {
-	loadEnv(t)
-	cfg := config.Load()
-	skip := ""
-	if cfg.AnthropicAPIKey == "" {
-		skip = "ANTHROPIC_API_KEY not set"
-	}
-	p := NewClaudeProvider(cfg.AnthropicAPIKey, cfg.AnthropicModel)
-	testComplete(t, "claude", p, skip, 0)
+	p := NewOpenAICompatibleProvider(
+		os.Getenv("AGENTROUTER_BASE_URL"),
+		os.Getenv("AGENTROUTER_API_KEY"),
+		os.Getenv("AGENTROUTER_MODEL"),
+	)
+	testComplete(t, "agentrouter", p, skip, 60*time.Second)
 }

@@ -135,24 +135,23 @@ func AnthropicHandler(deps AnthropicDeps) http.HandlerFunc {
 			baseURL = strings.TrimRight(baseURL, "/") + "/chat/completions"
 		}
 
-		// Per-user ключ из vault'а: приоритет — персональный → глобальный
-		// (owner='') → глобальный из ProviderStore (env). Плейнтекст наружу
-		// не отдаётся; логируем только факт использования.
-		explicitModel := strings.Contains(areq.Model, "/")
+		// Ключ: персональный (точный по (provider, model)) → персональный
+		// провайдер-уровень → общий ключ владельца (provider, model) →
+		// глобальный legacy (GlobalOwner) → env-стор. Плейнтекст наружу не
+		// отдаётся; логируем только факт и last4.
+		// Явный выбор общей модели на треде (session.model_owner) исполняется
+		// ровно ключом её владельца; если общая модель более недоступна — 422
+		// MODEL_KEY_REVOKED, тред обязан перевыбрать модель.
 		apiKey := prov.APIKey
 		keySource := "env"
+		revoked := false
 		if deps.Vault != nil {
-			if k, userModel := deps.Vault.ResolveEffective(r.Context(), auth.ContextEmail(r.Context()), providerID); k != "" {
-				apiKey = k
-				keySource = "vault:" + keyLast4(k)
-				// ТЗ п.2: модель из vault подменяет env-модель только когда
-				// модель не указана явно (форматы Claude Code CLI). Для явного
-				// выбора "provider/model" (чат UI) она перекрывала выбранную
-				// в UI модель — отсюда «upstream error: 402» на free-моделях.
-				if userModel != "" && !explicitModel {
-					modelName = mcp.NormalizeNvidiaModel(providerID, userModel)
-				}
-			}
+			apiKey, keySource, revoked = resolveChatKey(r.Context(), deps, auth.ContextEmail(r.Context()), sess, providerID, modelName)
+		}
+		if revoked {
+			slog.Warn("model key revoked", "provider", providerID, "model", modelName, "session", areq.SessionID)
+			http.Error(w, `{"type":"error","error":{"type":"error","message":"MODEL_KEY_REVOKED"}}`, http.StatusUnprocessableEntity)
+			return
 		}
 
 		if areq.MaxTokens == 0 {
@@ -218,6 +217,41 @@ func filterToolsByMCP(tools []openaiTool, mcpNames []string) []openaiTool {
 		}
 	}
 	return out
+}
+
+// resolveChatKey выбирает API-ключ для запроса в порядке приоритета:
+//   1. явный выбор общей модели на треде (session.model_owner) — только ключ
+//      её владельца; если общая модель удалена/отозвана — (revoked=true);
+//   2. персональный ключ по точной модели (provider, model);
+//   3. персональный ключ на уровне провайдера (model='');
+//   4. общий ключ (provider, model) как фолбэк для пользователей без своих ключей;
+//   5. глобальный legacy-ключ (GlobalOwner, кастомные провайдеры на env);
+//   6. env-стор ProviderStore (ключ кастомного провайдера / ADMIN).
+func resolveChatKey(ctx context.Context, deps AnthropicDeps, email string, sess *db.AgentSession, providerID, modelName string) (string, string, bool) {
+	if sess != nil && sess.ModelOwner != "" {
+		owner, k, _ := deps.Vault.ResolveShared(ctx, providerID, modelName)
+		if owner == sess.ModelOwner && k != "" {
+			return k, "vault:shared:" + keyLast4(k), false
+		}
+		slog.Warn("shared model no longer available",
+			"provider", providerID, "model", modelName, "owner", sess.ModelOwner)
+		return "", "", true
+	}
+	if email != "" {
+		if k, _ := deps.Vault.ResolveModel(ctx, email, providerID, modelName); k != "" {
+			return k, "vault:personal:" + keyLast4(k), false
+		}
+		if k, _ := deps.Vault.Resolve(ctx, email, providerID); k != "" {
+			return k, "vault:" + keyLast4(k), false
+		}
+	}
+	if _, k, _ := deps.Vault.ResolveShared(ctx, providerID, modelName); k != "" {
+		return k, "vault:shared:" + keyLast4(k), false
+	}
+	if k, _ := deps.Vault.Resolve(ctx, vault.GlobalOwner, providerID); k != "" {
+		return k, "vault:global:" + keyLast4(k), false
+	}
+	return "", "env", false
 }
 
 const (
@@ -721,26 +755,43 @@ func AnthropicTokenCountHandler() http.HandlerFunc {
 	}
 }
 
-func AnthropicModelsHandler(store *mcp.ProviderStore) http.HandlerFunc {
+func AnthropicModelsHandler(store *mcp.ProviderStore, vlt *vault.Vault) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
+		seen := map[string]bool{}
 		var data []map[string]interface{}
+		add := func(id string) {
+			if id != "" && !seen[id] {
+				seen[id] = true
+				data = append(data, map[string]interface{}{"id": id, "object": "model"})
+			}
+		}
+		// Базово — включённые провайдеры из env-стора (CLI/headless работают
+		// без vault). Поверх — персональные модели пользователя и общие.
 		for _, p := range store.List() {
 			if !p.Enabled {
 				continue
 			}
-			data = append(data, map[string]interface{}{
-				"id":     p.Name + "/" + p.Model,
-				"object": "model",
-			})
+			add(p.Name + "/" + p.Model)
 			if p.Model2 != "" && p.Model2 != p.Model {
-				data = append(data, map[string]interface{}{
-					"id":     p.Name + "/" + p.Model2,
-					"object": "model",
-				})
+				add(p.Name + "/" + p.Model2)
+			}
+		}
+		if vlt != nil {
+			if email := auth.ContextEmail(r.Context()); email != "" {
+				for _, e := range vlt.ListOwner(r.Context(), email) {
+					if e.Model != "" {
+						add(e.Provider + "/" + e.Model)
+					}
+				}
+			}
+			for _, e := range vlt.ListShared(r.Context()) {
+				if e.Model != "" {
+					add(e.Provider + "/" + e.Model)
+				}
 			}
 		}
 		w.Header().Set("Content-Type", "application/json")
