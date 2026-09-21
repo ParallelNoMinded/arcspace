@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"arcspace/backend/internal/ai"
 	"arcspace/backend/internal/auth"
@@ -350,16 +352,20 @@ func ProvidersHandler(ps *mcp.ProviderStore, router *ai.Router, vlt *vault.Vault
 				JSONError(w, err.Error(), http.StatusConflict)
 				return
 			}
-			// Ключ кастомного провайдера дублируем в vault как глобальный
-			// (owner="") и сразу шерим (shared=true): единая карточка на фронте
-			// (4 поля) — это и есть механизм добавления «общих» моделей.
-			// Пока админ не сделает unshare в admin-vault, модель видна всем.
+			// Ключ кастомного провайдера: админ пишет глобально (owner="")
+			// и сразу шерит (shared=true) — механизм добавления общих моделей.
+			// Разработчик пишет ТОЛЬКО в свой personal vault (owner=email),
+			// без Share: ключ виден только ему в «Моих ключах».
 			if input.APIKey != "" && vlt != nil {
 				vkt := auth.ContextEmail(r.Context())
-				if _, err := vlt.Set(r.Context(), vkt, vault.GlobalOwner, input.Name, input.APIKey, input.Model); err != nil {
-					slog.Warn("vault set on provider create", "kind", "best_effort")
-				} else if err := vlt.Share(r.Context(), vkt, vault.GlobalOwner, input.Name, input.Model); err != nil {
-					slog.Warn("vault share on provider create", "kind", "best_effort", "err", err)
+				if auth.ContextRole(r.Context()) == auth.RoleAdmin {
+					if _, err := vlt.Set(r.Context(), vkt, vault.GlobalOwner, input.Name, input.APIKey, input.Model); err != nil {
+						slog.Warn("vault set on provider create", "kind", "best_effort")
+					} else if err := vlt.Share(r.Context(), vkt, vault.GlobalOwner, input.Name, input.Model); err != nil {
+						slog.Warn("vault share on provider create", "kind", "best_effort", "err", err)
+					}
+				} else if _, err := vlt.Set(r.Context(), vkt, vkt, input.Name, input.APIKey, input.Model); err != nil {
+					slog.Warn("vault set personal on provider create", "kind", "best_effort")
 				}
 			}
 			router.SyncFromStore()
@@ -401,17 +407,21 @@ func ProvidersItemHandler(ps *mcp.ProviderStore, router *ai.Router, vlt *vault.V
 				existing.Enabled = *update.Enabled
 			}
 			if update.APIKey != nil {
-				// Ключ уходит в vault как глобальный системный (owner='') и
-				// переживает рестарты; в памяти остаётся для текущего роутера.
+				// Ключ: админ — в глобальный vault (+Share), разработчик —
+				// только в свой personal vault (owner=email), без Share.
 				if vlt != nil {
 					if *update.APIKey == "" {
 						if err := vlt.DeleteProvider(r.Context(), actor, vault.GlobalOwner, name); err != nil && !errors.Is(err, vault.ErrNotConfigured) {
 							slog.Warn("vault delete on provider patch", "kind", "best_effort")
 						}
-					} else if _, err := vlt.Set(r.Context(), actor, vault.GlobalOwner, name, *update.APIKey, ""); err != nil && !errors.Is(err, vault.ErrNotConfigured) {
-						slog.Warn("vault set on provider patch", "kind", "best_effort")
-					} else if err := vlt.Share(r.Context(), actor, vault.GlobalOwner, name, ""); err != nil && !errors.Is(err, vault.ErrNotConfigured) {
-						slog.Warn("vault share on provider patch", "kind", "best_effort")
+					} else if auth.ContextRole(r.Context()) == auth.RoleAdmin {
+						if _, err := vlt.Set(r.Context(), actor, vault.GlobalOwner, name, *update.APIKey, ""); err != nil && !errors.Is(err, vault.ErrNotConfigured) {
+							slog.Warn("vault set on provider patch", "kind", "best_effort")
+						} else if err := vlt.Share(r.Context(), actor, vault.GlobalOwner, name, ""); err != nil && !errors.Is(err, vault.ErrNotConfigured) {
+							slog.Warn("vault share on provider patch", "kind", "best_effort")
+						}
+					} else if _, err := vlt.Set(r.Context(), actor, actor, name, *update.APIKey, ""); err != nil && !errors.Is(err, vault.ErrNotConfigured) {
+						slog.Warn("vault set personal on provider patch", "kind", "best_effort")
 					}
 				}
 				existing.APIKey = *update.APIKey
@@ -431,5 +441,47 @@ func ProvidersItemHandler(ps *mcp.ProviderStore, router *ai.Router, vlt *vault.V
 		default:
 			JSONError(w, "method not allowed", http.StatusMethodNotAllowed)
 		}
+	}
+}
+
+// POST /api/fcc/providers/{name}/test — живой пинг провайдера минимальным
+// completion-запросом (MaxTokens=1). Ключ: сначала personal vault вызывающего,
+// иначе глобальный ключ роутера. Всегда отвечает 200 + {ok, model?, latencyMs?, error?}.
+func ProviderTestHandler(ps *mcp.ProviderStore, router *ai.Router, vlt *vault.Vault) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method != http.MethodPost {
+			JSONError(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		name := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/fcc/providers/"), "/test")
+		if name == "" || ps.Get(name) == nil {
+			JSONError(w, "provider not found", http.StatusNotFound)
+			return
+		}
+		email := auth.ContextEmail(r.Context())
+		rt := router
+		if vlt != nil && email != "" {
+			if keys := vlt.HydrateUser(r.Context(), email); keys[name] != "" {
+				if cloned, ok := router.CloneWithUserKeys(map[string]string{name: keys[name]}); ok {
+					rt = cloned
+				}
+			}
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+		defer cancel()
+		start := time.Now()
+		resp, err := rt.Complete(ctx, name, ai.CompletionRequest{
+			Messages:  []ai.Message{{Role: "user", Content: "ping"}},
+			MaxTokens: 1,
+			Purpose:   "provider.test",
+		})
+		out := map[string]any{"ok": err == nil, "latencyMs": time.Since(start).Milliseconds()}
+		if err != nil {
+			out["error"] = err.Error()
+		} else if resp != nil {
+			out["model"] = resp.Model
+		}
+		json.NewEncoder(w).Encode(out)
 	}
 }

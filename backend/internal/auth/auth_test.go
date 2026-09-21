@@ -12,9 +12,7 @@ func TestRoleLevels(t *testing.T) {
 		role  Role
 		level int
 	}{
-		{RoleViewer, 0},
-		{RoleArchitect, 1},
-		{RoleCatalogEditor, 2},
+		{RoleDeveloper, 0},
 		{RoleAdmin, 3},
 		{Role("bogus"), -1},
 	}
@@ -29,8 +27,8 @@ func TestParseRole(t *testing.T) {
 	if r, err := ParseRole(" ADMIN "); err != nil || r != RoleAdmin {
 		t.Errorf("ParseRole(ADMIN) = %q, %v", r, err)
 	}
-	if r, err := ParseRole("viewer"); err != nil || r != RoleViewer {
-		t.Errorf("ParseRole(viewer) = %q, %v", r, err)
+	if r, err := ParseRole("developer"); err != nil || r != RoleDeveloper {
+		t.Errorf("ParseRole(developer) = %q, %v", r, err)
 	}
 	if _, err := ParseRole("superuser"); err == nil {
 		t.Error("ParseRole(superuser) should fail")
@@ -147,9 +145,9 @@ func TestRequireRole(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
-	t.Run("architect gets 403", func(t *testing.T) {
+	t.Run("developer gets 403", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/api/admin/users", nil)
-		req.Header.Set(HeaderDevEmail, "arch@raftds.com")
+		req.Header.Set(HeaderDevEmail, "dev@raftds.com")
 		rr := httptest.NewRecorder()
 		adminOnly(rr, req)
 		if rr.Code != http.StatusForbidden {

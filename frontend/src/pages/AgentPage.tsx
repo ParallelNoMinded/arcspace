@@ -39,7 +39,7 @@ export function AgentPage({ onGoToArchitecture }: Props) {
   const [showFileTree, setShowFileTree] = useState(false);
   const [showThreads, setShowThreads] = useState(true);
   const { isAdmin, auth } = useAuth();
-  const canEditMd = auth?.role === "admin" || auth?.role === "architect";
+  const canEditMd = auth?.role === "admin" || auth?.role === "developer";
   const uiActions = useUIActions();
   const [previewFile, setPreviewFile] = useState<{ path: string; content: string } | null>(null);
   const [editSkillName, setEditSkillName] = useState<string | null>(null);

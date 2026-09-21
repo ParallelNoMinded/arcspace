@@ -28,10 +28,10 @@ interface ProviderForm {
   baseUrl: string;
 }
 
-export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = () => {}, onBack }: Props) {
+export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props) {
   const p = useParticleAnimation(6, 4, 6);
   const { auth, isAdmin } = useAuth();
-  // Личные ключи (vault) доступны только admin/architect — viewer получает 403.
+  // Личные ключи (vault) доступны только admin/developer.
 	// Vault доступен каждому авторизованному (viewer+): «Мои ключи» — защищённое
 	// хранилище — ЕДИНСТВЕННАЯ точка ввода своего ключа (владелец из контекста).
 	// Чужие ключи и admin-vault — отдельные страницы (share/admin), не здесь.
@@ -79,6 +79,10 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
         setMyKeys(keys);
         const shared = await fetchVaultShared();
         setSharedKeys(shared);
+        if (!hasKey) {
+          const cand = keys.map(k => k.provider).concat(shared.map(s => s.provider)).find(nm => list.some(p => p.name === nm));
+          if (cand) setSelected(cand);
+        }
         const initP: Record<string, { apiKey: string; model: string }> = {};
         for (const pr of list) initP[pr.name] = { apiKey: "", model: keys.find(k => k.provider === pr.name)?.model || "" };
         setPersonal(initP);
@@ -108,7 +112,7 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
     } catch (e) {
       const st = (e as { status?: number })?.status;
       if (st === 401) setError("Сессия не авторизована — войдите заново через SSO");
-      else if (st === 403) setError("Недостаточно прав для личных ключей (нужна роль architect)");
+      else if (st === 403) setError("Недостаточно прав для личных ключей");
       else if (st === 503) setError("Vault не настроен на сервере (нужен VAULT_MASTER_KEY)");
       else setError(`Не удалось сохранить личный ключ «${name}»`);
     } finally {
@@ -134,7 +138,7 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
       if (form) {
         const prov = providers.find(p => p.name === selected);
         const defaultModel = prov?.effectiveModel || prov?.model || "";
-        const patchData: Record<string, unknown> = { enabled: true };
+        const patchData: Record<string, unknown> = {};
         if (form.apiKey) patchData.apiKey = form.apiKey;
         if (form.model && form.model !== defaultModel) {
           patchData.model = form.model;
@@ -143,6 +147,7 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
           patchData.baseUrl = form.baseUrl;
         }
         if (Object.keys(patchData).length > 0) {
+          patchData.enabled = true;
           await updateProvider(selected, patchData);
         }
       }
@@ -294,9 +299,6 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
           <h1 className="text-2xl font-bold tracking-tight text-heading font-sans">
             Выбор <span className="text-cyan-400">ИИ-провайдера</span>
           </h1>
-          <p className="text-secondary text-xs font-mono tracking-wide">
-            Выберите провайдера для анализа PRD или добавьте своего
-          </p>
           <div className="h-px w-24 bg-gradient-to-r from-transparent via-cyan-500/50 to-transparent"></div>
         </div>
 
@@ -314,7 +316,7 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 px-1">
-              {providers.map((provider) => {
+              {isAdmin && providers.map((provider) => {
                 const Icon = PROVIDER_ICONS[provider.name] || Cpu;
                 const isSelected = selected === provider.name;
                 const form = forms[provider.name] || { apiKey: "", model: provider.model || "", baseUrl: provider.baseUrl || "" };
@@ -393,9 +395,8 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
                 );
               })}
 
-              {/* Мои ключи (per-user vault): шифруются AES-256-GCM, приоритет
-                  выше глобальных; привязаны к аккаунту; свёрнуто по умолчанию,
-                  скрыто для viewer и при отключённом vault. */}
+              {/* Мои ключи (per-user vault): приоритет выше глобальных;
+                  привязаны к аккаунту; свёрнуто по умолчанию. */}
               {vaultAvailable && canVault && (
               <div className="col-span-1 md:col-span-2 lg:col-span-3 rounded-xl border border-cyan-500/30 bg-cyan-950/10 p-4">
                 <button
@@ -409,16 +410,16 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
                 </button>
                 {showMyKeys && (
                 <>
-                <p className="text-[11px] text-muted mb-3">
-                  Личный ключ используется в чате автоматически и перекрывает общий только для вашего аккаунта.
-                  Ключи шифруются мастер-ключом сервера, наружу отдаётся только маска «••••XXXX».
-                </p>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   {providers.filter(pr => pr.builtIn).map(provider => {
                     const mk = myKeys.find(k => k.provider === provider.name);
                     const pf = personal[provider.name] ?? { apiKey: "", model: "" };
                     return (
-                      <div key={`pv-${provider.name}`} className="rounded-lg border border-panel/60 p-3 space-y-2">
+                      <div
+                        key={`pv-${provider.name}`}
+                        onClick={() => setSelected(provider.name)}
+                        className={`rounded-lg border p-3 space-y-2 cursor-pointer transition-colors ${selected === provider.name ? "border-cyan-400/70 bg-cyan-950/10" : "border-panel/60"}`}
+                      >
                         <div className="flex items-center justify-between">
                           <span className="font-mono text-[12.5px] text-primary">{provider.name}</span>
                           {mk ? (
@@ -468,6 +469,32 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
                       </div>
                     );
                   })}
+                  {myKeys.filter(k => !providers.some(p => p.name === k.provider)).map(k => (
+                    <div
+                      key={`my-${k.provider}`}
+                      onClick={() => setSelected(k.provider)}
+                      className={`rounded-lg border p-3 space-y-2 cursor-pointer transition-colors ${selected === k.provider ? "border-cyan-400/70 bg-cyan-950/10" : "border-panel/60"}`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono text-[12.5px] text-primary">{k.provider}</span>
+                        <span className="text-[10.5px] font-mono text-emerald-400" title="Мой ключ активен">
+                          ••••{k.last4}
+                        </span>
+                      </div>
+                      {k.model && (
+                        <div className="text-[11px] font-mono text-muted">{k.model}</div>
+                      )}
+                      <div className="flex gap-2">
+                        <button
+                          onClick={(e) => { e.stopPropagation(); removePersonal(k.provider); }}
+                          title="Удалить мой ключ"
+                          className="px-2 py-1.5 border border-red-500/40 hover:bg-red-500/10 text-red-400 rounded-lg cursor-pointer flex items-center gap-1 text-[11px] font-mono"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" /> Удалить
+                        </button>
+                      </div>
+                    </div>
+                  ))}
                   </div>
                   </>
                   )}
@@ -478,7 +505,11 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
                       </h4>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                         {sharedKeys.map((sk) => (
-                          <div key={`shared-${sk.provider}-${sk.model}`} className="rounded-lg border border-cyan-500/20 bg-cyan-950/5 p-3">
+                          <div
+                            key={`shared-${sk.provider}-${sk.model}`}
+                            onClick={() => setSelected(sk.provider)}
+                            className={`rounded-lg border p-3 cursor-pointer transition-colors ${selected === sk.provider ? "border-cyan-400/70 bg-cyan-950/10" : "border-cyan-500/20 bg-cyan-950/5"}`}
+                          >
                             <div className="flex items-center justify-between">
                               <span className="font-mono text-[12.5px] text-primary">{sk.provider}</span>
                               <span className="text-[10px] font-mono text-cyan-400" title="Общий ключ администратора">shared</span>
@@ -561,11 +592,6 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
             <ArrowLeft className="w-3.5 h-3.5" /> Назад
           </button>
           <div className="flex items-center gap-2">
-            <span className="text-[10px] font-mono text-muted">
-              {requirementsInput.length > 100
-                ? `PRD: ${requirementsInput.slice(0, 100)}...`
-                : `PRD: ${requirementsInput || "тАФ"}`}
-            </span>
             <button
               onClick={handleProceed}
               disabled={!selected || saving || loading}

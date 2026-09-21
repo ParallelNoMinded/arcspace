@@ -23,23 +23,19 @@ import (
 type Role string
 
 const (
-	RoleViewer        Role = "viewer"
-	RoleArchitect     Role = "architect"
-	RoleCatalogEditor Role = "catalog_editor"
+	RoleDeveloper     Role = "developer"
 	RoleAdmin         Role = "admin"
 )
 
 // DefaultRole присваивается новым пользователям при первом входе.
-const DefaultRole = RoleArchitect
+const DefaultRole = RoleDeveloper
 
 var roleLevels = map[Role]int{
-	RoleViewer:        0,
-	RoleArchitect:     1,
-	RoleCatalogEditor: 2,
-	RoleAdmin:         3,
+	RoleDeveloper:   0,
+	RoleAdmin:       3,
 }
 
-// Level возвращает числовой уровень роли: viewer < architect < catalog_editor < admin.
+// Level возвращает числовой уровень роли: developer < admin.
 func (r Role) Level() int {
 	if l, ok := roleLevels[r]; ok {
 		return l
@@ -55,7 +51,7 @@ func (r Role) String() string {
 func ParseRole(s string) (Role, error) {
 	r := Role(strings.TrimSpace(strings.ToLower(s)))
 	if r.Level() < 0 {
-		return "", fmt.Errorf("unknown role %q (allowed: viewer, architect, catalog_editor, admin)", s)
+		return "", fmt.Errorf("unknown role %q (allowed: developer, admin)", s)
 	}
 	return r, nil
 }
