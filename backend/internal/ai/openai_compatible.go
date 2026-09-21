@@ -73,8 +73,8 @@ type agentrouterTransport struct{ base http.RoundTripper }
 
 func (t *agentrouterTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	clone := req.Clone(req.Context())
-		clone.Header.Set("User-Agent", "claude-cli/2.1.158 (external, sdk-cli)")
-		clone.Header.Set("Originator", "claude-cli")
+	clone.Header.Set("User-Agent", "claude-cli/2.1.158 (external, sdk-cli)")
+	clone.Header.Set("Originator", "claude-cli")
 	base := t.base
 	if base == nil {
 		base = http.DefaultTransport
