@@ -6,6 +6,7 @@ import {
   fetchFCCProviders,
   adminSetVaultKey,
   adminDeleteVaultKey,
+  adminSetVaultShared,
   type VaultEntry,
   type AdminUserInfo,
   type ProviderInfo,
@@ -26,6 +27,7 @@ export function AdminVaultPage({ onBack }: Props) {
   const [apiKey, setApiKey] = useState("");
   const [model, setModel] = useState("");
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     fetchAdminVault()
@@ -76,6 +78,20 @@ export function AdminVaultPage({ onBack }: Props) {
     }
   };
 
+  const handleToggleShared = async (e: VaultEntry) => {
+    if (!e.model) {
+      setError("Укажите модель у записи, чтобы переключать shared");
+      return;
+    }
+    const owner = e.owner || "";
+    try {
+      await adminSetVaultShared(owner, e.provider, e.model, !e.shared);
+      refreshEntries();
+    } catch {
+      setError(`Не удалось изменить shared для «${e.provider}»`);
+    }
+  };
+
   return (
     <div className="h-full flex flex-col bg-page">
       <div className="h-12 border-b border-panel bg-panel/60 backdrop-blur-md flex items-center justify-between px-4 shrink-0">
@@ -99,6 +115,11 @@ export function AdminVaultPage({ onBack }: Props) {
 
       <div className="flex-1 overflow-y-auto p-4">
         <div className="max-w-4xl mx-auto space-y-2">
+          {error && (
+            <div className="border border-red-800/40 bg-red-950/20 rounded-lg px-3 py-2 text-[12px] font-mono text-red-400">
+              {error}
+            </div>
+          )}
           {entries.length === 0 && (
             <div className="text-[12.5px] font-mono text-muted text-center py-8">Записей vault нет</div>
           )}
@@ -121,12 +142,26 @@ export function AdminVaultPage({ onBack }: Props) {
                   </div>
                 </div>
                 <span className="text-[11.25px] font-mono text-muted">•••• {e.last4}</span>
-                {!isGlobal ? (
-                  <button onClick={() => handleDelete(e)} className="text-muted hover:text-red-400 transition-colors cursor-pointer" title="Отозвать ключ">
-                    <Trash2 className="w-3 h-3" />
+                <button
+                  onClick={() => handleToggleShared(e)}
+                  title={e.shared ? "Скрыть модель от всех (снять shared)" : "Открыть модель всем (поставить shared)"}
+                  className={`flex items-center gap-1 px-1.5 py-0.5 text-[10.5px] font-mono rounded border transition-colors cursor-pointer ${
+                    e.shared
+                      ? "border-amber-500/40 text-amber-400 hover:bg-amber-500/10"
+                      : "border-panel/70 text-muted hover:text-cyan-300 hover:border-cyan-700/50"
+                  }`}
+                >
+                  <ShieldCheck className={`w-2.5 h-2.5 ${e.shared ? "text-amber-400" : "text-muted"}`} />
+                  {e.shared ? "shared" : "личный"}
+                </button>
+                {!e.shared && e.owner && (
+                  <button
+                    onClick={() => handleDelete(e)}
+                    title="Отозвать ключ"
+                    className="flex items-center gap-1 px-1.5 py-0.5 text-[10.5px] font-mono rounded border border-panel/70 text-muted hover:text-red-400 hover:border-red-500/40 transition-colors cursor-pointer"
+                  >
+                    <Trash2 className="w-2.5 h-2.5" />
                   </button>
-                ) : (
-                  <span className="text-[11.25px] font-mono text-amber-400">shared</span>
                 )}
               </div>
             );

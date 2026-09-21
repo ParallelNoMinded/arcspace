@@ -165,7 +165,10 @@ func registerRoutes(
 	mux.HandleFunc("/api/admin/vault/", gate(auth.RoleAdmin, api.AdminVaultItemHandler(vlt)))
 	mux.HandleFunc("/api/vault/share", gateRW(auth.RoleArchitect, auth.RoleAdmin, api.VaultShareHandler(vlt)))
 	mux.HandleFunc("/api/vault/unshare", gateRW(auth.RoleArchitect, auth.RoleAdmin, api.VaultUnshareHandler(vlt)))
-	mux.HandleFunc("/api/vault/shared/list", gateRW(auth.RoleArchitect, auth.RoleAdmin, api.VaultSharedListHandler(vlt)))
+	// Список общих (shared) моделей виден и viewer'у (только чтение: в «Мои
+	// ключи» девелопер видит общие модели списком внизу блока). Мутации
+	// (share/unshare) остаются за architect/admin — см. строки ниже.
+	mux.HandleFunc("/api/vault/shared/list", gateRW(auth.RoleViewer, auth.RoleAdmin, api.VaultSharedListHandler(vlt)))
 	mux.HandleFunc("/api/vault/default", gateRW(auth.RoleArchitect, auth.RoleAdmin, api.VaultUserDefaultHandler(vlt)))
 	mux.HandleFunc("/api/admin/vault/default", gate(auth.RoleAdmin, api.AdminVaultSystemDefaultHandler(vlt)))
 	mux.HandleFunc("/api/fcc/mcp", gateRW(auth.RoleViewer, auth.RoleAdmin, api.MCPHandler(skillsDir)))

@@ -513,6 +513,7 @@ export interface VaultEntry {
   provider: string;
   model?: string;
   last4: string;
+  shared?: boolean;
   updated_at?: string;
 }
 
@@ -528,6 +529,11 @@ export async function fetchAdminUsers(): Promise<AdminUserInfo[]> {
 
 export async function fetchMyVaultKeys(): Promise<VaultEntry[]> {
   return request<VaultEntry[]>("/api/vault/keys");
+}
+
+// Общие (shared) модели — открыто любому viewer+ (GET открыт в routes.go).
+export async function fetchVaultShared(): Promise<VaultEntry[]> {
+  return request<VaultEntry[]>("/api/vault/shared/list");
 }
 
 export async function saveVaultKey(provider: string, apiKey: string, model?: string): Promise<void> {
@@ -554,6 +560,15 @@ export async function adminSetVaultKey(owner: string, provider: string, apiKey: 
 
 export async function adminDeleteVaultKey(owner: string, provider: string): Promise<void> {
   await request(`/api/admin/vault/${encodeURIComponent(owner)}/${encodeURIComponent(provider)}`, { method: "DELETE" });
+}
+
+// PATCH /api/admin/vault/{owner}/{provider} — сменить shared-флаг у любой модели
+// (любой владелец, в т.ч. глобальный owner=""). Тело: {model, shared}.
+export async function adminSetVaultShared(owner: string, provider: string, model: string, shared: boolean): Promise<void> {
+  await request(`/api/admin/vault/${encodeURIComponent(owner)}/${encodeURIComponent(provider)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ model, shared }),
+  });
 }
 
 export async function toggleSkill(name: string, enabled: boolean): Promise<void> {
