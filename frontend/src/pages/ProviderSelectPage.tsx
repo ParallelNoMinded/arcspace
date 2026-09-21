@@ -31,7 +31,10 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
   const p = useParticleAnimation(6, 4, 6);
   const { auth, isAdmin } = useAuth();
   // Личные ключи (vault) доступны только admin/architect — viewer получает 403.
-  const canVault = auth?.role === "admin" || auth?.role === "architect";
+	// Vault доступен каждому авторизованному (viewer+): «Мои ключи» — защищённое
+	// хранилище — ЕДИНСТВЕННАЯ точка ввода своего ключа (владелец из контекста).
+	// Чужие ключи и admin-vault — отдельные страницы (share/admin), не здесь.
+	const canVault = !!auth?.role;
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
