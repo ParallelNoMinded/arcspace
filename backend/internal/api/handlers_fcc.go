@@ -350,11 +350,16 @@ func ProvidersHandler(ps *mcp.ProviderStore, router *ai.Router, vlt *vault.Vault
 				JSONError(w, err.Error(), http.StatusConflict)
 				return
 			}
-			// Ключ кастомного провайдера дублируем в vault как глобальный,
-			// чтобы он переживал рестарты процесса.
+			// Ключ кастомного провайдера дублируем в vault как глобальный
+			// (owner="") и сразу шерим (shared=true): единая карточка на фронте
+			// (4 поля) — это и есть механизм добавления «общих» моделей.
+			// Пока админ не сделает unshare в admin-vault, модель видна всем.
 			if input.APIKey != "" && vlt != nil {
-				if _, err := vlt.Set(r.Context(), auth.ContextEmail(r.Context()), vault.GlobalOwner, input.Name, input.APIKey, ""); err != nil {
+				vkt := auth.ContextEmail(r.Context())
+				if _, err := vlt.Set(r.Context(), vkt, vault.GlobalOwner, input.Name, input.APIKey, input.Model); err != nil {
 					slog.Warn("vault set on provider create", "kind", "best_effort")
+				} else if err := vlt.Share(r.Context(), vkt, vault.GlobalOwner, input.Name, input.Model); err != nil {
+					slog.Warn("vault share on provider create", "kind", "best_effort", "err", err)
 				}
 			}
 			router.SyncFromStore()
@@ -405,6 +410,8 @@ func ProvidersItemHandler(ps *mcp.ProviderStore, router *ai.Router, vlt *vault.V
 						}
 					} else if _, err := vlt.Set(r.Context(), actor, vault.GlobalOwner, name, *update.APIKey, ""); err != nil && !errors.Is(err, vault.ErrNotConfigured) {
 						slog.Warn("vault set on provider patch", "kind", "best_effort")
+					} else if err := vlt.Share(r.Context(), actor, vault.GlobalOwner, name, ""); err != nil && !errors.Is(err, vault.ErrNotConfigured) {
+						slog.Warn("vault share on provider patch", "kind", "best_effort")
 					}
 				}
 				existing.APIKey = *update.APIKey

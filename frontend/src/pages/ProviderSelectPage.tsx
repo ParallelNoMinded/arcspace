@@ -6,6 +6,7 @@ import {
   updateProvider,
   createProvider,
   fetchMyVaultKeys,
+  fetchVaultShared,
   saveVaultKey,
   deleteVaultKey,
   type ProviderInfo,
@@ -50,6 +51,7 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
   const [savingPersonal, setSavingPersonal] = useState<Record<string, boolean>>({});
   const [showMyKeys, setShowMyKeys] = useState(false);
   const [vaultAvailable, setVaultAvailable] = useState(true);
+  const [sharedKeys, setSharedKeys] = useState<VaultEntry[]>([]);
 
   useEffect(() => {
     loadProviders();
@@ -75,6 +77,8 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
       try {
         const keys = await fetchMyVaultKeys();
         setMyKeys(keys);
+        const shared = await fetchVaultShared();
+        setSharedKeys(shared);
         const initP: Record<string, { apiKey: string; model: string }> = {};
         for (const pr of list) initP[pr.name] = { apiKey: "", model: keys.find(k => k.provider === pr.name)?.model || "" };
         setPersonal(initP);
@@ -464,13 +468,33 @@ export function ProviderSelectPage({ requirementsInput = "", onStartAnalysis = (
                       </div>
                     );
                   })}
+                  </div>
+                  </>
+                  )}
+                  {sharedKeys.length > 0 && (
+                    <div className="mt-2 pt-3 border-t border-panel/60">
+                      <h4 className="text-[11px] font-mono font-semibold text-muted mb-2">
+                        Общие модели (доступны всем ролям)
+                      </h4>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {sharedKeys.map((sk) => (
+                          <div key={`shared-${sk.provider}-${sk.model}`} className="rounded-lg border border-cyan-500/20 bg-cyan-950/5 p-3">
+                            <div className="flex items-center justify-between">
+                              <span className="font-mono text-[12.5px] text-primary">{sk.provider}</span>
+                              <span className="text-[10px] font-mono text-cyan-400" title="Общий ключ администратора">shared</span>
+                            </div>
+                            <div className="mt-1 text-[11px] font-mono text-muted">
+                              {sk.model}{sk.last4 ? ` · ••••${sk.last4}` : ""}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
-                </>
                 )}
-              </div>
-              )}
 
-              {showCustom ? (
+                {showCustom ? (
                 <div className="p-4 rounded-xl border-2 border-cyan-400/50 bg-cyan-950/10 col-span-1 md:col-span-2 lg:col-span-3">
                   <h3 className="text-xs font-mono font-semibold text-cyan-300 mb-3">Новый провайдер</h3>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
