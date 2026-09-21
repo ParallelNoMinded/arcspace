@@ -157,9 +157,10 @@ func registerRoutes(
 	mux.HandleFunc("/api/fcc/skills/", gateRW(auth.RoleViewer, auth.RoleAdmin, api.SkillsItemHandler(skillStore)))
 	mux.HandleFunc("/api/fcc/providers", gateRW(auth.RoleViewer, auth.RoleArchitect, api.ProvidersHandler(providers, router, vlt)))
 	mux.HandleFunc("/api/fcc/providers/", gateRW(auth.RoleViewer, auth.RoleArchitect, api.ProvidersItemHandler(providers, router, vlt)))
-	// Vault per-user API-ключей: architect+ управляет своими, admin видит все.
-	mux.HandleFunc("/api/vault/keys", gate(auth.RoleArchitect, api.VaultKeysHandler(vlt)))
-	mux.HandleFunc("/api/vault/keys/", gate(auth.RoleArchitect, api.VaultKeyItemHandler(vlt)))
+	// Vault per-user API-ключей: СВОИМИ управляет любой viewer+ (владелец всегда
+	// из контекста запроса); чужие видит/отзывает только admin via /api/admin/vault.
+	mux.HandleFunc("/api/vault/keys", gate(auth.RoleViewer, api.VaultKeysHandler(vlt)))
+	mux.HandleFunc("/api/vault/keys/", gate(auth.RoleViewer, api.VaultKeyItemHandler(vlt)))
 	mux.HandleFunc("/api/admin/vault", gate(auth.RoleAdmin, api.AdminVaultListHandler(vlt)))
 	mux.HandleFunc("/api/admin/vault/", gate(auth.RoleAdmin, api.AdminVaultItemHandler(vlt)))
 	mux.HandleFunc("/api/vault/share", gateRW(auth.RoleArchitect, auth.RoleAdmin, api.VaultShareHandler(vlt)))

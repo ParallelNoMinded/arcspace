@@ -58,7 +58,7 @@ func newOpenAICompatibleProvider(name, baseURL, apiKey, model string) *OpenAICom
 
 // httpClientForProvider возвращает HTTP-клиент с площадко-специфичными
 // заголовками. AgentRouter (agentrouter.org) пропускает только клиенты с
-// User-Agent codex_cli_rs — без них API отвечает 401 "unauthorized client
+// User-Agent claude-cli — без них API отвечает 401 "unauthorized client
 // detected" (анти-бот фильтр площадки, не проблема ключа).
 func httpClientForProvider(name string) *http.Client {
 	client := &http.Client{Timeout: HTTPClientTimeout}
@@ -73,8 +73,8 @@ type agentrouterTransport struct{ base http.RoundTripper }
 
 func (t *agentrouterTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	clone := req.Clone(req.Context())
-	clone.Header.Set("User-Agent", "codex_cli_rs/0.101.0")
-	clone.Header.Set("Originator", "codex_cli_rs")
+		clone.Header.Set("User-Agent", "claude-cli/2.1.158 (external, sdk-cli)")
+		clone.Header.Set("Originator", "claude-cli")
 	base := t.base
 	if base == nil {
 		base = http.DefaultTransport
