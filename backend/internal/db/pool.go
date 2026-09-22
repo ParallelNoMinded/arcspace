@@ -326,9 +326,12 @@ CREATE TABLE IF NOT EXISTS app_settings (
 
 // rolesTwoSQL — схлопывание ролей до двух: developer + admin.
 // Все существующие не-админы становятся developer; CHECK и DEFAULT сужаются.
+// Порядок важен: сначала снимаем старый CHECK (иначе UPDATE отвергается
+// ограничением — SQLSTATE 23514, сервер стартует без БД), потом UPDATE,
+// потом новый CHECK.
 const rolesTwoSQL = `
-UPDATE app_users SET role = 'developer' WHERE role IN ('viewer', 'architect', 'catalog_editor');
 ALTER TABLE app_users DROP CONSTRAINT IF EXISTS app_users_role_check;
+UPDATE app_users SET role = 'developer' WHERE role NOT IN ('developer', 'admin');
 ALTER TABLE app_users ALTER COLUMN role SET DEFAULT 'developer';
 ALTER TABLE app_users ADD CONSTRAINT app_users_role_check CHECK (role IN ('developer', 'admin'));
 `
