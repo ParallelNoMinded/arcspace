@@ -160,6 +160,7 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		{"026_gpu_calc_v41", gpuCalcV41SQL},
 		{"027_gpu_calc_v5", gpuCalcV5SQL},
 		{"028_vault_shared_models", vaultSharedModelsSQL},
+		{"029_roles_two", rolesTwoSQL},
 	}
 
 	for _, m := range migrations {
@@ -323,6 +324,15 @@ CREATE TABLE IF NOT EXISTS app_settings (
 );
 `
 
+// rolesTwoSQL — схлопывание ролей до двух: developer + admin.
+// Все существующие не-админы становятся developer; CHECK и DEFAULT сужаются.
+const rolesTwoSQL = `
+UPDATE app_users SET role = 'developer' WHERE role IN ('viewer', 'architect', 'catalog_editor');
+ALTER TABLE app_users DROP CONSTRAINT IF EXISTS app_users_role_check;
+ALTER TABLE app_users ALTER COLUMN role SET DEFAULT 'developer';
+ALTER TABLE app_users ADD CONSTRAINT app_users_role_check CHECK (role IN ('developer', 'admin'));
+`
+
 const gpuCalcDefaultsSQL = `
 ALTER TABLE gpu_models ADD COLUMN IF NOT EXISTS default_rps REAL DEFAULT 10;
 ALTER TABLE gpu_models ADD COLUMN IF NOT EXISTS default_latency REAL DEFAULT 0.5;
@@ -402,7 +412,7 @@ ALTER TABLE saved_projects ADD COLUMN IF NOT EXISTS title TEXT NOT NULL DEFAULT 
 const appUsersSQL = `
 CREATE TABLE IF NOT EXISTS app_users (
     email      TEXT PRIMARY KEY,
-    role       TEXT NOT NULL DEFAULT 'architect' CHECK (role IN ('viewer', 'architect', 'catalog_editor', 'admin')),
+    role       TEXT NOT NULL DEFAULT 'developer' CHECK (role IN ('developer', 'admin')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );

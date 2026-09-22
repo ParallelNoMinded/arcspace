@@ -58,7 +58,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
   const a = { ...useUIActions(), ...useDiagramActions(), ...useNormsActions() };
   const { theme } = useTheme();
   const { isAdmin, auth } = useAuth();
-  const canEditMd = auth?.role === "admin" || auth?.role === "architect";
+  const canEditMd = auth?.role === "admin" || auth?.role === "developer";
   const presentationSlides = s.presentationSlides ?? [];
   const costSlide: Slide | null = s.totalTraditional > 0 ? {
     title: "Стоимость внедрения",
@@ -412,7 +412,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
           </AgentChatProvider>
         )}
 
-         {(isAdmin || auth?.role === "architect") && s.activeSection === "providers" && (
+         {s.activeSection === "providers" && (
            <ProviderSelectPage onBack={() => a.onSetActiveSection("agents")} onStartAnalysis={(_prov, model) => { a.onSetActiveSection("agents"); a.onSetActiveModel(model); }} />
          )}
 

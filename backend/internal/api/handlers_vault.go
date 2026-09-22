@@ -3,7 +3,7 @@ package api
 // HTTP-эндпоинты per-user vault'а API-ключей.
 //
 // RBAC:
-//   - /api/vault/keys[/{provider}]   — architect+: работа ТОЛЬКО со своим ключом
+//   - /api/vault/keys[/{provider}]   — developer+: работа ТОЛЬКО со своим ключом
 //     (владелец всегда берётся из контекста запроса, никогда из тела).
 //   - /api/admin/vault[...]          — admin: просмотр всех владельцев и отзыв.
 //
@@ -52,7 +52,7 @@ func VaultKeysHandler(v *vault.Vault) http.HandlerFunc {
 	}
 }
 
-// PUT/DELETE /api/vault/keys/{provider} — свой ключ (architect+).
+// PUT/DELETE /api/vault/keys/{provider} — свой ключ (developer+).
 func VaultKeyItemHandler(v *vault.Vault) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		email := auth.ContextEmail(r.Context())

@@ -59,9 +59,7 @@ export function Header({
             <span className={`text-[10px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded ${
               auth.role === "admin"
                 ? "bg-red-950/50 text-red-400"
-                : auth.role === "catalog_editor"
-                  ? "bg-amber-950/50 text-amber-400"
-                  : "bg-cyan-950/50 text-cyan-400"
+                : "bg-cyan-950/50 text-cyan-400"
             }`}>
               {auth.role}
             </span>
