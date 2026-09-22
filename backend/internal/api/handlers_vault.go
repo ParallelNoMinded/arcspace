@@ -138,6 +138,11 @@ func AdminVaultItemHandler(v *vault.Vault) http.HandlerFunc {
 			return
 		}
 		owner, provider := parts[0], parts[1]
+		// Сентинел "global" — глобальный владелец: пустой owner нельзя
+		// передать сегментом пути ("/api/admin/vault//provider" не парсится).
+		if owner == "global" {
+			owner = vault.GlobalOwner
+		}
 		switch r.Method {
 		case http.MethodPut, http.MethodPost:
 			var body struct {

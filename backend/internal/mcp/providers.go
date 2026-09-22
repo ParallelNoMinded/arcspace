@@ -77,12 +77,23 @@ func NormalizeNvidiaModel(name, model string) string {
 	return "nvidia/" + model
 }
 
+// envOr возвращает переменную окружения или дефолт, если она пуста.
+func envOr(key, def string) string {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		return v
+	}
+	return def
+}
+
 func (ps *ProviderStore) mergeBuiltIn() {
-	// Built-in providers: strictly OpenRouter, Mistral, AgentRouter
+	// Built-in providers: strictly OpenRouter, Mistral, AgentRouter.
+	// Дефолтные baseURL вшиты fallback'ом: пустой baseURL молча уводил бы
+	// запросы на api.openai.com (дефолт go-openai) с чужим ключом → 401,
+	// выглядящий как «неживой ключ». Env-значения имеют приоритет.
 	builtIn := []AIProvider{
 		{
 			Name:    "openrouter",
-			BaseURL: os.Getenv("OPENROUTER_BASE_URL"),
+			BaseURL: envOr("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"),
 			Model:   os.Getenv("OPENROUTER_MODEL"),
 			Model2:  os.Getenv("OPENROUTER_MODEL2"),
 			APIKey:  os.Getenv("OPENROUTER_API_KEY"),
@@ -91,7 +102,7 @@ func (ps *ProviderStore) mergeBuiltIn() {
 		},
 		{
 			Name:    "mistral",
-			BaseURL: os.Getenv("MISTRAL_BASE_URL"),
+			BaseURL: envOr("MISTRAL_BASE_URL", "https://api.mistral.ai/v1"),
 			Model:   os.Getenv("MISTRAL_MODEL"),
 			APIKey:  os.Getenv("MISTRAL_API_KEY"),
 			Enabled: os.Getenv("MISTRAL_API_KEY") != "" && os.Getenv("MISTRAL_MODEL") != "",
@@ -99,7 +110,7 @@ func (ps *ProviderStore) mergeBuiltIn() {
 		},
 		{
 			Name:    "agentrouter",
-			BaseURL: os.Getenv("AGENTROUTER_BASE_URL"),
+			BaseURL: envOr("AGENTROUTER_BASE_URL", "https://agentrouter.org/v1"),
 			Model:   os.Getenv("AGENTROUTER_MODEL"),
 			APIKey:  os.Getenv("AGENTROUTER_API_KEY"),
 			Enabled: os.Getenv("AGENTROUTER_API_KEY") != "" && os.Getenv("AGENTROUTER_MODEL") != "",

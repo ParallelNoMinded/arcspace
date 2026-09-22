@@ -414,13 +414,29 @@ func ProvidersItemHandler(ps *mcp.ProviderStore, router *ai.Router, vlt *vault.V
 						if err := vlt.DeleteProvider(r.Context(), actor, vault.GlobalOwner, name); err != nil && !errors.Is(err, vault.ErrNotConfigured) {
 							slog.Warn("vault delete on provider patch", "kind", "best_effort")
 						}
-					} else if auth.ContextRole(r.Context()) == auth.RoleAdmin {
-						if _, err := vlt.Set(r.Context(), actor, vault.GlobalOwner, name, *update.APIKey, ""); err != nil && !errors.Is(err, vault.ErrNotConfigured) {
-							slog.Warn("vault set on provider patch", "kind", "best_effort")
-						} else if err := vlt.Share(r.Context(), actor, vault.GlobalOwner, name, ""); err != nil && !errors.Is(err, vault.ErrNotConfigured) {
-							slog.Warn("vault share on provider patch", "kind", "best_effort")
-						}
-					} else if _, err := vlt.Set(r.Context(), actor, actor, name, *update.APIKey, ""); err != nil && !errors.Is(err, vault.ErrNotConfigured) {
+				} else if auth.ContextRole(r.Context()) == auth.RoleAdmin {
+					// Share требует непустую модель (иначе vault отвечает
+					// "model required" и запись общей не становится).
+					model := ""
+					if update.Model != nil {
+						model = strings.TrimSpace(*update.Model)
+					}
+					if model == "" {
+						model = strings.TrimSpace(existing.Model)
+					}
+					// Убираем устаревшие строки других моделей, чтобы общей
+					// осталась ровно одна актуальная модель.
+					if err := vlt.DeleteProvider(r.Context(), actor, vault.GlobalOwner, name); err != nil && !errors.Is(err, vault.ErrNotConfigured) {
+						slog.Warn("vault delete stale on provider patch", "kind", "best_effort")
+					}
+					if _, err := vlt.Set(r.Context(), actor, vault.GlobalOwner, name, *update.APIKey, model); err != nil && !errors.Is(err, vault.ErrNotConfigured) {
+						slog.Warn("vault set on provider patch", "kind", "best_effort")
+					} else if model == "" {
+						slog.Warn("vault share skipped: model required to share", "kind", "best_effort")
+					} else if err := vlt.Share(r.Context(), actor, vault.GlobalOwner, name, model); err != nil && !errors.Is(err, vault.ErrNotConfigured) {
+						slog.Warn("vault share on provider patch", "kind", "best_effort")
+					}
+				} else if _, err := vlt.Set(r.Context(), actor, actor, name, *update.APIKey, ""); err != nil && !errors.Is(err, vault.ErrNotConfigured) {
 						slog.Warn("vault set personal on provider patch", "kind", "best_effort")
 					}
 				}
