@@ -67,10 +67,12 @@ func (r *Router) SyncFromStore() {
 		if !p.Enabled {
 			continue
 		}
-		prov := NewOpenAICompatibleProvider(p.BaseURL, p.APIKey, p.Model)
+		// Имя провайдера передаём внутрь: некоторым площадкам нужны фирменные
+		// заголовки (agentrouter — claude-cli UA, иначе 401 анти-бот фильтра).
+		prov := newOpenAICompatibleProvider(p.Name, p.BaseURL, p.APIKey, p.Model)
 		entry := providerEntry{name: p.Name, p: prov}
 		if p.Model2 != "" && p.Model2 != p.Model {
-			entry.fallback = NewOpenAICompatibleProvider(p.BaseURL, p.APIKey, p.Model2)
+			entry.fallback = newOpenAICompatibleProvider(p.Name, p.BaseURL, p.APIKey, p.Model2)
 		}
 		r.providers = append(r.providers, entry)
 		slog.Info("ai provider synced", "provider", p.Name, "model", p.Model, "model2", p.Model2)
@@ -126,9 +128,9 @@ func (r *Router) CloneWithUserKeys(userKeys map[string]string) (*Router, bool) {
 			clone.providers = append(clone.providers, e)
 			continue
 		}
-		entry := providerEntry{name: e.name, p: NewOpenAICompatibleProvider(p.BaseURL, k, p.Model)}
+		entry := providerEntry{name: e.name, p: newOpenAICompatibleProvider(e.name, p.BaseURL, k, p.Model)}
 		if p.Model2 != "" && p.Model2 != p.Model {
-			entry.fallback = NewOpenAICompatibleProvider(p.BaseURL, k, p.Model2)
+			entry.fallback = newOpenAICompatibleProvider(e.name, p.BaseURL, k, p.Model2)
 		}
 		clone.providers = append(clone.providers, entry)
 		matched = true

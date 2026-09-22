@@ -263,7 +263,12 @@ func NewOllamaProvider(baseURL, model string) *OpenAICompatibleProvider {
 }
 
 func (p *OpenAICompatibleProvider) Name() string       { return "openai-compatible" }
-func (p *OpenAICompatibleProvider) IsConfigured() bool { return p.client != nil }
+func (p *OpenAICompatibleProvider) IsConfigured() bool {
+	// Пустой baseURL тоже считается «не настроен»: иначе go-openai молча
+	// шлёт запросы на api.openai.com с чужим ключом и отвечает вводящим
+	// в заблуждение 401.
+	return p.client != nil && p.baseURL != ""
+}
 func (p *OpenAICompatibleProvider) Models() []string {
 	return []string{p.model, "gpt-4o", "gpt-4o-mini", "llama3.2", "mistral"}
 }
@@ -281,6 +286,9 @@ func responseFormatToOpenAI(rf *ResponseFormat) *openai.ChatCompletionResponseFo
 
 func (p *OpenAICompatibleProvider) Complete(ctx context.Context, req CompletionRequest) (*CompletionResponse, error) {
 	if !p.IsConfigured() {
+		if p.baseURL == "" {
+			return nil, fmt.Errorf("openai-compatible provider %q: baseURL not configured", p.name)
+		}
 		return nil, fmt.Errorf("openai-compatible provider not configured")
 	}
 
@@ -358,6 +366,9 @@ func (p *OpenAICompatibleProvider) completeOnce(ctx context.Context, req Complet
 
 func (p *OpenAICompatibleProvider) CompleteStream(ctx context.Context, req CompletionRequest) (<-chan StreamChunk, error) {
 	if !p.IsConfigured() {
+		if p.baseURL == "" {
+			return nil, fmt.Errorf("openai-compatible provider %q: baseURL not configured", p.name)
+		}
 		return nil, fmt.Errorf("openai-compatible provider not configured")
 	}
 
