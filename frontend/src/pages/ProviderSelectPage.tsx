@@ -118,7 +118,7 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
       if (st === 401) setError("Сессия не авторизована — войдите заново через SSO");
       else if (st === 403) setError("Недостаточно прав для личных ключей");
       else if (st === 503) setError("Vault не настроен на сервере (нужен VAULT_MASTER_KEY)");
-      else setError(`Не удалось сохранить личный ключ «${name}»`);
+      else setError(`Не удалось сохранить личный ключ «${name}»: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
       setSavingPersonal(s => ({ ...s, [name]: false }));
     }
@@ -214,7 +214,8 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
       await loadProviders();
       setSelected(custom.name);
     } catch (err) {
-      setError("Ошибка при добавлении провайдера");
+      const msg = err instanceof Error ? err.message : String(err);
+      setError(`Ошибка при добавлении провайдера: ${msg}`);
     } finally {
       setSaving(false);
     }
