@@ -440,7 +440,7 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
                 {showMyKeys && (
                 <>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {providers.filter(pr => pr.builtIn).map(provider => {
+                  {providers.filter(pr => pr.builtIn && myKeys.some(k => k.provider === pr.name)).map(provider => {
                     const mk = myKeys.find(k => k.provider === provider.name);
                     const pf = personal[provider.name] ?? { apiKey: "", model: "" };
                     return (
