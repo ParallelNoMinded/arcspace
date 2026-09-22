@@ -489,6 +489,14 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
                             <Check className="w-3 h-3" />
                             {savingPersonal[provider.name] ? "..." : mk ? "Заменить" : "Сохранить"}
                           </button>
+                          <button
+                            onClick={() => handleTest(provider.name)}
+                            disabled={testingCards[provider.name] || !mk}
+                            title={!mk ? "Сначала сохраните личный ключ" : "Проверить мой ключ живым пингом"}
+                            className="px-2 py-1.5 border border-panel/70 hover:border-cyan-500/50 hover:text-cyan-300 disabled:opacity-40 disabled:cursor-not-allowed text-secondary text-[11px] font-mono rounded-lg transition-colors cursor-pointer"
+                          >
+                            {testingCards[provider.name] ? "..." : "Проверить"}
+                          </button>
                           {mk && (
                             <button
                               onClick={() => removePersonal(provider.name)}
@@ -499,6 +507,11 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
                             </button>
                           )}
                         </div>
+                        {testResults[provider.name] && (
+                          <div className={`text-[10.5px] font-mono truncate ${testResults[provider.name].ok ? "text-emerald-400" : "text-red-400"}`} title={testResults[provider.name].ok ? undefined : testResults[provider.name].error}>
+                            {testResults[provider.name].ok ? "✓ отвечает" : `✗ ${testResults[provider.name].error ?? "нет ответа"}`}
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -519,6 +532,14 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
                       )}
                       <div className="flex gap-2">
                         <button
+                          onClick={(e) => { e.stopPropagation(); handleTest(k.provider); }}
+                          disabled={testingCards[k.provider]}
+                          title="Проверить мой ключ живым пингом"
+                          className="px-2 py-1.5 border border-panel/70 hover:border-cyan-500/50 hover:text-cyan-300 disabled:opacity-40 disabled:cursor-not-allowed text-secondary text-[11px] font-mono rounded-lg transition-colors cursor-pointer"
+                        >
+                          {testingCards[k.provider] ? "..." : "Проверить"}
+                        </button>
+                        <button
                           onClick={(e) => { e.stopPropagation(); removePersonal(k.provider); }}
                           title="Удалить мой ключ"
                           className="px-2 py-1.5 border border-red-500/40 hover:bg-red-500/10 text-red-400 rounded-lg cursor-pointer flex items-center gap-1 text-[11px] font-mono"
@@ -526,6 +547,11 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
                           <Trash2 className="w-3.5 h-3.5" /> Удалить
                         </button>
                       </div>
+                      {testResults[k.provider] && (
+                        <div className={`text-[10.5px] font-mono truncate ${testResults[k.provider].ok ? "text-emerald-400" : "text-red-400"}`} title={testResults[k.provider].ok ? undefined : testResults[k.provider].error}>
+                          {testResults[k.provider].ok ? "✓ отвечает" : `✗ ${testResults[k.provider].error ?? "нет ответа"}`}
+                        </div>
+                      )}
                     </div>
                   ))}
                   </div>

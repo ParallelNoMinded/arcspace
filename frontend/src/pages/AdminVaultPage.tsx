@@ -65,16 +65,17 @@ export function AdminVaultPage({ onBack }: Props) {
   };
 
   const handleDelete = async (e: VaultEntry) => {
-    if (!e.owner) {
-      logger.warn("Глобальные ключи удаляются только на стороне сервера");
-      return;
-    }
-    if (!confirm(`Отозвать ключ ${e.provider} у ${e.owner}?`)) return;
+    const what = !e.owner
+      ? `глобальный ключ ${e.provider} (пропадёт у всех)?`
+      : `ключ ${e.provider} у ${e.owner}?`;
+    if (!confirm(`Удалить ${what}`)) return;
     try {
-      await adminDeleteVaultKey(e.owner, e.provider);
+      await adminDeleteVaultKey(e.owner || "", e.provider);
+      setError(null);
       refreshEntries();
-    } catch {
+    } catch (er) {
       logger.error("Failed to delete key");
+      setError(`Не удалось удалить ключ «${e.provider}»: ${er instanceof Error ? er.message : String(er)}`);
     }
   };
 
@@ -154,15 +155,13 @@ export function AdminVaultPage({ onBack }: Props) {
                   <ShieldCheck className={`w-2.5 h-2.5 ${e.shared ? "text-amber-400" : "text-muted"}`} />
                   {e.shared ? "shared" : "личный"}
                 </button>
-                {!e.shared && e.owner && (
-                  <button
-                    onClick={() => handleDelete(e)}
-                    title="Отозвать ключ"
-                    className="flex items-center gap-1 px-1.5 py-0.5 text-[10.5px] font-mono rounded border border-panel/70 text-muted hover:text-red-400 hover:border-red-500/40 transition-colors cursor-pointer"
-                  >
-                    <Trash2 className="w-2.5 h-2.5" />
-                  </button>
-                )}
+                <button
+                  onClick={() => handleDelete(e)}
+                  title={!e.owner ? "Удалить глобальный ключ (пропадёт у всех)" : "Отозвать ключ"}
+                  className="flex items-center gap-1 px-1.5 py-0.5 text-[10.5px] font-mono rounded border border-panel/70 text-muted hover:text-red-400 hover:border-red-500/40 transition-colors cursor-pointer"
+                >
+                  <Trash2 className="w-2.5 h-2.5" />
+                </button>
               </div>
             );
           })}
