@@ -27,6 +27,7 @@ All architectural decisions for ArcSpace are recorded as ADR files in this direc
 | [021](021-parser-matchedtasks.md) | Сопоставление типов задач на C4-схеме — хардкод норм по matchedTasks | Accepted | 2026-07-16 |
 | [022](022-bdd-evaluation.md) | BDD-оценка — счётчик задач для вычисления AI-реалистичности | Accepted | 2026-07-16 |
 | [023](023-wbs-decomposition.md) | WBS-декомпозиция — добавление дерева Эпики→Стори→Задачи | Accepted | 2026-07-16 |
+| [024](024-two-roles.md) | Две роли вместо четырёх: developer + admin | Accepted | 2026-09-22 |
 
 ## ADR Lifecycle
 

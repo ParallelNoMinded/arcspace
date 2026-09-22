@@ -506,6 +506,19 @@ export async function createProvider(data: { name: string; baseUrl: string; mode
   });
 }
 
+export interface ProviderTestResult {
+  ok: boolean;
+  model?: string;
+  latencyMs?: number;
+  error?: string;
+}
+
+export async function testProvider(name: string): Promise<ProviderTestResult> {
+  return request<ProviderTestResult>(`/api/fcc/providers/${encodeURIComponent(name)}/test`, {
+    method: "POST",
+  });
+}
+
 // ===== Vault: per-user API-ключи (плейнтекст наружу не возвращается) =====
 
 export interface VaultEntry {

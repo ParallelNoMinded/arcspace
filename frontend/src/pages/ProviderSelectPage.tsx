@@ -9,8 +9,10 @@ import {
   fetchVaultShared,
   saveVaultKey,
   deleteVaultKey,
+  testProvider,
   type ProviderInfo,
   type VaultEntry,
+  type ProviderTestResult,
 } from "../services/api";
 import { PROVIDER_ICONS } from "../domain/providers";
 import { useAuth } from "../hooks/useAuth";
@@ -41,6 +43,8 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [savingCards, setSavingCards] = useState<Record<string, boolean>>({});
+  const [testingCards, setTestingCards] = useState<Record<string, boolean>>({});
+  const [testResults, setTestResults] = useState<Record<string, ProviderTestResult>>({});
   const [error, setError] = useState<string | null>(null);
   const [showCustom, setShowCustom] = useState(false);
   const [custom, setCustom] = useState({ name: "", baseUrl: "", model: "", apiKey: "" });
@@ -178,6 +182,19 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
       setError(`Не удалось сохранить ключ для ${name}`);
     } finally {
       setSavingCards(s => ({ ...s, [name]: false }));
+    }
+  };
+
+  const handleTest = async (name: string) => {
+    setTestingCards(s => ({ ...s, [name]: true }));
+    try {
+      const res = await testProvider(name);
+      setTestResults(s => ({ ...s, [name]: res }));
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setTestResults(s => ({ ...s, [name]: { ok: false, error: msg } }));
+    } finally {
+      setTestingCards(s => ({ ...s, [name]: false }));
     }
   };
 
@@ -371,12 +388,12 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
                           className="w-full bg-input border border-panel/80 rounded px-2 py-1.5 text-[11px] font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
                         />
                       </div>
-                      {isAdmin ? (
+                      <div className="flex gap-2">
                         <button
                           onClick={() => saveCard(provider.name)}
                           disabled={savingCards[provider.name] || (!form.apiKey && !provider.hasKey)}
                           title={!form.apiKey && !provider.hasKey ? "Сначала введите API ключ" : undefined}
-                          className="w-full px-3 py-1.5 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-[11.25px] font-mono rounded-lg transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+                          className="flex-1 px-3 py-1.5 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-[11.25px] font-mono rounded-lg transition-colors cursor-pointer flex items-center justify-center gap-1.5"
                         >
                           <Check className="w-3 h-3" />
                           {savingCards[provider.name]
@@ -385,9 +402,20 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
                               ? "Сохранить"
                               : "Сохранить ключ и включить"}
                         </button>
-                      ) : (
-                        <div className="text-[10.5px] font-mono text-muted text-center">
-                          Ключи общие задаёт администратор — добавьте свой ниже
+                        <button
+                          onClick={() => handleTest(provider.name)}
+                          disabled={testingCards[provider.name] || !provider.hasKey}
+                          title={!provider.hasKey ? "Сначала сохраните ключ" : "Живой пинг провайдера"}
+                          className="px-3 py-1.5 border border-panel/70 hover:border-cyan-500/50 hover:text-cyan-300 disabled:opacity-40 disabled:cursor-not-allowed text-secondary text-[11.25px] font-mono rounded-lg transition-colors cursor-pointer"
+                        >
+                          {testingCards[provider.name] ? "..." : "Проверить"}
+                        </button>
+                      </div>
+                      {testResults[provider.name] && (
+                        <div className={`text-[10.5px] font-mono text-center truncate ${testResults[provider.name].ok ? "text-emerald-400" : "text-red-400"}`} title={testResults[provider.name].ok ? undefined : testResults[provider.name].error}>
+                          {testResults[provider.name].ok
+                            ? `✓ отвечает${testResults[provider.name].model ? ` · ${testResults[provider.name].model}` : ""}${testResults[provider.name].latencyMs != null ? ` · ${testResults[provider.name].latencyMs}мс` : ""}`
+                            : `✗ ${testResults[provider.name].error ?? "нет ответа"}`}
                         </div>
                       )}
                     </div>
