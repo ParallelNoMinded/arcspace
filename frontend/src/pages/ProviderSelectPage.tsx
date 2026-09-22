@@ -454,9 +454,13 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
                             <span className="text-[10.5px] font-mono text-emerald-400" title={`Мой ключ активен (сохранён ${mk.updated_at ?? ""})`}>
                               ••••{mk.last4}
                             </span>
-                          ) : (
+                          ) : provider.hasKey ? (
                             <span className="text-[10.5px] font-mono text-muted" title="Действует общий ключ администратора; ваш личный перекроет его только для вас">
                               общий (админ)
+                            </span>
+                          ) : (
+                            <span className="text-[10.5px] font-mono text-amber-300/80" title="Общего ключа нет — добавьте личный ниже">
+                              нет ключа
                             </span>
                           )}
                         </div>
