@@ -520,7 +520,7 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
                       </div>
                     );
                   })}
-                  {myKeys.filter(k => !providers.some(p => p.name === k.provider)).map(k => (
+                  {myKeys.filter(k => { const p = providers.find(p => p.name === k.provider); return !p || !p.builtIn; }).map(k => (
                     <div
                       key={`my-${k.provider}`}
                       onClick={() => setSelected(k.provider)}
