@@ -439,6 +439,16 @@ func persistAssistantMessage(req *anthropicRequest, content, model string, token
 	}
 }
 
+// setUpstreamHeaders добавляет площадко-специфичные заголовки исходящего
+// запроса: agentrouter.org без claude-cli UA отвечает 401
+// "unauthorized client detected" (тот же набор, что agentrouterTransport).
+func setUpstreamHeaders(h http.Header, provider string) {
+	if strings.EqualFold(provider, "agentrouter") {
+		h.Set("User-Agent", "claude-cli/2.1.158 (external, sdk-cli)")
+		h.Set("Originator", "claude-cli")
+	}
+}
+
 func handleAnthropicStream(w http.ResponseWriter, r *http.Request, req *anthropicRequest) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
@@ -472,6 +482,7 @@ func handleAnthropicStream(w http.ResponseWriter, r *http.Request, req *anthropi
 		}
 		apiReq.Header.Set("Content-Type", "application/json")
 		apiReq.Header.Set("Authorization", "Bearer "+req.apiKey)
+		setUpstreamHeaders(apiReq.Header, req.provider)
 		return req.client.Do(apiReq)
 	}
 
@@ -578,6 +589,7 @@ func handleAnthropicNonStreaming(w http.ResponseWriter, r *http.Request, req *an
 		}
 		apiReq.Header.Set("Content-Type", "application/json")
 		apiReq.Header.Set("Authorization", "Bearer "+req.apiKey)
+		setUpstreamHeaders(apiReq.Header, req.provider)
 
 		httpResp, err := req.client.Do(apiReq)
 		if err != nil {
