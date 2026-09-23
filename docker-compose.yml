@@ -96,6 +96,12 @@ services:
         condition: service_healthy
     env_file:
       - .env
+    volumes:
+      # providers.json (кастомные провайдеры) живёт в /skills: без volume
+      # слетает при каждом редеплое, а vault-ключи в Postgres остаются —
+      # модели пропадают из UI. Именованный volume инициализируется
+      # содержимым образа при первом монтировании.
+      - skilldata:/skills
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:8080/api/health"]
@@ -136,6 +142,7 @@ services:
 
 volumes:
   pgdata:
+  skilldata:
 
 # Vault: мастер-ключ шифрования per-user API-ключей. Файл НЕ в git
 # (secrets/ в .gitignore), генерируется один раз:
