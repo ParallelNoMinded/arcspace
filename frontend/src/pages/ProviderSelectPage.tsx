@@ -61,6 +61,12 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
     loadProviders();
   }, []);
 
+  // Имя записи стора по имени из vault (регистронезависимо): запись
+  // "Razum-X" и ключ "razum-x" — одно и то же для выбора и анализа.
+  // Бэкенд резолвит ключи тоже регистронезависимо.
+  const resolveRecordName = (nm: string) =>
+    providers.find(p => p.name.toLowerCase() === nm.toLowerCase())?.name ?? nm;
+
   const loadProviders = async () => {
     try {
       setLoading(true);
@@ -81,10 +87,15 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
       try {
         const keys = await fetchMyVaultKeys();
         setMyKeys(keys);
+        // Свои модели владелец должен видеть сразу — разворачиваем блок,
+        // а не прячем за «показать».
+        if (keys.length > 0) setShowMyKeys(true);
         const shared = await fetchVaultShared();
         setSharedKeys(shared);
         if (!hasKey) {
-          const cand = keys.map(k => k.provider).concat(shared.map(s => s.provider)).find(nm => list.some(p => p.name === nm));
+          const cand = keys.map(k => k.provider).concat(shared.map(s => s.provider))
+            .map(nm => list.find(p => p.name.toLowerCase() === nm.toLowerCase())?.name)
+            .find(Boolean);
           if (cand) setSelected(cand);
         }
         const initP: Record<string, { apiKey: string; model: string }> = {};
@@ -523,10 +534,10 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
                   {myKeys.filter(k => { const p = providers.find(p => p.name === k.provider); return !p || !p.builtIn; }).map(k => (
                     <div
                       key={`my-${k.provider}`}
-                      onClick={() => setSelected(k.provider)}
-                      className={`relative rounded-lg border p-3 space-y-2 cursor-pointer transition-colors ${selected === k.provider ? "border-cyan-400/70 bg-cyan-950/10" : "border-panel/60"}`}
+                      onClick={() => setSelected(resolveRecordName(k.provider))}
+                      className={`relative rounded-lg border p-3 space-y-2 cursor-pointer transition-colors ${resolveRecordName(k.provider) === selected ? "border-cyan-400/70 bg-cyan-950/10" : "border-panel/60"}`}
                     >
-                      {selected === k.provider && (
+                      {resolveRecordName(k.provider) === selected && (
                         <div className="absolute top-2 right-2 w-5 h-5 rounded-full bg-cyan-500 flex items-center justify-center">
                           <Check className="w-3 h-3 text-white" />
                         </div>

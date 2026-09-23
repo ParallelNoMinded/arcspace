@@ -118,7 +118,9 @@ func (r *Router) CloneWithUserKeys(userKeys map[string]string) (*Router, bool) {
 	}
 	matched := false
 	for _, e := range r.providers {
-		k, ok := userKeys[e.name]
+		// Ключи карты — в нижнем регистре (см. HydrateUser): написание имени
+		// в сторе и в vault может различаться регистром.
+		k, ok := userKeys[strings.ToLower(e.name)]
 		if !ok || k == "" {
 			clone.providers = append(clone.providers, e)
 			continue
