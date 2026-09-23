@@ -24,6 +24,10 @@ type OpenAICompatibleProvider struct {
 	model   string
 	baseURL string
 	name    string
+	// hasKey — ключ задан (для Ollama всегда true: ей ключ не нужен).
+	// Без ключа запрос ушёл бы с пустым Authorization и вернулся бы
+	// невнятным 401 — лучше явная ошибка.
+	hasKey bool
 }
 
 // NewOpenAICompatibleProvider создаёт провайдера без площадко-специфичных
@@ -53,6 +57,7 @@ func newOpenAICompatibleProvider(name, baseURL, apiKey, model string) *OpenAICom
 		model:   model,
 		baseURL: baseURL,
 		name:    label,
+		hasKey:  apiKey != "",
 	}
 }
 
@@ -259,15 +264,18 @@ func messagesByteSize(msgs []Message) int {
 }
 
 func NewOllamaProvider(baseURL, model string) *OpenAICompatibleProvider {
-	return NewOpenAICompatibleProvider(baseURL, "", model)
+	p := NewOpenAICompatibleProvider(baseURL, "", model)
+	p.hasKey = true // Ollama локальна, ключ ей не нужен
+	return p
 }
 
 func (p *OpenAICompatibleProvider) Name() string       { return "openai-compatible" }
 func (p *OpenAICompatibleProvider) IsConfigured() bool {
 	// Пустой baseURL тоже считается «не настроен»: иначе go-openai молча
 	// шлёт запросы на api.openai.com с чужим ключом и отвечает вводящим
-	// в заблуждение 401.
-	return p.client != nil && p.baseURL != ""
+	// в заблуждение 401. Пустой ключ — тоже: иначе невнятный 401
+	// "Missing Authentication header" вместо явной ошибки.
+	return p.client != nil && p.baseURL != "" && p.hasKey
 }
 func (p *OpenAICompatibleProvider) Models() []string {
 	return []string{p.model, "gpt-4o", "gpt-4o-mini", "llama3.2", "mistral"}
@@ -288,6 +296,9 @@ func (p *OpenAICompatibleProvider) Complete(ctx context.Context, req CompletionR
 	if !p.IsConfigured() {
 		if p.baseURL == "" {
 			return nil, fmt.Errorf("openai-compatible provider %q: baseURL not configured", p.name)
+		}
+		if !p.hasKey {
+			return nil, fmt.Errorf("openai-compatible provider %q: no API key configured", p.name)
 		}
 		return nil, fmt.Errorf("openai-compatible provider not configured")
 	}
@@ -368,6 +379,9 @@ func (p *OpenAICompatibleProvider) CompleteStream(ctx context.Context, req Compl
 	if !p.IsConfigured() {
 		if p.baseURL == "" {
 			return nil, fmt.Errorf("openai-compatible provider %q: baseURL not configured", p.name)
+		}
+		if !p.hasKey {
+			return nil, fmt.Errorf("openai-compatible provider %q: no API key configured", p.name)
 		}
 		return nil, fmt.Errorf("openai-compatible provider not configured")
 	}

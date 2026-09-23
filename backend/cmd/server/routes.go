@@ -161,7 +161,7 @@ func registerRoutes(
 	mux.HandleFunc("/api/vault/keys", gate(auth.RoleDeveloper, api.VaultKeysHandler(vlt)))
 	mux.HandleFunc("/api/vault/keys/", gate(auth.RoleDeveloper, api.VaultKeyItemHandler(vlt)))
 	mux.HandleFunc("/api/admin/vault", gate(auth.RoleAdmin, api.AdminVaultListHandler(vlt)))
-	mux.HandleFunc("/api/admin/vault/", gate(auth.RoleAdmin, api.AdminVaultItemHandler(vlt)))
+	mux.HandleFunc("/api/admin/vault/", gate(auth.RoleAdmin, api.AdminVaultItemHandler(vlt, providers, router)))
 	mux.HandleFunc("/api/vault/share", gateRW(auth.RoleDeveloper, auth.RoleAdmin, api.VaultShareHandler(vlt)))
 	mux.HandleFunc("/api/vault/unshare", gateRW(auth.RoleDeveloper, auth.RoleAdmin, api.VaultUnshareHandler(vlt)))
 	// Список общих (shared) моделей виден и developer'у (только чтение: в «Мои
