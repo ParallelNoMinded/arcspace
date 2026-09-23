@@ -447,8 +447,13 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
                       <div
                         key={`pv-${provider.name}`}
                         onClick={() => setSelected(provider.name)}
-                        className={`rounded-lg border p-3 space-y-2 cursor-pointer transition-colors ${selected === provider.name ? "border-cyan-400/70 bg-cyan-950/10" : "border-panel/60"}`}
+                        className={`relative rounded-lg border p-3 space-y-2 cursor-pointer transition-colors ${selected === provider.name ? "border-cyan-400/70 bg-cyan-950/10" : "border-panel/60"}`}
                       >
+                        {selected === provider.name && (
+                          <div className="absolute top-2 right-2 w-5 h-5 rounded-full bg-cyan-500 flex items-center justify-center">
+                            <Check className="w-3 h-3 text-white" />
+                          </div>
+                        )}
                         <div className="flex items-center justify-between">
                           <span className="font-mono text-[12.5px] text-primary">{provider.name}</span>
                           {mk ? (
@@ -519,8 +524,13 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
                     <div
                       key={`my-${k.provider}`}
                       onClick={() => setSelected(k.provider)}
-                      className={`rounded-lg border p-3 space-y-2 cursor-pointer transition-colors ${selected === k.provider ? "border-cyan-400/70 bg-cyan-950/10" : "border-panel/60"}`}
+                      className={`relative rounded-lg border p-3 space-y-2 cursor-pointer transition-colors ${selected === k.provider ? "border-cyan-400/70 bg-cyan-950/10" : "border-panel/60"}`}
                     >
+                      {selected === k.provider && (
+                        <div className="absolute top-2 right-2 w-5 h-5 rounded-full bg-cyan-500 flex items-center justify-center">
+                          <Check className="w-3 h-3 text-white" />
+                        </div>
+                      )}
                       <div className="flex items-center justify-between">
                         <span className="font-mono text-[12.5px] text-primary">{k.provider}</span>
                         <span className="text-[10.5px] font-mono text-emerald-400" title="Мой ключ активен">
@@ -567,8 +577,13 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
                           <div
                             key={`shared-${sk.provider}-${sk.model}`}
                             onClick={() => setSelected(sk.provider)}
-                            className={`rounded-lg border p-3 cursor-pointer transition-colors ${selected === sk.provider ? "border-cyan-400/70 bg-cyan-950/10" : "border-cyan-500/20 bg-cyan-950/5"}`}
+                            className={`relative rounded-lg border p-3 cursor-pointer transition-colors ${selected === sk.provider ? "border-cyan-400/70 bg-cyan-950/10" : "border-cyan-500/20 bg-cyan-950/5"}`}
                           >
+                            {selected === sk.provider && (
+                              <div className="absolute top-2 right-2 w-5 h-5 rounded-full bg-cyan-500 flex items-center justify-center">
+                                <Check className="w-3 h-3 text-white" />
+                              </div>
+                            )}
                             <div className="flex items-center justify-between">
                               <span className="font-mono text-[12.5px] text-primary">{sk.provider}</span>
                               <span className="text-[10px] font-mono text-cyan-400" title="Общий ключ администратора">shared</span>

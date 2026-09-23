@@ -12,12 +12,16 @@ package api
 // все SQL-запросы параметризованы. Мутации ограничены rate-limit'ом.
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 
+	"arcspace/backend/internal/ai"
 	"arcspace/backend/internal/auth"
+	"arcspace/backend/internal/mcp"
 	"arcspace/backend/internal/vault"
 )
 
@@ -124,7 +128,7 @@ func AdminVaultListHandler(v *vault.Vault) http.HandlerFunc {
 }
 
 // PUT/POST/DELETE /api/admin/vault/{owner}/{provider} — выдача/замена/отзыв ключа (admin).
-func AdminVaultItemHandler(v *vault.Vault) http.HandlerFunc {
+func AdminVaultItemHandler(v *vault.Vault, ps *mcp.ProviderStore, router *ai.Router) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		admin := auth.ContextEmail(r.Context())
 		if !vault.Allow(admin) {
@@ -185,9 +189,49 @@ func AdminVaultItemHandler(v *vault.Vault) http.HandlerFunc {
 				vaultErr(w, err)
 				return
 			}
+			syncStoreAfterAdminDelete(r.Context(), ps, router, v, owner, provider)
 			writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 		default:
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		}
 	}
+}
+
+// syncStoreAfterAdminDelete чистит in-memory ключ провайдера после отзыва ключа
+// админом и удаляет запись кастомного провайдера, если ключей не осталось:
+// иначе удалённые ключи продолжают висеть карточками/моделями в UI,
+// а анализ падает с невнятным 401 на пустом ключе.
+func syncStoreAfterAdminDelete(ctx context.Context, ps *mcp.ProviderStore, router *ai.Router, v *vault.Vault, owner, provider string) {
+	if ps == nil {
+		return
+	}
+	if owner == vault.GlobalOwner {
+		if p := ps.Get(provider); p != nil {
+			cp := *p
+			cp.APIKey = ""
+			if err := ps.Update(provider, cp); err != nil {
+				slog.Warn("provider store key clear failed", "provider", provider, "error", err)
+			} else if !cp.BuiltIn && !hasGlobalVaultKey(ctx, v, provider) {
+				if err := ps.Delete(provider); err != nil {
+					slog.Warn("custom provider record delete failed", "provider", provider, "error", err)
+				}
+			}
+		}
+	}
+	if router != nil {
+		router.SyncFromStore()
+	}
+}
+
+// hasGlobalVaultKey проверяет, остались ли глобальные записи провайдера в vault.
+func hasGlobalVaultKey(ctx context.Context, v *vault.Vault, provider string) bool {
+	if v == nil {
+		return false
+	}
+	for _, e := range v.ListAll(ctx) {
+		if e.Owner == vault.GlobalOwner && e.Provider == provider {
+			return true
+		}
+	}
+	return false
 }
