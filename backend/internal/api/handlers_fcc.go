@@ -341,6 +341,19 @@ func ProvidersHandler(ps *mcp.ProviderStore, router *ai.Router, vlt *vault.Vault
 				JSONError(w, "invalid provider", http.StatusBadRequest)
 				return
 			}
+			input.Name = strings.TrimSpace(input.Name)
+			if input.Name == "" {
+				JSONError(w, "provider name required", http.StatusBadRequest)
+				return
+			}
+			// Имена регистронезависимы для резолва ключей: дубли в другом
+			// регистре ("Foo" vs "foo") порождают невидимые ключи.
+			for _, existing := range ps.List() {
+				if strings.EqualFold(existing.Name, input.Name) {
+					JSONError(w, "provider already exists", http.StatusConflict)
+					return
+				}
+			}
 			p := mcp.AIProvider{
 				Name:    input.Name,
 				BaseURL: input.BaseURL,
@@ -478,8 +491,11 @@ func ProviderTestHandler(ps *mcp.ProviderStore, router *ai.Router, vlt *vault.Va
 		email := auth.ContextEmail(r.Context())
 		rt := router
 		if vlt != nil && email != "" {
-			if keys := vlt.HydrateUser(r.Context(), email); keys[name] != "" {
-				if cloned, ok := router.CloneWithUserKeys(map[string]string{name: keys[name]}); ok {
+			// Ключи HydrateUser — в нижнем регистре (написание имени в сторе
+			// и в vault может различаться регистром).
+			if keys := vlt.HydrateUser(r.Context(), email); keys[strings.ToLower(name)] != "" {
+				lname := strings.ToLower(name)
+				if cloned, ok := router.CloneWithUserKeys(map[string]string{lname: keys[lname]}); ok {
 					rt = cloned
 				}
 			}

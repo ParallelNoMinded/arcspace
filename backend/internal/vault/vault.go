@@ -474,18 +474,19 @@ func (v *Vault) ResolveShared(ctx context.Context, provider, model string) (stri
 	}
 	provider = strings.TrimSpace(provider)
 	model = strings.TrimSpace(model)
-	var owner, mdl string
+	var owner, prov, mdl string
 	var ct, nonce []byte
 	var ver int
 	row := v.pool.QueryRow(ctx,
-		`SELECT owner_email, ciphertext, nonce, kek_version, COALESCE(model,'') FROM vault_secrets
-		 WHERE provider=$1 AND shared=true AND ($2='' OR model=$2)
+		`SELECT owner_email, provider, ciphertext, nonce, kek_version, COALESCE(model,'') FROM vault_secrets
+		 WHERE LOWER(provider)=LOWER($1) AND shared=true AND ($2='' OR model=$2)
 		 ORDER BY updated_at DESC LIMIT 1`,
 		provider, model)
-	if err := row.Scan(&owner, &ct, &nonce, &ver, &mdl); err != nil {
+	if err := row.Scan(&owner, &prov, &ct, &nonce, &ver, &mdl); err != nil {
 		return "", "", ""
 	}
-	key, err := open(v.kek, aad(owner, provider), nonce, ct)
+	// Расшифровываем ключами ИЗ СТРОКИ: AAD привязан к точному написанию.
+	key, err := open(v.kek, aad(owner, prov), nonce, ct)
 	if err != nil {
 		return "", "", ""
 	}
@@ -503,16 +504,16 @@ func (v *Vault) ResolveModel(ctx context.Context, owner, provider, model string)
 	model = strings.TrimSpace(model)
 	var ct, nonce []byte
 	var ver int
-	var mdl string
+	var mdl, prov string
 	row := v.pool.QueryRow(ctx,
-		`SELECT ciphertext, nonce, kek_version, COALESCE(model,'') FROM vault_secrets
-		 WHERE owner_email=$1 AND provider=$2 AND model=$3
+		`SELECT provider, ciphertext, nonce, kek_version, COALESCE(model,'') FROM vault_secrets
+		 WHERE owner_email=$1 AND LOWER(provider)=LOWER($2) AND model=$3
 		 ORDER BY updated_at DESC LIMIT 1`,
 		owner, provider, model)
-	if err := row.Scan(&ct, &nonce, &ver, &mdl); err != nil {
+	if err := row.Scan(&prov, &ct, &nonce, &ver, &mdl); err != nil {
 		return "", ""
 	}
-	key, err := open(v.kek, aad(owner, provider), nonce, ct)
+	key, err := open(v.kek, aad(owner, prov), nonce, ct)
 	if err != nil {
 		return "", ""
 	}
@@ -531,16 +532,16 @@ func (v *Vault) Resolve(ctx context.Context, owner, provider string) (string, st
 	}
 	var ct, nonce []byte
 	var ver int
-	var mdl string
+	var mdl, prov string
 	err := v.pool.QueryRow(ctx,
-		`SELECT ciphertext, nonce, kek_version, COALESCE(model,'') FROM vault_secrets
-		 WHERE owner_email=$1 AND provider=$2
+		`SELECT provider, ciphertext, nonce, kek_version, COALESCE(model,'') FROM vault_secrets
+		 WHERE owner_email=$1 AND LOWER(provider)=LOWER($2)
 		 ORDER BY updated_at DESC LIMIT 1`,
-		owner, provider).Scan(&ct, &nonce, &ver, &mdl)
+		owner, provider).Scan(&prov, &ct, &nonce, &ver, &mdl)
 	if err != nil {
 		return "", ""
 	}
-	key, err := open(v.kek, aad(owner, provider), nonce, ct)
+	key, err := open(v.kek, aad(owner, prov), nonce, ct)
 	if err != nil {
 		return "", ""
 	}
@@ -615,6 +616,8 @@ func (v *Vault) HydrateGlobal(ctx context.Context) map[string]string {
 
 // HydrateUser возвращает персональные ключи пользователя (owner=email) в виде
 // map[providerName]apiKey — для per-user резолва в analyze/diagram job'ах.
+// Ключи карты — в нижнем регистре: имя провайдера в записи стора и в vault
+// может различаться регистром ("Razum-X" vs "razum-x").
 func (v *Vault) HydrateUser(ctx context.Context, owner string) map[string]string {
 	res := map[string]string{}
 	owner = strings.TrimSpace(owner)
@@ -626,7 +629,7 @@ func (v *Vault) HydrateUser(ctx context.Context, owner string) map[string]string
 			continue
 		}
 		if k, _ := v.Resolve(ctx, owner, e.Provider); k != "" {
-			res[e.Provider] = k
+			res[strings.ToLower(e.Provider)] = k
 		}
 	}
 	return res
