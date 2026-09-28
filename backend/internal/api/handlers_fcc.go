@@ -467,6 +467,38 @@ func ProvidersItemHandler(ps *mcp.ProviderStore, router *ai.Router, vlt *vault.V
 			}
 			router.SyncFromStore()
 			json.NewEncoder(w).Encode(mcp.ToSafe(*existing))
+		case http.MethodDelete:
+			// Удаление записи провайдера (не ключей — они в vault).
+			// Built-in удалять нельзя. Чужую кастомную запись удаляет только
+			// админ; разработчик — только сиротскую (ни одной vault-строки
+			// ни у кого): иначе мёртвые карточки висят в UI и анализ падает.
+			existing := ps.Get(name)
+			if existing == nil {
+				JSONError(w, "provider not found", http.StatusNotFound)
+				return
+			}
+			if existing.BuiltIn {
+				JSONError(w, "built-in provider cannot be deleted", http.StatusBadRequest)
+				return
+			}
+			if auth.ContextRole(r.Context()) != auth.RoleAdmin {
+				if vlt == nil {
+					JSONError(w, "forbidden", http.StatusForbidden)
+					return
+				}
+				for _, e := range vlt.ListAll(r.Context()) {
+					if strings.EqualFold(e.Provider, name) {
+						JSONError(w, "provider has vault keys — ask admin to delete the record", http.StatusConflict)
+						return
+					}
+				}
+			}
+			if err := ps.Delete(name); err != nil {
+				JSONError(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			router.SyncFromStore()
+			w.WriteHeader(http.StatusNoContent)
 		default:
 			JSONError(w, "method not allowed", http.StatusMethodNotAllowed)
 		}

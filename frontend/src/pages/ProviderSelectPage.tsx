@@ -10,6 +10,7 @@ import {
   saveVaultKey,
   deleteVaultKey,
   testProvider,
+  deleteProvider,
   type ProviderInfo,
   type VaultEntry,
   type ProviderTestResult,
@@ -209,6 +210,18 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
     }
   };
 
+  const handleDeleteProvider = async (name: string) => {
+    if (!confirm(`Удалить провайдера ${name}? Запись пропадёт у всех.`)) return;
+    try {
+      await deleteProvider(name);
+      if (selected === name) setSelected(null);
+      await loadProviders();
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setError(`Не удалось удалить провайдера «${name}»: ${msg}`);
+    }
+  };
+
   const handleAddCustom = async () => {
     if (!custom.name || !custom.baseUrl || !custom.apiKey) return;
     setSaving(true);
@@ -234,6 +247,15 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
 
   const containerSpin = 72 / p.speedMultiplier;
   const containerReverse = 54 / p.speedMultiplier;
+
+  // Выбранная модель пригодна для анализа, только если к ней есть ключ:
+  // глобальный (hasKey), личный или общий. Иначе ДАЛЕЕ ведёт в тупик.
+  const selLower = selected?.toLowerCase();
+  const selectedUsable =
+    !selected ||
+    providers.some(p => p.name.toLowerCase() === selLower && p.hasKey) ||
+    myKeys.some(k => k.provider.toLowerCase() === selLower) ||
+    sharedKeys.some(s => s.provider.toLowerCase() === selLower);
 
   return (
     <div className="h-dvh flex flex-col items-center justify-center px-6 relative overflow-hidden">
@@ -422,6 +444,15 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
                         >
                           {testingCards[provider.name] ? "..." : "Проверить"}
                         </button>
+                        {!provider.builtIn && (
+                          <button
+                            onClick={() => handleDeleteProvider(provider.name)}
+                            title="Удалить провайдера"
+                            className="px-2 py-1.5 border border-red-500/40 hover:bg-red-500/10 text-red-400 rounded-lg cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                       {testResults[provider.name] && (
                         <div className={`text-[10.5px] font-mono text-center truncate ${testResults[provider.name].ok ? "text-emerald-400" : "text-red-400"}`} title={testResults[provider.name].ok ? undefined : testResults[provider.name].error}>
@@ -679,7 +710,8 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
           <div className="flex items-center gap-2">
             <button
               onClick={handleProceed}
-              disabled={!selected || saving || loading}
+              disabled={!selected || saving || loading || !selectedUsable}
+              title={!selected ? undefined : !selectedUsable ? "У выбранной модели нет ключа — добавьте ключ или выберите другую" : undefined}
               className="px-5 py-2.5 bg-accent hover:opacity-80 disabled:opacity-40 dark:text-white text-heading rounded-lg text-xs font-bold tracking-wider uppercase shadow-lg transition-all flex items-center gap-1.5 group cursor-pointer border border-accent/30 whitespace-nowrap"
             >
               {saving ? "Сохранение..." : "Далее"}
