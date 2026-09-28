@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"arcspace/backend/internal/mcp"
+	"arcspace/backend/internal/vault"
 )
 
 var (
@@ -55,6 +56,33 @@ func (r *Router) Configure(strict bool, defaultProvider string) {
 	defer r.mu.Unlock()
 	r.strict = strict
 	r.defaultProvider = defaultProvider
+}
+
+// HydrateKeys восстанавливает in-memory ключи стора после старта.
+// Файл providers.json ключей не хранит (APIKey json:"-"), поэтому после
+// каждого рестарта роутер оставался без ключей: карточки «нет ключа»,
+// анализ падал, а чат (идущий в vault напрямую) работал. Источники по
+// приоритету: vault global → env встроенных провайдеров.
+func (r *Router) HydrateKeys(ctx context.Context, vlt *vault.Vault) {
+	if r.store == nil {
+		return
+	}
+	if vlt != nil {
+		for name, key := range vlt.HydrateGlobal(ctx) {
+			if key == "" {
+				continue
+			}
+			if p := r.store.Get(name); p != nil && p.APIKey == "" {
+				cp := *p
+				cp.APIKey = key
+				if err := r.store.Update(name, cp); err != nil {
+					slog.Warn("ai hydrate vault key failed", "provider", name, "error", err)
+				}
+			}
+		}
+	}
+	r.store.RefreshKeysFromEnv()
+	r.SyncFromStore()
 }
 
 // SyncFromStore rebuilds provider instances from the ProviderStore.

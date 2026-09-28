@@ -85,6 +85,29 @@ func envOr(key, def string) string {
 	return def
 }
 
+// RefreshKeysFromEnv подтягивает env-ключи встроенных провайдеров в записи,
+// у которых ключ пуст (после рестарта файл ключей не содержит).
+// Существующие (введённые через UI) ключи не перезаписывает.
+func (ps *ProviderStore) RefreshKeysFromEnv() {
+	envByProvider := map[string]string{
+		"openrouter":  os.Getenv("OPENROUTER_API_KEY"),
+		"mistral":     os.Getenv("MISTRAL_API_KEY"),
+		"agentrouter": os.Getenv("AGENTROUTER_API_KEY"),
+	}
+	for name, key := range envByProvider {
+		if key == "" {
+			continue
+		}
+		if p := ps.Get(name); p != nil && p.APIKey == "" {
+			cp := *p
+			cp.APIKey = key
+			if err := ps.Update(name, cp); err != nil {
+				slog.Warn("provider env key refresh failed", "provider", name, "error", err)
+			}
+		}
+	}
+}
+
 func (ps *ProviderStore) mergeBuiltIn() {
 	// Built-in providers: strictly OpenRouter, Mistral, AgentRouter.
 	// Дефолтные baseURL вшиты fallback'ом: пустой baseURL молча уводил бы
