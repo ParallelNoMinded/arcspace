@@ -506,6 +506,12 @@ export async function createProvider(data: { name: string; baseUrl: string; mode
   });
 }
 
+export async function deleteProvider(name: string): Promise<void> {
+  await request(`/api/fcc/providers/${encodeURIComponent(name)}`, {
+    method: "DELETE",
+  });
+}
+
 export interface ProviderTestResult {
   ok: boolean;
   model?: string;
