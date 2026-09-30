@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect, useRef } from "react";
-import { BrowserRouter } from "react-router-dom";
+import type { ReactNode } from "react";
+import { Routes, Route, Navigate, useNavigate, useParams } from "react-router-dom";
 
 import { LandingPage } from "./pages/LandingPage";
 import { AnalyzingPage } from "./pages/AnalyzingPage";
@@ -60,9 +61,19 @@ function normalizeStoredDiagram(d: C4Diagram): C4Diagram {
   return spec ? { ...d, openapiSpec: spec, pumlCode: "" } : d;
 }
 
+// Роут проекта: по прямой ссылке /p/:id (deep link, обновление страницы, шаринг)
+// подгружает или переключает проект, затем рендерит дашборд.
+function ProjectRoute({ ensure, children }: { ensure: (id: string) => void; children: ReactNode }) {
+  const { id } = useParams<{ id: string }>();
+  useEffect(() => {
+    if (id) ensure(id);
+  }, [id, ensure]);
+  return <>{children}</>;
+}
+
 export default function App() {
-  const [transitionState, setTransitionState] = useState<"landing" | "provider_select" | "analyzing" | "dashboard" | "projects">("landing");
-  const [showFriction, setShowFriction] = useState(false);
+  const navigate = useNavigate();
+  const [analysisActive, setAnalysisActive] = useState(false);
   const [requirementsInput, setRequirementsInput] = useState("");
   const [projectName, setProjectName] = useState(() => localStorage.getItem("arcspace_project_name") ?? "");
   const [architectName, setArchitectName] = useState(() => localStorage.getItem("arcspace_architect_name") ?? "");
@@ -80,8 +91,8 @@ export default function App() {
   }, []);
 
   const handleOpenProjects = useCallback(() => {
-    setTransitionState("projects");
-  }, []);
+    navigate("/projects");
+  }, [navigate]);
 
   const { allNorms, isDbLoading } = useNorms();
 
@@ -155,7 +166,8 @@ export default function App() {
   const triggerAnalysis = useCallback(async (inputText: string, provider?: string) => {
     const prompt = inputText.trim() || "Быстрый умный бот с JWT авторизацией и вектором pgvector";
     setLoadingError(null);
-    setTransitionState("analyzing");
+    setAnalysisActive(true);
+    navigate("/analyzing");
     setActiveThoughtIdx(0);
     setThoughtProgress(10);
 
@@ -223,18 +235,25 @@ setActiveC4Tab("c1");
             const tempId = doneData?.projectId || "saving...";
             setActiveTabProjectId(tempId);
             setOpenProjects(prev => [...prev, { id: tempId, projectName, requirements: prompt, data: resData }]);
+            setAnalysisActive(false);
             if (!doneData?.projectId) {
               saveProject(projectName, prompt, resData).then(r => {
                 setOpenProjects(prev => prev.map(p => p.id === tempId ? { ...p, id: r.id } : p));
                 setActiveTabProjectId(r.id);
-              }).catch(e => console.error("auto-save", e));
+                navigate(`/p/${r.id}`);
+              }).catch(e => {
+                console.error("auto-save", e);
+                setLoadingError("Не удалось сохранить проект");
+              });
+            } else {
+              setTimeout(() => navigate(`/p/${doneData.projectId}`), 1200);
             }
-            setTimeout(() => setTransitionState("dashboard"), 1200);
             break;
           }
           case "failed": {
             const d = msg.data as { error?: string };
             setLoadingError(d?.error || "AI job failed");
+            setAnalysisActive(false);
             clearInterval(progressInterval);
             break;
           }
@@ -244,9 +263,10 @@ setActiveC4Tab("c1");
       const msg = err instanceof Error ? err.message : String(err);
       console.error("[triggerAnalysis]", msg);
       setLoadingError(msg);
+      setAnalysisActive(false);
       clearInterval(progressInterval);
     }
-  }, [thoughts, updateFromAnalysis, renderPuml, extractNormId, setState, setLoadingError, setDiagram]);
+  }, [thoughts, updateFromAnalysis, renderPuml, extractNormId, setState, setLoadingError, setDiagram, navigate, projectName]);
 
   const saveCurrentProjectData = useCallback((overrides?: { apiDiagram?: C4Diagram }) => {
     if (!activeTabProjectId) return;
@@ -504,7 +524,6 @@ setActiveC4Tab("c1");
         setBackendSvg(svg);
       }
       setIsRendering(false);
-      setTransitionState("dashboard");
     } catch (e) {
       console.error("open project", e);
     }
@@ -546,14 +565,29 @@ setActiveC4Tab("c1");
     setOpenProjects(remaining);
     if (activeTabProjectId === id) {
       if (remaining.length > 0) {
-        const next = remaining[remaining.length - 1];
-        handleSwitchProject(next.id);
+        navigate(`/p/${remaining[remaining.length - 1].id}`);
       } else {
         setActiveTabProjectId(null);
-        setTransitionState("landing");
+        navigate("/");
       }
     }
-  }, [openProjects, activeTabProjectId, saveCurrentProjectData, handleSwitchProject]);
+  }, [openProjects, activeTabProjectId, saveCurrentProjectData, navigate]);
+
+  // Единая точка входа в проект по URL /p/:id: активный — пропускаем, открытый —
+  // переключаем из кэша, иначе загружаем с сервера. openingRef гасит двойную
+  // загрузку при повторных срабатываниях эффекта роута.
+  const openingRef = useRef<string | null>(null);
+  const ensureProjectActive = useCallback((id: string) => {
+    if (activeTabProjectId === id) return;
+    if (openingRef.current === id) return;
+    openingRef.current = id;
+    if (openProjects.some(p => p.id === id)) {
+      handleSwitchProject(id);
+      openingRef.current = null;
+    } else {
+      void handleOpenProject(id).finally(() => { openingRef.current = null; });
+    }
+  }, [activeTabProjectId, openProjects, handleSwitchProject, handleOpenProject]);
 
   const copyRecipeToClipboard = useCallback((recipeLines: string[]) => {
     const textToCopy = recipeLines.map((line, idx) => `${idx + 1}. ${line}`).join("\n");
@@ -572,133 +606,160 @@ setActiveC4Tab("c1");
   }, []);
 
   const handleOpenAgent = useCallback(() => {
-    if (transitionState === "landing") {
-      setTransitionState("dashboard");
-    }
     setActiveSection("agents");
-  }, [transitionState]);
+    navigate("/workspace");
+  }, [navigate]);
+
+  const dashboard = (
+    <DiagramProvider
+      state={{
+        activeC4Tab, diagrams, pumlCode: currentPumlCode,
+        analysisSummary, presentationSlides, backendSvg,
+        generatingTabs, isRendering,
+      }}
+      actions={{
+        onSetActiveC4Tab: handleC4TabChange,
+        onSetBackendSvg: setBackendSvg, onSetPumlCode: setPumlCode,
+        onSetDiagram: setDiagram,
+        onRegenerateTab: handleRegenerateTab,
+      }}
+    >
+      <NormsProvider
+        state={{
+          recognizedNorms, allNorms, isDbLoading, selectedNormId,
+          activeSelectedNorm, totalTraditional, totalVibecoding,
+          savingsPercent, speedMultiplier, risks, unrecognizedTech,
+        }}
+        actions={{
+          onSetSelectedNormId: setSelectedNormId,
+          onRegenerate: handleRegenerate,
+          onRegenerateFeedback: handleRegenerateWithFeedback,
+          onCopyRecipe: copyRecipeToClipboard,
+        }}
+      >
+        <UIProvider
+          state={{
+            activeSection, dashboardTab, projectId: activeTabProjectId ?? "", requirementsInput,
+            isProductView, showHelp, isRegenerating,
+            isSlidesOpen, currentSlideIdx,
+            copiedRecipe, hasWorkingProvider: !!activeProvider,
+            activeProvider, activeModel, aiLoading,
+            renderError: loadingError,
+            swaggerErrors,
+          }}
+          actions={{
+            onSetActiveSection: setActiveSection,
+            onSetDashboardTab: setDashboardTab, onToggleTheme: toggleTheme, onSetShowHelp: setShowHelp,
+            onSetIsSlidesOpen: setIsSlidesOpen, onSetCurrentSlideIdx: setCurrentSlideIdx,
+            onGoToLanding: () => navigate("/"),
+            onGoToProjects: () => navigate("/projects"),
+            onSelectSlide: (idx) => setCurrentSlideIdx(idx),
+            onPrevSlide: () => setCurrentSlideIdx(idx => Math.max(0, idx - 1)),
+            onNextSlide: () => setCurrentSlideIdx(idx => Math.min((presentationSlides?.length ?? 1) - 1, idx + 1)),
+            onOpenFriction: () => navigate("/friction"),
+            onSetSwaggerErrors: setSwaggerErrors,
+            onSetSwaggerSpec: handleSwaggerSpecChange,
+            onSetActiveModel: setActiveModel,
+          }}
+        >
+          <DashboardPage projectName={projectName} />
+          {openProjects.length > 0 && (
+            <ProjectTabs
+              projects={openProjects.map(p => ({ id: p.id, author: p.projectName, requirements: p.requirements }))}
+              activeProjectId={activeTabProjectId ?? ""}
+              onSwitch={(id) => navigate(`/p/${id}`)}
+              onClose={handleCloseProject}
+            />
+          )}
+        </UIProvider>
+      </NormsProvider>
+    </DiagramProvider>
+  );
 
   return (
-    <BrowserRouter>
-      <div id="arcspace_app_root" className="h-screen bg-page text-primary font-sans selection:bg-cyan-500/20 selection:text-cyan-200 relative overflow-hidden flex flex-col">
-        <div className="fixed top-0 left-0 w-[500px] h-[500px] bg-gradient-to-br from-cyan-900/10 to-transparent blur-[120px] pointer-events-none -z-10" />
-        <div className="fixed bottom-0 right-0 w-[600px] h-[600px] bg-gradient-to-tl from-blue-900/10 to-transparent blur-[150px] pointer-events-none -z-10" />
+    <div id="arcspace_app_root" className="h-screen bg-page text-primary font-sans selection:bg-cyan-500/20 selection:text-cyan-200 relative overflow-hidden flex flex-col">
+      <div className="fixed top-0 left-0 w-[500px] h-[500px] bg-gradient-to-br from-cyan-900/10 to-transparent blur-[120px] pointer-events-none -z-10" />
+      <div className="fixed bottom-0 right-0 w-[600px] h-[600px] bg-gradient-to-tl from-blue-900/10 to-transparent blur-[150px] pointer-events-none -z-10" />
 
-        {transitionState === "landing" && (
-          <LandingPage
-            requirementsInput={requirementsInput}
-            onRequirementsChange={setRequirementsInput}
-            onAnalyze={() => setTransitionState("provider_select")}
-            onOpenAgent={handleOpenAgent}
-            projectName={projectName}
-            onProjectNameChange={storeProjectName}
-            onOpenProjects={handleOpenProjects}
-            architectName={architectName}
-            onArchitectNameChange={storeArchitectName}
-          />
-        )}
+      <Routes>
+        <Route
+          path="/"
+          element={
+            <LandingPage
+              requirementsInput={requirementsInput}
+              onRequirementsChange={setRequirementsInput}
+              onAnalyze={() => navigate("/provider-select")}
+              onOpenAgent={handleOpenAgent}
+              projectName={projectName}
+              onProjectNameChange={storeProjectName}
+              onOpenProjects={handleOpenProjects}
+              architectName={architectName}
+              onArchitectNameChange={storeArchitectName}
+            />
+          }
+        />
 
-        {transitionState === "provider_select" && (
-          <ProviderSelectPage
-            requirementsInput={requirementsInput}
-            onStartAnalysis={(providerName) => triggerAnalysis(requirementsInput, providerName)}
-            onBack={() => setTransitionState("landing")}
-          />
-        )}
+        <Route
+          path="/provider-select"
+          element={
+            requirementsInput.trim() ? (
+              <ProviderSelectPage
+                requirementsInput={requirementsInput}
+                onStartAnalysis={(providerName) => triggerAnalysis(requirementsInput, providerName)}
+                onBack={() => navigate("/")}
+              />
+            ) : (
+              <Navigate to="/" replace />
+            )
+          }
+        />
 
-        {transitionState === "projects" && (
-          <div className="h-dvh flex flex-col items-center justify-center px-6 relative overflow-hidden">
-            <div className="absolute top-6 left-6 z-10">
-              <button
-                onClick={() => setTransitionState("landing")}
-                className="px-4 py-2 bg-elevated border-2 border-panel hover:border-cyan-500/60 text-xs text-primary font-mono rounded-lg transition-colors cursor-pointer"
-              >
-                ← Назад
-              </button>
+        <Route
+          path="/projects"
+          element={
+            <div className="h-dvh flex flex-col items-center justify-center px-6 relative overflow-hidden">
+              <div className="absolute top-6 left-6 z-10">
+                <button
+                  onClick={() => navigate("/")}
+                  className="px-4 py-2 bg-elevated border-2 border-panel hover:border-cyan-500/60 text-xs text-primary font-mono rounded-lg transition-colors cursor-pointer"
+                >
+                  ← Назад
+                </button>
+              </div>
+              <div className="w-full max-w-4xl z-10">
+                <ProjectList onOpenProject={(id) => navigate(`/p/${id}`)} />
+              </div>
             </div>
-            <div className="w-full max-w-4xl z-10">
-              <ProjectList onOpenProject={handleOpenProject} />
-            </div>
-          </div>
-        )}
+          }
+        />
 
-        {transitionState === "analyzing" && (
-          <AnalyzingPage
-            thoughts={thoughts}
-            activeThoughtIdx={activeThoughtIdx}
-            thoughtProgress={thoughtProgress}
-            loadingError={loadingError}
-          />
-        )}
+        <Route
+          path="/analyzing"
+          element={
+            analysisActive || loadingError ? (
+              <AnalyzingPage
+                thoughts={thoughts}
+                activeThoughtIdx={activeThoughtIdx}
+                thoughtProgress={thoughtProgress}
+                loadingError={loadingError}
+              />
+            ) : (
+              <Navigate to="/" replace />
+            )
+          }
+        />
 
-        {showFriction && <FrictionPage onBack={() => setShowFriction(false)} />}
+        <Route path="/friction" element={<FrictionPage onBack={() => navigate(-1)} />} />
 
-        {transitionState === "dashboard" && !showFriction && (
-          <DiagramProvider
-            state={{
-              activeC4Tab, diagrams, pumlCode: currentPumlCode,
-              analysisSummary, presentationSlides, backendSvg,
-              generatingTabs, isRendering,
-            }}
-            actions={{
-              onSetActiveC4Tab: handleC4TabChange,
-              onSetBackendSvg: setBackendSvg, onSetPumlCode: setPumlCode,
-              onSetDiagram: setDiagram,
-              onRegenerateTab: handleRegenerateTab,
-            }}
-          >
-            <NormsProvider
-              state={{
-                recognizedNorms, allNorms, isDbLoading, selectedNormId,
-                activeSelectedNorm, totalTraditional, totalVibecoding,
-                savingsPercent, speedMultiplier, risks, unrecognizedTech,
-              }}
-              actions={{
-                onSetSelectedNormId: setSelectedNormId,
-                onRegenerate: handleRegenerate,
-                onRegenerateFeedback: handleRegenerateWithFeedback,
-                onCopyRecipe: copyRecipeToClipboard,
-              }}
-            >
-              <UIProvider
-                state={{
-                  activeSection, dashboardTab, projectId: activeTabProjectId ?? "", requirementsInput,
-                  isProductView, showHelp, isRegenerating,
-                  isSlidesOpen, currentSlideIdx,
-                  copiedRecipe, hasWorkingProvider: !!activeProvider,
-                  activeProvider, activeModel, aiLoading,
-                  renderError: loadingError,
-                  swaggerErrors,
-                }}
-                actions={{
-                  onSetActiveSection: setActiveSection,
-                  onSetDashboardTab: setDashboardTab, onToggleTheme: toggleTheme, onSetShowHelp: setShowHelp,
-                  onSetIsSlidesOpen: setIsSlidesOpen, onSetCurrentSlideIdx: setCurrentSlideIdx,
-                  onGoToLanding: () => setTransitionState("landing"),
-                  onGoToProjects: () => setTransitionState("projects"),
-                  onSelectSlide: (idx) => setCurrentSlideIdx(idx),
-                  onPrevSlide: () => setCurrentSlideIdx(idx => Math.max(0, idx - 1)),
-                  onNextSlide: () => setCurrentSlideIdx(idx => Math.min((presentationSlides?.length ?? 1) - 1, idx + 1)),
-                  onOpenFriction: () => setShowFriction(true),
-                  onSetSwaggerErrors: setSwaggerErrors,
-                  onSetSwaggerSpec: handleSwaggerSpecChange,
-                  onSetActiveModel: setActiveModel,
-                }}
-              >
-                <DashboardPage projectName={projectName} />
-                {openProjects.length > 0 && (
-                  <ProjectTabs
-                    projects={openProjects.map(p => ({ id: p.id, author: p.projectName, requirements: p.requirements }))}
-                    activeProjectId={activeTabProjectId ?? ""}
-                    onSwitch={handleSwitchProject}
-                    onClose={handleCloseProject}
-                  />
-                )}
-              </UIProvider>
-            </NormsProvider>
-          </DiagramProvider>
-        )}
-      </div>
-    </BrowserRouter>
+        <Route path="/workspace" element={dashboard} />
+
+        <Route
+          path="/p/:id"
+          element={<ProjectRoute ensure={ensureProjectActive}>{dashboard}</ProjectRoute>}
+        />
+
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </div>
   );
 }

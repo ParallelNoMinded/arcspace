@@ -5,7 +5,7 @@ import {defineConfig} from 'vitest/config';
 
 export default defineConfig(() => {
   return {
-    base: './',
+    base: '/',
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {
