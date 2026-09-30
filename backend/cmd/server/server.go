@@ -95,8 +95,8 @@ func NewServer() (*Server, error) {
 	router := ai.NewRouter(providers)
 	// Восстанавливаем ключи в памяти: файл стора их не хранит, без этого
 	// после каждого рестарта карточки «нет ключа» и мёртвый анализ.
-	router.HydrateKeys(ctx, vlt)
-	slog.Info("AI providers hydrated", "providers", router.ListProviders())
+	vaultN, envN := router.HydrateKeys(ctx, vlt)
+	slog.Info("AI providers hydrated", "providers", router.ListProviders(), "vaultKeys", vaultN, "envKeys", envN)
 	queue := ai.NewRequestQueueFromEnv()
 	slog.Info("AI providers", "providers", router.ListProviders())
 	slog.Info("request queue", "concurrency", queue.Cap())

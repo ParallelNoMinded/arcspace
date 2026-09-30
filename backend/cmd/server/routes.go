@@ -156,6 +156,7 @@ func registerRoutes(
 	mux.HandleFunc("/api/fcc/skills", gateRW(auth.RoleDeveloper, auth.RoleAdmin, api.SkillsHandler(skillStore, mcpHost)))
 	mux.HandleFunc("/api/fcc/skills/", gateRW(auth.RoleDeveloper, auth.RoleAdmin, api.SkillsItemHandler(skillStore)))
 	mux.HandleFunc("/api/fcc/providers", gateRW(auth.RoleDeveloper, auth.RoleDeveloper, api.ProvidersHandler(providers, router, vlt)))
+	mux.HandleFunc("/api/admin/status/providers", gate(auth.RoleAdmin, api.ProviderStatusHandler(providers, router, vlt)))
 	mux.HandleFunc("/api/fcc/providers/", gateRW(auth.RoleDeveloper, auth.RoleDeveloper, api.ProvidersItemHandler(providers, router, vlt)))
 	mux.HandleFunc("/api/fcc/providers/{name}/test", gateRW(auth.RoleDeveloper, auth.RoleDeveloper, api.ProviderTestHandler(providers, router, vlt)))
 	mux.HandleFunc("/api/vault/keys", gate(auth.RoleDeveloper, api.VaultKeysHandler(vlt)))

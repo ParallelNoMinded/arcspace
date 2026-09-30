@@ -63,9 +63,9 @@ func (r *Router) Configure(strict bool, defaultProvider string) {
 // каждого рестарта роутер оставался без ключей: карточки «нет ключа»,
 // анализ падал, а чат (идущий в vault напрямую) работал. Источники по
 // приоритету: vault global → env встроенных провайдеров.
-func (r *Router) HydrateKeys(ctx context.Context, vlt *vault.Vault) {
+func (r *Router) HydrateKeys(ctx context.Context, vlt *vault.Vault) (vaultN, envN int) {
 	if r.store == nil {
-		return
+		return 0, 0
 	}
 	if vlt != nil {
 		for name, key := range vlt.HydrateGlobal(ctx) {
@@ -75,14 +75,20 @@ func (r *Router) HydrateKeys(ctx context.Context, vlt *vault.Vault) {
 			if p := r.store.Get(name); p != nil && p.APIKey == "" {
 				cp := *p
 				cp.APIKey = key
+				// Ключ есть = провайдер рабочий: SyncFromStore пропускает
+				// disabled, без этого флага регидрация не оживляет роутер.
+				cp.Enabled = true
 				if err := r.store.Update(name, cp); err != nil {
 					slog.Warn("ai hydrate vault key failed", "provider", name, "error", err)
+				} else {
+					vaultN++
 				}
 			}
 		}
 	}
-	r.store.RefreshKeysFromEnv()
+	envN = r.store.RefreshKeysFromEnv()
 	r.SyncFromStore()
+	return vaultN, envN
 }
 
 // SyncFromStore rebuilds provider instances from the ProviderStore.

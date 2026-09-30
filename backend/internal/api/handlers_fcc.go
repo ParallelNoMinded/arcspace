@@ -549,3 +549,69 @@ func ProviderTestHandler(ps *mcp.ProviderStore, router *ai.Router, vlt *vault.Va
 		json.NewEncoder(w).Encode(out)
 	}
 }
+
+// GET /api/admin/status/providers — диагностический снимок состояния
+// провайдеров для админа: одним запросом видно, где рвётся цепочка
+// (стор, vault, роутер). Секреты наружу не отдаются (только флаги).
+func ProviderStatusHandler(ps *mcp.ProviderStore, router *ai.Router, vlt *vault.Vault) http.HandlerFunc {
+	type status struct {
+		Name             string `json:"name"`
+		BuiltIn          bool   `json:"builtIn"`
+		Enabled          bool   `json:"enabled"`
+		HasKey           bool   `json:"hasKey"`
+		BaseURLSet       bool   `json:"baseURLSet"`
+		Model            string `json:"model"`
+		VaultGlobal      bool   `json:"vaultGlobal"`
+		VaultPersonal    bool   `json:"vaultPersonal"`
+		InRouter         bool   `json:"inRouter"`
+		RouterConfigured bool   `json:"routerConfigured"`
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method != http.MethodGet {
+			JSONError(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		email := auth.ContextEmail(r.Context())
+		global := map[string]bool{}
+		personal := map[string]bool{}
+		if vlt != nil {
+			for _, e := range vlt.ListAll(r.Context()) {
+				if e.Owner == vault.GlobalOwner {
+					global[strings.ToLower(e.Provider)] = true
+				} else if email != "" && e.Owner == email {
+					personal[strings.ToLower(e.Provider)] = true
+				}
+			}
+		}
+		inRouter := map[string]bool{}
+		configured := map[string]bool{}
+		if router != nil {
+			for _, n := range router.ListProviders() {
+				inRouter[strings.ToLower(n)] = true
+				if p, err := router.GetProvider(n); err == nil && p != nil {
+					configured[strings.ToLower(n)] = p.IsConfigured()
+				}
+			}
+		}
+		out := []status{}
+		if ps != nil {
+			for _, p := range ps.List() {
+				lname := strings.ToLower(p.Name)
+				out = append(out, status{
+					Name:             p.Name,
+					BuiltIn:          p.BuiltIn,
+					Enabled:          p.Enabled,
+					HasKey:           p.APIKey != "",
+					BaseURLSet:       strings.TrimSpace(p.BaseURL) != "",
+					Model:            p.Model,
+					VaultGlobal:      global[lname],
+					VaultPersonal:    personal[lname],
+					InRouter:         inRouter[lname],
+					RouterConfigured: configured[lname],
+				})
+			}
+		}
+		json.NewEncoder(w).Encode(map[string]any{"providers": out})
+	}
+}
