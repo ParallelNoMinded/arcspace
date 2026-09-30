@@ -77,7 +77,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
     <div className="flex-1 flex flex-col min-h-0">
       <Header
         recognizedNorms={s.recognizedNorms}
-
+        projectId={s.projectId}
         onOpenSlides={() => {
           a.onSetCurrentSlideIdx(0);
           a.onSetIsSlidesOpen(true);

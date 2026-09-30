@@ -1,4 +1,5 @@
-import { Sparkles, Sun, Moon, User } from "lucide-react";
+import { useState } from "react";
+import { Sparkles, Sun, Moon, User, Share2, Check } from "lucide-react";
 import { NormItem } from "../types";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../hooks/useAuth";
@@ -7,15 +8,40 @@ interface HeaderProps {
   recognizedNorms: NormItem[];
   onOpenSlides: () => void;
   onGoToLanding: () => void;
+  projectId?: string;
+}
+
+async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    document.body.removeChild(ta);
+  }
 }
 
 export function Header({
   recognizedNorms,
   onOpenSlides,
   onGoToLanding,
+  projectId,
 }: HeaderProps) {
   const { theme, toggleTheme } = useTheme();
   const { auth } = useAuth();
+  const [shared, setShared] = useState(false);
+
+  const shareProject = async () => {
+    if (!projectId) return;
+    await copyText(`${window.location.origin}/p/${projectId}`);
+    setShared(true);
+    setTimeout(() => setShared(false), 2000);
+  };
   return (
     <header className="h-14 border-b border-panel bg-panel/60 backdrop-blur-md sticky top-0 flex items-center justify-between px-6 z-20">
       <div className="flex items-center gap-4">
@@ -64,6 +90,18 @@ export function Header({
               {auth.role}
             </span>
           </div>
+        )}
+
+        {projectId && (
+          <button
+            id="share_project_btn"
+            onClick={shareProject}
+            title="Скопировать ссылку на проект"
+            className="h-8 px-3 text-xs bg-elevated border border-panel text-primary font-medium rounded-lg hover:border-cyan-500/60 transition-all cursor-pointer flex items-center gap-1"
+          >
+            {shared ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Share2 className="w-3.5 h-3.5" />}
+            <span>{shared ? "Скопировано" : "Поделиться"}</span>
+          </button>
         )}
 
         <button

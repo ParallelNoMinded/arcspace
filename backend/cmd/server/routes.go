@@ -4,6 +4,7 @@ import (
 	"embed"
 	"io/fs"
 	"net/http"
+	"path"
 	"strings"
 
 	"arcspace/backend/internal/ai"
@@ -210,21 +211,38 @@ func registerRoutes(
 	mux.HandleFunc("/api/agent/claude-md", gateRW(auth.RoleDeveloper, auth.RoleDeveloper, api.ClaudeMdHandler(claudeDir)))
 	mux.HandleFunc("/api/agent/claude-md/", gateRW(auth.RoleDeveloper, auth.RoleDeveloper, api.ClaudeMdHandler(claudeDir)))
 
-	mux.Handle("/", spaCacheHandler(http.FileServer(http.FS(sfs.sub))))
+	mux.Handle("/", spaCacheHandler(sfs.sub))
 }
 
-// spaCacheHandler задаёт корректные заголовки кэширования для встроенного
-// фронтенда: хэшированные ассеты в /assets/ кэшируются на год (immutable),
-// а index.html и SPA-маршруты всегда ревалидируются — иначе после деплоя
-// новой сборки браузер продолжает показывать старый бандл.
-func spaCacheHandler(next http.Handler) http.Handler {
+// spaCacheHandler отдаёт встроенный фронтенд с корректным кэшированием и
+// SPA-fallback. Хэшированные ассеты в /assets/ кэшируются на год (immutable),
+// index.html и клиентские маршруты всегда ревалидируются. Клиентские маршруты
+// (/p/:id, /projects и т.п.) не существуют как файлы — при прямом заходе или
+// обновлении страницы отдаём index.html, чтобы роутер отрисовал нужный экран
+// (иначе deep link и шаринг ссылок на проект возвращали бы 404).
+func spaCacheHandler(sub fs.FS) http.Handler {
+	fileServer := http.FileServer(http.FS(sub))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/assets/") {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		} else {
 			w.Header().Set("Cache-Control", "no-cache")
 		}
-		next.ServeHTTP(w, r)
+		// API-пути обслуживаются более специфичными паттернами mux; неизвестный
+		// /api/* не подменяем на HTML — пусть файлсервер вернёт 404.
+		if (r.Method == http.MethodGet || r.Method == http.MethodHead) && !strings.HasPrefix(r.URL.Path, "/api/") {
+			name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
+			if name == "" {
+				name = "index.html"
+			}
+			if _, err := fs.Stat(sub, name); err != nil {
+				r = r.Clone(r.Context())
+				r.URL.Path = "/"
+				fileServer.ServeHTTP(w, r)
+				return
+			}
+		}
+		fileServer.ServeHTTP(w, r)
 	})
 }
 
