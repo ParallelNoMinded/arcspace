@@ -124,8 +124,15 @@ func (r *Router) CompleteWithQueuePreferred(ctx context.Context, q *RequestQueue
 		if target == "" {
 			target = defaultProvider
 		}
-		if target == "" && len(r.providers) > 0 {
-			target = r.providers[0].name
+		if target == "" {
+			// Читать r.providers только под RLock: SyncFromStore пересоздаёт
+			// слайс (nil + append), незащищённое чтение видит пустой список
+			// и анализ падает с голым ErrNoProviderConfigured.
+			r.mu.RLock()
+			if len(r.providers) > 0 {
+				target = r.providers[0].name
+			}
+			r.mu.RUnlock()
 		}
 		resp, err := r.Complete(ctx, target, req)
 		if err != nil {
@@ -142,8 +149,12 @@ func (r *Router) CompleteWithQueuePreferred(ctx context.Context, q *RequestQueue
 	// NO automatic fallback to other providers - generation uses ONLY the chosen model.
 	if preferredProvider == "" {
 		target := defaultProvider
-		if target == "" && len(r.providers) > 0 {
-			target = r.providers[0].name
+		if target == "" {
+			r.mu.RLock()
+			if len(r.providers) > 0 {
+				target = r.providers[0].name
+			}
+			r.mu.RUnlock()
 		}
 		if target != "" {
 			resp, err := r.Complete(ctx, target, req)
