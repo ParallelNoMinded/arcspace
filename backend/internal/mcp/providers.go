@@ -103,6 +103,7 @@ func (ps *ProviderStore) RefreshKeysFromEnv() int {
 		if p := ps.Get(name); p != nil && p.APIKey == "" {
 			cp := *p
 			cp.APIKey = key
+			cp.Enabled = true
 			if err := ps.Update(name, cp); err != nil {
 				slog.Warn("provider env key refresh failed", "provider", name, "error", err)
 			} else {

@@ -75,6 +75,9 @@ func (r *Router) HydrateKeys(ctx context.Context, vlt *vault.Vault) (vaultN, env
 			if p := r.store.Get(name); p != nil && p.APIKey == "" {
 				cp := *p
 				cp.APIKey = key
+				// Ключ есть = провайдер рабочий: SyncFromStore пропускает
+				// disabled, без этого флага регидрация не оживляет роутер.
+				cp.Enabled = true
 				if err := r.store.Update(name, cp); err != nil {
 					slog.Warn("ai hydrate vault key failed", "provider", name, "error", err)
 				} else {
