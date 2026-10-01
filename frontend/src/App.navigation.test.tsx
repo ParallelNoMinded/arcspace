@@ -1,3 +1,4 @@
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { ThemeProvider } from "./context/ThemeContext";
@@ -71,7 +72,8 @@ function location() {
   return el.textContent ?? "";
 }
 
-test("menu 'Список проектов' switches route and renders the list", async () => {
+describe("navigation", () => {
+it("menu 'Список проектов' switches route and renders the list", async () => {
   const { unmount } = renderAt("/workspace");
   await screen.findByText("Архитектура", {}, { timeout: 8000 });
 
@@ -86,7 +88,7 @@ test("menu 'Список проектов' switches route and renders the list",
   unmount();
 });
 
-test("logo click returns to landing", async () => {
+it("logo click returns to landing", async () => {
   const { unmount } = renderAt("/workspace");
   await screen.findByText("Архитектура", {}, { timeout: 8000 });
 
@@ -98,4 +100,5 @@ test("logo click returns to landing", async () => {
   // Лендинг виден по характерному плейсхолдеру
   await screen.findByPlaceholderText(/Вставьте PRD/, {}, { timeout: 5000 });
   unmount();
+});
 });
