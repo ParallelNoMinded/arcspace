@@ -119,22 +119,22 @@ function CalculatorTab() {
   const currentResult = results[0];
 
   return (
-    <div className="bg-slate-900 text-slate-100 rounded-xl border border-slate-700/60">
-      <div className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-800">
+    <div className="bg-card text-primary rounded-xl border border-panel">
+      <div className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-panel">
         <div>
           <h1 className="text-lg font-bold flex items-center gap-2 text-white">
             <Cpu className="text-teal-400 w-5 h-5" />
             GPU Sizing: физическая модель vLLM/TRT-LLM
           </h1>
-          <p className="text-xs text-slate-400 mt-1">
+          <p className="text-xs text-muted mt-1">
             Память + пропускная способность + TFLOPS: расчёт VRAM, TTFT, TPOT и параллелизма.
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-xs text-slate-400 font-medium mr-1">Пресеты:</span>
-          <button onClick={() => applyPreset("chat")} className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-xs font-medium rounded-md border border-slate-700 transition">Чат-бот</button>
-          <button onClick={() => applyPreset("rag")} className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-xs font-medium rounded-md border border-slate-700 transition">RAG (8k)</button>
-          <button onClick={() => applyPreset("summary")} className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-xs font-medium rounded-md border border-slate-700 transition">Саммаризация (16k)</button>
+          <span className="text-xs text-muted font-medium mr-1">Пресеты:</span>
+          <button onClick={() => applyPreset("chat")} className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-white text-xs font-medium rounded-md border border-panel transition">Чат-бот</button>
+          <button onClick={() => applyPreset("rag")} className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-white text-xs font-medium rounded-md border border-panel transition">RAG (8k)</button>
+          <button onClick={() => applyPreset("summary")} className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-white text-xs font-medium rounded-md border border-panel transition">Саммаризация (16k)</button>
         </div>
       </div>
 
@@ -148,8 +148,8 @@ function CalculatorTab() {
       <div className="p-5 grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* ЛЕВАЯ КОЛОНКА: конфигурация */}
         <div className="lg:col-span-5 space-y-5">
-          <div className="bg-slate-800/80 border border-slate-700/80 rounded-xl p-5 shadow-lg">
-            <label className="text-sm font-semibold text-slate-200 flex items-center gap-2 mb-3">
+          <div className="bg-card/80 border border-panel/80 rounded-xl p-5 shadow-lg">
+            <label className="text-sm font-semibold text-primary flex items-center gap-2 mb-3">
               <Layers className="w-4 h-4 text-teal-400" />
               1. Выбор модели
             </label>
@@ -164,12 +164,12 @@ function CalculatorTab() {
                     className={`p-3 rounded-lg border text-left transition flex flex-col justify-between ${
                       isSelected
                         ? "border-teal-500 bg-teal-950/40 text-white"
-                        : "border-slate-700 bg-slate-900/50 text-slate-300 hover:bg-slate-700/50"
+                        : "border-panel bg-card/50 text-secondary hover:bg-elevated"
                     }`}
                   >
                     <span className="font-semibold text-sm truncate">{m.name}</span>
                     <div className="flex items-center gap-1.5 mt-2 flex-wrap">
-                      <span className="text-[11px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">{paramsB}B</span>
+                      <span className="text-[11px] px-1.5 py-0.5 rounded bg-elevated text-secondary border border-panel">{paramsB}B</span>
                       {m.active_params > 0 && m.active_params < m.params && (
                         <span className="text-[10px] px-1 py-0.5 rounded bg-purple-950/40 text-purple-300 border border-purple-800/60">
                           {m.num_experts > 0 && m.experts_per_tok > 0 ? `MoE ${m.num_experts}×${m.experts_per_tok}` : "MoE"}
@@ -181,7 +181,7 @@ function CalculatorTab() {
                       {m.mla_kv_per_token > 0 && (
                         <span className="text-[10px] px-1 py-0.5 rounded bg-rose-950/40 text-rose-300 border border-rose-800/60">MLA</span>
                       )}
-                      <span className="text-[11px] text-slate-400">{m.layers > 0 ? `${m.layers}L / ${m.kv_heads}KV` : "архитектура не задана"}</span>
+                      <span className="text-[11px] text-muted">{m.layers > 0 ? `${m.layers}L / ${m.kv_heads}KV` : "архитектура не задана"}</span>
                     </div>
                   </button>
                 );
@@ -189,8 +189,8 @@ function CalculatorTab() {
             </div>
           </div>
 
-          <div className="bg-slate-800/80 border border-slate-700/80 rounded-xl p-5 shadow-lg">
-            <label className="text-sm font-semibold text-slate-200 flex items-center gap-2 mb-3">
+          <div className="bg-card/80 border border-panel/80 rounded-xl p-5 shadow-lg">
+            <label className="text-sm font-semibold text-primary flex items-center gap-2 mb-3">
               <HardDrive className="w-4 h-4 text-teal-400" />
               2. Точность весов (квантование)
             </label>
@@ -206,18 +206,18 @@ function CalculatorTab() {
                   className={`p-2.5 rounded-lg border text-center transition ${
                     quant === q.bits
                       ? "border-teal-500 bg-teal-950/40 text-white"
-                      : "border-slate-700 bg-slate-900/50 text-slate-400 hover:bg-slate-700/50"
+                      : "border-panel bg-card/50 text-muted hover:bg-elevated"
                   }`}
                 >
                   <div className="text-sm font-bold">{q.label}</div>
-                  <div className="text-[10px] text-slate-400 mt-0.5">{q.desc}</div>
+                  <div className="text-[10px] text-muted mt-0.5">{q.desc}</div>
                 </button>
               ))}
             </div>
           </div>
 
-          <div className="bg-slate-800/80 border border-slate-700/80 rounded-xl p-5 shadow-lg">
-            <label className="text-sm font-semibold text-slate-200 flex items-center gap-2 mb-3">
+          <div className="bg-card/80 border border-panel/80 rounded-xl p-5 shadow-lg">
+            <label className="text-sm font-semibold text-primary flex items-center gap-2 mb-3">
               <HardDrive className="w-4 h-4 text-teal-400" />
               2b. Точность KV-кэша (независимо от весов)
             </label>
@@ -233,24 +233,24 @@ function CalculatorTab() {
                   className={`p-2.5 rounded-lg border text-center transition ${
                     kvQuant === q.bits
                       ? "border-teal-500 bg-teal-950/40 text-white"
-                      : "border-slate-700 bg-slate-900/50 text-slate-400 hover:bg-slate-700/50"
+                      : "border-panel bg-card/50 text-muted hover:bg-elevated"
                   }`}
                 >
                   <div className="text-sm font-bold">{q.label}</div>
-                  <div className="text-[10px] text-slate-400 mt-0.5">{q.desc}</div>
+                  <div className="text-[10px] text-muted mt-0.5">{q.desc}</div>
                 </button>
               ))}
             </div>
           </div>
 
-          <div className="bg-slate-800/80 border border-slate-700/80 rounded-xl p-5 shadow-lg space-y-4">
-            <label className="text-sm font-semibold text-slate-200 flex items-center gap-2">
+          <div className="bg-card/80 border border-panel/80 rounded-xl p-5 shadow-lg space-y-4">
+            <label className="text-sm font-semibold text-primary flex items-center gap-2">
               <Gauge className="w-4 h-4 text-teal-400" />
               3. Профиль нагрузки
             </label>
 
             <div>
-              <div className="flex justify-between text-xs font-medium text-slate-300 mb-1">
+              <div className="flex justify-between text-xs font-medium text-secondary mb-1">
                 <span>Целевой RPS:</span>
                 <span className="font-bold text-teal-400">{targetRPS}</span>
               </div>
@@ -263,7 +263,7 @@ function CalculatorTab() {
             </div>
 
             <div>
-              <div className="flex justify-between text-xs font-medium text-slate-300 mb-1">
+              <div className="flex justify-between text-xs font-medium text-secondary mb-1">
                 <span>Входной контекст (промпт):</span>
                 <span className="font-bold text-teal-400">{contextLen.toLocaleString()} ток.</span>
               </div>
@@ -273,7 +273,7 @@ function CalculatorTab() {
                     key={v}
                     onClick={() => setContextLen(v)}
                     className={`px-2 py-1 rounded text-xs border ${
-                      contextLen === v ? "border-teal-500 text-teal-300 bg-teal-950/30" : "border-slate-700 text-slate-400"
+                      contextLen === v ? "border-teal-500 text-teal-300 bg-teal-950/30" : "border-panel text-muted"
                     }`}
                   >
                     {v / 1024}k
@@ -284,12 +284,12 @@ function CalculatorTab() {
                 type="number" step="256"
                 value={contextLen}
                 onChange={(e) => setContextLen(Math.max(128, parseInt(e.target.value) || 0))}
-                className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-slate-200"
+                className="w-full bg-card border border-panel rounded-lg px-3 py-1.5 text-sm text-primary"
               />
             </div>
 
             <div>
-              <div className="flex justify-between text-xs font-medium text-slate-300 mb-1">
+              <div className="flex justify-between text-xs font-medium text-secondary mb-1">
                 <span>Длина ответа:</span>
                 <span className="font-bold text-teal-400">{outputTokens} ток.</span>
               </div>
@@ -299,7 +299,7 @@ function CalculatorTab() {
                     key={v}
                     onClick={() => setOutputTokens(v)}
                     className={`px-2 py-1 rounded text-xs border ${
-                      outputTokens === v ? "border-teal-500 text-teal-300 bg-teal-950/30" : "border-slate-700 text-slate-400"
+                      outputTokens === v ? "border-teal-500 text-teal-300 bg-teal-950/30" : "border-panel text-muted"
                     }`}
                   >
                     {v}
@@ -310,13 +310,13 @@ function CalculatorTab() {
                 type="number" step="64"
                 value={outputTokens}
                 onChange={(e) => setOutputTokens(Math.max(16, parseInt(e.target.value) || 0))}
-                className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-slate-200"
+                className="w-full bg-card border border-panel rounded-lg px-3 py-1.5 text-sm text-primary"
               />
             </div>
           </div>
 
-          <div className="bg-slate-800/80 border border-slate-700/80 rounded-xl p-5 shadow-lg space-y-4">
-            <label className="text-sm font-semibold text-slate-200 flex items-center gap-2">
+          <div className="bg-card/80 border border-panel/80 rounded-xl p-5 shadow-lg space-y-4">
+            <label className="text-sm font-semibold text-primary flex items-center gap-2">
               <Zap className="w-4 h-4 text-teal-400" />
               4. Профиль оптимизации и SLA
             </label>
@@ -327,48 +327,48 @@ function CalculatorTab() {
                 className={`p-3 rounded-lg border text-left transition ${
                   mode === "latency"
                     ? "border-emerald-500 bg-emerald-950/30 text-emerald-200"
-                    : "border-slate-700 bg-slate-900/40 text-slate-400"
+                    : "border-panel bg-card/40 text-muted"
                 }`}
               >
                 <div className="text-xs font-bold">Low Latency</div>
-                <div className="text-[11px] text-slate-400 mt-1">Чат, стриминг, батч до 8</div>
+                <div className="text-[11px] text-muted mt-1">Чат, стриминг, батч до 8</div>
               </button>
               <button
                 onClick={() => setMode("throughput")}
                 className={`p-3 rounded-lg border text-left transition ${
                   mode === "throughput"
                     ? "border-amber-500 bg-amber-950/30 text-amber-200"
-                    : "border-slate-700 bg-slate-900/40 text-slate-400"
+                    : "border-panel bg-card/40 text-muted"
                 }`}
               >
                 <div className="text-xs font-bold">Throughput</div>
-                <div className="text-[11px] text-slate-400 mt-1">Фон, RAG, батч до 32</div>
+                <div className="text-[11px] text-muted mt-1">Фон, RAG, батч до 32</div>
               </button>
             </div>
 
             <div>
-              <label className="text-xs font-medium text-slate-300 flex items-center justify-between mb-1">
+              <label className="text-xs font-medium text-secondary flex items-center justify-between mb-1">
                 <span>Макс. задержка SLA (сек):</span>
-                <span className="text-[11px] text-slate-500">пусто = без лимита</span>
+                <span className="text-[11px] text-muted">пусто = без лимита</span>
               </label>
               <input
                 type="text"
                 placeholder="Например: 5.0"
                 value={slaSec}
                 onChange={(e) => setSlaSec(e.target.value)}
-                className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-slate-200 placeholder-slate-600"
+                className="w-full bg-card border border-panel rounded-lg px-3 py-1.5 text-sm text-primary placeholder-slate-600"
               />
             </div>
 
             <div>
-              <label className="text-xs font-medium text-slate-300 flex items-center justify-between mb-1">
+              <label className="text-xs font-medium text-secondary flex items-center justify-between mb-1">
                 <span>Целевая GPU:</span>
-                <span className="text-[11px] text-slate-500">пусто = самая ёмкая</span>
+                <span className="text-[11px] text-muted">пусто = самая ёмкая</span>
               </label>
               <select
                 value={selectedGpuId}
                 onChange={(e) => setSelectedGpuId(e.target.value)}
-                className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-slate-200"
+                className="w-full bg-card border border-panel rounded-lg px-3 py-1.5 text-sm text-primary"
               >
                 <option value="">Авто (по VRAM)</option>
                 {gpus.map((g) => (
@@ -380,16 +380,16 @@ function CalculatorTab() {
             </div>
 
             <div>
-              <label className="text-xs font-medium text-slate-300 flex items-center justify-between mb-1">
+              <label className="text-xs font-medium text-secondary flex items-center justify-between mb-1">
                 <span>Бюджет GPU (макс. всего):</span>
-                <span className="text-[11px] text-slate-500">пусто = без лимита</span>
+                <span className="text-[11px] text-muted">пусто = без лимита</span>
               </label>
               <input
                 type="number" min="0" step="1"
                 placeholder="Например: 8"
                 value={maxGpus}
                 onChange={(e) => setMaxGpus(e.target.value)}
-                className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-slate-200 placeholder-slate-600"
+                className="w-full bg-card border border-panel rounded-lg px-3 py-1.5 text-sm text-primary placeholder-slate-600"
               />
             </div>
           </div>
@@ -431,12 +431,12 @@ function CalculatorTab() {
               )}
 
               {currentResult.limitations && currentResult.limitations.length > 0 && (
-                <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-4 text-xs text-slate-300 space-y-1">
-                  <div className="font-semibold text-slate-200">
+                <div className="bg-elevated/60 border border-panel rounded-xl p-4 text-xs text-secondary space-y-1">
+                  <div className="font-semibold text-primary">
                     Аналитическая оценка{currentResult.estimate_source ? ` (${currentResult.estimate_source})` : ""} — не бенчмарк
                   </div>
                   {currentResult.limitations.map((l, idx) => (
-                    <div key={idx} className="text-slate-400">• {l}</div>
+                    <div key={idx} className="text-muted">• {l}</div>
                   ))}
                 </div>
               )}
@@ -452,13 +452,13 @@ function CalculatorTab() {
                 <div className="text-3xl font-extrabold text-white mt-1">
                   {currentResult.feasible ? currentResult.gpu || "—" : "Нет допустимой топологии"}
                 </div>
-                <p className="text-sm text-slate-400 mt-2">
+                <p className="text-sm text-muted mt-2">
                   {currentResult.feasible ? (
                     <>
-                      Топология: <span className="text-slate-200 font-semibold">{currentResult.replicas} реплик</span> по{" "}
-                      <span className="text-slate-200 font-semibold">TP={currentResult.tensor_parallel}</span> (всего {currentResult.total_gpus} GPU).
-                      Рабочий батч: <span className="text-slate-200 font-semibold">{currentResult.working_batch}</span> на реплику.
-                      KV-кэш: <span className="text-slate-200 font-semibold">{currentResult.kv_quant} бит</span>.
+                      Топология: <span className="text-primary font-semibold">{currentResult.replicas} реплик</span> по{" "}
+                      <span className="text-primary font-semibold">TP={currentResult.tensor_parallel}</span> (всего {currentResult.total_gpus} GPU).
+                      Рабочий батч: <span className="text-primary font-semibold">{currentResult.working_batch}</span> на реплику.
+                      KV-кэш: <span className="text-primary font-semibold">{currentResult.kv_quant} бит</span>.
                     </>
                   ) : (
                     <span className="text-rose-300">
@@ -468,42 +468,42 @@ function CalculatorTab() {
                 </p>
 
                 {currentResult.feasible && (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-6 pt-5 border-t border-slate-700/60">
-                  <div className="bg-slate-900/60 rounded-lg p-3">
-                    <div className="text-[11px] text-slate-400 font-medium">Полная задержка</div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-6 pt-5 border-t border-panel">
+                  <div className="bg-card/60 rounded-lg p-3">
+                    <div className="text-[11px] text-muted font-medium">Полная задержка</div>
                     <div className="text-xl font-bold text-white mt-0.5">{currentResult.avg_latency_sec} c</div>
-                    <div className="text-[10px] text-slate-500">1 запрос</div>
+                    <div className="text-[10px] text-muted">1 запрос</div>
                   </div>
-                  <div className="bg-slate-900/60 rounded-lg p-3">
-                    <div className="text-[11px] text-slate-400 font-medium">Старт стрима (TTFT)</div>
+                  <div className="bg-card/60 rounded-lg p-3">
+                    <div className="text-[11px] text-muted font-medium">Старт стрима (TTFT)</div>
                     <div className="text-xl font-bold text-teal-400 mt-0.5">{(currentResult.ttft_sec * 1000).toFixed(0)} мс</div>
-                    <div className="text-[10px] text-slate-500">префилл</div>
+                    <div className="text-[10px] text-muted">префилл</div>
                   </div>
-                  <div className="bg-slate-900/60 rounded-lg p-3">
-                    <div className="text-[11px] text-slate-400 font-medium">Скорость потока</div>
+                  <div className="bg-card/60 rounded-lg p-3">
+                    <div className="text-[11px] text-muted font-medium">Скорость потока</div>
                     <div className="text-xl font-bold text-emerald-400 mt-0.5">{currentResult.tokens_per_sec_stream}</div>
-                    <div className="text-[10px] text-slate-500">ток/с на юзера</div>
+                    <div className="text-[10px] text-muted">ток/с на юзера</div>
                   </div>
-                  <div className="bg-slate-900/60 rounded-lg p-3">
-                    <div className="text-[11px] text-slate-400 font-medium">Ёмкость кластера</div>
+                  <div className="bg-card/60 rounded-lg p-3">
+                    <div className="text-[11px] text-muted font-medium">Ёмкость кластера</div>
                     <div className="text-xl font-bold text-white mt-0.5">{currentResult.rps_capacity}</div>
-                    <div className="text-[10px] text-slate-500">макс RPS</div>
+                    <div className="text-[10px] text-muted">макс RPS</div>
                   </div>
                 </div>
                 )}
               </div>
 
               {/* Визуализатор VRAM Stack Bar */}
-              <div className="bg-slate-800/80 border border-slate-700/80 rounded-xl p-5 shadow-lg">
+              <div className="bg-card/80 border border-panel/80 rounded-xl p-5 shadow-lg">
                 <div className="flex justify-between items-center mb-2">
-                  <span className="text-sm font-semibold text-slate-200 flex items-center gap-2">
+                  <span className="text-sm font-semibold text-primary flex items-center gap-2">
                     <HardDrive className="w-4 h-4 text-teal-400" />
                     VRAM одной GPU ({currentResult.total_vram_per_gpu} / {currentResult.vram_capacity_gb} GB)
                   </span>
                   <span className="text-xs font-bold text-teal-400">{currentResult.vram_utilization_pct}% занято</span>
                 </div>
 
-                <div className="w-full h-4 bg-slate-900 rounded-full overflow-hidden flex border border-slate-700">
+                <div className="w-full h-4 bg-card rounded-full overflow-hidden flex border border-panel">
                   <div
                     style={{ width: `${(currentResult.weights_gb / currentResult.vram_capacity_gb) * 100}%` }}
                     className="bg-blue-500 h-full"
@@ -521,68 +521,68 @@ function CalculatorTab() {
                   />
                 </div>
 
-                <div className="flex flex-wrap items-center gap-4 mt-3 text-xs text-slate-400">
+                <div className="flex flex-wrap items-center gap-4 mt-3 text-xs text-muted">
                   <div className="flex items-center gap-1.5">
                     <span className="w-2.5 h-2.5 rounded-full bg-blue-500" />
-                    <span>Веса: <strong className="text-slate-200">{currentResult.weights_gb} GB</strong></span>
+                    <span>Веса: <strong className="text-primary">{currentResult.weights_gb} GB</strong></span>
                   </div>
                   <div className="flex items-center gap-1.5">
                     <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-                    <span>KV-кэш: <strong className="text-slate-200">{currentResult.kv_cache_gb} GB</strong></span>
+                    <span>KV-кэш: <strong className="text-primary">{currentResult.kv_cache_gb} GB</strong></span>
                   </div>
                   <div className="flex items-center gap-1.5">
                     <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
-                    <span>Оверхед: <strong className="text-slate-200">{currentResult.overhead_gb} GB</strong></span>
+                    <span>Оверхед: <strong className="text-primary">{currentResult.overhead_gb} GB</strong></span>
                   </div>
                   <div className="flex items-center gap-1.5">
                     <span className="w-2.5 h-2.5 rounded-full bg-slate-700" />
-                    <span>Свободно: <strong className="text-slate-200">{(currentResult.vram_capacity_gb - currentResult.total_vram_per_gpu).toFixed(1)} GB</strong></span>
+                    <span>Свободно: <strong className="text-primary">{(currentResult.vram_capacity_gb - currentResult.total_vram_per_gpu).toFixed(1)} GB</strong></span>
                   </div>
                 </div>
               </div>
 
               {/* Инженерные детали */}
-              <div className="bg-slate-800/80 border border-slate-700/80 rounded-xl p-5 shadow-lg">
-                <h3 className="text-sm font-semibold text-slate-200 mb-3">Инженерные детали инференса</h3>
+              <div className="bg-card/80 border border-panel/80 rounded-xl p-5 shadow-lg">
+                <h3 className="text-sm font-semibold text-primary mb-3">Инженерные детали инференса</h3>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-y-3 gap-x-6 text-xs">
                   <div>
-                    <span className="text-slate-400">Time Per Output Token:</span>
-                    <div className="font-mono font-semibold text-slate-200 mt-0.5">{(currentResult.tpot_sec * 1000).toFixed(2)} мс/токен</div>
+                    <span className="text-muted">Time Per Output Token:</span>
+                    <div className="font-mono font-semibold text-primary mt-0.5">{(currentResult.tpot_sec * 1000).toFixed(2)} мс/токен</div>
                   </div>
                   <div>
-                    <span className="text-slate-400">Лимит батча по VRAM:</span>
-                    <div className="font-mono font-semibold text-slate-200 mt-0.5">{currentResult.max_batch_by_vram} запросов</div>
+                    <span className="text-muted">Лимит батча по VRAM:</span>
+                    <div className="font-mono font-semibold text-primary mt-0.5">{currentResult.max_batch_by_vram} запросов</div>
                   </div>
                   <div>
-                    <span className="text-slate-400">Суммарный ток/с кластера:</span>
-                    <div className="font-mono font-semibold text-slate-200 mt-0.5">{currentResult.total_tokens_per_sec.toLocaleString()} ток/с</div>
+                    <span className="text-muted">Суммарный ток/с кластера:</span>
+                    <div className="font-mono font-semibold text-primary mt-0.5">{currentResult.total_tokens_per_sec.toLocaleString()} ток/с</div>
                   </div>
                   <div>
-                    <span className="text-slate-400">Требуемые vCPU (на реплику):</span>
-                    <div className="font-mono font-semibold text-slate-200 mt-0.5">{currentResult.vcpu} vCPU</div>
+                    <span className="text-muted">Требуемые vCPU (на реплику):</span>
+                    <div className="font-mono font-semibold text-primary mt-0.5">{currentResult.vcpu} vCPU</div>
                   </div>
                   <div>
-                    <span className="text-slate-400">Системная RAM хоста:</span>
-                    <div className="font-mono font-semibold text-slate-200 mt-0.5">{currentResult.ram_gb} GB</div>
+                    <span className="text-muted">Системная RAM хоста:</span>
+                    <div className="font-mono font-semibold text-primary mt-0.5">{currentResult.ram_gb} GB</div>
                   </div>
                   <div>
-                    <span className="text-slate-400">Точность вычислений:</span>
-                    <div className="font-mono font-semibold text-slate-200 mt-0.5">{currentResult.quant} бит</div>
+                    <span className="text-muted">Точность вычислений:</span>
+                    <div className="font-mono font-semibold text-primary mt-0.5">{currentResult.quant} бит</div>
                   </div>
                   <div>
-                    <span className="text-slate-400">Цена масштабирования:</span>
-                    <div className="font-mono font-semibold text-slate-200 mt-0.5">{currentResult.gpus_per_rps} GPU / 1 RPS</div>
+                    <span className="text-muted">Цена масштабирования:</span>
+                    <div className="font-mono font-semibold text-primary mt-0.5">{currentResult.gpus_per_rps} GPU / 1 RPS</div>
                   </div>
                 </div>
               </div>
 
               {/* Стратегия внедрения под заданный RPS */}
               {currentResult.deployment_strategy && currentResult.deployment_strategy.length > 0 && (
-                <div className="bg-slate-800/80 border border-slate-700/80 rounded-xl p-5 shadow-lg">
-                  <h3 className="text-sm font-semibold text-slate-200 mb-3">Стратегия внедрения под {targetRPS} RPS</h3>
+                <div className="bg-card/80 border border-panel/80 rounded-xl p-5 shadow-lg">
+                  <h3 className="text-sm font-semibold text-primary mb-3">Стратегия внедрения под {targetRPS} RPS</h3>
                   <ol className="space-y-2">
                     {currentResult.deployment_strategy.map((s, idx) => (
-                      <li key={idx} className="flex items-start gap-2 text-xs text-slate-300">
+                      <li key={idx} className="flex items-start gap-2 text-xs text-secondary">
                         <span className="shrink-0 w-5 h-5 rounded-full bg-teal-950/50 border border-teal-700/50 text-teal-300 text-[10px] font-bold flex items-center justify-center mt-0.5">
                           {idx + 1}
                         </span>
@@ -595,15 +595,15 @@ function CalculatorTab() {
 
               {/* Альтернативы квантования: карточки «а если квантовать» */}
               {currentResult.quant_alternatives && currentResult.quant_alternatives.length > 0 && (
-                <div className="bg-slate-800/80 border border-slate-700/80 rounded-xl p-5 shadow-lg">
-                  <h3 className="text-sm font-semibold text-slate-200 mb-3">Альтернативы квантования</h3>
+                <div className="bg-card/80 border border-panel/80 rounded-xl p-5 shadow-lg">
+                  <h3 className="text-sm font-semibold text-primary mb-3">Альтернативы квантования</h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {currentResult.quant_alternatives.map((a) => (
-                      <div key={a.quant} className="bg-slate-900/60 rounded-lg p-4 border border-slate-700/60">
+                      <div key={a.quant} className="bg-card/60 rounded-lg p-4 border border-panel">
                         <div className="flex items-center justify-between">
                           <span className="text-sm font-bold text-white">{a.quant === 8 ? "FP8" : "INT4"}</span>
                           <div className="flex gap-1.5">
-                            <span className={`text-[10px] px-1.5 py-0.5 rounded border ${a.fits_budget ? "bg-emerald-950/40 text-emerald-300 border-emerald-800/60" : "bg-slate-800 text-slate-400 border-slate-700"}`}>
+                            <span className={`text-[10px] px-1.5 py-0.5 rounded border ${a.fits_budget ? "bg-emerald-950/40 text-emerald-300 border-emerald-800/60" : "bg-elevated text-muted border-panel"}`}>
                               {a.total_gpus} GPU
                             </span>
                             {a.sla_ok && (
@@ -616,16 +616,16 @@ function CalculatorTab() {
                         </div>
                         <div className="grid grid-cols-3 gap-2 mt-3 text-[11px]">
                           <div>
-                            <div className="text-slate-500">Latency</div>
-                            <div className="font-mono text-slate-200">{a.avg_latency_sec} c</div>
+                            <div className="text-muted">Latency</div>
+                            <div className="font-mono text-primary">{a.avg_latency_sec} c</div>
                           </div>
                           <div>
-                            <div className="text-slate-500">Поток</div>
-                            <div className="font-mono text-slate-200">{a.tokens_per_sec_stream} т/с</div>
+                            <div className="text-muted">Поток</div>
+                            <div className="font-mono text-primary">{a.tokens_per_sec_stream} т/с</div>
                           </div>
                           <div>
-                            <div className="text-slate-500">Макс RPS</div>
-                            <div className="font-mono text-slate-200">{a.rps_capacity}</div>
+                            <div className="text-muted">Макс RPS</div>
+                            <div className="font-mono text-primary">{a.rps_capacity}</div>
                           </div>
                         </div>
                       </div>
@@ -635,10 +635,10 @@ function CalculatorTab() {
               )}
             </div>
           ) : (
-            <div className="h-full min-h-[420px] flex flex-col items-center justify-center border-2 border-dashed border-slate-800 rounded-2xl p-8 text-center">
-              <Server className="w-16 h-16 text-slate-700 mb-3" />
-              <h3 className="text-base font-semibold text-slate-400">Параметры не рассчитаны</h3>
-              <p className="text-xs text-slate-500 max-w-sm mt-1">
+            <div className="h-full min-h-[420px] flex flex-col items-center justify-center border-2 border-dashed border-panel rounded-2xl p-8 text-center">
+              <Server className="w-16 h-16 text-muted mb-3" />
+              <h3 className="text-base font-semibold text-muted">Параметры не рассчитаны</h3>
+              <p className="text-xs text-muted max-w-sm mt-1">
                 Выберите модель, задайте профиль нагрузки и нажмите кнопку «Рассчитать конфигурацию».
               </p>
             </div>

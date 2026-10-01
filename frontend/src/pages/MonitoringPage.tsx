@@ -212,7 +212,7 @@ export function MonitoringPage() {
                         <td className="px-3 py-2">{j.type}</td>
                         <td className="px-3 py-2 text-muted max-w-[160px] truncate">{j.author}</td>
                         <td className="px-3 py-2">
-                          <span className={`inline-block px-2 py-0.5 rounded-full border text-[10.5px] uppercase tracking-wide ${STATUS_COLOR[j.status] || "bg-slate-500/15 text-slate-400 border-slate-500/30"}`}>
+                          <span className={`inline-block px-2 py-0.5 rounded-full border text-[10.5px] uppercase tracking-wide ${STATUS_COLOR[j.status] || "bg-elevated text-muted border-panel"}`}>
                             {j.status}
                           </span>
                         </td>
