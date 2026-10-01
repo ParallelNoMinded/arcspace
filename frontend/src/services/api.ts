@@ -126,6 +126,15 @@ export async function fetchAIStatus(): Promise<AIProvider[]> {
   return request<AIProvider[]>("/api/ai/status");
 }
 
+export interface VersionResponse {
+  commit: string;
+  builtAt: string;
+}
+
+export async function fetchVersion(): Promise<VersionResponse> {
+  return request<VersionResponse>("/api/version");
+}
+
 export interface MeResponse {
   email: string;
   role: string;

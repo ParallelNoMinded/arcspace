@@ -5,6 +5,7 @@ import (
 	"embed"
 	"encoding/json"
 	"net/http"
+	"runtime/debug"
 
 	"arcspace/backend/internal/ai"
 	"arcspace/backend/internal/db"
@@ -62,6 +63,27 @@ func HealthHandler(dbConn *db.Client) http.HandlerFunc {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(resp)
 	}
+}
+
+// VersionHandler отдаёт маркер сборки (коммит + время) без аутентификации:
+// по нему всегда видно, какой код реально крутится на проде.
+func VersionHandler() http.HandlerFunc {
+	commit, builtAt := "unknown", "unknown"
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, s := range info.Settings {
+			switch s.Key {
+			case "vcs.revision":
+				if len(s.Value) >= 7 {
+					commit = s.Value[:7]
+				} else if s.Value != "" {
+					commit = s.Value
+				}
+			case "vcs.time":
+				builtAt = s.Value
+			}
+		}
+	}
+	return JSONHandler(map[string]string{"commit": commit, "builtAt": builtAt})
 }
 
 func AIStatusHandler(router *ai.Router) http.HandlerFunc {
