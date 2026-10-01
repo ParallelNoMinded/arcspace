@@ -1,6 +1,11 @@
 package ai
 
-import "testing"
+import (
+	"context"
+	"testing"
+
+	"arcspace/backend/internal/mcp"
+)
 
 func TestModelRouter_Resolve_Default(t *testing.T) {
 	mr := NewModelRouter("github_models/gpt-4o-mini", "github_models/gpt-4o", "github_models/gpt-4o", "github_models/gpt-4o-mini")
@@ -73,6 +78,35 @@ func TestModelRouter_Resolve_ExplicitModel(t *testing.T) {
 	prov, model = mr.Resolve("github_models/gpt-4o")
 	if prov != "github_models" || model != "gpt-4o" {
 		t.Errorf("expected github_models/gpt-4o, got %s/%s", prov, model)
+	}
+}
+
+// TestResolveChatModel_SlashedModelID — регрессия: model id со слэшем
+// ("openrouter/free") обязан уходить целиком, а не резаться до "free"
+// (иначе upstream 404 No endpoints available).
+func TestResolveChatModel_SlashedModelID(t *testing.T) {
+	mr := NewModelRouter("openrouter/openrouter/free", "", "", "")
+	store := mcp.LoadProviders(t.TempDir())
+	// Built-in openrouter подмешивается сам; задаём ему модель-regression.
+	if err := store.Update("openrouter", mcp.AIProvider{Name: "openrouter", BaseURL: "https://openrouter.ai/api/v1", Model: "openrouter/free", APIKey: "k", Enabled: true}); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	ctx := context.Background()
+
+	prov, model := resolveChatModel(ctx, mr, store, nil, "", "openrouter/free")
+	if prov != "openrouter" || model != "openrouter/free" {
+		t.Errorf("bare slashed id: got %s/%s, want openrouter/openrouter/free", prov, model)
+	}
+
+	prov, model = resolveChatModel(ctx, mr, store, nil, "", "openrouter/openrouter/free")
+	if prov != "openrouter" || model != "openrouter/free" {
+		t.Errorf("canonical id: got %s/%s, want openrouter/openrouter/free", prov, model)
+	}
+
+	// Неизвестный id — старое поведение (резка по первому слэшу), без паники.
+	prov, model = resolveChatModel(ctx, mr, store, nil, "", "foo/bar")
+	if prov != "foo" || model != "bar" {
+		t.Errorf("unknown id: got %s/%s, want foo/bar", prov, model)
 	}
 }
 

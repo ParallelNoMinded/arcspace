@@ -86,11 +86,15 @@ func (r *Router) HydrateKeys(ctx context.Context, vlt *vault.Vault) (vaultN, env
 			}
 		}
 		// Модели: запись стора без модели шлёт upstream пустой model
-		// (400 Missing model parameter). Добираем из глобальных строк vault.
+		// (400 Missing model parameter). Vault — источник намерения
+		// пользователя, поэтому его модель перекрывает и stale-дефолт
+		// (напр. anthropic/claude-opus-5 из compose): иначе в запросы
+		// уходит не та модель, что в «Ключах пользователей».
 		for _, e := range vlt.ListAll(ctx) {
 			if e.Owner != vault.GlobalOwner || strings.TrimSpace(e.Model) == "" {
 				continue
 			}
+			want := strings.TrimSpace(e.Model)
 			var hit *mcp.AIProvider
 			for _, p := range r.store.List() {
 				if strings.EqualFold(p.Name, e.Provider) {
@@ -99,8 +103,8 @@ func (r *Router) HydrateKeys(ctx context.Context, vlt *vault.Vault) (vaultN, env
 					break
 				}
 			}
-			if hit != nil && strings.TrimSpace(hit.Model) == "" {
-				hit.Model = strings.TrimSpace(e.Model)
+			if hit != nil && hit.Model != want {
+				hit.Model = want
 				if err := r.store.Update(hit.Name, *hit); err != nil {
 					slog.Warn("ai hydrate vault model failed", "provider", hit.Name, "error", err)
 				}

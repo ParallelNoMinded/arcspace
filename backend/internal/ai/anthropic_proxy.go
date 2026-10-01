@@ -74,6 +74,28 @@ type anthropicRequest struct {
 	deps      *AnthropicDeps
 }
 
+// resolveChatModel определяет (провайдер, модель) для чат-запроса.
+// Model id может сам содержать "/" (напр. "openrouter/free") — слепая резка
+// по первому слэшу давала бы ("openrouter", "free") и 404 No endpoints.
+// Поэтому сначала проверяем полное совпадение с известной моделью провайдера
+// (стор + vault), и только потом — стандартный Resolve.
+func resolveChatModel(ctx context.Context, mr *ModelRouter, store *mcp.ProviderStore, vlt *vault.Vault, email, s string) (string, string) {
+	st := strings.TrimSpace(s)
+	if st != "" && strings.Contains(st, "/") && store != nil {
+		for _, p := range store.List() {
+			if st == p.Model || (p.Model2 != "" && st == p.Model2) {
+				return p.Name, st
+			}
+			if vlt != nil && email != "" {
+				if _, m := vlt.ResolveEffective(ctx, email, p.Name); m != "" && st == m {
+					return p.Name, st
+				}
+			}
+		}
+	}
+	return mr.Resolve(st)
+}
+
 // AnthropicDeps bundles the optional dependencies for thread-aware chat.
 type AnthropicDeps struct {
 	MR         *ModelRouter
@@ -117,9 +139,9 @@ func AnthropicHandler(deps AnthropicDeps) http.HandlerFunc {
 			sess = loaded
 		}
 
-		providerID, modelName := deps.MR.Resolve(areq.Model)
+		providerID, modelName := resolveChatModel(r.Context(), deps.MR, deps.Store, deps.Vault, auth.ContextEmail(r.Context()), areq.Model)
 		if sess != nil && sess.Provider != "" && sess.Model != "" {
-			providerID, modelName = deps.MR.Resolve(sess.Model)
+			providerID, modelName = resolveChatModel(r.Context(), deps.MR, deps.Store, deps.Vault, auth.ContextEmail(r.Context()), sess.Model)
 		}
 		// NVIDIA API отвечает 410/404 на имена моделей без префикса "nvidia/"
 		modelName = mcp.NormalizeNvidiaModel(providerID, modelName)
