@@ -308,7 +308,8 @@ export function WBSEditor({ projectId, projectName, currency = "RUB", canViewFin
   return (
     // .wbs-dolya — палитра Доли (light) + тёмная схема под тему arcspace, см. index.css.
     // Table и Outline — на всю ширину, Tree — max-w-7xl (как в Доле).
-    <div className={`wbs-dolya min-h-full mx-auto px-6 py-6 ${viewMode === "tree" ? "max-w-7xl" : ""}`}>
+    <div className="wbs-dolya min-h-full bg-gray-50">
+    <div className={`mx-auto px-6 py-6 ${viewMode === "tree" ? "max-w-7xl" : ""}`}>
       {/* Summary bar */}
       <div className="flex items-center justify-between mb-6 gap-4 flex-wrap">
         <div>
@@ -468,6 +469,7 @@ export function WBSEditor({ projectId, projectName, currency = "RUB", canViewFin
         onSaved={refresh}
         nextOrderIndex={phases?.length ?? 0}
       />
+    </div>
     </div>
   );
 }
