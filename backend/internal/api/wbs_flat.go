@@ -26,9 +26,29 @@ type PushEstimatorReq struct {
 
 type estimatorRoleDTO struct {
 	ID          string  `json:"id"`
+	InternalID  string  `json:"internalId,omitempty"`
 	Name        string  `json:"name"`
 	LabelRu     *string `json:"labelRu"`
 	DefaultRate float64 `json:"defaultRate"`
+}
+
+// estimatorRolesByName — индекс ролей Доли для сопоставления с ролями arcspace.
+// В Доле name — английское ("Analyst"), русское название — в labelRu, поэтому
+// индексируем оба. В roleId задачи годится только внутренний id (internalId):
+// у канонических ролей (PM, Team Lead) поле id — slug, а не FK (см. /api/roles в Доле).
+func estimatorRolesByName(roles []estimatorRoleDTO) map[string]string {
+	byName := make(map[string]string, len(roles)*2)
+	for _, r := range roles {
+		id := r.ID
+		if r.InternalID != "" {
+			id = r.InternalID
+		}
+		byName[r.Name] = id
+		if r.LabelRu != nil && *r.LabelRu != "" {
+			byName[*r.LabelRu] = id
+		}
+	}
+	return byName
 }
 
 type WBSFlatPayload struct {
@@ -290,11 +310,11 @@ func PushWBSToEstimator(w http.ResponseWriter, r *http.Request, pool *pgxpool.Po
 	}
 	// ТЗ п.1: у каждой задачи — своя роль; defaultRoleID только фолбэк
 	// для задач, чья роль не найдена в estimator'е.
-	rolesByName := make(map[string]string, len(roles))
-	for _, r := range roles {
-		rolesByName[r.Name] = r.ID
-	}
+	rolesByName := estimatorRolesByName(roles)
 	defaultRoleID := roles[0].ID
+	if roles[0].InternalID != "" {
+		defaultRoleID = roles[0].InternalID
+	}
 	if reqBody.DefaultRoleName != "" {
 		if id, ok := rolesByName[reqBody.DefaultRoleName]; ok {
 			slog.Info("using default role", "roleID", id, "name", reqBody.DefaultRoleName)

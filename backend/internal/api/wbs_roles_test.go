@@ -85,3 +85,22 @@ func TestTaskEstimatorRoleID(t *testing.T) {
 		t.Errorf("unknown role fallback: got %q", got)
 	}
 }
+
+func TestEstimatorRolesByNameMatchesLabelRuAndInternalID(t *testing.T) {
+	analyst, tl := "Аналитик", "Тим лид"
+	roles := []estimatorRoleDTO{
+		{ID: "cuid-analyst", Name: "Analyst", LabelRu: &analyst},
+		{ID: "role-teamlead-001", InternalID: "cuid-tl", Name: "Team Lead", LabelRu: &tl},
+	}
+	byName := estimatorRolesByName(roles)
+	if got := taskEstimatorRoleID(WBSTask{ID: "t1", Name: "интервью", RoleName: "Аналитик"}, byName, "def"); got != "cuid-analyst" {
+		t.Errorf("Аналитик → %q, want cuid-analyst", got)
+	}
+	// Для канонических ролей Доля отдаёт slug в id — в FK задачи должен уйти internalId.
+	if got := taskEstimatorRoleID(WBSTask{ID: "t2", Name: "ревью", RoleName: "Тим лид"}, byName, "def"); got != "cuid-tl" {
+		t.Errorf("Тим лид → %q, want cuid-tl", got)
+	}
+	if byName["Team Lead"] != "cuid-tl" {
+		t.Errorf("Team Lead by english name → %q", byName["Team Lead"])
+	}
+}
