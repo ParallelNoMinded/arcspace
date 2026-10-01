@@ -160,6 +160,7 @@ type EstimatorMapping struct {
 	Epics     map[string]string `json:"epics"`
 	Stories   map[string]string `json:"stories"`
 	Tasks     map[string]string `json:"tasks"`
+	Risks     map[string]string `json:"risks,omitempty"`
 }
 
 // --- Flat WBS Types (stored in saved_projects.result.wbs*) ---

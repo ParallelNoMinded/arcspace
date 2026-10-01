@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"strings"
 	"sync"
@@ -297,6 +298,7 @@ func PushWBSToEstimator(w http.ResponseWriter, r *http.Request, pool *pgxpool.Po
 		Epics:   make(map[string]string),
 		Stories: make(map[string]string),
 		Tasks:   make(map[string]string),
+		Risks:   make(map[string]string),
 	}
 
 	roles, err := estimatorGetRoles(ctx, client, estimatorBaseURL, estimatorAPIKey)
@@ -350,6 +352,10 @@ func PushWBSToEstimator(w http.ResponseWriter, r *http.Request, pool *pgxpool.Po
 		return
 	}
 	if err := pushWBSTasks(ctx, client, estimatorBaseURL, estimatorAPIKey, defaultRoleID, rolesByName, mapping, resp.WBSTasks); err != nil {
+		failPushEstimator(w, estimatorProjectID, mapping, err)
+		return
+	}
+	if err := pushWBSRisks(ctx, client, estimatorBaseURL, estimatorAPIKey, estimatorProjectID, mapping, resp.WBSRisks); err != nil {
 		failPushEstimator(w, estimatorProjectID, mapping, err)
 		return
 	}
@@ -491,6 +497,92 @@ func estimatorGetRoles(ctx context.Context, client *http.Client, baseURL, apiKey
 		return nil, fmt.Errorf("parse roles: %w", err)
 	}
 	return roles, nil
+}
+
+// pushWBSRisks создаёт в Доле риски узлов (POST /api/risks) — после задач,
+// когда известны id всех узлов в Доле. Риск узла, не попавшего в Долю, пропускается.
+func pushWBSRisks(ctx context.Context, client *http.Client, baseURL, apiKey, estimatorProjectID string, m *EstimatorMapping, risks []WBSRisk) error {
+	for _, risk := range risks {
+		body, ok := riskBody(estimatorProjectID, m, risk)
+		if !ok {
+			slog.Warn("risk refers to unknown node, skipping", "riskTitle", risk.Title, "scope", risk.ScopeLevel)
+			continue
+		}
+		id, err := estimatorCreate(ctx, client, baseURL, apiKey, "/api/risks", body)
+		if err != nil {
+			return fmt.Errorf("create risk %q: %w", risk.Title, err)
+		}
+		m.Risks[risk.ID] = id
+		slog.Info("risk created", "arcID", risk.ID, "estimatorID", id)
+	}
+	return nil
+}
+
+// riskBody — тело POST /api/risks Доли (CreateRiskSchema): привязка к узлу через id
+// в Доле, значения приводятся к ограничениям схемы (multiplier 1..5, probability 0..1,
+// title ≤ 200, enum-поля с дефолтами Доли). false — узел риска в Долю не попал.
+func riskBody(estimatorProjectID string, m *EstimatorMapping, r WBSRisk) (map[string]any, bool) {
+	b := map[string]any{}
+	switch r.ScopeLevel {
+	case "project":
+		b["projectId"] = estimatorProjectID
+	case "phase":
+		id, ok := m.Phases[r.PhaseID]
+		if !ok {
+			return nil, false
+		}
+		b["phaseId"] = id
+	case "epic":
+		id, ok := m.Epics[r.EpicID]
+		if !ok {
+			return nil, false
+		}
+		b["epicId"] = id
+	case "story":
+		id, ok := m.Stories[r.StoryID]
+		if !ok {
+			return nil, false
+		}
+		b["storyId"] = id
+	case "task":
+		id, ok := m.Tasks[r.TaskID]
+		if !ok {
+			return nil, false
+		}
+		b["taskId"] = id
+	default:
+		return nil, false
+	}
+	b["scopeLevel"] = r.ScopeLevel
+
+	riskType := r.Type
+	switch riskType {
+	case "technical", "business", "resource", "external":
+	default:
+		riskType = "technical"
+	}
+	impact := r.Impact
+	switch impact {
+	case "low", "medium", "high", "critical":
+	default:
+		impact = "medium"
+	}
+	title := strings.TrimSpace(r.Title)
+	if title == "" {
+		title = "Риск"
+	}
+	b["type"] = riskType
+	b["impact"] = impact
+	b["title"] = truncateName(title)
+	b["probability"] = math.Min(math.Max(r.Probability, 0), 1)
+	b["multiplier"] = math.Min(math.Max(r.Multiplier, 1), 5)
+	if r.Description != "" {
+		b["description"] = r.Description
+	}
+	if r.MitigationPlan != "" {
+		b["mitigationPlan"] = r.MitigationPlan
+	}
+	return b, true
 }
 
 func estimatorCreateProject(ctx context.Context, client *http.Client, baseURL, apiKey, name string) (string, error) {
