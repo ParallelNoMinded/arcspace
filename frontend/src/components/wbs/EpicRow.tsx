@@ -1,22 +1,43 @@
-import type { WBSEpicTree } from "../../types";
+import { useState } from "react";
+import { ChevronDown, ChevronRight, Plus, Pencil, Trash2, Copy, GripVertical, ArrowRightFromLine } from "lucide-react";
 import { useSortable } from "@dnd-kit/sortable";
+import { useDroppable } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
-import { GripVertical, ChevronRight, ChevronDown, Plus, Pencil, Trash2 } from "lucide-react";
+import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { Button } from "./ui/button";
+import { formatCurrency, calculateEpicTotals } from "@/domain/wbs/calculations";
+import { StoryRow } from "./StoryRow";
+import { StoryDialog } from "./StoryDialog";
+import { EpicDialog } from "./EpicDialog";
+import { RiskMultiplierBadge } from "./RiskMultiplierBadge";
+import { CopyToProjectDialog } from "./CopyToProjectDialog";
+import type { WBSEpic } from "@/domain/wbs/types";
+import { wbsFetch } from "./wbs-api";
 
 interface EpicRowProps {
-  epic: WBSEpicTree;
-  expanded: boolean;
-  onToggle: () => void;
-  onAddStory: () => void;
-  onEdit: () => void;
-  onDelete: () => void;
-  children?: React.ReactNode;
+  epic: WBSEpic;
+  epicIndex: number;
+  phaseIndex: number;
+  currency: string;
+  onRefresh: () => void;
+  canViewFinancials: boolean;
 }
 
-export function EpicRow({ epic, expanded, onToggle, onAddStory, onEdit, onDelete, children }: EpicRowProps) {
+export function EpicRow({ epic, epicIndex, phaseIndex, currency, onRefresh, canViewFinancials }: EpicRowProps) {
+  const [expanded, setExpanded] = useState(true);
+  const [storyDialogOpen, setStoryDialogOpen] = useState(false);
+  const [editDialogOpen, setEditDialogOpen] = useState(false);
+  const [copyDialogOpen, setCopyDialogOpen] = useState(false);
+
+  const totals = calculateEpicTotals(epic as Parameters<typeof calculateEpicTotals>[0]);
+  const stories = [...(epic.stories ?? [])].sort((a, b) => a.orderIndex - b.orderIndex);
+
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
-    id: epic.id,
-    data: { type: "epic", phaseId: epic.phaseId },
+    id: `epic-${epic.id}`,
+  });
+
+  const { setNodeRef: setStoryDropRef, isOver: isStoryDropOver } = useDroppable({
+    id: `epicdrop-${epic.id}`,
   });
 
   const style = {
@@ -25,31 +46,122 @@ export function EpicRow({ epic, expanded, onToggle, onAddStory, onEdit, onDelete
     opacity: isDragging ? 0.4 : 1,
   };
 
-  const storyCount = epic.stories.length;
+  const handleDelete = async () => {
+    if (!confirm(`Удалить эпик "${epic.name}" и всё его содержимое?`)) return;
+    await wbsFetch(`/api/epics/${epic.id}`, { method: "DELETE" });
+    onRefresh();
+  };
+
+  const handleClone = async () => {
+    await wbsFetch(`/api/epics/${epic.id}/clone`, { method: "POST" });
+    onRefresh();
+  };
 
   return (
-    <div ref={setNodeRef} style={style} className="select-none">
-      <div className="flex items-center gap-1.5 py-1.5 pl-6 pr-2 border-b border-panel/40 hover:bg-elevated/30 group">
-        <button {...attributes} {...listeners} className="p-0.5 text-muted hover:text-primary cursor-grab active:cursor-grabbing flex-shrink-0">
-          <GripVertical className="w-3 h-3" />
+    <div ref={setNodeRef} style={style}>
+      {/* Epic row */}
+      <div className="flex items-center gap-2 px-4 py-2.5 bg-gray-50 hover:bg-gray-100 transition-colors">
+        <button
+          className="text-gray-300 hover:text-gray-500 cursor-grab active:cursor-grabbing touch-none"
+          {...attributes}
+          {...listeners}
+          title="Перетащить"
+        >
+          <GripVertical className="h-3.5 w-3.5" />
         </button>
-        <button onClick={onToggle} className="p-0.5 text-muted hover:text-primary flex-shrink-0">
-          {expanded ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
+
+        <div className="w-1 shrink-0" />
+        <button onClick={() => setExpanded(!expanded)} className="text-gray-400 hover:text-gray-600">
+          {expanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
         </button>
-        <span className="text-[12.5px] font-mono text-secondary w-8 flex-shrink-0">Эпик</span>
-        <span className="text-[13.75px] font-mono text-primary truncate flex-1">{epic.name || <span className="text-muted italic">без названия</span>}</span>
-        {storyCount > 0 && <span className="text-[11.25px] font-mono text-muted whitespace-nowrap">{storyCount} историй</span>}
-        <button onClick={onAddStory} className="p-0.5 text-muted hover:text-emerald-400 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0" title="Добавить историю">
-          <Plus className="w-3 h-3" />
+
+        <span className="text-xs font-mono text-gray-400 w-8 shrink-0">
+          {phaseIndex + 1}.{epicIndex + 1}
+        </span>
+
+        <button onClick={() => setExpanded(!expanded)} className="flex-1 text-left text-sm font-medium text-gray-800 flex items-center gap-1.5">
+          {epic.name}
+          <RiskMultiplierBadge risks={epic.risks ?? []} />
         </button>
-        <button onClick={onEdit} className="p-0.5 text-muted hover:text-cyan-300 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0" title="Редактировать">
-          <Pencil className="w-3 h-3" />
-        </button>
-        <button onClick={onDelete} className="p-0.5 text-muted hover:text-red-400 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0" title="Удалить">
-          <Trash2 className="w-3 h-3" />
-        </button>
+
+        <div className="flex items-center gap-5 text-xs text-gray-500">
+          <span>{totals.totalHours}h</span>
+          {canViewFinancials && <span className="font-medium text-gray-700">{formatCurrency(totals.totalCost, currency)}</span>}
+        </div>
+
+        <Button size="icon" variant="ghost" className="h-6 w-6 ml-1" onClick={() => setStoryDialogOpen(true)} title="Добавить историю">
+          <Plus className="h-3 w-3" />
+        </Button>
+        <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => setEditDialogOpen(true)} title="Редактировать">
+          <Pencil className="h-3 w-3" />
+        </Button>
+        <Button size="icon" variant="ghost" className="h-6 w-6" onClick={handleClone} title="Клонировать эпик">
+          <Copy className="h-3 w-3" />
+        </Button>
+        <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => setCopyDialogOpen(true)} title="Скопировать в другой проект">
+          <ArrowRightFromLine className="h-3 w-3" />
+        </Button>
+        <Button size="icon" variant="ghost" className="h-6 w-6 hover:text-red-500" onClick={handleDelete} title="Удалить эпик">
+          <Trash2 className="h-3 w-3" />
+        </Button>
       </div>
-      {expanded && children}
+
+      {/* Stories */}
+      {expanded && (
+        <div ref={setStoryDropRef} className={isStoryDropOver ? "ring-2 ring-blue-300 ring-inset rounded-b" : ""}>
+          {stories.length === 0 ? (
+            <div className="pl-20 pr-4 py-2 text-xs text-gray-400">
+              Нет историй.{" "}
+              <button onClick={() => setStoryDialogOpen(true)} className="text-blue-500 hover:underline">
+                Добавить историю
+              </button>
+            </div>
+          ) : (
+            <SortableContext
+              items={stories.map((s) => `story-${s.id}`)}
+              strategy={verticalListSortingStrategy}
+            >
+              {stories.map((story, storyIdx) => (
+                <StoryRow
+                  key={story.id}
+                  story={story as any}
+                  storyIndex={storyIdx}
+                  epicIndex={epicIndex}
+                  phaseIndex={phaseIndex}
+                  currency={currency}
+                  onRefresh={onRefresh}
+                  canViewFinancials={canViewFinancials}
+                />
+              ))}
+            </SortableContext>
+          )}
+        </div>
+      )}
+
+      <StoryDialog
+        open={storyDialogOpen}
+        onClose={() => setStoryDialogOpen(false)}
+        epicId={epic.id}
+        onSaved={onRefresh}
+        nextOrderIndex={stories.length}
+      />
+
+      <EpicDialog
+        open={editDialogOpen}
+        onClose={() => setEditDialogOpen(false)}
+        phaseId={epic.phaseId}
+        epic={epic}
+        onSaved={onRefresh}
+        nextOrderIndex={epic.orderIndex}
+      />
+
+      <CopyToProjectDialog
+        open={copyDialogOpen}
+        onClose={() => setCopyDialogOpen(false)}
+        sourceId={epic.id}
+        sourceType="epic"
+        sourceName={epic.name}
+      />
     </div>
   );
 }

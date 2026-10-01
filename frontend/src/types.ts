@@ -83,6 +83,7 @@ export interface WBSEpic {
   name: string;
   description?: string;
   businessValue?: string;
+  assumptions?: string;
   orderIndex: number;
 }
 
@@ -125,11 +126,31 @@ export interface Role {
   defaultRate: number;
 }
 
+// Риск узла WBS (модель Доли: Risk со scopeLevel и множителем стоимости).
+export interface WBSRisk {
+  id: string;
+  scopeLevel: "project" | "phase" | "epic" | "story" | "task";
+  phaseId?: string;
+  epicId?: string;
+  storyId?: string;
+  taskId?: string;
+  type: "technical" | "business" | "resource" | "external";
+  title: string;
+  description?: string;
+  probability: number;
+  impact: "low" | "medium" | "high" | "critical";
+  multiplier: number;
+  mitigationPlan?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export interface WBSFlatData {
   phases: WBSPhase[];
   epics: WBSEpic[];
   stories: WBSStory[];
   tasks: WBSTask[];
+  risks?: WBSRisk[];
 }
 
 export interface WBSPhaseTree extends WBSPhase {

@@ -1,0 +1,710 @@
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { AgGridReact } from "ag-grid-react";
+import {
+  AllCommunityModule,
+  ModuleRegistry,
+  type ColDef,
+  type CellValueChangedEvent,
+  type GridReadyEvent,
+  type CellKeyDownEvent,
+  type RowClassParams,
+  type ValueGetterParams,
+  type ValueSetterParams,
+  type CellClassParams,
+} from "ag-grid-community";
+import "ag-grid-community/styles/ag-grid.css";
+import "ag-grid-community/styles/ag-theme-alpine.css";
+import type { WBSPhase } from "@/domain/wbs/types";
+import { RefreshCw } from "lucide-react";
+import { wbsFetch } from "./wbs-api";
+
+ModuleRegistry.registerModules([AllCommunityModule]);
+
+// ─── Custom select editor (native <select> with auto-focus + keyboard nav) ────
+
+const NativeSelectEditor = forwardRef((props: any, ref) => {
+  const selectRef = useRef<HTMLSelectElement>(null);
+
+  useEffect(() => {
+    // Timeout needed so AG Grid finishes mounting the cell before we steal focus
+    const t = setTimeout(() => selectRef.current?.focus(), 0);
+    return () => clearTimeout(t);
+  }, []);
+
+  useImperativeHandle(ref, () => ({
+    getValue: () => selectRef.current?.value ?? props.value,
+    isPopup: () => false,
+    isCancelAfterEnd: () => false,
+  }));
+
+  return (
+    <select
+      ref={selectRef}
+      defaultValue={props.value ?? ""}
+      style={{ width: "100%", height: "100%", border: "none", outline: "none", background: "white", fontSize: "inherit" }}
+    >
+      {(props.values ?? []).map((v: string) => (
+        <option key={v} value={v}>{v || "—"}</option>
+      ))}
+    </select>
+  );
+});
+NativeSelectEditor.displayName = "NativeSelectEditor";
+
+// ─── Types ────────────────────────────────────────────────────────────────────
+
+type RowType = "phase" | "epic" | "story" | "task";
+
+interface WBSRow {
+  id: string;
+  type: RowType;
+  // Context for creating siblings/children
+  phaseId?: string;
+  epicId?: string;
+  storyId?: string;
+  // All possible fields
+  name: string;
+  description: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  businessValue: string | null;
+  assumptions: string | null;
+  acceptanceCriteria: string | null;
+  constraints: string | null;
+  complexityLabel: string | null;
+  roleId: string | null;
+  roleName: string | null;
+  estimatedHours: number | null;
+  customRate: number | null;
+}
+
+interface Role {
+  id: string;
+  name: string;
+  labelRu: string | null;
+  isActive: boolean;
+}
+
+// ─── Flatten WBS tree ─────────────────────────────────────────────────────────
+
+function flattenWBS(phases: WBSPhase[]): WBSRow[] {
+  const rows: WBSRow[] = [];
+  const sorted = [...phases].sort((a, b) => a.orderIndex - b.orderIndex);
+
+  for (const phase of sorted) {
+    rows.push({
+      id: phase.id, type: "phase", phaseId: phase.id,
+      name: phase.name,
+      description: phase.description ?? null,
+      startDate: phase.startDate ? new Date(phase.startDate).toISOString().slice(0, 10) : null,
+      endDate: phase.endDate ? new Date(phase.endDate).toISOString().slice(0, 10) : null,
+      businessValue: null, assumptions: null,
+      acceptanceCriteria: null, constraints: null, complexityLabel: null,
+      roleId: null, roleName: null, estimatedHours: null, customRate: null,
+    });
+
+    const epics = [...(phase.epics ?? [])].sort((a, b) => a.orderIndex - b.orderIndex);
+    for (const epic of epics) {
+      rows.push({
+        id: epic.id, type: "epic", phaseId: phase.id, epicId: epic.id,
+        name: epic.name,
+        description: epic.description ?? null,
+        startDate: null, endDate: null,
+        businessValue: epic.businessValue ?? null,
+        assumptions: epic.assumptions ?? null,
+        acceptanceCriteria: null, constraints: null, complexityLabel: null,
+        roleId: null, roleName: null, estimatedHours: null, customRate: null,
+      });
+
+      const stories = [...(epic.stories ?? [])].sort((a, b) => a.orderIndex - b.orderIndex);
+      for (const story of stories) {
+        rows.push({
+          id: story.id, type: "story", phaseId: phase.id, epicId: epic.id, storyId: story.id,
+          name: story.name,
+          description: story.description ?? null,
+          startDate: null, endDate: null, businessValue: null, assumptions: null,
+          acceptanceCriteria: story.acceptanceCriteria ?? null,
+          constraints: story.constraints ?? null,
+          complexityLabel: story.complexityLabel ?? null,
+          roleId: null, roleName: null, estimatedHours: null, customRate: null,
+        });
+
+        const tasks = [...(story.tasks ?? [])].sort((a, b) => a.orderIndex - b.orderIndex);
+        for (const task of tasks) {
+          rows.push({
+            id: task.id, type: "task",
+            phaseId: phase.id, epicId: epic.id, storyId: story.id,
+            name: task.name,
+            description: task.description ?? null,
+            startDate: null, endDate: null, businessValue: null, assumptions: null,
+            acceptanceCriteria: task.acceptanceCriteria ?? null,
+            constraints: task.constraints ?? null,
+            complexityLabel: null,
+            roleId: task.role?.id ?? (task as any).roleId ?? null,
+            roleName: task.role?.labelRu ?? task.role?.name ?? null,
+            estimatedHours: task.estimatedHours ?? null,
+            customRate: null,
+          });
+        }
+      }
+    }
+  }
+  return rows;
+}
+
+// ─── Optimistic-state helpers ─────────────────────────────────────────────────
+
+/**
+ * Вставляет новую строку после последней строки её sibling-группы (того же типа
+ * + того же родителя), сохраняя порядок остальных детей. Совпадает с тем, что
+ * сделает бек при append-семантике (orderIndex не передан) — после reload юзер увидит её там же.
+ *
+ * Алгоритм: проходим список, находим последний индекс среди sibling'ов или их
+ * descendant'ов (для phase это последний epic/story/task в этой фазе и т.п.).
+ * Вставляем после этого индекса.
+ */
+function insertAfterLastSibling(rows: WBSRow[], newRow: WBSRow): WBSRow[] {
+  // Находим последний индекс родителя или его descendant'ов
+  let lastIdx = -1;
+  if (newRow.type === "phase") {
+    // Phase — самый верхний уровень. Просто в конец списка.
+    return [...rows, newRow];
+  } else if (newRow.type === "epic") {
+    // Последний row в этой фазе (включая stories/tasks внутри неё)
+    for (let i = 0; i < rows.length; i++) {
+      if (rows[i].phaseId === newRow.phaseId) lastIdx = i;
+    }
+  } else if (newRow.type === "story") {
+    // Последний row в этом эпике (включая tasks)
+    for (let i = 0; i < rows.length; i++) {
+      if (rows[i].epicId === newRow.epicId) lastIdx = i;
+    }
+  } else if (newRow.type === "task") {
+    // Последний task в этой story
+    for (let i = 0; i < rows.length; i++) {
+      if (rows[i].storyId === newRow.storyId && rows[i].type === "task") lastIdx = i;
+    }
+    // Если ни одного task'а ещё нет — сразу после story-row
+    if (lastIdx === -1) {
+      for (let i = 0; i < rows.length; i++) {
+        if (rows[i].id === newRow.storyId && rows[i].type === "story") lastIdx = i;
+      }
+    }
+  }
+
+  if (lastIdx === -1) return [...rows, newRow];
+  return [...rows.slice(0, lastIdx + 1), newRow, ...rows.slice(lastIdx + 1)];
+}
+
+/**
+ * Удаляет строку и все её потомки из плоского списка. Каскад в БД сделает
+ * Prisma (onDelete: Cascade) — здесь только зеркалим в UI.
+ */
+function removeRowAndDescendants(rows: WBSRow[], removed: WBSRow): WBSRow[] {
+  return rows.filter((r) => {
+    if (r.id === removed.id) return false;
+    if (removed.type === "phase" && r.phaseId === removed.phaseId) return false;
+    if (removed.type === "epic" && r.epicId === removed.epicId) return false;
+    if (removed.type === "story" && r.storyId === removed.storyId) return false;
+    return true;
+  });
+}
+
+// ─── API helpers ──────────────────────────────────────────────────────────────
+
+const ENDPOINTS: Record<RowType, (id: string) => string> = {
+  phase: (id) => `/api/phases/${id}`,
+  epic:  (id) => `/api/epics/${id}`,
+  story: (id) => `/api/stories/${id}`,
+  task:  (id) => `/api/tasks/${id}`,
+};
+
+async function saveField(row: WBSRow, field: string, value: unknown) {
+  const res = await wbsFetch(ENDPOINTS[row.type](row.id), {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ [field]: value }),
+  });
+  if (!res.ok) {
+    console.error(`WBS save failed [${row.type}/${row.id}] ${field}=`, value, await res.text());
+  }
+}
+
+// ─── Column helpers ───────────────────────────────────────────────────────────
+// Каждая колонка = одно логическое поле, общее для всех типов строк (если
+// применимо). Если для конкретного row.type поле не задано → ячейка серая,
+// нередактируемая. Это убирает «лесенку» из старой схемы — теперь PM видит
+// ровные колонки с понятными заголовками, как в Excel.
+//
+//  Колонка             │ phase │ epic │ story │ task
+// ─────────────────────┼───────┼──────┼───────┼──────
+//  Название            │  ✓    │  ✓   │  ✓    │  ✓     (с visual indent по типу)
+//  Описание            │  ✓    │  ✓   │  ✓    │  ✓
+//  Бизнес-ценность     │       │  ✓   │       │
+//  Допущения           │       │  ✓   │       │
+//  Образ результата    │       │      │  ✓    │  ✓
+//  Ограничения         │       │      │  ✓    │  ✓
+//  Сложность           │       │      │  ✓    │
+//  Роль                │       │      │       │  ✓
+//  Часы                │       │      │       │  ✓
+//  Старт               │  ✓    │      │       │
+//  Конец               │  ✓    │      │       │
+
+type ColSlot = {
+  phase?: keyof WBSRow;
+  epic?: keyof WBSRow;
+  story?: keyof WBSRow;
+  task?: keyof WBSRow;
+  header: string;
+  width: number;
+  editor?: string;
+  editorParams?: object;
+};
+
+const SLOTS: ColSlot[] = [
+  { header: "Название",        width: 280, phase: "name",         epic: "name",         story: "name",               task: "name",               editor: "agTextCellEditor" },
+  { header: "Описание",        width: 240, phase: "description",  epic: "description",  story: "description",        task: "description",        editor: "agTextCellEditor" },
+  { header: "Бизнес-ценность", width: 200,                        epic: "businessValue",                                                          editor: "agTextCellEditor" },
+  { header: "Допущения",       width: 200,                        epic: "assumptions",                                                            editor: "agTextCellEditor" },
+  { header: "Образ результата",width: 240,                                              story: "acceptanceCriteria", task: "acceptanceCriteria", editor: "agTextCellEditor" },
+  { header: "Ограничения",     width: 220,                                              story: "constraints",        task: "constraints",        editor: "agTextCellEditor" },
+  { header: "Сложность",       width: 120,                                              story: "complexityLabel",                                editor: "agSelectCellEditor" },
+  { header: "Роль",            width: 160,                                                                           task: "roleName",           editor: "agSelectCellEditor" },
+  { header: "Часы",            width: 90,                                                                            task: "estimatedHours",     editor: "agTextCellEditor" },
+  { header: "Старт",           width: 120, phase: "startDate",                                                                                   editor: "agTextCellEditor" },
+  { header: "Конец",           width: 120, phase: "endDate",                                                                                     editor: "agTextCellEditor" },
+];
+
+// ─── Component ────────────────────────────────────────────────────────────────
+
+interface WBSTableViewProps {
+  projectId: string;
+  canViewFinancials: boolean;
+  /** Fire-and-forget callback после create/delete/PUT — родителю (WBSEditor)
+   *  чтобы тот пересчитал summary в шапке и обновил данные tree-вьюхи. */
+  onWBSChanged?: () => void;
+}
+
+export function WBSTableView({ projectId, canViewFinancials: _canViewFinancials, onWBSChanged }: WBSTableViewProps) {
+  const gridRef = useRef<AgGridReact<WBSRow>>(null);
+  const [rows, setRows] = useState<WBSRow[]>([]);
+  const [roles, setRoles] = useState<Role[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  // ── Load ───────────────────────────────────────────────────────────────────
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [wbsRes, rolesRes] = await Promise.all([
+        wbsFetch(`/api/projects/${projectId}/wbs`, { cache: "no-store" }),
+        wbsFetch(`/api/roles`),
+      ]);
+      const wbs = await wbsRes.json();
+      const rolesData = await rolesRes.json();
+      const phases: WBSPhase[] = (wbs.project as any)?.phases ?? [];
+      setRows(flattenWBS(phases));
+      const rolesArray = Array.isArray(rolesData) ? rolesData : (rolesData.roles ?? []);
+      setRoles(rolesArray.filter((r: Role) => r.isActive));
+    } catch (err) {
+      console.error("WBSTableView load error:", err);
+    } finally {
+      setLoading(false);
+    }
+  }, [projectId]);
+
+  useEffect(() => { refresh(); }, [refresh]);
+
+  const roleOptions = useMemo(() => roles.map((r) => r.labelRu ?? r.name), [roles]);
+  const getRoleId = useCallback(
+    (label: string) => roles.find((r) => (r.labelRu ?? r.name) === label)?.id ?? null,
+    [roles]
+  );
+
+  // ── Column definitions from SLOTS ──────────────────────────────────────────
+  const colDefs = useMemo<ColDef<WBSRow>[]>(() => {
+    const visibleSlots = SLOTS;
+
+    return visibleSlots.map((slot, slotIdx) => {
+      const fieldForRow = (type: RowType): keyof WBSRow | undefined =>
+        slot[type] as keyof WBSRow | undefined;
+
+      const isApplicable = (row: WBSRow) => !!fieldForRow(row.type);
+
+      return {
+        headerName: slot.header,
+        colId: `slot_${slotIdx}`,
+        width: slot.width,
+        editable: (p) => !!p.data && isApplicable(p.data),
+        cellEditorSelector: (p: { data?: WBSRow }) => {
+          if (!p.data) return { component: "agTextCellEditor" };
+          const field = fieldForRow(p.data.type);
+          if (field === "complexityLabel") return { component: "NativeSelectEditor", params: { values: ["", "XS", "S", "M", "L", "XL"] } };
+          if (field === "roleName") return { component: "NativeSelectEditor", params: { values: roleOptions } };
+          return { component: "agTextCellEditor" };
+        },
+
+        valueGetter: (p: ValueGetterParams<WBSRow>) => {
+          if (!p.data) return "";
+          const field = fieldForRow(p.data.type);
+          if (!field) return "";
+          return (p.data[field] as string | number | null) ?? "";
+        },
+
+        valueSetter: (p: ValueSetterParams<WBSRow>) => {
+          if (!p.data) return false;
+          const field = fieldForRow(p.data.type);
+          if (!field) return false;
+          // Special case: roleName → also update roleId
+          if (field === "roleName") {
+            (p.data as WBSRow).roleName = p.newValue;
+            (p.data as WBSRow).roleId = getRoleId(p.newValue);
+          } else {
+            (p.data as any)[field] = p.newValue === "" ? null : p.newValue;
+          }
+          return true;
+        },
+
+        cellStyle: (p: CellClassParams<WBSRow>) => {
+          if (!p.data || isApplicable(p.data)) return null;
+          return { background: "var(--color-gray-100)", color: "var(--color-gray-300)", cursor: "default" };
+        },
+
+        // «Название»: bold + visual indent по типу строки (фаза → эпик → стори → задача).
+        // Indent имитирует tree-вид внутри плоской таблицы — PM сразу видит уровень.
+        cellClass: (p) => {
+          if (!p.data) return "";
+          const field = fieldForRow(p.data.type);
+          if (field !== "name") return "";
+          const indent = {
+            phase: "wbs-indent-0",
+            epic: "wbs-indent-1",
+            story: "wbs-indent-2",
+            task: "wbs-indent-3",
+          }[p.data.type];
+          return `wbs-cell-name ${indent}`;
+        },
+      } as ColDef<WBSRow>;
+    });
+  }, [roleOptions, getRoleId]);
+
+  // ── Save on edit ───────────────────────────────────────────────────────────
+  const onCellValueChanged = useCallback(async (e: CellValueChangedEvent<WBSRow>) => {
+    const row = e.data;
+    if (!row) return;
+
+    // Find which field was edited via the slot
+    const slotIdx = Number((e.colDef as any).colId?.replace("slot_", "") ?? -1);
+    const slot = SLOTS[slotIdx];
+    if (!slot) return;
+
+    const field = slot[row.type] as string | undefined;
+    if (!field) return;
+
+    // Skip empty name
+    if (field === "name" && !e.newValue) return;
+
+    // roleName → save roleId instead
+    const apiField = field === "roleName" ? "roleId" : field;
+    let apiValue: unknown;
+    if (field === "roleName") {
+      apiValue = row.roleId;
+    } else if (field === "estimatedHours") {
+      const num = parseFloat(String(e.newValue));
+      if (isNaN(num) || num <= 0) return;
+      apiValue = num;
+    } else {
+      apiValue = e.newValue === "" ? null : e.newValue;
+    }
+
+    await saveField(row, apiField, apiValue);
+    // После inline-edit (часы/роль/имя и т.п.) — обновить summary в шапке.
+    // Изменения часов/ставки влияют на стоимость, поэтому нельзя оставить
+    // parent state устаревшим.
+    onWBSChanged?.();
+  }, [onWBSChanged]);
+
+  // ── Row colours ────────────────────────────────────────────────────────────
+  const getRowClass = useCallback((p: RowClassParams<WBSRow>) => {
+    switch (p.data?.type) {
+      case "phase": return "wbs-row-phase";
+      case "epic":  return "wbs-row-epic";
+      case "story": return "wbs-row-story";
+      default:      return "wbs-row-task";
+    }
+  }, []);
+
+  // Optimistic-вставка: POST → принимаем созданную сущность → добавляем в локальный
+  // state. Без `refresh()` (который тянул весь WBS-tree + roles) — мгновенно и без
+  // визуального «refresh страницы».
+  //
+  // Позиция новой строки: фронт не передаёт orderIndex → бек делает append
+  // (max(siblings)+1). Чтобы UI не отличался от того, что юзер увидит после
+  // reload, вставляем сразу в конец последовательности соответствующих сиблингов.
+  const insertOptimistic = useCallback(
+    (newRow: WBSRow) => {
+      setRows((prev) => insertAfterLastSibling(prev, newRow));
+    },
+    [],
+  );
+
+  const buildRowFromCreatedEntity = useCallback(
+    (
+      type: RowType,
+      created: { id: string; name: string },
+      ctx: { phaseId?: string; epicId?: string; storyId?: string; roleId?: string },
+    ): WBSRow => {
+      const role = roles.find((r) => r.id === ctx.roleId);
+      return {
+        id: created.id,
+        type,
+        phaseId: ctx.phaseId,
+        epicId: ctx.epicId,
+        storyId: ctx.storyId,
+        name: created.name,
+        description: null,
+        startDate: null,
+        endDate: null,
+        businessValue: null,
+        assumptions: null,
+        acceptanceCriteria: null,
+        constraints: null,
+        complexityLabel: null,
+        roleId: ctx.roleId ?? null,
+        roleName: role ? role.labelRu ?? role.name : null,
+        estimatedHours: type === "task" ? 1 : null,
+        customRate: null,
+      };
+    },
+    [roles],
+  );
+
+  const createSibling = useCallback(
+    async (row: WBSRow) => {
+      const name = { phase: "Новая фаза", epic: "Новый эпик", story: "Новая история", task: "Новая задача" }[row.type];
+      try {
+        if (row.type === "phase") {
+          const r = await wbsFetch("/api/phases", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ projectId, name }),
+          });
+          if (!r.ok) throw new Error(await r.text());
+          const data = await r.json();
+          insertOptimistic(buildRowFromCreatedEntity("phase", data, { phaseId: data.id }));
+        } else if (row.type === "epic") {
+          const r = await wbsFetch("/api/epics", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ phaseId: row.phaseId, name }),
+          });
+          if (!r.ok) throw new Error(await r.text());
+          const data = await r.json();
+          insertOptimistic(buildRowFromCreatedEntity("epic", data, { phaseId: row.phaseId, epicId: data.id }));
+        } else if (row.type === "story") {
+          const r = await wbsFetch("/api/stories", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ epicId: row.epicId, name }),
+          });
+          if (!r.ok) throw new Error(await r.text());
+          const data = await r.json();
+          insertOptimistic(
+            buildRowFromCreatedEntity("story", data, { phaseId: row.phaseId, epicId: row.epicId, storyId: data.id }),
+          );
+        } else if (row.type === "task" && roles[0]) {
+          const r = await wbsFetch("/api/tasks", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ storyId: row.storyId, name, roleId: roles[0].id, estimatedHours: 1 }),
+          });
+          if (!r.ok) throw new Error(await r.text());
+          const data = await r.json();
+          insertOptimistic(
+            buildRowFromCreatedEntity("task", data, {
+              phaseId: row.phaseId,
+              epicId: row.epicId,
+              storyId: row.storyId,
+              roleId: roles[0].id,
+            }),
+          );
+        }
+        // Уведомить parent — обновить summary часов/стоимости в шапке.
+        onWBSChanged?.();
+      } catch (err) {
+        console.error("WBSTableView createSibling failed:", err);
+        // На ошибке — откатываемся к серверному состоянию
+        await refresh();
+      }
+    },
+    [projectId, roles, refresh, insertOptimistic, buildRowFromCreatedEntity, onWBSChanged],
+  );
+
+  const createChild = useCallback(
+    async (row: WBSRow) => {
+      try {
+        if (row.type === "phase") {
+          const r = await wbsFetch("/api/epics", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ phaseId: row.phaseId, name: "Новый эпик" }),
+          });
+          if (!r.ok) throw new Error(await r.text());
+          const data = await r.json();
+          insertOptimistic(buildRowFromCreatedEntity("epic", data, { phaseId: row.phaseId, epicId: data.id }));
+        } else if (row.type === "epic") {
+          const r = await wbsFetch("/api/stories", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ epicId: row.epicId, name: "Новая история" }),
+          });
+          if (!r.ok) throw new Error(await r.text());
+          const data = await r.json();
+          insertOptimistic(
+            buildRowFromCreatedEntity("story", data, { phaseId: row.phaseId, epicId: row.epicId, storyId: data.id }),
+          );
+        } else if (row.type === "story" && roles[0]) {
+          const r = await wbsFetch("/api/tasks", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ storyId: row.storyId, name: "Новая задача", roleId: roles[0].id, estimatedHours: 1 }),
+          });
+          if (!r.ok) throw new Error(await r.text());
+          const data = await r.json();
+          insertOptimistic(
+            buildRowFromCreatedEntity("task", data, {
+              phaseId: row.phaseId,
+              epicId: row.epicId,
+              storyId: row.storyId,
+              roleId: roles[0].id,
+            }),
+          );
+        }
+        onWBSChanged?.();
+      } catch (err) {
+        console.error("WBSTableView createChild failed:", err);
+        await refresh();
+      }
+    },
+    [roles, refresh, insertOptimistic, buildRowFromCreatedEntity, onWBSChanged],
+  );
+
+  // ── Keyboard shortcuts ─────────────────────────────────────────────────────
+  // Alt+Enter  — новая строка того же уровня (сиблинг)
+  // Tab        — новая дочерняя строка (phase→epic, epic→story, story→task)
+  // Delete     — удалить строку (вне режима редактирования)
+  // ArrowDown/Up на select-ячейке — открыть дропдаун
+  const onCellKeyDown = useCallback(async (e: CellKeyDownEvent<WBSRow>) => {
+    const event = e.event as KeyboardEvent;
+    const row = e.data;
+    if (!row) return;
+
+    const isEditing = e.api.getEditingCells().length > 0;
+
+    if (event.altKey && event.key === "Enter") {
+      event.preventDefault();
+      await createSibling(row);
+    } else if (event.key === "Tab" && !isEditing) {
+      event.preventDefault();
+      await createChild(row);
+    } else if (event.key === "Delete" && !isEditing) {
+      event.preventDefault();
+      if (confirm(`Удалить "${row.name}"?`)) {
+        try {
+          const res = await wbsFetch(ENDPOINTS[row.type](row.id), { method: "DELETE" });
+          if (!res.ok && res.status !== 204) throw new Error(await res.text());
+          // Optimistic: убираем строку и все её потомки из state — без полного refresh.
+          setRows((prev) => removeRowAndDescendants(prev, row));
+          onWBSChanged?.();
+        } catch (err) {
+          console.error("WBSTableView delete failed:", err);
+          await refresh();
+        }
+      }
+    } else if ((event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Enter") && !isEditing) {
+      // Open select dropdown on arrow keys for select cells
+      const colId = (e.column as any).getColId?.() ?? "";
+      const slotIdx = Number(colId.replace("slot_", ""));
+      const slot = SLOTS[slotIdx];
+      if (!slot) return;
+      const field = slot[row.type] as string | undefined;
+      if (field === "complexityLabel" || field === "roleName") {
+        event.preventDefault();
+        e.api.startEditingCell({ rowIndex: e.rowIndex ?? 0, colKey: colId });
+      }
+    }
+  }, [createSibling, createChild, refresh, onWBSChanged]);
+
+  const onGridReady = useCallback((_e: GridReadyEvent) => {
+    // Не вызываем sizeColumnsToFit — с 11 колонками AG Grid начнёт сжимать их
+    // ниже разумной ширины. Лучше дать таблице горизонтальный скролл (она и так
+    // wide), а пользователь подгонит ширину resize-ручками если нужно.
+  }, []);
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <RefreshCw className="h-5 w-5 animate-spin text-gray-400" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-xs text-gray-400">
+        Двойной клик — редактировать · Enter внутри ячейки — перенос строки · Alt+Enter — новая строка того же уровня · Tab — новая дочерняя строка · Delete — удалить строку
+      </p>
+      <div className="ag-theme-alpine wbs-table" style={{ height: "calc(100vh - 240px)", width: "100%" }}>
+        <AgGridReact<WBSRow>
+          ref={gridRef}
+          rowData={rows}
+          columnDefs={colDefs}
+          components={{ NativeSelectEditor }}
+          animateRows
+          rowSelection="multiple"
+          enableCellTextSelection
+          onCellValueChanged={onCellValueChanged}
+          onCellKeyDown={onCellKeyDown}
+          onGridReady={onGridReady}
+          getRowClass={getRowClass}
+          defaultColDef={{
+            resizable: true,
+            sortable: false,
+            suppressHeaderMenuButton: true,
+            // AG Grid по дефолту на Enter (в т.ч. Alt+Enter / Tab) запускает свои
+            // действия — открывает редактор, прыгает на следующую ячейку и т.п.
+            // Это перехватывает наши шорткаты в onCellKeyDown ДО того, как наш
+            // handler успевает создать сиблинг/чайлд. suppressKeyboardEvent
+            // возвращает true → AG Grid игнорирует event и пропускает его в наш
+            // обработчик. Editing-state оставляем AG'у — внутри редактора всё
+            // должно работать как раньше.
+            suppressKeyboardEvent: (params) => {
+              if (params.editing) return false;
+              const e = params.event;
+              if (e.altKey && e.key === "Enter") return true;
+              if (e.key === "Tab") return true;
+              if (e.key === "Delete") return true;
+              return false;
+            },
+          }}
+          stopEditingWhenCellsLoseFocus
+          singleClickEdit={false}
+        />
+      </div>
+      <style>{`
+        .wbs-table .wbs-row-phase { background-color: #dbeafe !important; font-weight: 600; }
+        .wbs-table .wbs-row-phase:hover { background-color: #bfdbfe !important; }
+        .wbs-table .wbs-row-epic  { background-color: #e5e7eb !important; }
+        .wbs-table .wbs-row-epic:hover  { background-color: #d1d5db !important; }
+        .wbs-table .wbs-row-story { background-color: #dcfce7 !important; font-style: italic; }
+        .wbs-table .wbs-row-story:hover { background-color: #bbf7d0 !important; }
+        .wbs-table .wbs-row-task  { background-color: #ffffff !important; }
+        .wbs-table .wbs-row-task:hover  { background-color: #f9fafb !important; }
+        .wbs-table .wbs-cell-name { font-weight: 600; font-style: normal; }
+        .wbs-table .wbs-indent-0 { padding-left: 12px !important; }
+        .wbs-table .wbs-indent-1 { padding-left: 30px !important; }
+        .wbs-table .wbs-indent-2 { padding-left: 48px !important; }
+        .wbs-table .wbs-indent-3 { padding-left: 66px !important; }
+      `}</style>
+    </div>
+  );
+}

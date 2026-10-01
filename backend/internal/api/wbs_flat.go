@@ -36,6 +36,44 @@ type WBSFlatPayload struct {
 	Epics   []WBSEpic  `json:"epics"`
 	Stories []WBSStory `json:"stories"`
 	Tasks   []WBSTask  `json:"tasks"`
+	Risks   []WBSRisk  `json:"risks"`
+}
+
+// pruneWBSRisks убирает риски, чей узел удалён (например, после перегенерации задач).
+func pruneWBSRisks(resp *AnalysisResponse) {
+	if len(resp.WBSRisks) == 0 {
+		return
+	}
+	ids := make(map[string]bool)
+	for _, p := range resp.WBSPhases {
+		ids[p.ID] = true
+	}
+	for _, e := range resp.WBSEpics {
+		ids[e.ID] = true
+	}
+	for _, s := range resp.WBSStories {
+		ids[s.ID] = true
+	}
+	for _, t := range resp.WBSTasks {
+		ids[t.ID] = true
+	}
+	kept := resp.WBSRisks[:0]
+	for _, r := range resp.WBSRisks {
+		owner := r.TaskID
+		if owner == "" {
+			owner = r.StoryID
+		}
+		if owner == "" {
+			owner = r.EpicID
+		}
+		if owner == "" {
+			owner = r.PhaseID
+		}
+		if r.ScopeLevel == "project" || ids[owner] {
+			kept = append(kept, r)
+		}
+	}
+	resp.WBSRisks = kept
 }
 
 func GetWBSFlat(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, projectID string) {
@@ -65,6 +103,10 @@ func GetWBSFlat(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, proj
 		Epics:   resp.WBSEpics,
 		Stories: resp.WBSStories,
 		Tasks:   resp.WBSTasks,
+		Risks:   resp.WBSRisks,
+	}
+	if payload.Risks == nil {
+		payload.Risks = []WBSRisk{}
 	}
 	if payload.Phases == nil {
 		payload.Phases = []WBSPhase{}
@@ -115,6 +157,8 @@ func PutWBSFlat(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, proj
 	resp.WBSEpics = payload.Epics
 	resp.WBSStories = payload.Stories
 	resp.WBSTasks = payload.Tasks
+	resp.WBSRisks = payload.Risks
+	pruneWBSRisks(&resp)
 
 	updatedJSON, err := json.Marshal(resp)
 	if err != nil {
@@ -187,7 +231,7 @@ func SyncWBSFromAnalysis(w http.ResponseWriter, r *http.Request, pool *pgxpool.P
 		return
 	}
 
-	payload := WBSFlatPayload{Phases: resp.WBSPhases, Epics: resp.WBSEpics, Stories: resp.WBSStories, Tasks: resp.WBSTasks}
+	payload := WBSFlatPayload{Phases: resp.WBSPhases, Epics: resp.WBSEpics, Stories: resp.WBSStories, Tasks: resp.WBSTasks, Risks: resp.WBSRisks}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(payload)
 }
@@ -484,6 +528,12 @@ func phaseBody(projectID string, p WBSPhase) map[string]any {
 	if p.Description != "" {
 		b["description"] = p.Description
 	}
+	if p.StartDate != "" {
+		b["startDate"] = p.StartDate
+	}
+	if p.EndDate != "" {
+		b["endDate"] = p.EndDate
+	}
 	return b
 }
 
@@ -498,6 +548,9 @@ func epicBody(phaseID string, e WBSEpic) map[string]any {
 	}
 	if e.BusinessValue != "" {
 		b["businessValue"] = e.BusinessValue
+	}
+	if e.Assumptions != "" {
+		b["assumptions"] = e.Assumptions
 	}
 	return b
 }
@@ -523,6 +576,10 @@ func storyBody(epicID string, s WBSStory) map[string]any {
 	if s.Constraints != "" {
 		b["constraints"] = s.Constraints
 	}
+	switch s.ComplexityLabel {
+	case "XS", "S", "M", "L", "XL":
+		b["complexityLabel"] = s.ComplexityLabel
+	}
 	return b
 }
 
@@ -540,6 +597,25 @@ func taskBody(storyID, roleID string, t WBSTask) map[string]any {
 	}
 	if t.Description != "" {
 		b["description"] = t.Description
+	}
+	if t.AcceptanceCriteria != "" {
+		b["acceptanceCriteria"] = t.AcceptanceCriteria
+	}
+	if t.Constraints != "" {
+		b["constraints"] = t.Constraints
+	}
+	// Ограничения схемы Доли: customRate > 0, riskMultiplier в [1, 5].
+	if t.CustomRate != nil && *t.CustomRate > 0 {
+		b["customRate"] = *t.CustomRate
+	}
+	if t.RiskMultiplier != nil && *t.RiskMultiplier >= 1 && *t.RiskMultiplier <= 5 {
+		b["riskMultiplier"] = *t.RiskMultiplier
+	}
+	if t.StartDate != "" {
+		b["startDate"] = t.StartDate
+	}
+	if t.EndDate != "" {
+		b["endDate"] = t.EndDate
 	}
 	return b
 }
@@ -925,6 +1001,7 @@ func generateTasksCore(ctx context.Context, pool *pgxpool.Pool, projectID string
 
 	wbsTasks = ensureTasksPerStory(ctx, queue, router, resp.WBSStories, wbsTasks, 2, normTitles)
 	resp.WBSTasks = wbsTasks
+	pruneWBSRisks(&resp)
 	slog.Info("GenerateTasks complete",
 		"allTasks_from_ai", len(allTasks),
 		"wbsTasks_total", len(wbsTasks),
@@ -951,6 +1028,7 @@ func generateTasksCore(ctx context.Context, pool *pgxpool.Pool, projectID string
 		Epics:   resp.WBSEpics,
 		Stories: resp.WBSStories,
 		Tasks:   resp.WBSTasks,
+		Risks:   resp.WBSRisks,
 	}
 	return json.Marshal(payload)
 }

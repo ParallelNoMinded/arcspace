@@ -29,6 +29,7 @@ All architectural decisions for ArcSpace are recorded as ADR files in this direc
 | [023](023-wbs-decomposition.md) | WBS-декомпозиция — добавление дерева Эпики→Стори→Задачи | Accepted | 2026-07-16 |
 | [024](024-two-roles.md) | Две роли вместо четырёх: developer + admin | Accepted | 2026-09-22 |
 | [025](025-client-routing-project-links.md) | Клиентский роутинг и постоянные ссылки на проекты | Accepted | 2026-09-30 |
+| [026](026-wbs-dolya-parity.md) | WBS-редактор идентичен Доле (project-estimator) | Accepted | 2026-10-01 |
 
 ## ADR Lifecycle
 

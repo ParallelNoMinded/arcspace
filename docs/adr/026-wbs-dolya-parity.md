@@ -1,0 +1,75 @@
+# ADR-026: WBS-редактор идентичен Доле (project-estimator)
+
+**Status:** Accepted
+**Date:** 2026-10-01
+**Author:** ArcSpace Team
+
+## Context
+
+WBS в ArcSpace (`WBSTreeEditor`) был упрощённым деревом с модальными окнами.
+Актуальная WBS в Доле (`raft-estimate/project-estimator`, `src/components/scope`)
+развилась дальше: три вида (Outline с inline-редактированием и клавиатурой,
+Дерево с DnD и итогами по уровням, Таблица на ag-grid), риски на каждом
+уровне (множитель стоимости), поле эпика «Допущения», формулы стоимости
+с агрегацией Task → Story → Epic → Phase → Project. Задача — чтобы WBS
+в ArcSpace совпадала с Долей: те же виды, поля, поведение и расчёт.
+
+Ограничение: в Доле каждая операция — отдельный REST-эндпоинт на Prisma-модели
+(`/api/phases`, `/api/tasks/reorder`, `/api/risks`, ...), а в ArcSpace WBS
+хранится одним JSON в `saved_projects.result` (`wbsPhases/wbsEpics/wbsStories/wbsTasks`)
+и пишется целиком через `PUT /api/projects/{id}/wbs-flat`.
+
+## Decision
+
+1. **Компоненты Доли переносятся почти дословно** в `frontend/src/components/wbs/`:
+   `WBSEditor`, `outline/*`, `WBSTableView`, `PhaseRow/EpicRow/StoryRow/TaskRow`,
+   диалоги, `RiskMultiplierBadge`, `CopyToProjectDialog`. Типы и формулы —
+   в `frontend/src/domain/wbs/{types,calculations}.ts` (копия `src/domain` Доли).
+2. **Клиентский адаптер вместо новых REST-эндпоинтов.** `wbs-store.ts` держит
+   плоскую WBS проекта в памяти и воспроизводит семантику API Доли: вставка
+   с `orderIndex` сдвигает соседей, без него — в конец; каскадное удаление
+   (с рисками); reorder с переносом между родителями; «Копия — …» при
+   клонировании; копирование фазы/эпика в другой проект; CRUD рисков.
+   `wbs-api.ts` (`wbsFetch`) принимает те же URL/тела, что и Доля, поэтому
+   код компонентов отличается от Доли только заменой `fetch` на `wbsFetch`.
+3. **Автосохранение.** Каждая правка применяется оптимистично и ставит в очередь
+   `PUT wbs-flat` (последовательно, частые правки схлопываются). Кнопка «В БД»
+   убрана; статус «сохранение / сохранено / не сохранено» — в шапке.
+4. **Модель данных расширена до Доли:** `WBSEpic.assumptions`, `WBSRisk`
+   (`scopeLevel`, `type`, `impact`, `probability`, `multiplier`, ...) в
+   `result.wbsRisks`; `WBSFlatPayload.risks`. Сервер удаляет риски узлов,
+   которых больше нет (`pruneWBSRisks`, в т.ч. после перегенерации задач).
+5. **Push в Долю** дополнительно передаёт поля, которые раньше терялись:
+   даты фазы, допущения эпика, сложность истории, критерии/ограничения,
+   своя ставка, множитель риска и даты задачи.
+6. **Оформление.** Классы Tailwind Доли (gray/blue/white) сохранены. В светлой
+   теме вид совпадает с Долей; в тёмной теме внутри `.wbs-dolya` палитра
+   Tailwind v4 (`--color-*`) переопределена на тёмную схему (`index.css`).
+   shadcn-примитивы Доли (Button, Dialog, Select, Input, Label, Textarea)
+   реализованы локально в `components/wbs/ui/` без Radix — новых зависимостей нет.
+7. **Что осталось от ArcSpace:** перегенерация задач AI, экспорт CSV/Excel/TXT/PDF,
+   «В Долю», «В GitLab» (`WBSArcspaceActions`) — на месте AI-ревью и Jira Доли.
+
+## Consequences
+
+- WBS в ArcSpace и Доле выглядят и считаются одинаково; перенос будущих
+  изменений Доли — копирование компонента и замена `fetch` → `wbsFetch`.
+- Роли — каталог ArcSpace (`DEFAULT_ROLES`), а не seed Доли: на этих ролях
+  завязаны генерация, push в Долю и экспорт. Задачи без роли считаются по
+  ставке 3000 ₽/ч, как раньше.
+- Нет функций Доли, которым нужна её серверная инфраструктура: presence
+  (кто редактирует), оптимистичная блокировка по `updatedAt` (409),
+  внутренние (бюджетные) проекты, AI-ревью, экспорт в Jira.
+- Ручная привязка норматива к задаче (диалог старого редактора) убрана вместе
+  со старым UI; `normId` у сгенерированных задач сохраняется и попадает в экспорт.
+- Риски задаются в WBS; в Долю при push они пока не передаются.
+- Сохранение всегда пишет WBS целиком: одновременное редактирование одного
+  проекта в двух вкладках — «последняя запись выигрывает».
+
+## Files Affected
+
+- `frontend/src/components/wbs/**` (новый редактор, адаптер, примитивы, тесты)
+- `frontend/src/domain/wbs/{types,calculations}.ts`
+- `frontend/src/types.ts`, `frontend/src/index.css`, `frontend/src/pages/DashboardPage.tsx`
+- удалены: `frontend/src/components/wbs/WBSTreeEditor.tsx`, `frontend/src/domain/{calculations,tree-builder}.ts`
+- `backend/internal/api/{types,wbs_flat}.go`
