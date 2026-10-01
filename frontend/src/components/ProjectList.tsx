@@ -64,9 +64,36 @@ export function ProjectList({ onOpenProject, onRefresh }: ProjectListProps) {
     }
   };
 
-  if (loading) return null;
-  if (error) return null;
-  if (projects.length === 0) return null;
+  if (loading) {
+    return (
+      <div className="w-full max-w-4xl z-10 mt-2">
+        <div className="bg-card/50 border-2 border-panel/60 rounded-xl p-3 text-center text-[12.5px] font-mono text-muted">
+          Загрузка проектов…
+        </div>
+      </div>
+    );
+  }
+  if (error) {
+    return (
+      <div className="w-full max-w-4xl z-10 mt-2">
+        <div className="bg-card/50 border-2 border-red-800/40 rounded-xl p-3 text-center text-[12.5px] font-mono text-red-300">
+          Не удалось загрузить список проектов: {error}{" "}
+          <button onClick={load} className="underline hover:text-primary cursor-pointer" title="Повторить">
+            повторить
+          </button>
+        </div>
+      </div>
+    );
+  }
+  if (projects.length === 0) {
+    return (
+      <div className="w-full max-w-4xl z-10 mt-2">
+        <div className="bg-card/50 border-2 border-panel/60 rounded-xl p-3 text-center text-[12.5px] font-mono text-muted">
+          Проектов пока нет — создайте первый через анализ PRD
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="w-full max-w-4xl z-10 mt-2">
