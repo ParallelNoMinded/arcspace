@@ -1,83 +1,122 @@
 import { useState, useEffect } from "react";
-import { Modal } from "../ui/Modal";
-import type { WBSStory } from "../../types";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "./ui/dialog";
+import { Button } from "./ui/button";
+import { Input } from "./ui/input";
+import { Label } from "./ui/label";
+import { Textarea } from "./ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
+import type { Story } from "@/domain/wbs/types";
+import { wbsFetch } from "./wbs-api";
 
 interface StoryDialogProps {
   open: boolean;
-  initial?: Partial<WBSStory>;
-  onSave: (data: Partial<WBSStory>) => void;
   onClose: () => void;
+  epicId: string;
+  story?: Story;
+  onSaved: () => void;
+  nextOrderIndex: number;
 }
 
-const COMPLEXITY_OPTIONS = [
-  { value: "", label: "—" },
-  { value: "XS", label: "XS" },
-  { value: "S", label: "S" },
-  { value: "M", label: "M" },
-  { value: "L", label: "L" },
-  { value: "XL", label: "XL" },
-];
-
-export function StoryDialog({ open, initial, onSave, onClose }: StoryDialogProps) {
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [acceptanceCriteria, setAcceptanceCriteria] = useState("");
-  const [constraints, setConstraints] = useState("");
-  const [complexityLabel, setComplexityLabel] = useState("");
+export function StoryDialog({ open, onClose, epicId, story, onSaved, nextOrderIndex }: StoryDialogProps) {
+  const [loading, setLoading] = useState(false);
+  const [conflictMsg, setConflictMsg] = useState<string | null>(null);
+  const [form, setForm] = useState({
+    name: "",
+    description: "",
+    acceptanceCriteria: "",
+    constraints: "",
+    complexityLabel: "",
+  });
 
   useEffect(() => {
-    if (open) {
-      setName(initial?.name ?? "");
-      setDescription(initial?.description ?? "");
-      setAcceptanceCriteria(initial?.acceptanceCriteria ?? "");
-      setConstraints(initial?.constraints ?? "");
-      setComplexityLabel(initial?.complexityLabel ?? "");
+    setConflictMsg(null);
+    if (story) {
+      setForm({
+        name: story.name,
+        description: story.description ?? "",
+        acceptanceCriteria: story.acceptanceCriteria ?? "",
+        constraints: (story as any).constraints ?? "",
+        complexityLabel: story.complexityLabel ?? "",
+      });
+    } else {
+      setForm({ name: "", description: "", acceptanceCriteria: "", constraints: "", complexityLabel: "" });
     }
-  }, [open, initial]);
+  }, [story, open]);
 
-  const handleSave = () => {
-    if (!name.trim()) return;
-    onSave({
-      name: name.trim(),
-      description: description.trim() || undefined,
-      acceptanceCriteria: acceptanceCriteria.trim() || undefined,
-      constraints: constraints.trim() || undefined,
-      complexityLabel: complexityLabel || undefined,
-    });
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    setConflictMsg(null);
+    try {
+      const url = story ? `/api/stories/${story.id}` : "/api/stories";
+      const method = story ? "PUT" : "POST";
+      const body = story
+        ? { name: form.name, description: form.description || null, acceptanceCriteria: form.acceptanceCriteria || null, constraints: form.constraints || null, complexityLabel: form.complexityLabel || null, updatedAt: story.updatedAt }
+        : { epicId, name: form.name, description: form.description || undefined, acceptanceCriteria: form.acceptanceCriteria || undefined, constraints: form.constraints || undefined, complexityLabel: form.complexityLabel || undefined, orderIndex: nextOrderIndex };
+
+      const res = await wbsFetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      if (res.status === 409) {
+        const data = await res.json();
+        setConflictMsg(data.error ?? "Запись была изменена другим пользователем.");
+        return;
+      }
+      onSaved();
+      onClose();
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
-    <Modal open={open} onClose={onClose} title={initial?.id ? "Редактировать историю" : "Новая история"}>
-      <div className="flex flex-col gap-3">
-        <div>
-          <label className="text-[12.5px] font-mono text-secondary block mb-1">Название *</label>
-          <input value={name} onChange={e => setName(e.target.value)} className="w-full bg-page border border-subtle rounded px-3 py-1.5 text-[15px] font-mono text-primary outline-none focus:border-cyan-600" placeholder="Например: Просмотр списка задач" autoFocus />
-        </div>
-        <div>
-          <label className="text-[12.5px] font-mono text-secondary block mb-1">Описание</label>
-          <textarea value={description} onChange={e => setDescription(e.target.value)} className="w-full bg-page border border-subtle rounded px-3 py-1.5 text-[15px] font-mono text-primary outline-none focus:border-cyan-600 resize-none h-16" placeholder="User story description" />
-        </div>
-        <div className="flex gap-3">
-          <div className="flex-1">
-            <label className="text-[12.5px] font-mono text-secondary block mb-1">Сложность</label>
-            <select value={complexityLabel} onChange={e => setComplexityLabel(e.target.value)} className="w-full bg-page border border-subtle rounded px-3 py-1.5 text-[15px] font-mono text-primary outline-none focus:border-cyan-600">
-              {COMPLEXITY_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </select>
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{story ? "Редактировать историю" : "Добавить историю"}</DialogTitle>
+        </DialogHeader>
+        {conflictMsg && (
+          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+            {conflictMsg}
           </div>
-        </div>
-        <div>
-          <label className="text-[12.5px] font-mono text-secondary block mb-1">Критерии приёмки</label>
-          <textarea value={acceptanceCriteria} onChange={e => setAcceptanceCriteria(e.target.value)} className="w-full bg-page border border-subtle rounded px-3 py-1.5 text-[15px] font-mono text-primary outline-none focus:border-cyan-600 resize-none h-16" placeholder="- Пользователь может видеть список&#10;- Список отсортирован по дате" />
-        </div>
-        <div>
-          <label className="text-[12.5px] font-mono text-secondary block mb-1">Ограничения</label>
-          <textarea value={constraints} onChange={e => setConstraints(e.target.value)} className="w-full bg-page border border-subtle rounded px-3 py-1.5 text-[15px] font-mono text-primary outline-none focus:border-cyan-600 resize-none h-16" placeholder="Технические или бизнес-ограничения" />
-        </div>
-        <div className="flex justify-end gap-2 mt-2">
-          <button onClick={onClose} className="px-4 py-1.5 text-[12.5px] font-mono text-secondary hover:text-primary border border-subtle rounded transition-colors">Отмена</button>
-          <button onClick={handleSave} disabled={!name.trim()} className="px-4 py-1.5 text-[12.5px] font-mono rounded bg-cyan-950 text-cyan-300 hover:bg-cyan-900 border border-cyan-800 transition-colors disabled:opacity-40">Сохранить</button>
-        </div>
-      </div>
-    </Modal>
+        )}
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="space-y-1.5">
+            <Label>Название *</Label>
+            <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="например, Пользователь может загрузить документ" required />
+          </div>
+          <div className="space-y-1.5">
+            <Label>Описание</Label>
+            <Textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} rows={2} />
+          </div>
+          <div className="space-y-1.5">
+            <Label>Критерии приёмки</Label>
+            <Textarea value={form.acceptanceCriteria} onChange={(e) => setForm({ ...form, acceptanceCriteria: e.target.value })} rows={2} placeholder="Дано... Когда... Тогда..." />
+          </div>
+          <div className="space-y-1.5">
+            <Label>Ограничения</Label>
+            <Textarea value={form.constraints} onChange={(e) => setForm({ ...form, constraints: e.target.value })} rows={2} placeholder="Технические или бизнесовые ограничения..." />
+          </div>
+          <div className="space-y-1.5">
+            <Label>Сложность</Label>
+            <Select value={form.complexityLabel || "_none"} onValueChange={(v) => setForm({ ...form, complexityLabel: v === "_none" ? "" : v })}>
+              <SelectTrigger>
+                <SelectValue placeholder="Выберите сложность..." />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="_none">Не указана</SelectItem>
+                <SelectItem value="XS">XS — Очень маленькая</SelectItem>
+                <SelectItem value="S">S — Маленькая</SelectItem>
+                <SelectItem value="M">M — Средняя</SelectItem>
+                <SelectItem value="L">L — Большая</SelectItem>
+                <SelectItem value="XL">XL — Очень большая</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>Отмена</Button>
+            <Button type="submit" disabled={loading}>{loading ? "Сохранение..." : story ? "Сохранить" : "Добавить историю"}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -15,6 +15,10 @@ const ROLE_TO_CATEGORY: Record<string, FrictionCategory> = {
   "Дизайнер": "Frontend",
   "DevOps-инженер": "DevOps",
   "ML-инженер": "Data",
+  "Старший архитектор": "Backend",
+  "Старший бэкенд-разработчик": "Backend",
+  "Старший фронтенд-разработчик": "Frontend",
+  "Head of PMs": "Backend",
 };
 
 export const DEFAULT_FRICTION_CATEGORY: FrictionCategory = "Backend";

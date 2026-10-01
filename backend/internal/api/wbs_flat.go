@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"strings"
 	"sync"
@@ -26,9 +27,29 @@ type PushEstimatorReq struct {
 
 type estimatorRoleDTO struct {
 	ID          string  `json:"id"`
+	InternalID  string  `json:"internalId,omitempty"`
 	Name        string  `json:"name"`
 	LabelRu     *string `json:"labelRu"`
 	DefaultRate float64 `json:"defaultRate"`
+}
+
+// estimatorRolesByName — индекс ролей Доли для сопоставления с ролями arcspace.
+// В Доле name — английское ("Analyst"), русское название — в labelRu, поэтому
+// индексируем оба. В roleId задачи годится только внутренний id (internalId):
+// у канонических ролей (PM, Team Lead) поле id — slug, а не FK (см. /api/roles в Доле).
+func estimatorRolesByName(roles []estimatorRoleDTO) map[string]string {
+	byName := make(map[string]string, len(roles)*2)
+	for _, r := range roles {
+		id := r.ID
+		if r.InternalID != "" {
+			id = r.InternalID
+		}
+		byName[r.Name] = id
+		if r.LabelRu != nil && *r.LabelRu != "" {
+			byName[*r.LabelRu] = id
+		}
+	}
+	return byName
 }
 
 type WBSFlatPayload struct {
@@ -36,6 +57,44 @@ type WBSFlatPayload struct {
 	Epics   []WBSEpic  `json:"epics"`
 	Stories []WBSStory `json:"stories"`
 	Tasks   []WBSTask  `json:"tasks"`
+	Risks   []WBSRisk  `json:"risks"`
+}
+
+// pruneWBSRisks убирает риски, чей узел удалён (например, после перегенерации задач).
+func pruneWBSRisks(resp *AnalysisResponse) {
+	if len(resp.WBSRisks) == 0 {
+		return
+	}
+	ids := make(map[string]bool)
+	for _, p := range resp.WBSPhases {
+		ids[p.ID] = true
+	}
+	for _, e := range resp.WBSEpics {
+		ids[e.ID] = true
+	}
+	for _, s := range resp.WBSStories {
+		ids[s.ID] = true
+	}
+	for _, t := range resp.WBSTasks {
+		ids[t.ID] = true
+	}
+	kept := resp.WBSRisks[:0]
+	for _, r := range resp.WBSRisks {
+		owner := r.TaskID
+		if owner == "" {
+			owner = r.StoryID
+		}
+		if owner == "" {
+			owner = r.EpicID
+		}
+		if owner == "" {
+			owner = r.PhaseID
+		}
+		if r.ScopeLevel == "project" || ids[owner] {
+			kept = append(kept, r)
+		}
+	}
+	resp.WBSRisks = kept
 }
 
 func GetWBSFlat(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, projectID string) {
@@ -65,6 +124,10 @@ func GetWBSFlat(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, proj
 		Epics:   resp.WBSEpics,
 		Stories: resp.WBSStories,
 		Tasks:   resp.WBSTasks,
+		Risks:   resp.WBSRisks,
+	}
+	if payload.Risks == nil {
+		payload.Risks = []WBSRisk{}
 	}
 	if payload.Phases == nil {
 		payload.Phases = []WBSPhase{}
@@ -115,6 +178,8 @@ func PutWBSFlat(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, proj
 	resp.WBSEpics = payload.Epics
 	resp.WBSStories = payload.Stories
 	resp.WBSTasks = payload.Tasks
+	resp.WBSRisks = payload.Risks
+	pruneWBSRisks(&resp)
 
 	updatedJSON, err := json.Marshal(resp)
 	if err != nil {
@@ -187,7 +252,7 @@ func SyncWBSFromAnalysis(w http.ResponseWriter, r *http.Request, pool *pgxpool.P
 		return
 	}
 
-	payload := WBSFlatPayload{Phases: resp.WBSPhases, Epics: resp.WBSEpics, Stories: resp.WBSStories, Tasks: resp.WBSTasks}
+	payload := WBSFlatPayload{Phases: resp.WBSPhases, Epics: resp.WBSEpics, Stories: resp.WBSStories, Tasks: resp.WBSTasks, Risks: resp.WBSRisks}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(payload)
 }
@@ -233,6 +298,7 @@ func PushWBSToEstimator(w http.ResponseWriter, r *http.Request, pool *pgxpool.Po
 		Epics:   make(map[string]string),
 		Stories: make(map[string]string),
 		Tasks:   make(map[string]string),
+		Risks:   make(map[string]string),
 	}
 
 	roles, err := estimatorGetRoles(ctx, client, estimatorBaseURL, estimatorAPIKey)
@@ -246,11 +312,11 @@ func PushWBSToEstimator(w http.ResponseWriter, r *http.Request, pool *pgxpool.Po
 	}
 	// ТЗ п.1: у каждой задачи — своя роль; defaultRoleID только фолбэк
 	// для задач, чья роль не найдена в estimator'е.
-	rolesByName := make(map[string]string, len(roles))
-	for _, r := range roles {
-		rolesByName[r.Name] = r.ID
-	}
+	rolesByName := estimatorRolesByName(roles)
 	defaultRoleID := roles[0].ID
+	if roles[0].InternalID != "" {
+		defaultRoleID = roles[0].InternalID
+	}
 	if reqBody.DefaultRoleName != "" {
 		if id, ok := rolesByName[reqBody.DefaultRoleName]; ok {
 			slog.Info("using default role", "roleID", id, "name", reqBody.DefaultRoleName)
@@ -286,6 +352,10 @@ func PushWBSToEstimator(w http.ResponseWriter, r *http.Request, pool *pgxpool.Po
 		return
 	}
 	if err := pushWBSTasks(ctx, client, estimatorBaseURL, estimatorAPIKey, defaultRoleID, rolesByName, mapping, resp.WBSTasks); err != nil {
+		failPushEstimator(w, estimatorProjectID, mapping, err)
+		return
+	}
+	if err := pushWBSRisks(ctx, client, estimatorBaseURL, estimatorAPIKey, estimatorProjectID, mapping, resp.WBSRisks); err != nil {
 		failPushEstimator(w, estimatorProjectID, mapping, err)
 		return
 	}
@@ -429,6 +499,92 @@ func estimatorGetRoles(ctx context.Context, client *http.Client, baseURL, apiKey
 	return roles, nil
 }
 
+// pushWBSRisks создаёт в Доле риски узлов (POST /api/risks) — после задач,
+// когда известны id всех узлов в Доле. Риск узла, не попавшего в Долю, пропускается.
+func pushWBSRisks(ctx context.Context, client *http.Client, baseURL, apiKey, estimatorProjectID string, m *EstimatorMapping, risks []WBSRisk) error {
+	for _, risk := range risks {
+		body, ok := riskBody(estimatorProjectID, m, risk)
+		if !ok {
+			slog.Warn("risk refers to unknown node, skipping", "riskTitle", risk.Title, "scope", risk.ScopeLevel)
+			continue
+		}
+		id, err := estimatorCreate(ctx, client, baseURL, apiKey, "/api/risks", body)
+		if err != nil {
+			return fmt.Errorf("create risk %q: %w", risk.Title, err)
+		}
+		m.Risks[risk.ID] = id
+		slog.Info("risk created", "arcID", risk.ID, "estimatorID", id)
+	}
+	return nil
+}
+
+// riskBody — тело POST /api/risks Доли (CreateRiskSchema): привязка к узлу через id
+// в Доле, значения приводятся к ограничениям схемы (multiplier 1..5, probability 0..1,
+// title ≤ 200, enum-поля с дефолтами Доли). false — узел риска в Долю не попал.
+func riskBody(estimatorProjectID string, m *EstimatorMapping, r WBSRisk) (map[string]any, bool) {
+	b := map[string]any{}
+	switch r.ScopeLevel {
+	case "project":
+		b["projectId"] = estimatorProjectID
+	case "phase":
+		id, ok := m.Phases[r.PhaseID]
+		if !ok {
+			return nil, false
+		}
+		b["phaseId"] = id
+	case "epic":
+		id, ok := m.Epics[r.EpicID]
+		if !ok {
+			return nil, false
+		}
+		b["epicId"] = id
+	case "story":
+		id, ok := m.Stories[r.StoryID]
+		if !ok {
+			return nil, false
+		}
+		b["storyId"] = id
+	case "task":
+		id, ok := m.Tasks[r.TaskID]
+		if !ok {
+			return nil, false
+		}
+		b["taskId"] = id
+	default:
+		return nil, false
+	}
+	b["scopeLevel"] = r.ScopeLevel
+
+	riskType := r.Type
+	switch riskType {
+	case "technical", "business", "resource", "external":
+	default:
+		riskType = "technical"
+	}
+	impact := r.Impact
+	switch impact {
+	case "low", "medium", "high", "critical":
+	default:
+		impact = "medium"
+	}
+	title := strings.TrimSpace(r.Title)
+	if title == "" {
+		title = "Риск"
+	}
+	b["type"] = riskType
+	b["impact"] = impact
+	b["title"] = truncateName(title)
+	b["probability"] = math.Min(math.Max(r.Probability, 0), 1)
+	b["multiplier"] = math.Min(math.Max(r.Multiplier, 1), 5)
+	if r.Description != "" {
+		b["description"] = r.Description
+	}
+	if r.MitigationPlan != "" {
+		b["mitigationPlan"] = r.MitigationPlan
+	}
+	return b, true
+}
+
 func estimatorCreateProject(ctx context.Context, client *http.Client, baseURL, apiKey, name string) (string, error) {
 	respBytes, err := estimatorDo(ctx, client, http.MethodPost, baseURL+"/api/projects", apiKey, map[string]string{"name": truncateName(name)})
 	if err != nil {
@@ -484,6 +640,12 @@ func phaseBody(projectID string, p WBSPhase) map[string]any {
 	if p.Description != "" {
 		b["description"] = p.Description
 	}
+	if p.StartDate != "" {
+		b["startDate"] = p.StartDate
+	}
+	if p.EndDate != "" {
+		b["endDate"] = p.EndDate
+	}
 	return b
 }
 
@@ -498,6 +660,9 @@ func epicBody(phaseID string, e WBSEpic) map[string]any {
 	}
 	if e.BusinessValue != "" {
 		b["businessValue"] = e.BusinessValue
+	}
+	if e.Assumptions != "" {
+		b["assumptions"] = e.Assumptions
 	}
 	return b
 }
@@ -523,6 +688,10 @@ func storyBody(epicID string, s WBSStory) map[string]any {
 	if s.Constraints != "" {
 		b["constraints"] = s.Constraints
 	}
+	switch s.ComplexityLabel {
+	case "XS", "S", "M", "L", "XL":
+		b["complexityLabel"] = s.ComplexityLabel
+	}
 	return b
 }
 
@@ -540,6 +709,25 @@ func taskBody(storyID, roleID string, t WBSTask) map[string]any {
 	}
 	if t.Description != "" {
 		b["description"] = t.Description
+	}
+	if t.AcceptanceCriteria != "" {
+		b["acceptanceCriteria"] = t.AcceptanceCriteria
+	}
+	if t.Constraints != "" {
+		b["constraints"] = t.Constraints
+	}
+	// Ограничения схемы Доли: customRate > 0, riskMultiplier в [1, 5].
+	if t.CustomRate != nil && *t.CustomRate > 0 {
+		b["customRate"] = *t.CustomRate
+	}
+	if t.RiskMultiplier != nil && *t.RiskMultiplier >= 1 && *t.RiskMultiplier <= 5 {
+		b["riskMultiplier"] = *t.RiskMultiplier
+	}
+	if t.StartDate != "" {
+		b["startDate"] = t.StartDate
+	}
+	if t.EndDate != "" {
+		b["endDate"] = t.EndDate
 	}
 	return b
 }
@@ -925,6 +1113,7 @@ func generateTasksCore(ctx context.Context, pool *pgxpool.Pool, projectID string
 
 	wbsTasks = ensureTasksPerStory(ctx, queue, router, resp.WBSStories, wbsTasks, 2, normTitles)
 	resp.WBSTasks = wbsTasks
+	pruneWBSRisks(&resp)
 	slog.Info("GenerateTasks complete",
 		"allTasks_from_ai", len(allTasks),
 		"wbsTasks_total", len(wbsTasks),
@@ -951,6 +1140,7 @@ func generateTasksCore(ctx context.Context, pool *pgxpool.Pool, projectID string
 		Epics:   resp.WBSEpics,
 		Stories: resp.WBSStories,
 		Tasks:   resp.WBSTasks,
+		Risks:   resp.WBSRisks,
 	}
 	return json.Marshal(payload)
 }

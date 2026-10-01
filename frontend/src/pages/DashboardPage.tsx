@@ -13,7 +13,7 @@ import { useDiagramState, useDiagramActions } from "../context/DiagramContext";
 import { useNormsState, useNormsActions } from "../context/NormsContext";
 import type { C4Tab } from "../types";
 import type { Slide } from "../types";
-import { WBSTreeEditor } from "../components/wbs/WBSTreeEditor";
+import { WBSEditor } from "../components/wbs/WBSEditor";
 import { GpuCalcPage } from "./GpuCalcPage";
 import { AgentPage } from "./AgentPage";
 import { AgentChatProvider } from "../context/AgentChatContext";
@@ -371,8 +371,8 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
         )}
 
         {s.activeSection === "architecture" && s.dashboardTab === "wbs" && (
-          <div className="h-full">
-            <WBSTreeEditor projectId={s.projectId} projectName={projectName} />
+          <div className="h-full overflow-auto">
+            <WBSEditor projectId={s.projectId} projectName={projectName} />
           </div>
         )}
 

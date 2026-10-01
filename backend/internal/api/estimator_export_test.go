@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestTruncateName(t *testing.T) {
@@ -96,5 +97,73 @@ func TestEstimatorCreateProjectTruncatesName(t *testing.T) {
 	}
 	if gotName == longName {
 		t.Fatal("project name was not truncated")
+	}
+}
+
+func TestRiskBodyMapsNodeAndClampsValues(t *testing.T) {
+	m := &EstimatorMapping{
+		Phases: map[string]string{"ph1": "est-ph1"}, Epics: map[string]string{},
+		Stories: map[string]string{}, Tasks: map[string]string{"t1": "est-t1"},
+	}
+	body, ok := riskBody("est-proj", m, WBSRisk{
+		ID: "r1", ScopeLevel: "task", TaskID: "t1", Type: "weird", Impact: "",
+		Title: strings.Repeat("я", 300), Probability: 1.7, Multiplier: 9,
+	})
+	if !ok {
+		t.Fatal("task risk with mapped task must be pushed")
+	}
+	if body["taskId"] != "est-t1" || body["scopeLevel"] != "task" {
+		t.Errorf("wrong binding: %v", body)
+	}
+	if body["type"] != "technical" || body["impact"] != "medium" {
+		t.Errorf("enum defaults not applied: type=%v impact=%v", body["type"], body["impact"])
+	}
+	if body["probability"] != 1.0 || body["multiplier"] != 5.0 {
+		t.Errorf("clamp failed: p=%v m=%v", body["probability"], body["multiplier"])
+	}
+	if n := utf8.RuneCountInString(body["title"].(string)); n > estimatorNameMaxLen {
+		t.Errorf("title not truncated: %d runes", n)
+	}
+	if b, ok := riskBody("est-proj", m, WBSRisk{ScopeLevel: "project", Multiplier: 0.5}); !ok || b["projectId"] != "est-proj" || b["multiplier"] != 1.0 {
+		t.Errorf("project risk: ok=%v body=%v", ok, b)
+	}
+	if _, ok := riskBody("est-proj", m, WBSRisk{ScopeLevel: "epic", EpicID: "missing"}); ok {
+		t.Error("risk of unmapped epic must be skipped")
+	}
+}
+
+func TestPushWBSRisksPostsAndMaps(t *testing.T) {
+	var got []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/risks" || r.Method != http.MethodPost {
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+		var body map[string]any
+		json.NewDecoder(r.Body).Decode(&body)
+		got = append(got, body)
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"id":"est-risk-` + body["title"].(string) + `"}`))
+	}))
+	defer srv.Close()
+
+	m := &EstimatorMapping{
+		Phases: map[string]string{}, Epics: map[string]string{}, Stories: map[string]string{"s1": "est-s1"},
+		Tasks: map[string]string{}, Risks: map[string]string{},
+	}
+	risks := []WBSRisk{
+		{ID: "r1", ScopeLevel: "story", StoryID: "s1", Type: "business", Title: "a", Probability: 0.3, Impact: "high", Multiplier: 1.2},
+		{ID: "r2", ScopeLevel: "task", TaskID: "gone", Title: "b", Multiplier: 1.1},
+	}
+	if err := pushWBSRisks(context.Background(), srv.Client(), srv.URL, "key", "est-proj", m, risks); err != nil {
+		t.Fatalf("pushWBSRisks: %v", err)
+	}
+	if len(got) != 1 || got[0]["storyId"] != "est-s1" || got[0]["type"] != "business" {
+		t.Fatalf("expected one story risk, got %v", got)
+	}
+	if m.Risks["r1"] != "est-risk-a" {
+		t.Errorf("mapping not filled: %v", m.Risks)
+	}
+	if _, ok := m.Risks["r2"]; ok {
+		t.Error("risk of unpushed task must be skipped")
 	}
 }

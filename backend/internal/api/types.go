@@ -143,6 +143,7 @@ type AnalysisResponse struct {
 	WBSEpics  []WBSEpic  `json:"wbsEpics,omitempty"`
 	WBSStories []WBSStory `json:"wbsStories,omitempty"`
 	WBSTasks  []WBSTask  `json:"wbsTasks,omitempty"`
+	WBSRisks      []WBSRisk      `json:"wbsRisks,omitempty"`
 
 	EstimatorProjectID string            `json:"estimatorProjectId,omitempty"`
 	EstimatorMapping   *EstimatorMapping `json:"estimatorMapping,omitempty"`
@@ -159,6 +160,7 @@ type EstimatorMapping struct {
 	Epics     map[string]string `json:"epics"`
 	Stories   map[string]string `json:"stories"`
 	Tasks     map[string]string `json:"tasks"`
+	Risks     map[string]string `json:"risks,omitempty"`
 }
 
 // --- Flat WBS Types (stored in saved_projects.result.wbs*) ---
@@ -179,7 +181,27 @@ type WBSEpic struct {
 	Name          string `json:"name"`
 	Description   string `json:"description,omitempty"`
 	BusinessValue string `json:"businessValue,omitempty"`
+	Assumptions   string `json:"assumptions,omitempty"`
 	OrderIndex    int    `json:"orderIndex"`
+}
+
+// WBSRisk — риск узла WBS (модель Доли: множитель стоимости на фазе/эпике/истории/задаче).
+type WBSRisk struct {
+	ID             string  `json:"id"`
+	ScopeLevel     string  `json:"scopeLevel"`
+	PhaseID        string  `json:"phaseId,omitempty"`
+	EpicID         string  `json:"epicId,omitempty"`
+	StoryID        string  `json:"storyId,omitempty"`
+	TaskID         string  `json:"taskId,omitempty"`
+	Type           string  `json:"type"`
+	Title          string  `json:"title"`
+	Description    string  `json:"description,omitempty"`
+	Probability    float64 `json:"probability"`
+	Impact         string  `json:"impact"`
+	Multiplier     float64 `json:"multiplier"`
+	MitigationPlan string  `json:"mitigationPlan,omitempty"`
+	CreatedAt      string  `json:"createdAt,omitempty"`
+	UpdatedAt      string  `json:"updatedAt,omitempty"`
 }
 
 type WBSStory struct {

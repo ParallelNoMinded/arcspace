@@ -368,3 +368,147 @@ textarea::-webkit-scrollbar-thumb {
 textarea::-webkit-scrollbar-thumb:hover {
   background: var(--text-muted);
 }
+
+/* ===== WBS (перенос из Доли / project-estimator) =====
+   Компоненты WBS используют палитру Tailwind Доли (gray/blue/white, light).
+   В светлой теме arcspace они выглядят как в Доле; в тёмной — внутри .wbs-dolya
+   палитра Tailwind v4 (CSS-переменные --color-*) переопределена на тёмную схему:
+   нейтральные тона инвертированы, цветные 50–200 стали тёмными подложками,
+   600–900 — светлым текстом. */
+.wbs-dolya {
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--color-gray-900);
+}
+@layer base {
+  /* Tailwind v3 (Доля): border без цвета = gray-200; в v4 по умолчанию currentColor */
+  .wbs-dolya *, .wbs-dolya ::before, .wbs-dolya ::after { border-color: var(--color-gray-200); }
+}
+[data-theme="dark"] .wbs-dolya {
+  color-scheme: dark;
+  --color-white: #16191d;
+  --color-gray-50: #1b1f24;
+  --color-gray-100: #22272e;
+  --color-gray-200: #2a2f36;
+  --color-gray-300: #3a4048;
+  --color-gray-400: #6b7178;
+  --color-gray-500: #868c95;
+  --color-gray-600: #9aa0a8;
+  --color-gray-700: #c3c8cf;
+  --color-gray-800: #dde1e6;
+  --color-gray-900: #e8eaed;
+  --color-gray-950: #f5f7fa;
+  --color-slate-50: #1b1f24;
+  --color-slate-100: #22272e;
+  --color-slate-200: #2a2f36;
+  --color-slate-300: #3a4048;
+  --color-slate-400: #6b7178;
+  --color-slate-500: #868c95;
+  --color-slate-600: #9aa0a8;
+  --color-slate-700: #c3c8cf;
+  --color-slate-800: #dde1e6;
+  --color-slate-900: #e8eaed;
+  --color-slate-950: #f5f7fa;
+  --color-red-50: color-mix(in oklab, oklch(63.7% 0.237 25.331) 14%, #16191d);
+  --color-red-100: color-mix(in oklab, oklch(63.7% 0.237 25.331) 22%, #16191d);
+  --color-red-200: color-mix(in oklab, oklch(63.7% 0.237 25.331) 32%, #16191d);
+  --color-red-300: color-mix(in oklab, oklch(63.7% 0.237 25.331) 48%, #16191d);
+  --color-red-400: oklch(70.4% 0.191 22.216);
+  --color-red-500: oklch(63.7% 0.237 25.331);
+  --color-red-600: oklch(70.4% 0.191 22.216);
+  --color-red-700: oklch(80.8% 0.114 19.571);
+  --color-red-800: oklch(88.5% 0.062 18.334);
+  --color-red-900: oklch(93.6% 0.032 17.717);
+  --color-orange-50: color-mix(in oklab, oklch(70.5% 0.213 47.604) 14%, #16191d);
+  --color-orange-100: color-mix(in oklab, oklch(70.5% 0.213 47.604) 22%, #16191d);
+  --color-orange-200: color-mix(in oklab, oklch(70.5% 0.213 47.604) 32%, #16191d);
+  --color-orange-300: color-mix(in oklab, oklch(70.5% 0.213 47.604) 48%, #16191d);
+  --color-orange-400: oklch(75% 0.183 55.934);
+  --color-orange-500: oklch(70.5% 0.213 47.604);
+  --color-orange-600: oklch(75% 0.183 55.934);
+  --color-orange-700: oklch(83.7% 0.128 66.29);
+  --color-orange-800: oklch(90.1% 0.076 70.697);
+  --color-orange-900: oklch(95.4% 0.038 75.164);
+  --color-amber-50: color-mix(in oklab, oklch(76.9% 0.188 70.08) 14%, #16191d);
+  --color-amber-100: color-mix(in oklab, oklch(76.9% 0.188 70.08) 22%, #16191d);
+  --color-amber-200: color-mix(in oklab, oklch(76.9% 0.188 70.08) 32%, #16191d);
+  --color-amber-300: color-mix(in oklab, oklch(76.9% 0.188 70.08) 48%, #16191d);
+  --color-amber-400: oklch(82.8% 0.189 84.429);
+  --color-amber-500: oklch(76.9% 0.188 70.08);
+  --color-amber-600: oklch(82.8% 0.189 84.429);
+  --color-amber-700: oklch(87.9% 0.169 91.605);
+  --color-amber-800: oklch(92.4% 0.12 95.746);
+  --color-amber-900: oklch(96.2% 0.059 95.617);
+  --color-yellow-50: color-mix(in oklab, oklch(79.5% 0.184 86.047) 14%, #16191d);
+  --color-yellow-100: color-mix(in oklab, oklch(79.5% 0.184 86.047) 22%, #16191d);
+  --color-yellow-200: color-mix(in oklab, oklch(79.5% 0.184 86.047) 32%, #16191d);
+  --color-yellow-300: color-mix(in oklab, oklch(79.5% 0.184 86.047) 48%, #16191d);
+  --color-yellow-400: oklch(85.2% 0.199 91.936);
+  --color-yellow-500: oklch(79.5% 0.184 86.047);
+  --color-yellow-600: oklch(85.2% 0.199 91.936);
+  --color-yellow-700: oklch(90.5% 0.182 98.111);
+  --color-yellow-800: oklch(94.5% 0.129 101.54);
+  --color-yellow-900: oklch(97.3% 0.071 103.193);
+  --color-green-50: color-mix(in oklab, oklch(72.3% 0.219 149.579) 14%, #16191d);
+  --color-green-100: color-mix(in oklab, oklch(72.3% 0.219 149.579) 22%, #16191d);
+  --color-green-200: color-mix(in oklab, oklch(72.3% 0.219 149.579) 32%, #16191d);
+  --color-green-300: color-mix(in oklab, oklch(72.3% 0.219 149.579) 48%, #16191d);
+  --color-green-400: oklch(79.2% 0.209 151.711);
+  --color-green-500: oklch(72.3% 0.219 149.579);
+  --color-green-600: oklch(79.2% 0.209 151.711);
+  --color-green-700: oklch(87.1% 0.15 154.449);
+  --color-green-800: oklch(92.5% 0.084 155.995);
+  --color-green-900: oklch(96.2% 0.044 156.743);
+  --color-emerald-50: color-mix(in oklab, oklch(69.6% 0.17 162.48) 14%, #16191d);
+  --color-emerald-100: color-mix(in oklab, oklch(69.6% 0.17 162.48) 22%, #16191d);
+  --color-emerald-200: color-mix(in oklab, oklch(69.6% 0.17 162.48) 32%, #16191d);
+  --color-emerald-300: color-mix(in oklab, oklch(69.6% 0.17 162.48) 48%, #16191d);
+  --color-emerald-400: oklch(76.5% 0.177 163.223);
+  --color-emerald-500: oklch(69.6% 0.17 162.48);
+  --color-emerald-600: oklch(76.5% 0.177 163.223);
+  --color-emerald-700: oklch(84.5% 0.143 164.978);
+  --color-emerald-800: oklch(90.5% 0.093 164.15);
+  --color-emerald-900: oklch(95% 0.052 163.051);
+  --color-blue-50: color-mix(in oklab, oklch(62.3% 0.214 259.815) 14%, #16191d);
+  --color-blue-100: color-mix(in oklab, oklch(62.3% 0.214 259.815) 22%, #16191d);
+  --color-blue-200: color-mix(in oklab, oklch(62.3% 0.214 259.815) 32%, #16191d);
+  --color-blue-300: color-mix(in oklab, oklch(62.3% 0.214 259.815) 48%, #16191d);
+  --color-blue-400: oklch(70.7% 0.165 254.624);
+  --color-blue-500: oklch(62.3% 0.214 259.815);
+  --color-blue-600: oklch(70.7% 0.165 254.624);
+  --color-blue-700: oklch(80.9% 0.105 251.813);
+  --color-blue-800: oklch(88.2% 0.059 254.128);
+  --color-blue-900: oklch(93.2% 0.032 255.585);
+  --color-purple-50: color-mix(in oklab, oklch(62.7% 0.265 303.9) 14%, #16191d);
+  --color-purple-100: color-mix(in oklab, oklch(62.7% 0.265 303.9) 22%, #16191d);
+  --color-purple-200: color-mix(in oklab, oklch(62.7% 0.265 303.9) 32%, #16191d);
+  --color-purple-300: color-mix(in oklab, oklch(62.7% 0.265 303.9) 48%, #16191d);
+  --color-purple-400: oklch(71.4% 0.203 305.504);
+  --color-purple-500: oklch(62.7% 0.265 303.9);
+  --color-purple-600: oklch(71.4% 0.203 305.504);
+  --color-purple-700: oklch(82.7% 0.119 306.383);
+  --color-purple-800: oklch(90.2% 0.063 306.703);
+  --color-purple-900: oklch(94.6% 0.033 307.174);
+}
+/* ag-grid (Таблица) в тёмной теме */
+[data-theme="dark"] .wbs-dolya .ag-theme-alpine {
+  --ag-background-color: #16191d;
+  --ag-foreground-color: #e8eaed;
+  --ag-header-background-color: #1b1f24;
+  --ag-header-foreground-color: #c3c8cf;
+  --ag-border-color: #2a2f36;
+  --ag-row-border-color: #2a2f36;
+  --ag-odd-row-background-color: #16191d;
+  --ag-row-hover-color: #22272e;
+  --ag-selected-row-background-color: rgba(79, 140, 255, 0.18);
+  --ag-input-focus-border-color: #4f8cff;
+  --ag-secondary-foreground-color: #9aa0a8;
+  --ag-data-color: #e8eaed;
+}
+[data-theme="dark"] .wbs-dolya .wbs-table .wbs-row-phase { background-color: color-mix(in oklab, oklch(62.3% 0.214 259.815) 22%, #16191d) !important; }
+[data-theme="dark"] .wbs-dolya .wbs-table .wbs-row-phase:hover { background-color: color-mix(in oklab, oklch(62.3% 0.214 259.815) 32%, #16191d) !important; }
+[data-theme="dark"] .wbs-dolya .wbs-table .wbs-row-epic { background-color: #22272e !important; }
+[data-theme="dark"] .wbs-dolya .wbs-table .wbs-row-epic:hover { background-color: #2a2f36 !important; }
+[data-theme="dark"] .wbs-dolya .wbs-table .wbs-row-story { background-color: color-mix(in oklab, oklch(72.3% 0.219 149.579) 16%, #16191d) !important; }
+[data-theme="dark"] .wbs-dolya .wbs-table .wbs-row-story:hover { background-color: color-mix(in oklab, oklch(72.3% 0.219 149.579) 26%, #16191d) !important; }
+[data-theme="dark"] .wbs-dolya .wbs-table .wbs-row-task { background-color: #16191d !important; }
+[data-theme="dark"] .wbs-dolya .wbs-table .wbs-row-task:hover { background-color: #1b1f24 !important; }

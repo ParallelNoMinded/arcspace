@@ -85,3 +85,46 @@ func TestTaskEstimatorRoleID(t *testing.T) {
 		t.Errorf("unknown role fallback: got %q", got)
 	}
 }
+
+func TestEstimatorRolesByNameMatchesLabelRuAndInternalID(t *testing.T) {
+	analyst, tl := "Аналитик", "Тим лид"
+	roles := []estimatorRoleDTO{
+		{ID: "cuid-analyst", Name: "Analyst", LabelRu: &analyst},
+		{ID: "role-teamlead-001", InternalID: "cuid-tl", Name: "Team Lead", LabelRu: &tl},
+	}
+	byName := estimatorRolesByName(roles)
+	if got := taskEstimatorRoleID(WBSTask{ID: "t1", Name: "интервью", RoleName: "Аналитик"}, byName, "def"); got != "cuid-analyst" {
+		t.Errorf("Аналитик → %q, want cuid-analyst", got)
+	}
+	// Для канонических ролей Доля отдаёт slug в id — в FK задачи должен уйти internalId.
+	if got := taskEstimatorRoleID(WBSTask{ID: "t2", Name: "ревью", RoleName: "Тим лид"}, byName, "def"); got != "cuid-tl" {
+		t.Errorf("Тим лид → %q, want cuid-tl", got)
+	}
+	if byName["Team Lead"] != "cuid-tl" {
+		t.Errorf("Team Lead by english name → %q", byName["Team Lead"])
+	}
+}
+
+func TestNormalizeTaskRoleDolyaRoles(t *testing.T) {
+	cases := map[string]string{
+		"Senior Backend Developer": "Старший бэкенд-разработчик",
+		"старший фронтенд":         "Старший фронтенд-разработчик",
+		"Senior Architect":         "Старший архитектор",
+		"Head of PMs":              "Head of PMs",
+		"Finance":                  "Финансы",
+		"Analyst":                  "Аналитик",
+		"Старший архитектор":       "Старший архитектор",
+		"Старший бэкенд-разработчик": "Старший бэкенд-разработчик",
+	}
+	for in, want := range cases {
+		if got := normalizeTaskRole(in); got != want {
+			t.Errorf("normalizeTaskRole(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if taskRate(WBSTask{RoleName: "Старший архитектор"}) != 9000 {
+		t.Errorf("rate Старший архитектор != 9000")
+	}
+	if taskRate(WBSTask{RoleName: "CEO"}) != 0 {
+		t.Errorf("rate CEO != 0")
+	}
+}

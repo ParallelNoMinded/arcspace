@@ -41,6 +41,7 @@ export interface PushEstimatorResult {
     epics: Record<string, string>;
     stories: Record<string, string>;
     tasks: Record<string, string>;
+    risks?: Record<string, string>;
   };
   error?: string;
 }

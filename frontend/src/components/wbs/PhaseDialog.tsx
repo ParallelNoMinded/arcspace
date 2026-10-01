@@ -1,60 +1,100 @@
 import { useState, useEffect } from "react";
-import { Modal } from "../ui/Modal";
-import type { WBSPhase } from "../../types";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "./ui/dialog";
+import { Button } from "./ui/button";
+import { Input } from "./ui/input";
+import { Label } from "./ui/label";
+import { Textarea } from "./ui/textarea";
+import type { Phase } from "@/domain/wbs/types";
+import { wbsFetch } from "./wbs-api";
 
 interface PhaseDialogProps {
   open: boolean;
-  initial?: Partial<WBSPhase>;
-  onSave: (data: Partial<WBSPhase>) => void;
   onClose: () => void;
+  projectId: string;
+  phase?: Phase;
+  onSaved: () => void;
+  nextOrderIndex: number;
 }
 
-export function PhaseDialog({ open, initial, onSave, onClose }: PhaseDialogProps) {
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [startDate, setStartDate] = useState("");
-  const [endDate, setEndDate] = useState("");
+export function PhaseDialog({ open, onClose, projectId, phase, onSaved, nextOrderIndex }: PhaseDialogProps) {
+  const [loading, setLoading] = useState(false);
+  const [conflictMsg, setConflictMsg] = useState<string | null>(null);
+  const [form, setForm] = useState({ name: "", description: "", startDate: "", endDate: "" });
 
   useEffect(() => {
-    if (open) {
-      setName(initial?.name ?? "");
-      setDescription(initial?.description ?? "");
-      setStartDate(initial?.startDate ?? "");
-      setEndDate(initial?.endDate ?? "");
+    setConflictMsg(null);
+    if (phase) {
+      setForm({
+        name: phase.name,
+        description: phase.description ?? "",
+        startDate: phase.startDate ? new Date(phase.startDate).toISOString().split("T")[0] : "",
+        endDate: phase.endDate ? new Date(phase.endDate).toISOString().split("T")[0] : "",
+      });
+    } else {
+      setForm({ name: "", description: "", startDate: "", endDate: "" });
     }
-  }, [open, initial]);
+  }, [phase, open]);
 
-  const handleSave = () => {
-    if (!name.trim()) return;
-    onSave({ name: name.trim(), description: description.trim() || undefined, startDate: startDate || undefined, endDate: endDate || undefined });
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    setConflictMsg(null);
+    try {
+      const url = phase ? `/api/phases/${phase.id}` : "/api/phases";
+      const method = phase ? "PUT" : "POST";
+      const body = phase
+        ? { name: form.name, description: form.description || null, startDate: form.startDate || null, endDate: form.endDate || null, updatedAt: phase.updatedAt }
+        : { projectId, name: form.name, description: form.description || undefined, startDate: form.startDate || null, endDate: form.endDate || null, orderIndex: nextOrderIndex };
+
+      const res = await wbsFetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      if (res.status === 409) {
+        const data = await res.json();
+        setConflictMsg(data.error ?? "Запись была изменена другим пользователем.");
+        return;
+      }
+      onSaved();
+      onClose();
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
-    <Modal open={open} onClose={onClose} title={initial?.id ? "Редактировать фазу" : "Новая фаза"}>
-      <div className="flex flex-col gap-3">
-        <div>
-          <label className="text-[12.5px] font-mono text-secondary block mb-1">Название *</label>
-          <input value={name} onChange={e => setName(e.target.value)} className="w-full bg-page border border-subtle rounded px-3 py-1.5 text-[15px] font-mono text-primary outline-none focus:border-cyan-600" placeholder="Например: Backend" autoFocus />
-        </div>
-        <div>
-          <label className="text-[12.5px] font-mono text-secondary block mb-1">Описание</label>
-          <textarea value={description} onChange={e => setDescription(e.target.value)} className="w-full bg-page border border-subtle rounded px-3 py-1.5 text-[15px] font-mono text-primary outline-none focus:border-cyan-600 resize-none h-20" placeholder="Описание фазы" />
-        </div>
-        <div className="flex gap-3">
-          <div className="flex-1">
-            <label className="text-[12.5px] font-mono text-secondary block mb-1">Начало</label>
-            <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} className="w-full bg-page border border-subtle rounded px-3 py-1.5 text-[15px] font-mono text-primary outline-none focus:border-cyan-600" />
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{phase ? "Редактировать фазу" : "Добавить фазу"}</DialogTitle>
+        </DialogHeader>
+        {conflictMsg && (
+          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+            {conflictMsg}
           </div>
-          <div className="flex-1">
-            <label className="text-[12.5px] font-mono text-secondary block mb-1">Окончание</label>
-            <input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} className="w-full bg-page border border-subtle rounded px-3 py-1.5 text-[15px] font-mono text-primary outline-none focus:border-cyan-600" />
+        )}
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="phase-name">Название *</Label>
+            <Input id="phase-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="например, Аналитика и проектирование" required />
           </div>
-        </div>
-        <div className="flex justify-end gap-2 mt-2">
-          <button onClick={onClose} className="px-4 py-1.5 text-[12.5px] font-mono text-secondary hover:text-primary border border-subtle rounded transition-colors">Отмена</button>
-          <button onClick={handleSave} disabled={!name.trim()} className="px-4 py-1.5 text-[12.5px] font-mono rounded bg-cyan-950 text-cyan-300 hover:bg-cyan-900 border border-cyan-800 transition-colors disabled:opacity-40">Сохранить</button>
-        </div>
-      </div>
-    </Modal>
+          <div className="space-y-1.5">
+            <Label htmlFor="phase-desc">Описание</Label>
+            <Textarea id="phase-desc" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} rows={2} />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="phase-start">Дата начала</Label>
+              <Input id="phase-start" type="date" value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="phase-end">Дата завершения</Label>
+              <Input id="phase-end" type="date" value={form.endDate} onChange={(e) => setForm({ ...form, endDate: e.target.value })} />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>Отмена</Button>
+            <Button type="submit" disabled={loading}>{loading ? "Сохранение..." : phase ? "Сохранить" : "Добавить фазу"}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
