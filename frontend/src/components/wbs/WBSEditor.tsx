@@ -307,9 +307,10 @@ export function WBSEditor({ projectId, projectName, currency = "RUB", canViewFin
 
   return (
     // .wbs-dolya — палитра Доли (light) + тёмная схема под тему arcspace, см. index.css.
-    // Table и Outline — на всю ширину, Tree — max-w-7xl (как в Доле).
+    // В Доле Tree-режим сужен до max-w-7xl; в arcspace в шапке больше кнопок, и при
+    // сужении она переносится — поэтому все три вида на полную ширину.
     <div className="wbs-dolya min-h-full bg-gray-50">
-    <div className={`mx-auto px-6 py-6 ${viewMode === "tree" ? "max-w-7xl" : ""}`}>
+    <div className="mx-auto px-6 py-6">
       {/* Summary bar */}
       <div className="flex items-center justify-between mb-6 gap-4 flex-wrap">
         <div>
