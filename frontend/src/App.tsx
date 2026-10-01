@@ -114,6 +114,16 @@ export default function App() {
     diagramsRef.current = diagrams;
   }, [diagrams]);
 
+  // Маркер сборки: по коммиту в консоли всегда видно, какой код реально
+  // обслуживает фронт (лечит класс «старый бандл vs сломанный код»).
+  useEffect(() => {
+    import("./services/api").then(({ fetchVersion }) =>
+      fetchVersion()
+        .then((v) => console.info(`[arcspace] backend ${v.commit} built at ${v.builtAt}`))
+        .catch(() => {})
+    );
+  }, []);
+
   const [activeThoughtIdx, setActiveThoughtIdx] = useState(0);
   const [thoughtProgress, setThoughtProgress] = useState(0);
 

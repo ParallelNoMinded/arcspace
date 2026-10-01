@@ -87,6 +87,7 @@ func registerRoutes(
 
 	// Публичные
 	mux.HandleFunc("/api/health", api.CORS(cfg.CORSOrigin, api.HealthHandler(dbConn)))
+	mux.HandleFunc("/api/version", api.CORS(cfg.CORSOrigin, api.VersionHandler()))
 
 	// Профиль и управление пользователями
 	mux.HandleFunc("/api/me", gate(auth.RoleDeveloper, api.MeHandler()))
