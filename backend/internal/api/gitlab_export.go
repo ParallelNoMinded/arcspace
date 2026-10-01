@@ -359,19 +359,17 @@ func buildGitLabReport(resp *AnalysisResponse, requirements, projectName, date s
 
 // --- WBS-расчёт ---
 
-// defaultRoleRates — ставки ролей как в Доле (project-estimator, prisma/seed.ts);
-// синхронизированы с frontend/src/domain/roles.ts DEFAULT_ROLES.
 var defaultRoleRates = map[string]float64{
-	"Продакт-менеджер":     5000,
-	"Аналитик":             4000,
-	"Архитектор":           7000,
-	"Тим лид":              8000,
-	"Бэкенд-разработчик":   5500,
-	"Фронтенд-разработчик": 5000,
-	"ML-инженер":           8000,
-	"Дизайнер":             4500,
-	"DevOps-инженер":       6000,
-	"QA-инженер":           3500,
+	"Продакт-менеджер":    6600,
+	"Аналитик":            5300,
+	"Архитектор":          7300,
+	"Тим лид":             6600,
+	"Бэкенд-разработчик":  5300,
+	"Фронтенд-разработчик": 5300,
+	"ML-инженер":          5300,
+	"Дизайнер":            5300,
+	"DevOps-инженер":      5300,
+	"QA-инженер":          4000,
 }
 
 func taskRate(t WBSTask) float64 {

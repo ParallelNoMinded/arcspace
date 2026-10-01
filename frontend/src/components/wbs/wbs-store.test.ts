@@ -87,9 +87,9 @@ describe("wbs-store (семантика API Доли)", () => {
       scopeLevel: "task", taskId: "t1", type: "technical", title: "R", probability: 0.5, impact: "high", multiplier: 1.5,
     });
     const { summary } = await store.getTree(projectId, "P");
-    // t1: 10ч × 5500 × 1.5; t2: 2ч × 3500 × 1 (ставки Доли)
+    // t1: 10ч × 5300 × 1.5; t2: 2ч × 4000 × 1
     expect(summary.totalHours).toBe(12);
-    expect(summary.baseCost).toBe(10 * 5500 + 2 * 3500);
-    expect(summary.totalCost).toBe(10 * 5500 * 1.5 + 2 * 3500);
+    expect(summary.baseCost).toBe(10 * 5300 + 2 * 4000);
+    expect(summary.totalCost).toBe(10 * 5300 * 1.5 + 2 * 4000);
   });
 });
