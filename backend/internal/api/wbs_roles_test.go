@@ -104,3 +104,27 @@ func TestEstimatorRolesByNameMatchesLabelRuAndInternalID(t *testing.T) {
 		t.Errorf("Team Lead by english name → %q", byName["Team Lead"])
 	}
 }
+
+func TestNormalizeTaskRoleDolyaRoles(t *testing.T) {
+	cases := map[string]string{
+		"Senior Backend Developer": "Старший бэкенд-разработчик",
+		"старший фронтенд":         "Старший фронтенд-разработчик",
+		"Senior Architect":         "Старший архитектор",
+		"Head of PMs":              "Head of PMs",
+		"Finance":                  "Финансы",
+		"Analyst":                  "Аналитик",
+		"Старший архитектор":       "Старший архитектор",
+		"Старший бэкенд-разработчик": "Старший бэкенд-разработчик",
+	}
+	for in, want := range cases {
+		if got := normalizeTaskRole(in); got != want {
+			t.Errorf("normalizeTaskRole(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if taskRate(WBSTask{RoleName: "Старший архитектор"}) != 9000 {
+		t.Errorf("rate Старший архитектор != 9000")
+	}
+	if taskRate(WBSTask{RoleName: "CEO"}) != 0 {
+		t.Errorf("rate CEO != 0")
+	}
+}
