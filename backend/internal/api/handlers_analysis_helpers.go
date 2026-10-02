@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -55,6 +56,21 @@ func parseC4Response(ctx context.Context, raw string) *C4Diagram {
 		Summary     string `json:"summary"`
 	}
 	if err := json.Unmarshal([]byte(cleaned), &parsed); err != nil {
+		// Lenient recovery: модели иногда кладут PlantUML с РЕАЛЬНЫМИ
+		// переводами строк внутрь JSON-строки (вместо \n) — стандартный
+		// Unmarshal такое отвергает ("invalid character '\n' in string
+		// literal"). Извлекаем значения терпимым сканером.
+		if rec, ok := parseC4Lenient(cleaned); ok {
+			if span != nil {
+				span.SetAttributes(attribute.String("parse.result", "lenient_multiline"))
+			}
+			logger.WarnContext(ctx, "parseC4Response: recovered multiline JSON",
+				"puml_len", len(rec.PumlCode))
+			if strings.TrimSpace(rec.PumlCode) == "" && strings.TrimSpace(rec.OpenAPISpec) == "" {
+				return nil
+			}
+			return finishC4Diagram(rec.PumlCode, rec.OpenAPISpec, rec.Summary)
+		}
 		// Some models return bare PlantUML instead of JSON — accept it as pumlCode.
 		if strings.HasPrefix(cleaned, "@startuml") {
 			puml := cleanPumlCode(cleaned)
@@ -154,6 +170,105 @@ func parseC4Response(ctx context.Context, raw string) *C4Diagram {
 		out.PumlCode = ensurePumlWrapping(out.PumlCode)
 	}
 
+	return out
+}
+
+// c4Fields — поля диаграммы, извлечённые терпимым сканером.
+type c4Fields struct {
+	PumlCode    string
+	OpenAPISpec string
+	Summary     string
+}
+
+// parseC4Lenient извлекает pumlCode/openapiSpec/summary из сырого текста,
+// терпя сырые переводы строк внутри JSON-строковых значений.
+func parseC4Lenient(raw string) (c4Fields, bool) {
+	var out c4Fields
+	found := false
+	if v, ok := extractJSONStringLenient(raw, "pumlCode"); ok {
+		out.PumlCode = v
+		found = true
+	}
+	if v, ok := extractJSONStringLenient(raw, "openapiSpec"); ok {
+		out.OpenAPISpec = v
+		found = true
+	}
+	if v, ok := extractJSONStringLenient(raw, "summary"); ok {
+		out.Summary = v
+		found = true
+	}
+	return out, found
+}
+
+// extractJSONStringLenient находит `"key": "value"` и возвращает value,
+// превращая сырые переводы строк внутри значения в \n. Стандартные
+// escape-последовательности разбирает strconv.Unquote. Без точного
+// закрывающего терминатора (оборванный JSON) возвращает false.
+func extractJSONStringLenient(raw, key string) (string, bool) {
+	idx := strings.Index(raw, `"`+key+`"`)
+	if idx < 0 {
+		return "", false
+	}
+	i := idx + len(key) + 2
+	skipWS := func() {
+		for i < len(raw) && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\n' || raw[i] == '\r') {
+			i++
+		}
+	}
+	skipWS()
+	if i >= len(raw) || raw[i] != ':' {
+		return "", false
+	}
+	i++
+	skipWS()
+	if i >= len(raw) || raw[i] != '"' {
+		return "", false
+	}
+	i++
+	var sb strings.Builder
+	for ; i < len(raw); i++ {
+		ch := raw[i]
+		if ch == '\\' && i+1 < len(raw) {
+			sb.WriteByte(ch)
+			i++
+			sb.WriteByte(raw[i])
+			continue
+		}
+		if ch == '"' {
+			s, err := strconv.Unquote(`"` + sb.String() + `"`)
+			if err != nil {
+				return "", false
+			}
+			return s, true
+		}
+		if ch == '\n' || ch == '\r' {
+			sb.WriteString("\\n")
+			if ch == '\r' && i+1 < len(raw) && raw[i+1] == '\n' {
+				i++
+			}
+			continue
+		}
+		sb.WriteByte(ch)
+	}
+	return "", false
+}
+
+// finishC4Diagram — общая постобработка извлечённых полей:
+// чистка puml, детект YAML в pumlCode, @startuml/@enduml.
+func finishC4Diagram(puml, spec, summary string) *C4Diagram {
+	out := &C4Diagram{PumlCode: puml, OpenAPISpec: spec, Summary: summary}
+	out.PumlCode = cleanPumlCode(out.PumlCode)
+	if out.OpenAPISpec == "" {
+		if unwrapped := stripPumlWrapping(out.PumlCode); looksLikeOpenAPIYAML(unwrapped) {
+			out.OpenAPISpec = unwrapped
+			out.PumlCode = ""
+		}
+	} else {
+		out.OpenAPISpec = stripPumlWrapping(out.OpenAPISpec)
+	}
+	if out.PumlCode != "" {
+		out.PumlCode = ensurePumlWrapping(out.PumlCode)
+	}
 	return out
 }
 

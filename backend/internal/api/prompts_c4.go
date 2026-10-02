@@ -146,8 +146,10 @@ func c3Instructions() string {
 
 func deployInstructions() string {
 	return `
-## Deploy — что включить
+ ## Deploy — что включить
 - Вложенные Deployment_Node(): Region → AZ → Cluster → Node Pool → Pod.
+- **Инфраструктура ТОЛЬКО российского рынка: Yandex Cloud (зоны ru-central1-a/b/c) или Cloud.ru.**
+- **СТРОГО ЗАПРЕЩЕНЫ AWS / GCP / Azure и их регионы** (никаких Deployment_Node с AWS, eu-west-1, us-east-1 и т.п. — такая диаграмма будет отклонена).
 - Container() / ContainerDb() на самом глубоком уровне.
 - **Rel_D / Rel_R / Rel_L для связей** (направленные — сверху вниз, вправо для внешних систем).
 - **Спецификация ресурсов в метках**: CPU, RAM, GPU (например "8vCPU, 32GB, 1xT4").
