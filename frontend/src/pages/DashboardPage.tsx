@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Header } from "../components/Header";
 import { DiagramEditor } from "../components/DiagramEditor";
 import { SVGCanvas } from "../components/SVGCanvas";
@@ -59,16 +59,24 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
   const { theme } = useTheme();
   const { isAdmin, auth } = useAuth();
   const canEditMd = auth?.role === "admin" || auth?.role === "developer";
-  const presentationSlides = s.presentationSlides ?? [];
-  const costSlide: Slide | null = s.totalTraditional > 0 ? {
-    title: "Стоимость внедрения",
-    points: [
-      `Традиционная разработка: ${s.totalTraditional} ч`,
-      `Vibe-конфигураторы: ${s.totalVibecoding} ч`,
-      `Экономия бюджета: ${s.savingsPercent}%`,
-      `Сроки внедрения: в ${s.speedMultiplier} раза быстрее`,
-    ],
-  } : null;
+  // Стабильные ссылки: эти значения уходят в useSlidesWithDiagrams, где эффект
+  // пересобирает слайды по изменению зависимостей. Без мемоизации costSlide и
+  // пустой presentationSlides были бы новыми объектами на каждый рендер, эффект
+  // звал бы setSlides бесконечно → React #185 «Maximum update depth exceeded»
+  // (воспроизводилось, когда нормативы загружены и totalTraditional > 0).
+  const presentationSlides = useMemo(() => s.presentationSlides ?? [], [s.presentationSlides]);
+  const costSlide: Slide | null = useMemo(
+    () => s.totalTraditional > 0 ? {
+      title: "Стоимость внедрения",
+      points: [
+        `Традиционная разработка: ${s.totalTraditional} ч`,
+        `Vibe-конфигураторы: ${s.totalVibecoding} ч`,
+        `Экономия бюджета: ${s.savingsPercent}%`,
+        `Сроки внедрения: в ${s.speedMultiplier} раза быстрее`,
+      ],
+    } : null,
+    [s.totalTraditional, s.totalVibecoding, s.savingsPercent, s.speedMultiplier],
+  );
   const { slides: slideDeck, ensureSvg } = useSlidesWithDiagrams(presentationSlides, s.diagrams, theme, costSlide);
   const [isCodeCollapsed, setIsCodeCollapsed] = useState(false);
   const [showRegenerateApi, setShowRegenerateApi] = useState(false);
