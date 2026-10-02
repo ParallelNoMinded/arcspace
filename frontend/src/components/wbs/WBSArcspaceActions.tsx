@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronDown, Download, FileDown, FileSpreadsheet, FileText, FileType, GitBranch, ListChecks, Upload, X } from "lucide-react";
+import { ChevronDown, Download, FileDown, FileSpreadsheet, FileText, FileType, GitBranch, ListChecks, Upload } from "lucide-react";
 import * as XLSX from "xlsx";
 import jsPDF from "jspdf";
 import "jspdf-autotable";
 import * as wbsFlatApi from "../../services/wbsFlatApi";
 import * as store from "./wbs-store";
 import { Button } from "./ui/button";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
+import { Input } from "./ui/input";
+import { Label } from "./ui/label";
 
 // Действия, которых нет в Доле, но есть в arcspace: генерация задач AI,
 // экспорт (CSV/Excel/TXT/PDF), push в Долю и экспорт архитектуры в GitLab.
@@ -180,61 +183,64 @@ export function WBSArcspaceActions({ projectId, projectName, onMessage }: Props)
     }
   };
 
+  const menuItem = "w-full px-3 py-1.5 rounded-md text-left flex items-center gap-2 text-[var(--text-primary)] hover:bg-[var(--accent-bg)] hover:text-[var(--accent)] cursor-pointer";
+
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex items-center gap-2 shrink-0">
       <Button size="sm" variant="outline" onClick={generateTasks} disabled={generating}>
-        <ListChecks className={`h-3.5 w-3.5 mr-1 ${generating ? "animate-pulse" : ""}`} />
+        <ListChecks className={`h-3.5 w-3.5 ${generating ? "animate-pulse" : ""}`} />
         {generating ? "Генерация..." : "Перегенерировать задачи"}
       </Button>
       <div className="relative" ref={exportRef}>
         <Button size="sm" variant="outline" onClick={() => setExportOpen(!exportOpen)}>
-          <Download className="h-3.5 w-3.5 mr-1" /> Экспорт <ChevronDown className="h-3 w-3 ml-1" />
+          <Download className="h-3.5 w-3.5" /> Экспорт <ChevronDown className="h-3 w-3 opacity-70" />
         </Button>
         {exportOpen && (
-          <div className="absolute top-full right-0 mt-1 w-44 bg-white border rounded-md shadow-md z-50 py-1 text-sm text-gray-700">
-            <button onClick={exportCSV} className="w-full px-3 py-1.5 hover:bg-gray-50 text-left flex items-center gap-2"><FileSpreadsheet className="h-3.5 w-3.5 text-blue-600" /> CSV</button>
-            <button onClick={exportExcel} className="w-full px-3 py-1.5 hover:bg-gray-50 text-left flex items-center gap-2"><FileType className="h-3.5 w-3.5 text-emerald-700" /> Excel (.xlsx)</button>
-            <button onClick={exportTxt} className="w-full px-3 py-1.5 hover:bg-gray-50 text-left flex items-center gap-2"><FileText className="h-3.5 w-3.5 text-amber-700" /> TXT</button>
-            <button onClick={exportPdf} className="w-full px-3 py-1.5 hover:bg-gray-50 text-left flex items-center gap-2"><FileDown className="h-3.5 w-3.5 text-red-600" /> PDF</button>
+          <div className="absolute top-full right-0 mt-1 w-44 rounded-lg border border-panel bg-elevated shadow-card z-50 p-1 text-[13px]">
+            <button onClick={exportCSV} className={menuItem}><FileSpreadsheet className="h-3.5 w-3.5 text-info" /> CSV</button>
+            <button onClick={exportExcel} className={menuItem}><FileType className="h-3.5 w-3.5 text-success" /> Excel (.xlsx)</button>
+            <button onClick={exportTxt} className={menuItem}><FileText className="h-3.5 w-3.5 text-warning" /> TXT</button>
+            <button onClick={exportPdf} className={menuItem}><FileDown className="h-3.5 w-3.5 text-danger" /> PDF</button>
           </div>
         )}
       </div>
       <Button size="sm" variant="outline" onClick={push} disabled={pushing}>
-        <Upload className={`h-3.5 w-3.5 mr-1 ${pushing ? "animate-bounce" : ""}`} /> {pushing ? "..." : "В Долю"}
+        <Upload className={`h-3.5 w-3.5 ${pushing ? "animate-bounce" : ""}`} /> {pushing ? "..." : "В Долю"}
       </Button>
       <Button size="sm" variant="outline" onClick={openGitLab}>
-        <GitBranch className="h-3.5 w-3.5 mr-1" /> В GitLab
+        <GitBranch className="h-3.5 w-3.5" /> В GitLab
       </Button>
 
-      {gitlabOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
-          <div className="bg-white border rounded-lg shadow-lg w-[460px] p-6 text-gray-900">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-semibold flex items-center gap-2">
-                <GitBranch className="h-4 w-4" /> Экспорт архитектуры в GitLab
-              </h3>
-              <button onClick={() => setGitlabOpen(false)} className="opacity-70 hover:opacity-100"><X className="h-4 w-4" /></button>
+      <Dialog open={gitlabOpen} onOpenChange={(o) => { if (!o && !pushingGitlab) setGitlabOpen(false); }}>
+        <DialogContent className="max-w-[460px]">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <GitBranch className="h-4 w-4 text-[var(--accent)]" /> Экспорт архитектуры в GitLab
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="gitlab-name">Название проекта (путь)</Label>
+              <Input id="gitlab-name" value={gitlabName} onChange={e => setGitlabName(e.target.value)} placeholder="project-architecture" className="font-mono" />
             </div>
-            <label className="block text-sm font-medium mb-1.5">Название проекта (путь)</label>
-            <input value={gitlabName} onChange={e => setGitlabName(e.target.value)} placeholder="project-architecture"
-              className="flex h-9 w-full rounded-md border border-slate-200 bg-transparent px-3 py-1 text-sm shadow-sm outline-none focus:ring-1 focus:ring-slate-950" />
-            <label className="block text-sm font-medium mb-1.5 mt-3">Группа / namespace (необязательно)</label>
-            <input value={gitlabNamespace} onChange={e => setGitlabNamespace(e.target.value)} placeholder="architects или пусто (личный неймспейс)"
-              className="flex h-9 w-full rounded-md border border-slate-200 bg-transparent px-3 py-1 text-sm shadow-sm outline-none focus:ring-1 focus:ring-slate-950" />
-            <p className="text-xs text-gray-500 mt-3 leading-relaxed">
-              Будет создан новый проект GitLab (internal) с папкой architecture/: CI/CD, схемы C4 (puml + png),
+            <div className="space-y-1.5">
+              <Label htmlFor="gitlab-ns">Группа / namespace (необязательно)</Label>
+              <Input id="gitlab-ns" value={gitlabNamespace} onChange={e => setGitlabNamespace(e.target.value)} placeholder="architects или пусто (личный неймспейс)" className="font-mono" />
+            </div>
+            <p className="text-[12.5px] text-muted leading-relaxed">
+              Будет создан новый проект GitLab (internal) с папкой <span className="font-mono text-secondary">architecture/</span>: CI/CD, схемы C4 (puml + png),
               отчёт, нулевой ADR на основе расчёта WBS и PRD.
             </p>
             {gitlabError && (
-              <div className="mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 break-all">{gitlabError}</div>
+              <div className="rounded-lg border border-[var(--danger-border)] bg-[var(--danger-bg)] px-3 py-2 text-[12.5px] text-[var(--danger)] break-all">{gitlabError}</div>
             )}
-            <div className="flex justify-end gap-2 mt-4">
-              <Button variant="outline" onClick={() => setGitlabOpen(false)} disabled={pushingGitlab}>Отмена</Button>
-              <Button onClick={pushGitlab} disabled={pushingGitlab}>{pushingGitlab ? "Создание..." : "Создать и экспортировать"}</Button>
-            </div>
           </div>
-        </div>
-      )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setGitlabOpen(false)} disabled={pushingGitlab}>Отмена</Button>
+            <Button onClick={pushGitlab} disabled={pushingGitlab}>{pushingGitlab ? "Создание..." : "Создать и экспортировать"}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -58,11 +58,11 @@ export function EpicRow({ epic, epicIndex, phaseIndex, currency, onRefresh, canV
   };
 
   return (
-    <div ref={setNodeRef} style={style}>
+    <div ref={setNodeRef} style={style} className="border-t border-subtle">
       {/* Epic row */}
-      <div className="flex items-center gap-2 px-4 py-2.5 bg-gray-50 hover:bg-gray-100 transition-colors">
+      <div className="group flex items-center gap-2 pl-2 pr-3 py-2 bg-[color-mix(in_srgb,var(--text-primary)_3%,var(--bg-panel))] hover:bg-[color-mix(in_srgb,var(--text-primary)_6%,var(--bg-panel))] transition-colors">
         <button
-          className="text-gray-300 hover:text-gray-500 cursor-grab active:cursor-grabbing touch-none"
+          className="text-[var(--text-muted)] opacity-40 hover:opacity-100 cursor-grab active:cursor-grabbing touch-none"
           {...attributes}
           {...listeners}
           title="Перетащить"
@@ -70,49 +70,51 @@ export function EpicRow({ epic, epicIndex, phaseIndex, currency, onRefresh, canV
           <GripVertical className="h-3.5 w-3.5" />
         </button>
 
-        <div className="w-1 shrink-0" />
-        <button onClick={() => setExpanded(!expanded)} className="text-gray-400 hover:text-gray-600">
+        <div className="w-3 shrink-0" />
+        <button onClick={() => setExpanded(!expanded)} className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer">
           {expanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
         </button>
 
-        <span className="text-xs font-mono text-gray-400 w-8 shrink-0">
+        <span className="text-[11.25px] font-mono text-muted w-10 shrink-0">
           {phaseIndex + 1}.{epicIndex + 1}
         </span>
 
-        <button onClick={() => setExpanded(!expanded)} className="flex-1 text-left text-sm font-medium text-gray-800 flex items-center gap-1.5">
-          {epic.name}
+        <button onClick={() => setExpanded(!expanded)} className="flex-1 min-w-0 text-left text-[13.75px] font-medium text-primary flex items-center gap-2 cursor-pointer">
+          <span className="truncate">{epic.name}</span>
           <RiskMultiplierBadge risks={epic.risks ?? []} />
         </button>
 
-        <div className="flex items-center gap-5 text-xs text-gray-500">
-          <span>{totals.totalHours}h</span>
-          {canViewFinancials && <span className="font-medium text-gray-700">{formatCurrency(totals.totalCost, currency)}</span>}
+        <div className="flex items-center gap-5 font-mono text-[12px] shrink-0">
+          <span className="text-secondary w-16 text-right">{totals.totalHours}ч</span>
+          {canViewFinancials && <span className="font-semibold text-primary w-28 text-right">{formatCurrency(totals.totalCost, currency)}</span>}
         </div>
 
-        <Button size="icon" variant="ghost" className="h-6 w-6 ml-1" onClick={() => setStoryDialogOpen(true)} title="Добавить историю">
-          <Plus className="h-3 w-3" />
-        </Button>
-        <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => setEditDialogOpen(true)} title="Редактировать">
-          <Pencil className="h-3 w-3" />
-        </Button>
-        <Button size="icon" variant="ghost" className="h-6 w-6" onClick={handleClone} title="Клонировать эпик">
-          <Copy className="h-3 w-3" />
-        </Button>
-        <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => setCopyDialogOpen(true)} title="Скопировать в другой проект">
-          <ArrowRightFromLine className="h-3 w-3" />
-        </Button>
-        <Button size="icon" variant="ghost" className="h-6 w-6 hover:text-red-500" onClick={handleDelete} title="Удалить эпик">
-          <Trash2 className="h-3 w-3" />
-        </Button>
+        <div className="flex items-center gap-0.5 ml-2 shrink-0 w-[150px] justify-end opacity-60 group-hover:opacity-100 transition-opacity">
+          <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => setStoryDialogOpen(true)} title="Добавить историю">
+            <Plus className="h-3 w-3" />
+          </Button>
+          <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => setEditDialogOpen(true)} title="Редактировать">
+            <Pencil className="h-3 w-3" />
+          </Button>
+          <Button size="icon" variant="ghost" className="h-6 w-6" onClick={handleClone} title="Клонировать эпик">
+            <Copy className="h-3 w-3" />
+          </Button>
+          <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => setCopyDialogOpen(true)} title="Скопировать в другой проект">
+            <ArrowRightFromLine className="h-3 w-3" />
+          </Button>
+          <Button size="icon" variant="ghost" className="h-6 w-6 hover:text-[var(--danger)] hover:bg-[var(--danger-bg)]" onClick={handleDelete} title="Удалить эпик">
+            <Trash2 className="h-3 w-3" />
+          </Button>
+        </div>
       </div>
 
       {/* Stories */}
       {expanded && (
-        <div ref={setStoryDropRef} className={isStoryDropOver ? "ring-2 ring-blue-300 ring-inset rounded-b" : ""}>
+        <div ref={setStoryDropRef} className={isStoryDropOver ? "ring-2 ring-[color:var(--accent)] ring-inset" : ""}>
           {stories.length === 0 ? (
-            <div className="pl-20 pr-4 py-2 text-xs text-gray-400">
+            <div className="pl-24 pr-4 py-2 text-[12px] font-mono text-muted border-t border-subtle">
               Нет историй.{" "}
-              <button onClick={() => setStoryDialogOpen(true)} className="text-blue-500 hover:underline">
+              <button onClick={() => setStoryDialogOpen(true)} className="text-[var(--accent)] hover:underline cursor-pointer">
                 Добавить историю
               </button>
             </div>

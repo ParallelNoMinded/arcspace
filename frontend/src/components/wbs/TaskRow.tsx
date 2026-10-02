@@ -19,11 +19,12 @@ interface TaskRowProps {
   canViewFinancials: boolean;
 }
 
+// Риски задачи — бейджи ArcSpace по уровню влияния.
 const impactChipClass: Record<string, string> = {
-  critical: "bg-red-50 text-red-600",
-  high:     "bg-orange-50 text-orange-600",
-  medium:   "bg-yellow-50 text-yellow-700",
-  low:      "bg-blue-50 text-blue-600",
+  critical: "badge-danger",
+  high:     "badge-warning",
+  medium:   "badge-warning",
+  low:      "badge-info",
 };
 
 export function TaskRow({ task, taskIndex, storyIndex, epicIndex, phaseIndex, currency, onRefresh, canViewFinancials }: TaskRowProps) {
@@ -56,10 +57,10 @@ export function TaskRow({ task, taskIndex, storyIndex, epicIndex, phaseIndex, cu
     <div
       ref={setNodeRef}
       style={style}
-      className="flex items-center gap-2 px-4 py-1.5 bg-gray-50 hover:bg-gray-100 transition-colors border-t border-gray-200 border-l-2 border-l-gray-300 group"
+      className="group flex items-center gap-2 pl-2 pr-3 py-1.5 border-t border-subtle bg-[color-mix(in_srgb,var(--text-primary)_1.5%,var(--bg-panel))] hover:bg-[var(--hover-row)] transition-colors"
     >
       <button
-        className="text-gray-200 hover:text-gray-400 cursor-grab active:cursor-grabbing touch-none"
+        className="text-[var(--text-muted)] opacity-30 hover:opacity-100 cursor-grab active:cursor-grabbing touch-none"
         {...attributes}
         {...listeners}
         title="Перетащить"
@@ -67,17 +68,17 @@ export function TaskRow({ task, taskIndex, storyIndex, epicIndex, phaseIndex, cu
         <GripVertical className="h-3.5 w-3.5" />
       </button>
 
-      <div className="w-16 shrink-0" /> {/* extra indent vs story */}
+      <div className="w-14 shrink-0 self-stretch border-r border-subtle" /> {/* extra indent vs story */}
 
-      <span className="text-xs font-mono text-gray-200 w-12 shrink-0">
+      <span className="text-[11.25px] font-mono text-muted w-14 shrink-0 pl-1">
         {phaseIndex + 1}.{epicIndex + 1}.{storyIndex + 1}.{taskIndex + 1}
       </span>
 
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-1.5 flex-wrap">
-          <span className="text-sm text-gray-500 truncate">{task.name}</span>
+          <span className="text-[13px] text-secondary truncate">{task.name}</span>
           {task.predecessor && (
-            <span className="text-xs text-gray-400 flex items-center gap-0.5 shrink-0">
+            <span className="text-[11.25px] font-mono text-muted flex items-center gap-0.5 shrink-0">
               <ArrowRight className="h-3 w-3" />
               {task.predecessor.name}
             </span>
@@ -85,7 +86,7 @@ export function TaskRow({ task, taskIndex, storyIndex, epicIndex, phaseIndex, cu
           {risks.map((r) => (
             <span
               key={r.id}
-              className={`text-xs px-1.5 py-0.5 rounded-full shrink-0 ${impactChipClass[r.impact] ?? "bg-gray-100 text-gray-500"}`}
+              className={`badge leading-none shrink-0 ${impactChipClass[r.impact] ?? "badge-neutral"}`}
               title={r.description ?? r.title}
             >
               {r.title}
@@ -94,36 +95,36 @@ export function TaskRow({ task, taskIndex, storyIndex, epicIndex, phaseIndex, cu
         </div>
       </div>
 
-      <div className="flex items-center gap-4 text-xs shrink-0">
-        <span className="text-gray-500 bg-gray-100 px-1.5 py-0.5 rounded">{task.role.labelRu ?? task.role.name}</span>
-        <span className="text-gray-500 w-12 text-right">{task.estimatedHours}ч</span>
+      <div className="flex items-center gap-4 font-mono text-[12px] shrink-0">
+        <span className="badge badge-neutral leading-none">{task.role.labelRu ?? task.role.name}</span>
+        <span className="text-secondary w-16 text-right">{task.estimatedHours}ч</span>
         {canViewFinancials && (
-          <span className="text-gray-400 w-20 text-right">{cost.rate.toLocaleString("ru-RU")} ₽/ч</span>
+          <span className="text-muted w-20 text-right">{cost.rate.toLocaleString("ru-RU")} ₽/ч</span>
         )}
         {cost.riskMultiplier > 1 && (
-          <span className="px-1.5 py-0.5 rounded text-xs font-mono text-orange-600 bg-orange-50">
+          <span className="badge badge-warning leading-none">
             ×{cost.riskMultiplier.toFixed(2)}
           </span>
         )}
         {canViewFinancials ? (
-          <span className="font-medium text-gray-700 w-20 text-right">
+          <span className="text-primary w-28 text-right">
             {formatCurrency(cost.adjustedCost, currency)}
           </span>
         ) : (
-          <span className="text-gray-400 w-20 text-right">
+          <span className="text-muted w-28 text-right">
             ~{Math.round(task.estimatedHours * cost.riskMultiplier)}ч
           </span>
         )}
       </div>
 
-      <div className="flex items-center gap-1 ml-1 opacity-0 group-hover:opacity-100 transition-opacity">
+      <div className="flex items-center gap-0.5 ml-2 shrink-0 w-[150px] justify-end opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
         <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => setEditDialogOpen(true)} title="Редактировать">
           <Pencil className="h-3 w-3" />
         </Button>
         <Button size="icon" variant="ghost" className="h-6 w-6" onClick={handleClone} title="Клонировать задачу">
           <Copy className="h-3 w-3" />
         </Button>
-        <Button size="icon" variant="ghost" className="h-6 w-6 hover:text-red-500" onClick={handleDelete} title="Удалить задачу">
+        <Button size="icon" variant="ghost" className="h-6 w-6 hover:text-[var(--danger)] hover:bg-[var(--danger-bg)]" onClick={handleDelete} title="Удалить задачу">
           <Trash2 className="h-3 w-3" />
         </Button>
       </div>
