@@ -22,7 +22,7 @@ WBS в ArcSpace (`WBSTreeEditor`) был упрощённым деревом с 
 ## Decision
 
 1. **Компоненты Доли переносятся почти дословно** в `frontend/src/components/wbs/`:
-   `WBSEditor`, `outline/*`, `WBSTableView`, `PhaseRow/EpicRow/StoryRow/TaskRow`,
+   `WBSEditor`, `WBSTableView`, `PhaseRow/EpicRow/StoryRow/TaskRow`,
    диалоги, `RiskMultiplierBadge`, `CopyToProjectDialog`. Типы и формулы —
    в `frontend/src/domain/wbs/{types,calculations}.ts` (копия `src/domain` Доли).
 2. **Клиентский адаптер вместо новых REST-эндпоинтов.** `wbs-store.ts` держит
@@ -42,18 +42,33 @@ WBS в ArcSpace (`WBSTreeEditor`) был упрощённым деревом с 
 5. **Push в Долю** передаёт риски узлов и дополнительно поля, которые раньше терялись:
    даты фазы, допущения эпика, сложность истории, критерии/ограничения,
    своя ставка, множитель риска и даты задачи.
-6. **Оформление.** Классы Tailwind Доли (gray/blue/white) сохранены. В светлой
-   теме вид совпадает с Долей; в тёмной теме внутри `.wbs-dolya` палитра
-   Tailwind v4 (`--color-*`) переопределена на тёмную схему (`index.css`).
-   shadcn-примитивы Доли (Button, Dialog, Select, Input, Label, Textarea)
-   реализованы локально в `components/wbs/ui/` без Radix — новых зависимостей нет.
+6. **Оформление — дизайн-система ArcSpace (обновлено).** Изначально классы
+   Tailwind Доли (gray/blue/white) сохранялись, а для тёмной темы палитра
+   `--color-*` переопределялась в блоке `.wbs-dolya`. Теперь WBS оформлена
+   токенами ArcSpace (`--bg-panel/elevated/input`, `--text-*`, `--border-*`,
+   `--accent*`, `--success/warning/danger/info`, `.badge-*`) и одинаково
+   корректна в тёмной и светлой темах; блок `.wbs-dolya` удалён. Идиомы ArcSpace:
+   моно-капс подписи, компактные отступы, акцент-полоса и подложка у фазы,
+   бейджи сложности/рисков/множителя, модалки как `ui/Modal`. Цвета с hover/focus
+   задаются arbitrary-утилитами `[var(--…)]` (неслоевые `.text-primary` и т.п.
+   перебивают утилиты Tailwind). Таблица — ag-grid Theming API
+   (`themeQuartz.withParams`, параметры — CSS-переменные темы, легаси-CSS alpine
+   не подключается); цвета уровней строк — `.wbs-table .wbs-row-*` в `index.css`.
+   `.wbs-ui` задаёт `color-scheme` нативным контролам. Примитивы (Button, Dialog,
+   Select, Input, Label, Textarea) с API shadcn — локально в `components/wbs/ui/`
+   без Radix, новых зависимостей нет.
 7. **Что осталось от ArcSpace:** перегенерация задач AI, экспорт CSV/Excel/TXT/PDF,
    «В Долю», «В GitLab» (`WBSArcspaceActions`) — на месте AI-ревью и Jira Доли.
+8. **Два вида: Дерево (по умолчанию) и Таблица.** Вид Outline Доли
+   (`components/wbs/outline/*`) удалён; сохранённое в `localStorage`
+   (`wbs-view-mode`) значение `outline` мигрирует в `tree`.
 
 ## Consequences
 
-- WBS в ArcSpace и Доле выглядят и считаются одинаково; перенос будущих
-  изменений Доли — копирование компонента и замена `fetch` → `wbsFetch`.
+- WBS в ArcSpace и Доле считаются одинаково, но выглядят по-разному: WBS
+  оформлена в стиле ArcSpace, вида Outline нет. Перенос будущих изменений Доли —
+  копирование логики компонента, замена `fetch` → `wbsFetch` и классов Доли на
+  токены ArcSpace.
 - Роли — каталог ArcSpace (`DEFAULT_ROLES`): 10 базовых ролей со ставками
   ArcSpace плюс роли Доли со ставками из её seed (старшие архитектор/бэкенд/
   фронтенд, Head of PMs и управленческие роли со ставкой 0). Каталог
@@ -78,6 +93,7 @@ WBS в ArcSpace (`WBSTreeEditor`) был упрощённым деревом с 
 
 - `frontend/src/components/wbs/**` (новый редактор, адаптер, примитивы, тесты)
 - `frontend/src/domain/wbs/{types,calculations}.ts`
+- `frontend/src/index.css` (блок WBS: `.wbs-ui`, уровни строк таблицы)
 - `frontend/src/types.ts`, `frontend/src/index.css`, `frontend/src/pages/DashboardPage.tsx`
 - удалены: `frontend/src/components/wbs/WBSTreeEditor.tsx`, `frontend/src/domain/{calculations,tree-builder}.ts`
 - `backend/internal/api/{types,wbs_flat}.go`

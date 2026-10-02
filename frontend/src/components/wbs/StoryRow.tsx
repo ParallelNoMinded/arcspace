@@ -23,12 +23,13 @@ interface StoryRowProps {
   canViewFinancials: boolean;
 }
 
+// Сложность истории — бейджи ArcSpace (.badge-*): от зелёного XS до красного XL.
 const complexityColors: Record<string, string> = {
-  XS: "bg-green-50 text-green-700 border-green-200",
-  S: "bg-blue-50 text-blue-700 border-blue-200",
-  M: "bg-yellow-50 text-yellow-700 border-yellow-200",
-  L: "bg-orange-50 text-orange-700 border-orange-200",
-  XL: "bg-red-50 text-red-700 border-red-200",
+  XS: "badge-success",
+  S: "badge-info",
+  M: "badge-neutral",
+  L: "badge-warning",
+  XL: "badge-danger",
 };
 
 export function StoryRow({ story, storyIndex, epicIndex, phaseIndex, currency, onRefresh, canViewFinancials }: StoryRowProps) {
@@ -65,11 +66,11 @@ export function StoryRow({ story, storyIndex, epicIndex, phaseIndex, currency, o
   };
 
   return (
-    <div ref={setNodeRef} style={style} className="border-t border-gray-100">
+    <div ref={setNodeRef} style={style} className="border-t border-subtle">
       {/* Story row */}
-      <div className="flex items-center gap-2 px-4 py-2 hover:bg-blue-50/30 transition-colors">
+      <div className="group flex items-center gap-2 pl-2 pr-3 py-1.5 hover:bg-[var(--hover-row)] transition-colors">
         <button
-          className="text-gray-200 hover:text-gray-400 cursor-grab active:cursor-grabbing touch-none"
+          className="text-[var(--text-muted)] opacity-30 hover:opacity-100 cursor-grab active:cursor-grabbing touch-none"
           {...attributes}
           {...listeners}
           title="Перетащить"
@@ -77,58 +78,60 @@ export function StoryRow({ story, storyIndex, epicIndex, phaseIndex, currency, o
           <GripVertical className="h-3.5 w-3.5" />
         </button>
 
-        <div className="w-6 shrink-0" />
-        <button onClick={() => setExpanded(!expanded)} className="text-gray-300 hover:text-gray-500">
+        <div className="w-7 shrink-0" />
+        <button onClick={() => setExpanded(!expanded)} className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer">
           {expanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
         </button>
 
-        <span className="text-xs font-mono text-gray-300 w-10 shrink-0">
+        <span className="text-[11.25px] font-mono text-muted w-12 shrink-0">
           {phaseIndex + 1}.{epicIndex + 1}.{storyIndex + 1}
         </span>
 
-        <button onClick={() => setExpanded(!expanded)} className="flex-1 text-left min-w-0">
-          <div className="flex items-center gap-1.5 text-sm text-gray-700">
-            {story.name}
+        <button onClick={() => setExpanded(!expanded)} className="flex-1 text-left min-w-0 cursor-pointer">
+          <div className="flex items-center gap-2 text-[13.75px] text-primary">
+            <span className="truncate">{story.name}</span>
             <RiskMultiplierBadge risks={story.risks ?? []} />
             {story.complexityLabel && (
-              <span className={`text-xs px-1.5 py-0 rounded border ${complexityColors[story.complexityLabel]}`}>
+              <span className={`badge font-mono leading-none ${complexityColors[story.complexityLabel] ?? "badge-neutral"}`}>
                 {story.complexityLabel}
               </span>
             )}
           </div>
           {story.acceptanceCriteria && (
-            <p className="text-xs text-gray-400 truncate mt-0.5">
-              Критерии: {story.acceptanceCriteria}
+            <p className="text-[12px] text-muted truncate mt-0.5">
+              <span className="font-mono uppercase tracking-wider text-[10.5px]">Критерии:</span> {story.acceptanceCriteria}
             </p>
           )}
         </button>
 
-        <div className="flex items-center gap-5 text-xs text-gray-400">
-          <span>{totals.totalHours}ч</span>
-          {canViewFinancials && <span className="font-medium text-gray-600">{formatCurrency(totals.totalCost, currency)}</span>}
+        <div className="flex items-center gap-5 font-mono text-[12px] shrink-0">
+          <span className="text-muted w-16 text-right">{totals.totalHours}ч</span>
+          {canViewFinancials && <span className="text-secondary w-28 text-right">{formatCurrency(totals.totalCost, currency)}</span>}
         </div>
 
-        <Button size="icon" variant="ghost" className="h-6 w-6 ml-1" onClick={() => setTaskDialogOpen(true)} title="Добавить задачу">
-          <Plus className="h-3 w-3" />
-        </Button>
-        <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => setEditDialogOpen(true)} title="Редактировать">
-          <Pencil className="h-3 w-3" />
-        </Button>
-        <Button size="icon" variant="ghost" className="h-6 w-6" onClick={handleClone} title="Клонировать историю">
-          <Copy className="h-3 w-3" />
-        </Button>
-        <Button size="icon" variant="ghost" className="h-6 w-6 hover:text-red-500" onClick={handleDelete} title="Удалить историю">
-          <Trash2 className="h-3 w-3" />
-        </Button>
+        <div className="flex items-center gap-0.5 ml-2 shrink-0 w-[150px] justify-end opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+          <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => setTaskDialogOpen(true)} title="Добавить задачу">
+            <Plus className="h-3 w-3" />
+          </Button>
+          <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => setEditDialogOpen(true)} title="Редактировать">
+            <Pencil className="h-3 w-3" />
+          </Button>
+          <Button size="icon" variant="ghost" className="h-6 w-6" onClick={handleClone} title="Клонировать историю">
+            <Copy className="h-3 w-3" />
+          </Button>
+          <Button size="icon" variant="ghost" className="h-6 w-6 hover:text-[var(--danger)] hover:bg-[var(--danger-bg)]" onClick={handleDelete} title="Удалить историю">
+            <Trash2 className="h-3 w-3" />
+          </Button>
+        </div>
       </div>
 
       {/* Tasks */}
       {expanded && (
-        <div ref={setTaskDropRef} className={isTaskDropOver ? "ring-2 ring-blue-300 ring-inset rounded-b" : ""}>
+        <div ref={setTaskDropRef} className={isTaskDropOver ? "ring-2 ring-[color:var(--accent)] ring-inset" : ""}>
           {tasks.length === 0 ? (
-            <div className="pl-28 pr-4 py-1.5 text-xs text-gray-300">
+            <div className="pl-32 pr-4 py-1.5 text-[12px] font-mono text-muted border-t border-subtle">
               Нет задач.{" "}
-              <button onClick={() => setTaskDialogOpen(true)} className="text-blue-400 hover:underline">
+              <button onClick={() => setTaskDialogOpen(true)} className="text-[var(--accent)] hover:underline cursor-pointer">
                 Добавить задачу
               </button>
             </div>

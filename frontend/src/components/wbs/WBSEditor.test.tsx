@@ -17,17 +17,16 @@ import { WBSEditor } from "./WBSEditor";
 
 describe("WBSEditor", () => {
   // Регрессия: «Сгенерировать задачи» кладёт ответ сервера в store.replace, но
-  // вид Outline (по умолчанию) держал свою копию дерева и не перечитывал её —
-  // сгенерированная WBS не появлялась до перезагрузки страницы.
-  it("Outline показывает данные, подменённые извне (генерация задач)", async () => {
-    const projectId = "editor-p1";
+  // виды, державшие свою копию дерева, не перечитывали её — сгенерированная WBS
+  // не появлялась до перезагрузки страницы.
+  async function renderAndReplace(projectId: string, mode: "tree" | "table") {
     server = {
       phases: [{ id: "ph1", projectId, name: "Фаза 1", orderIndex: 0 }],
       epics: [], stories: [], tasks: [], risks: [],
     };
-    window.localStorage.setItem("wbs-view-mode", "outline");
+    window.localStorage.setItem("wbs-view-mode", mode);
     render(<WBSEditor projectId={projectId} projectName="P" />);
-    expect(await screen.findByDisplayValue("Фаза 1")).toBeTruthy();
+    expect(await screen.findByText("Фаза 1")).toBeTruthy();
 
     await act(async () => {
       store.replace(projectId, {
@@ -36,6 +35,14 @@ describe("WBSEditor", () => {
       });
     });
 
-    expect(await screen.findByDisplayValue("Фаза 2 (сгенерирована)")).toBeTruthy();
+    expect(await screen.findByText("Фаза 2 (сгенерирована)")).toBeTruthy();
+  }
+
+  it("Дерево показывает данные, подменённые извне (генерация задач)", async () => {
+    await renderAndReplace("editor-tree", "tree");
+  });
+
+  it("Таблица показывает данные, подменённые извне (генерация задач)", async () => {
+    await renderAndReplace("editor-table", "table");
   });
 });

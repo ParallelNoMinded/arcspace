@@ -16,19 +16,34 @@ import { Button } from "./ui/button";
 import { PhaseRow } from "./PhaseRow";
 import { PhaseDialog } from "./PhaseDialog";
 import { WBSTableView } from "./WBSTableView";
-import { WBSOutlineView } from "./outline/WBSOutlineView";
 import type { WBSTree, WBSPhase } from "@/domain/wbs/types";
-import { Plus, RefreshCw, LayoutList, Table2, ListTree, Check, AlertCircle } from "lucide-react";
+import { Plus, RefreshCw, LayoutList, Table2, Check, AlertCircle, X } from "lucide-react";
 import { WBSArcspaceActions } from "./WBSArcspaceActions";
 import { wbsFetch } from "./wbs-api";
 import * as store from "./wbs-store";
 
 
-type ViewMode = "tree" | "table" | "outline";
+type ViewMode = "tree" | "table";
 
 // Режим просмотра WBS — личное предпочтение, общее для всех проектов, поэтому
 // ключ не привязан к projectId (как в Доле).
 const WBS_VIEW_MODE_KEY = "wbs-view-mode";
+
+// Вид Outline убран: сохранённое "outline" (и любое неизвестное значение)
+// превращается в "tree" и перезаписывается, чтобы не мигрировать при каждом входе.
+function readViewMode(): ViewMode {
+  try {
+    const saved = window.localStorage.getItem(WBS_VIEW_MODE_KEY);
+    if (saved === "table") return "table";
+    if (saved !== null && saved !== "tree") window.localStorage.setItem(WBS_VIEW_MODE_KEY, "tree");
+  } catch { /* private mode */ }
+  return "tree";
+}
+
+const VIEW_MODES: { mode: ViewMode; label: string; Icon: typeof LayoutList }[] = [
+  { mode: "tree", label: "Дерево", Icon: LayoutList },
+  { mode: "table", label: "Таблица", Icon: Table2 },
+];
 
 interface WBSEditorProps {
   projectId: string;
@@ -44,22 +59,16 @@ function parseId(prefixedId: string): { type: string; id: string } {
 }
 
 /**
- * Редактор WBS — перенос WBSEditor из project-estimator (Доля): три вида
- * (Outline по умолчанию, Дерево с DnD и итогами, Таблица ag-grid), те же поля
- * и формулы. Данные — плоская WBS arcspace через wbs-store (автосохранение).
+ * Редактор WBS — перенос WBSEditor из project-estimator (Доля): два вида
+ * (Дерево с DnD и итогами — по умолчанию, Таблица ag-grid), те же поля и формулы.
+ * Оформление — дизайн-система ArcSpace (токены темы dark/light, ADR-026).
+ * Данные — плоская WBS arcspace через wbs-store (автосохранение).
  */
 export function WBSEditor({ projectId, projectName, currency = "RUB", canViewFinancials = true }: WBSEditorProps) {
   const [data, setData] = useState<WBSTree | null>(null);
   const [loading, setLoading] = useState(true);
   const [phaseDialogOpen, setPhaseDialogOpen] = useState(false);
-  const [viewMode, setViewMode] = useState<ViewMode>(() => {
-    try {
-      const saved = window.localStorage.getItem(WBS_VIEW_MODE_KEY);
-      return saved === "tree" || saved === "table" || saved === "outline" ? saved : "outline";
-    } catch {
-      return "outline";
-    }
-  });
+  const [viewMode, setViewMode] = useState<ViewMode>(readViewMode);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [message, setMessage] = useState<{ type: "error" | "success"; text: string } | null>(null);
   const [saveState, setSaveState] = useState(() => store.getSaveState(projectId));
@@ -100,7 +109,7 @@ export function WBSEditor({ projectId, projectName, currency = "RUB", canViewFin
   useEffect(() => { refresh(true); }, [refresh]);
 
   // Итоги в шапке и статус автосохранения следят за хранилищем: любая правка
-  // в Outline/Таблице/Дереве или генерация задач сразу пересчитывает summary.
+  // в Таблице/Дереве или генерация задач сразу пересчитывает summary.
   useEffect(() => {
     if (projectId === "saving...") return;
     setSaveState(store.getSaveState(projectId));
@@ -290,16 +299,16 @@ export function WBSEditor({ projectId, projectName, currency = "RUB", canViewFin
 
   if (loading && !data) {
     return (
-      <div className="wbs-dolya flex items-center justify-center h-64">
-        <RefreshCw className="h-5 w-5 animate-spin text-gray-400" />
+      <div className="wbs-ui flex items-center justify-center h-64 bg-page">
+        <RefreshCw className="h-5 w-5 animate-spin text-muted" />
       </div>
     );
   }
 
   if (loadError && !data) {
     return (
-      <div className="wbs-dolya px-6 py-6">
-        <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{loadError}</div>
+      <div className="wbs-ui px-6 py-6 bg-page">
+        <div className="rounded-lg border border-[var(--danger-border)] bg-[var(--danger-bg)] px-3 py-2 text-[12.5px] text-[var(--danger)]">{loadError}</div>
       </div>
     );
   }
@@ -309,107 +318,91 @@ export function WBSEditor({ projectId, projectName, currency = "RUB", canViewFin
   const sortedPhases = phases ? [...phases].sort((a, b) => a.orderIndex - b.orderIndex) : [];
 
   return (
-    // .wbs-dolya — палитра Доли (light) + тёмная схема под тему arcspace, см. index.css.
-    // В Доле Tree-режим сужен до max-w-7xl; в arcspace в шапке больше кнопок, и при
-    // сужении она переносится — поэтому все три вида на полную ширину.
-    <div className="wbs-dolya min-h-full bg-gray-50">
-    <div className="mx-auto px-6 py-6">
+    // Все виды на полную ширину: в шапке arcspace больше кнопок, при сужении она переносится.
+    <div className="wbs-ui min-h-full bg-page">
+    <div className="px-6 py-5">
       {/* Summary bar */}
-      <div className="flex items-center justify-between mb-6 gap-4 flex-wrap">
-        <div>
-          <h2 className="text-lg font-semibold text-gray-900">Структура / WBS</h2>
+      <div className="flex items-center justify-between mb-4 gap-x-6 gap-y-3 flex-wrap">
+        <div className="min-w-0">
+          <div className="flex items-center gap-3">
+            <h2 className="text-[12.5px] font-mono font-bold uppercase tracking-wider text-heading whitespace-nowrap">Структура / WBS</h2>
+            {saveState.status === "saving" && <span className="text-[11.25px] font-mono text-muted inline-flex items-center gap-1 whitespace-nowrap"><RefreshCw className="h-3 w-3 animate-spin" /> сохранение…</span>}
+            {saveState.status === "saved" && <span className="text-[11.25px] font-mono text-success inline-flex items-center gap-1 whitespace-nowrap"><Check className="h-3 w-3" /> сохранено</span>}
+            {saveState.status === "error" && <span className="text-[11.25px] font-mono text-danger inline-flex items-center gap-1 whitespace-nowrap" title={saveState.error ?? ""}><AlertCircle className="h-3 w-3" /> не сохранено</span>}
+          </div>
           {summary && (
-            <p className="text-sm text-gray-500 mt-0.5 flex items-center gap-2">
-              <span>{summary.phaseCount} фаз · {summary.epicCount} эпиков · {summary.storyCount} историй · {summary.taskCount} задач</span>
-              {saveState.status === "saving" && <span className="text-xs text-gray-400 inline-flex items-center gap-1"><RefreshCw className="h-3 w-3 animate-spin" /> сохранение…</span>}
-              {saveState.status === "saved" && <span className="text-xs text-emerald-700 inline-flex items-center gap-1"><Check className="h-3 w-3" /> сохранено</span>}
-              {saveState.status === "error" && <span className="text-xs text-red-600 inline-flex items-center gap-1" title={saveState.error ?? ""}><AlertCircle className="h-3 w-3" /> не сохранено</span>}
+            <p className="text-[12px] font-mono text-muted mt-1 whitespace-nowrap">
+              {summary.phaseCount} фаз · {summary.epicCount} эпиков · {summary.storyCount} историй · {summary.taskCount} задач
             </p>
           )}
         </div>
 
         <div className="flex items-center gap-4 flex-wrap">
+          {/* View mode toggle */}
+          <div className="flex items-center rounded-lg border border-panel bg-elevated p-0.5 shrink-0" role="tablist" aria-label="Вид WBS">
+            {VIEW_MODES.map(({ mode, label, Icon }) => (
+              <button
+                key={mode}
+                role="tab"
+                aria-selected={viewMode === mode}
+                onClick={() => handleViewModeChange(mode)}
+                className={`flex items-center gap-1.5 h-7 px-3 rounded-md text-[11.25px] font-mono uppercase tracking-wider transition-colors cursor-pointer focus-ring ${
+                  viewMode === mode
+                    ? "bg-[var(--accent-bg)] text-[var(--accent)]"
+                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" /> {label}
+              </button>
+            ))}
+          </div>
+
           {/* arcspace: генерация задач, экспорт, В Долю, В GitLab (в Доле здесь AI-ревью и Jira) */}
           <WBSArcspaceActions projectId={projectId} projectName={projectName} onMessage={setMessage} />
 
-          {/* View mode toggle */}
-          <div className="flex items-center rounded-md border border-gray-200 overflow-hidden">
-            <button
-              onClick={() => handleViewModeChange("outline")}
-              className={`flex items-center gap-1.5 px-3 py-1.5 text-sm transition-colors ${
-                viewMode === "outline" ? "bg-gray-900 text-white" : "bg-white text-gray-500 hover:bg-gray-50"
-              }`}
-            >
-              <ListTree className="h-3.5 w-3.5" /> Outline
-            </button>
-            <button
-              onClick={() => handleViewModeChange("tree")}
-              className={`flex items-center gap-1.5 px-3 py-1.5 text-sm transition-colors ${
-                viewMode === "tree" ? "bg-gray-900 text-white" : "bg-white text-gray-500 hover:bg-gray-50"
-              }`}
-            >
-              <LayoutList className="h-3.5 w-3.5" /> Дерево
-            </button>
-            <button
-              onClick={() => handleViewModeChange("table")}
-              className={`flex items-center gap-1.5 px-3 py-1.5 text-sm transition-colors ${
-                viewMode === "table" ? "bg-gray-900 text-white" : "bg-white text-gray-500 hover:bg-gray-50"
-              }`}
-            >
-              <Table2 className="h-3.5 w-3.5" /> Таблица
-            </button>
-          </div>
-
           {summary && (
-            <div className="flex items-center gap-6">
+            <div className="flex items-center gap-5 pl-4 border-l border-panel shrink-0">
               <div className="text-right">
-                <p className="text-xs text-gray-400">Всего часов</p>
-                <p className="font-semibold text-gray-900">{summary.totalHours.toLocaleString()}ч</p>
+                <p className="text-[10.5px] font-mono uppercase tracking-wider text-muted">Часов</p>
+                <p className="font-mono font-semibold text-[14px] text-heading whitespace-nowrap">{summary.totalHours.toLocaleString()}ч</p>
               </div>
               {canViewFinancials && (
                 <>
                   <div className="text-right">
-                    <p className="text-xs text-gray-400">Базовая стоимость</p>
-                    <p className="font-semibold text-gray-500">{formatCurrency(summary.baseCost, currency)}</p>
+                    <p className="text-[10.5px] font-mono uppercase tracking-wider text-muted">База</p>
+                    <p className="font-mono font-semibold text-[14px] text-secondary whitespace-nowrap">{formatCurrency(summary.baseCost, currency)}</p>
                   </div>
                   <div className="text-right">
-                    <p className="text-xs text-gray-400">Итоговая стоимость</p>
-                    <p className="font-semibold text-gray-900 text-lg">{formatCurrency(summary.totalCost, currency)}</p>
+                    <p className="text-[10.5px] font-mono uppercase tracking-wider text-muted">Итого</p>
+                    <p className="font-mono font-bold text-[15px] text-[var(--accent)] whitespace-nowrap">{formatCurrency(summary.totalCost, currency)}</p>
                   </div>
                 </>
               )}
-              {viewMode === "tree" && (
-                <Button size="sm" onClick={() => setPhaseDialogOpen(true)}>
-                  <Plus className="h-4 w-4 mr-1" /> Добавить фазу
-                </Button>
-              )}
             </div>
+          )}
+
+          {viewMode === "tree" && (
+            <Button onClick={() => setPhaseDialogOpen(true)}>
+              <Plus className="h-3.5 w-3.5" /> Фаза
+            </Button>
           )}
         </div>
       </div>
 
       {message && (
-        <div className={`mb-4 rounded-md border px-3 py-2 text-sm flex items-start justify-between gap-3 ${
-          message.type === "error" ? "border-red-200 bg-red-50 text-red-800" : "border-emerald-200 bg-emerald-50 text-emerald-800"
+        <div className={`mb-4 rounded-lg border px-3 py-2 text-[12.5px] flex items-start justify-between gap-3 ${
+          message.type === "error"
+            ? "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger)]"
+            : "border-[var(--success-border)] bg-[var(--success-bg)] text-[var(--success)]"
         }`}>
           <span className="break-all">{message.text}</span>
-          <button onClick={() => setMessage(null)} className="opacity-60 hover:opacity-100">×</button>
+          <button onClick={() => setMessage(null)} className="opacity-60 hover:opacity-100 cursor-pointer" title="Скрыть"><X className="h-3.5 w-3.5" /></button>
         </div>
       )}
       {saveState.status === "error" && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+        <div className="mb-4 rounded-lg border border-[var(--danger-border)] bg-[var(--danger-bg)] px-3 py-2 text-[12.5px] text-[var(--danger)]">
           Изменения не сохранены: {saveState.error}. Следующая правка повторит сохранение.
         </div>
-      )}
-
-      {/* Outline view */}
-      {viewMode === "outline" && (
-        <WBSOutlineView
-          key={`${projectId}:${revision}`}
-          projectId={projectId}
-          canViewFinancials={canViewFinancials}
-          onWBSChanged={refresh}
-        />
       )}
 
       {/* Table view */}
@@ -425,11 +418,12 @@ export function WBSEditor({ projectId, projectName, currency = "RUB", canViewFin
       {/* WBS Tree with DnD */}
       {viewMode === "tree" && (
         sortedPhases.length === 0 ? (
-          <div className="border rounded-lg bg-white p-16 text-center">
-            <p className="text-gray-400 font-medium mb-2">Нет фаз</p>
-            <p className="text-sm text-gray-400 mb-4">Добавьте первую фазу проекта</p>
-            <Button size="sm" onClick={() => setPhaseDialogOpen(true)}>
-              <Plus className="h-4 w-4 mr-1" /> Добавить фазу
+          <div className="rounded-lg border border-dashed border-panel bg-panel p-16 flex flex-col items-center text-center">
+            <LayoutList className="h-8 w-8 text-muted opacity-50 mb-3" />
+            <p className="text-[12.5px] font-mono font-bold uppercase tracking-wider text-secondary mb-1">Нет фаз</p>
+            <p className="text-[12.5px] text-muted mb-4">Добавьте первую фазу проекта или перегенерируйте задачи</p>
+            <Button onClick={() => setPhaseDialogOpen(true)}>
+              <Plus className="h-3.5 w-3.5" /> Добавить фазу
             </Button>
           </div>
         ) : (
@@ -459,7 +453,7 @@ export function WBSEditor({ projectId, projectName, currency = "RUB", canViewFin
             </SortableContext>
             <DragOverlay>
               {activeId && (
-                <div className="bg-white border-2 border-blue-400 rounded px-3 py-2 text-sm font-medium shadow-lg opacity-90">
+                <div className="bg-elevated border border-[var(--accent)] rounded-lg px-3 py-2 text-[12.5px] font-mono text-primary shadow-card opacity-95">
                   Перемещение...
                 </div>
               )}

@@ -66,7 +66,7 @@ export function PhaseDialog({ open, onClose, projectId, phase, onSaved, nextOrde
           <DialogTitle>{phase ? "Редактировать фазу" : "Добавить фазу"}</DialogTitle>
         </DialogHeader>
         {conflictMsg && (
-          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+          <div className="rounded-lg border border-[var(--danger-border)] bg-[var(--danger-bg)] px-3 py-2 text-[12.5px] text-[var(--danger)]">
             {conflictMsg}
           </div>
         )}

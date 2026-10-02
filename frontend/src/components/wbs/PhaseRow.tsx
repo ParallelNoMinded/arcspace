@@ -67,11 +67,14 @@ export function PhaseRow({ phase, phaseIndex, currency, projectId, onRefresh, ca
   };
 
   return (
-    <div ref={setNodeRef} style={style} className="border rounded-lg bg-white overflow-hidden">
+    <div ref={setNodeRef} style={style} className="rounded-lg border border-panel bg-panel overflow-hidden">
       {/* Phase header */}
-      <div ref={setHeaderDropRef} className={`flex items-center gap-2 px-4 py-3 bg-gray-900 text-white${isHeaderOver ? " ring-2 ring-blue-400 ring-inset" : ""}`}>
+      <div
+        ref={setHeaderDropRef}
+        className={`group flex items-center gap-2 pl-2 pr-3 py-2.5 bg-[color-mix(in_srgb,var(--accent)_9%,var(--bg-panel))] border-l-2 border-l-[color:var(--accent)] ${isHeaderOver ? "ring-2 ring-[color:var(--accent)] ring-inset" : ""}`}
+      >
         <button
-          className="text-gray-500 hover:text-gray-300 cursor-grab active:cursor-grabbing touch-none"
+          className="text-[var(--text-muted)] opacity-50 hover:opacity-100 cursor-grab active:cursor-grabbing touch-none"
           {...attributes}
           {...listeners}
           title="Перетащить"
@@ -79,40 +82,36 @@ export function PhaseRow({ phase, phaseIndex, currency, projectId, onRefresh, ca
           <GripVertical className="h-4 w-4" />
         </button>
 
-        <button onClick={() => setExpanded(!expanded)} className="flex items-center gap-1 text-gray-300 hover:text-white">
+        <button onClick={() => setExpanded(!expanded)} className="flex items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer">
           {expanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
         </button>
 
-        <span className="text-xs font-mono text-gray-400 w-6 shrink-0">{phaseIndex + 1}</span>
+        <span className="text-[12.5px] font-mono font-bold text-[var(--accent)] w-6 shrink-0">{phaseIndex + 1}</span>
 
-        <button onClick={() => setExpanded(!expanded)} className="flex-1 text-left font-medium flex items-center gap-2">
+        <button onClick={() => setExpanded(!expanded)} className="flex-1 min-w-0 text-left text-[14px] font-semibold text-heading truncate cursor-pointer">
           {phase.name}
         </button>
 
-        <div className="flex items-center gap-5 text-sm">
-          <RiskMultiplierBadge risks={(phase as WBSPhase).risks ?? []} className="opacity-90" />
-          <span className="text-gray-400">{totals.totalHours.toLocaleString()}h</span>
-          {canViewFinancials && <span className="font-medium">{formatCurrency(totals.totalCost, currency)}</span>}
+        <div className="flex items-center gap-5 font-mono text-[12.5px] shrink-0">
+          <RiskMultiplierBadge risks={(phase as WBSPhase).risks ?? []} />
+          <span className="text-secondary w-16 text-right">{totals.totalHours.toLocaleString()}ч</span>
+          {canViewFinancials && <span className="font-semibold text-heading w-28 text-right">{formatCurrency(totals.totalCost, currency)}</span>}
         </div>
 
-        <div className="flex items-center gap-1 ml-2">
-          <Button size="icon" variant="ghost" className="h-7 w-7 text-gray-300 hover:text-white hover:bg-gray-700"
-            onClick={() => setEpicDialogOpen(true)} title="Добавить эпик">
+        <div className="flex items-center justify-end gap-0.5 ml-2 shrink-0 w-[150px]">
+          <Button size="icon" variant="ghost" onClick={() => setEpicDialogOpen(true)} title="Добавить эпик">
             <Plus className="h-3.5 w-3.5" />
           </Button>
-          <Button size="icon" variant="ghost" className="h-7 w-7 text-gray-300 hover:text-white hover:bg-gray-700"
-            onClick={() => setEditDialogOpen(true)} title="Редактировать">
+          <Button size="icon" variant="ghost" onClick={() => setEditDialogOpen(true)} title="Редактировать">
             <Pencil className="h-3.5 w-3.5" />
           </Button>
-          <Button size="icon" variant="ghost" className="h-7 w-7 text-gray-300 hover:text-white hover:bg-gray-700"
-            onClick={handleClone} title="Клонировать фазу">
+          <Button size="icon" variant="ghost" onClick={handleClone} title="Клонировать фазу">
             <Copy className="h-3.5 w-3.5" />
           </Button>
-          <Button size="icon" variant="ghost" className="h-7 w-7 text-gray-300 hover:text-white hover:bg-gray-700"
-            onClick={() => setCopyDialogOpen(true)} title="Скопировать в другой проект">
+          <Button size="icon" variant="ghost" onClick={() => setCopyDialogOpen(true)} title="Скопировать в другой проект">
             <ArrowRightFromLine className="h-3.5 w-3.5" />
           </Button>
-          <Button size="icon" variant="ghost" className="h-7 w-7 text-gray-300 hover:text-red-400 hover:bg-gray-700"
+          <Button size="icon" variant="ghost" className="hover:text-[var(--danger)] hover:bg-[var(--danger-bg)]"
             onClick={handleDelete} title="Удалить фазу">
             <Trash2 className="h-3.5 w-3.5" />
           </Button>
@@ -121,11 +120,11 @@ export function PhaseRow({ phase, phaseIndex, currency, projectId, onRefresh, ca
 
       {/* Epics */}
       {expanded && (
-        <div ref={setEpicDropRef} className={`divide-y${isEpicDropOver ? " ring-2 ring-blue-300 ring-inset rounded-b" : ""}`}>
+        <div ref={setEpicDropRef} className={isEpicDropOver ? "ring-2 ring-[color:var(--accent)] ring-inset rounded-b-lg" : ""}>
           {epics.length === 0 ? (
-            <div className="px-8 py-4 text-sm text-gray-400">
+            <div className="px-12 py-3 text-[12.5px] font-mono text-muted border-t border-subtle">
               Нет эпиков.{" "}
-              <button onClick={() => setEpicDialogOpen(true)} className="text-blue-500 hover:underline">
+              <button onClick={() => setEpicDialogOpen(true)} className="text-[var(--accent)] hover:underline cursor-pointer">
                 Добавить первый эпик
               </button>
             </div>

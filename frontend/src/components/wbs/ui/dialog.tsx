@@ -3,8 +3,10 @@ import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { cn } from "./cn";
 
-// shadcn Dialog из Доли без Radix: портал в body внутри .wbs-dolya (палитра темы),
-// закрытие по Escape / клику на оверлей / крестику.
+// Dialog WBS (API shadcn из Доли, без Radix) в стиле модалок ArcSpace (ui/Modal):
+// портал в body, оверлей с blur, панель bg-panel, моно-заголовок. Закрытие по
+// Escape / клику на оверлей / крестику. .wbs-ui — color-scheme темы для
+// нативных контролов (date picker, select).
 
 interface DialogCtx { onOpenChange?: (open: boolean) => void }
 const Ctx = React.createContext<DialogCtx>({});
@@ -19,7 +21,7 @@ export function Dialog({ open, onOpenChange, children }: { open: boolean; onOpen
   if (!open) return null;
   return createPortal(
     <Ctx.Provider value={{ onOpenChange }}>
-      <div className="wbs-dolya">{children}</div>
+      <div className="wbs-ui">{children}</div>
     </Ctx.Provider>,
     document.body,
   );
@@ -29,12 +31,12 @@ export function DialogContent({ className, children, ...props }: React.HTMLAttri
   const { onOpenChange } = React.useContext(Ctx);
   return (
     <>
-      <div className="fixed inset-0 z-50 bg-black/80" onClick={() => onOpenChange?.(false)} />
+      <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm" onClick={() => onOpenChange?.(false)} />
       <div
         role="dialog"
         aria-modal="true"
         className={cn(
-          "fixed left-[50%] top-[50%] z-50 grid w-full max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 border bg-white text-gray-900 p-6 shadow-lg duration-200 sm:rounded-lg",
+          "fixed left-[50%] top-[50%] z-50 grid w-full max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-primary)] p-5 shadow-xl",
           className
         )}
         {...props}
@@ -43,10 +45,10 @@ export function DialogContent({ className, children, ...props }: React.HTMLAttri
         <button
           type="button"
           onClick={() => onOpenChange?.(false)}
-          className="absolute right-4 top-4 rounded-sm opacity-70 transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-slate-950 focus:ring-offset-2 cursor-pointer"
+          className="absolute right-4 top-4 rounded p-1 text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] focus-ring cursor-pointer"
         >
           <X className="h-4 w-4" />
-          <span className="sr-only">Close</span>
+          <span className="sr-only">Закрыть</span>
         </button>
       </div>
     </>
@@ -54,17 +56,17 @@ export function DialogContent({ className, children, ...props }: React.HTMLAttri
 }
 
 export const DialogHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn("flex flex-col space-y-1.5 text-center sm:text-left", className)} {...props} />
+  <div className={cn("-mx-5 -mt-5 mb-0 flex flex-col gap-1 border-b border-[var(--border-subtle)] px-5 py-3 pr-12 text-left", className)} {...props} />
 );
 
 export const DialogFooter = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn("flex flex-col-reverse sm:flex-row sm:justify-end sm:space-x-2", className)} {...props} />
+  <div className={cn("flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end", className)} {...props} />
 );
 
 export const DialogTitle = ({ className, ...props }: React.HTMLAttributes<HTMLHeadingElement>) => (
-  <h2 className={cn("text-lg font-semibold leading-none tracking-tight", className)} {...props} />
+  <h2 className={cn("text-sm font-mono font-bold text-[var(--text-heading)]", className)} {...props} />
 );
 
 export const DialogDescription = ({ className, ...props }: React.HTMLAttributes<HTMLParagraphElement>) => (
-  <p className={cn("text-sm text-slate-500", className)} {...props} />
+  <p className={cn("text-[12.5px] font-mono text-[var(--text-muted)]", className)} {...props} />
 );

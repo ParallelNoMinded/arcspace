@@ -9,18 +9,18 @@ const impactLabel: Record<string, string> = {
   low: "Низкий",
 };
 
+// Цвета — семантические токены ArcSpace (danger/warning/info), см. index.css.
 const impactColor: Record<string, string> = {
-  critical: "text-red-500",
-  high: "text-orange-500",
-  medium: "text-yellow-600",
-  low: "text-blue-500",
+  critical: "text-danger",
+  high: "text-warning",
+  medium: "text-warning",
+  low: "text-info",
 };
 
 function badgeClass(m: number) {
-  if (m >= 1.5) return "bg-red-50 text-red-600";
-  if (m >= 1.25) return "bg-orange-50 text-orange-600";
-  if (m >= 1.1) return "bg-amber-50 text-amber-700";
-  return "bg-gray-100 text-gray-400";
+  if (m >= 1.5) return "badge-danger";
+  if (m >= 1.1) return "badge-warning";
+  return "badge-neutral";
 }
 
 interface RiskMultiplierBadgeProps {
@@ -39,7 +39,7 @@ export function RiskMultiplierBadge({ risks, className = "" }: RiskMultiplierBad
   return (
     <div className="relative inline-flex">
       <span
-        className={`px-1.5 py-0.5 rounded text-xs font-mono cursor-default ${badgeClass(multiplier)} ${className}`}
+        className={`badge font-mono leading-none cursor-default ${badgeClass(multiplier)} ${className}`}
         onMouseEnter={() => setOpen(true)}
         onMouseLeave={() => setOpen(false)}
       >
@@ -47,15 +47,15 @@ export function RiskMultiplierBadge({ risks, className = "" }: RiskMultiplierBad
       </span>
 
       {open && (
-        <div className="absolute left-0 top-full mt-1 z-50 w-56 bg-gray-900 text-white text-xs rounded-lg shadow-xl p-2 space-y-1 pointer-events-none">
+        <div className="absolute left-0 top-full mt-1 z-50 w-60 bg-elevated border border-panel shadow-card text-[12.5px] font-normal rounded-lg p-2 space-y-1.5 pointer-events-none text-left">
           {risks.map((r) => (
             <div key={r.id} className="flex items-start gap-2">
-              <span className={`shrink-0 font-mono ${impactColor[r.impact] ?? "text-gray-400"}`}>
+              <span className={`shrink-0 font-mono ${impactColor[r.impact] ?? "text-muted"}`}>
                 ×{r.multiplier.toFixed(2)}
               </span>
               <div className="min-w-0">
-                <p className="truncate text-gray-100">{r.title}</p>
-                <p className={`text-xs ${impactColor[r.impact] ?? "text-gray-400"}`}>
+                <p className="truncate text-primary">{r.title}</p>
+                <p className={`text-[11.25px] font-mono uppercase tracking-wider ${impactColor[r.impact] ?? "text-muted"}`}>
                   {impactLabel[r.impact] ?? r.impact}
                 </p>
               </div>
