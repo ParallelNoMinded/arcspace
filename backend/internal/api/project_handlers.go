@@ -52,6 +52,28 @@ func mergeResultJSON(existing []byte, incoming json.RawMessage) ([]byte, error) 
 	return json.Marshal(base)
 }
 
+// wbsResultKeys — части result, которыми владеет редактор WBS (PUT wbs-flat,
+// generate-tasks). Общий PUT проекта их не перезаписывает: клиент шлёт сюда
+// снимок WBS из состояния анализа, который устаревает после правок/генерации
+// задач в редакторе (или пуст после перегенерации архитектуры), и затирал бы
+// сгенерированную WBS.
+var wbsResultKeys = []string{"wbsPhases", "wbsEpics", "wbsStories", "wbsTasks", "wbsRisks"}
+
+// withoutWBSKeys убирает из входящего патча result ключи WBS.
+func withoutWBSKeys(incoming json.RawMessage) (json.RawMessage, error) {
+	if len(incoming) == 0 || string(incoming) == "null" {
+		return incoming, nil
+	}
+	var patch map[string]json.RawMessage
+	if err := json.Unmarshal(incoming, &patch); err != nil {
+		return nil, err
+	}
+	for _, k := range wbsResultKeys {
+		delete(patch, k)
+	}
+	return json.Marshal(patch)
+}
+
 func ListProjectsHandler(pool *pgxpool.Pool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
@@ -211,7 +233,12 @@ func UpdateProjectHandler(pool *pgxpool.Pool) http.HandlerFunc {
 			return
 		}
 
-		resultJSON, err := mergeResultJSON(existingResultJSON, req.Result)
+		patch, err := withoutWBSKeys(req.Result)
+		if err != nil {
+			JSONError(w, "invalid result", http.StatusBadRequest)
+			return
+		}
+		resultJSON, err := mergeResultJSON(existingResultJSON, patch)
 		if err != nil {
 			slog.Error("merge result", "error", err)
 			JSONError(w, "failed to serialize result", http.StatusInternalServerError)

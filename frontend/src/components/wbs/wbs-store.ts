@@ -60,6 +60,12 @@ interface Entry {
   saving: Promise<void> | null;
   status: SaveStatus;
   error: string | null;
+  /**
+   * Счётчик подмен данных извне (загрузка с сервера, replace после генерации
+   * задач). Локальные правки (mutate) его не меняют. Виды WBS, держащие свою
+   * копию дерева (Outline, Таблица), перечитывают данные при его смене.
+   */
+  revision: number;
   listeners: Set<() => void>;
 }
 
@@ -68,7 +74,7 @@ const entries = new Map<string, Entry>();
 function entry(projectId: string): Entry {
   let e = entries.get(projectId);
   if (!e) {
-    e = { data: null, loading: null, dirty: false, saving: null, status: "idle", error: null, listeners: new Set() };
+    e = { data: null, loading: null, dirty: false, saving: null, status: "idle", error: null, revision: 0, listeners: new Set() };
     entries.set(projectId, e);
   }
   return e;
@@ -97,6 +103,7 @@ export async function load(projectId: string, force = false): Promise<Flat> {
     e.loading = wbsFlatApi.getWBSFlat(projectId)
       .then((d) => {
         e.data = normalize(d);
+        e.revision += 1;
         notify(e);
         return e.data;
       })
@@ -114,7 +121,13 @@ export function getFlat(projectId: string): Flat {
 export function replace(projectId: string, d: WBSFlatData) {
   const e = entry(projectId);
   e.data = normalize(d);
+  e.revision += 1;
   notify(e);
+}
+
+/** Ревизия данных проекта: меняется при загрузке с сервера и replace, но не при правках. */
+export function getRevision(projectId: string): number {
+  return entry(projectId).revision;
 }
 
 export function getSaveState(projectId: string): { status: SaveStatus; error: string | null } {

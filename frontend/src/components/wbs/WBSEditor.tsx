@@ -64,6 +64,7 @@ export function WBSEditor({ projectId, projectName, currency = "RUB", canViewFin
   const [message, setMessage] = useState<{ type: "error" | "success"; text: string } | null>(null);
   const [saveState, setSaveState] = useState(() => store.getSaveState(projectId));
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [revision, setRevision] = useState(() => store.getRevision(projectId));
 
   const handleViewModeChange = useCallback((mode: ViewMode) => {
     setViewMode(mode);
@@ -103,8 +104,10 @@ export function WBSEditor({ projectId, projectName, currency = "RUB", canViewFin
   useEffect(() => {
     if (projectId === "saving...") return;
     setSaveState(store.getSaveState(projectId));
+    setRevision(store.getRevision(projectId));
     return store.subscribe(projectId, () => {
       setSaveState(store.getSaveState(projectId));
+      setRevision(store.getRevision(projectId));
       setData(store.buildTree(projectId, projectName ?? "", store.getFlat(projectId)));
     });
   }, [projectId, projectName]);
@@ -402,6 +405,7 @@ export function WBSEditor({ projectId, projectName, currency = "RUB", canViewFin
       {/* Outline view */}
       {viewMode === "outline" && (
         <WBSOutlineView
+          key={`${projectId}:${revision}`}
           projectId={projectId}
           canViewFinancials={canViewFinancials}
           onWBSChanged={refresh}
@@ -411,6 +415,7 @@ export function WBSEditor({ projectId, projectName, currency = "RUB", canViewFin
       {/* Table view */}
       {viewMode === "table" && (
         <WBSTableView
+          key={`${projectId}:${revision}`}
           projectId={projectId}
           canViewFinancials={canViewFinancials}
           onWBSChanged={refresh}

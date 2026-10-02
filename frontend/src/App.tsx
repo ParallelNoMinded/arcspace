@@ -97,7 +97,7 @@ export default function App() {
   const { allNorms, isDbLoading } = useNorms();
 
   const {
-    safe: { pumlCode, presentationSlides, analysisSummary, thoughts, risks, unrecognizedTech, matchedTasks, bddScenario, recipeSteps, wbsPhases, wbsEpics, wbsStories, wbsTasks, loadingError },
+    safe: { pumlCode, presentationSlides, analysisSummary, thoughts, risks, unrecognizedTech, matchedTasks, bddScenario, recipeSteps, loadingError },
     diagrams,
     setState, updateFromAnalysis, renderPuml, extractNormId,
     setLoadingError, setPumlCode, setDiagram,
@@ -284,7 +284,9 @@ setActiveC4Tab("c1");
       pumlCode, analysisSummary, thoughts, presentationSlides,
       risks, unrecognizedTech, matchedTasks, bddScenario,
       recipeSteps,
-      wbsPhases, wbsEpics, wbsStories, wbsTasks,
+      // WBS не пишем: ею владеет редактор WBS (PUT wbs-flat). Снимок из состояния
+      // анализа устаревает после правок/генерации задач и пуст после перегенерации
+      // архитектуры — затирал бы WBS проекта.
       c1Context: diagrams.c1 ?? undefined,
       c2Containers: diagrams.c2 ?? undefined,
       _c3: diagrams.c3,
@@ -306,7 +308,7 @@ setActiveC4Tab("c1");
         console.error("auto-save update", e)
       );
     }
-  }, [activeTabProjectId, openProjects, pumlCode, analysisSummary, thoughts, presentationSlides, risks, unrecognizedTech, matchedTasks, recipeSteps, bddScenario, wbsPhases, wbsEpics, wbsStories, wbsTasks, diagrams]);
+  }, [activeTabProjectId, openProjects, pumlCode, analysisSummary, thoughts, presentationSlides, risks, unrecognizedTech, matchedTasks, recipeSteps, bddScenario, diagrams]);
 
   // Автосохранение правок OpenAPI-спеки из Swagger-редактора (аналогично PUML):
   // дебаунс 800 мс → обновляем diagrams.api.openapiSpec и пишем проект в БД.

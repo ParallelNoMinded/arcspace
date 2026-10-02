@@ -92,4 +92,16 @@ describe("wbs-store (семантика API Доли)", () => {
     expect(summary.baseCost).toBe(10 * 5300 + 2 * 4000);
     expect(summary.totalCost).toBe(10 * 5300 * 1.5 + 2 * 4000);
   });
+
+  it("ревизия меняется при загрузке и replace (генерация задач), но не при правках", async () => {
+    const r0 = store.getRevision(projectId);
+    await store.updateNode(projectId, "task", "t1", { name: "A2" });
+    expect(store.getRevision(projectId)).toBe(r0);
+
+    store.replace(projectId, { ...server, tasks: [...server.tasks, { id: "t3", storyId: "s2", name: "Сгенерирована", estimatedHours: 4, orderIndex: 0 }] });
+    expect(store.getRevision(projectId)).toBe(r0 + 1);
+
+    await store.load(projectId, true);
+    expect(store.getRevision(projectId)).toBe(r0 + 2);
+  });
 });
