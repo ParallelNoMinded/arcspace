@@ -108,3 +108,86 @@ func TestProjectTitleRoundTrip(t *testing.T) {
 		t.Fatalf("update wiped title: %q", got2.Title)
 	}
 }
+
+// TestWithoutWBSKeys_UpdateKeepsGeneratedWBS — регрессия «WBS не генерируется»:
+// общий PUT проекта (saveCurrentProjectData на фронте) присылал снимок WBS из
+// состояния анализа — пустой после перегенерации архитектуры или без задач,
+// сгенерированных в редакторе, — и затирал WBS в saved_projects.result.
+func TestWithoutWBSKeys_UpdateKeepsGeneratedWBS(t *testing.T) {
+	existing := []byte(`{"pumlCode":"old","wbsPhases":[{"id":"PH-1"}],"wbsEpics":[{"id":"EP-1"}],"wbsStories":[{"id":"ST-1"}],"wbsTasks":[{"id":"T-1"}],"wbsRisks":[{"id":"R-1"}]}`)
+	incoming := json.RawMessage(`{"pumlCode":"new","wbsPhases":[],"wbsEpics":[],"wbsStories":[],"wbsTasks":[],"wbsRisks":[]}`)
+
+	patch, err := withoutWBSKeys(incoming)
+	if err != nil {
+		t.Fatalf("withoutWBSKeys: %v", err)
+	}
+	merged, err := mergeResultJSON(existing, patch)
+	if err != nil {
+		t.Fatalf("merge: %v", err)
+	}
+	var got map[string]json.RawMessage
+	if err := json.Unmarshal(merged, &got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if string(got["pumlCode"]) != `"new"` {
+		t.Fatalf("non-WBS fields must still be updated, pumlCode=%s", got["pumlCode"])
+	}
+	for _, k := range wbsResultKeys {
+		var arr []map[string]any
+		if err := json.Unmarshal(got[k], &arr); err != nil || len(arr) != 1 {
+			t.Fatalf("%s overwritten by project PUT: %s", k, got[k])
+		}
+	}
+}
+
+func TestWithoutWBSKeys_EmptyAndInvalid(t *testing.T) {
+	for _, in := range []string{"", "null"} {
+		out, err := withoutWBSKeys(json.RawMessage(in))
+		if err != nil || string(out) != in {
+			t.Fatalf("withoutWBSKeys(%q) = %q, %v", in, out, err)
+		}
+	}
+	if _, err := withoutWBSKeys(json.RawMessage(`[1]`)); err == nil {
+		t.Fatal("expected error for non-object result")
+	}
+}
+
+// TestUpdateProjectDoesNotOverwriteWBS — то же через хендлер и реальную БД.
+func TestUpdateProjectDoesNotOverwriteWBS(t *testing.T) {
+	pool := testPool(t)
+	defer pool.Close()
+
+	ctx := context.Background()
+	var id string
+	if err := pool.QueryRow(ctx,
+		`INSERT INTO saved_projects (author, title, requirements, result) VALUES ('a', 't', 'r', $1) RETURNING id`,
+		`{"pumlCode":"x","wbsPhases":[{"id":"PH-1","name":"Фаза","orderIndex":0}],"wbsTasks":[{"id":"T-1","storyId":"ST-1","name":"Задача","orderIndex":0}]}`,
+	).Scan(&id); err != nil {
+		t.Fatalf("insert: %v", err)
+	}
+
+	body, _ := json.Marshal(SaveProjectReq{
+		Requirements: "r",
+		Result:       json.RawMessage(`{"pumlCode":"y","wbsPhases":[],"wbsTasks":[]}`),
+	})
+	rec := httptest.NewRecorder()
+	UpdateProjectHandler(pool)(rec, httptest.NewRequest(http.MethodPut, "/api/projects/"+id, bytes.NewReader(body)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("update status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	var result []byte
+	if err := pool.QueryRow(ctx, `SELECT result FROM saved_projects WHERE id=$1`, id).Scan(&result); err != nil {
+		t.Fatalf("select: %v", err)
+	}
+	var resp AnalysisResponse
+	if err := json.Unmarshal(result, &resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if resp.PumlCode != "y" {
+		t.Fatalf("pumlCode not updated: %q", resp.PumlCode)
+	}
+	if len(resp.WBSPhases) != 1 || len(resp.WBSTasks) != 1 {
+		t.Fatalf("WBS overwritten: phases=%d tasks=%d", len(resp.WBSPhases), len(resp.WBSTasks))
+	}
+}

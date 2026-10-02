@@ -114,12 +114,12 @@ export function TaskDialog({ open, onClose, storyId, task, onSaved, nextOrderInd
       <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{task ? "Редактировать задачу" : "Добавить задачу"}</DialogTitle>
-          <DialogDescription className="text-xs">
+          <DialogDescription>
             {internal ? "Бюджет = Часы × Предельная ставка роли." : "Стоимость = Часы × Ставка роли."} Риски задаются в разделе «Риски».
           </DialogDescription>
         </DialogHeader>
         {conflictMsg && (
-          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+          <div className="rounded-lg border border-[var(--danger-border)] bg-[var(--danger-bg)] px-3 py-2 text-[12.5px] text-[var(--danger)]">
             {conflictMsg}
           </div>
         )}
@@ -178,12 +178,12 @@ export function TaskDialog({ open, onClose, storyId, task, onSaved, nextOrderInd
           </div>
 
           {/* Cost preview */}
-          {(!internal || internal.canViewFinancials) && <div className="bg-gray-50 rounded-md px-4 py-3 text-sm">
-            <div className="flex justify-between font-semibold text-gray-900">
-              <span>{internal ? "Базовый бюджет" : "Базовая стоимость"}</span>
-              <span>{previewCost.toLocaleString("ru-RU", { maximumFractionDigits: 0 })} ₽</span>
+          {(!internal || internal.canViewFinancials) && <div className="rounded-lg border border-[var(--info-border)] bg-[var(--accent-bg)] px-4 py-3">
+            <div className="flex justify-between items-baseline">
+              <span className="text-[11.25px] font-mono uppercase tracking-wider text-secondary">{internal ? "Базовый бюджет" : "Базовая стоимость"}</span>
+              <span className="font-mono font-bold text-heading">{previewCost.toLocaleString("ru-RU", { maximumFractionDigits: 0 })} ₽</span>
             </div>
-            <p className="text-xs text-gray-400 mt-1">{hours}ч × {effectiveRate.toLocaleString("ru-RU")} ₽/ч. Риски учитываются отдельно.</p>
+            <p className="text-[11.25px] font-mono text-muted mt-1">{hours}ч × {effectiveRate.toLocaleString("ru-RU")} ₽/ч. Риски учитываются отдельно.</p>
           </div>}
 
           <div className="grid grid-cols-2 gap-4">
@@ -203,7 +203,7 @@ export function TaskDialog({ open, onClose, storyId, task, onSaved, nextOrderInd
               value={form.predecessorTaskId}
               onChange={(e) => setForm({ ...form, predecessorTaskId: e.target.value })}
               placeholder="ID задачи (из URL или экспорта)"
-              className="font-mono text-xs"
+              className="font-mono"
             />
           </div>
 

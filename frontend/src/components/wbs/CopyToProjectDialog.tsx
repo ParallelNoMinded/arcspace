@@ -8,6 +8,7 @@ import {
 } from "./ui/dialog";
 import { Button } from "./ui/button";
 import { Label } from "./ui/label";
+import { FIELD } from "./ui/input";
 import { wbsFetch } from "./wbs-api";
 
 interface CopyToProjectDialogProps {
@@ -140,28 +141,28 @@ export function CopyToProjectDialog({
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>Скопировать в проект</DialogTitle>
-          <p className="text-sm text-gray-500 mt-1">
+          <p className="text-[12.5px] text-muted">
             {sourceType === "phase"
               ? "Фаза будет скопирована со всем содержимым"
               : "Эпик будет скопирован со всем содержимым"}
           </p>
         </DialogHeader>
 
-        <div className="space-y-4 py-2">
-          <div className="text-sm text-gray-600">
-            <span className="font-medium">Источник:</span> {sourceName}
+        <div className="space-y-4">
+          <div className="rounded-lg border border-subtle bg-elevated px-3 py-2 text-[13px] text-primary">
+            <span className="text-[11.25px] font-mono uppercase tracking-wider text-muted mr-2">Источник</span>{sourceName}
           </div>
 
           <div className="space-y-1.5">
             <Label htmlFor="copy-project-select">Проект</Label>
             {loadingProjects ? (
-              <p className="text-sm text-gray-400">Загрузка...</p>
+              <p className="text-[12.5px] font-mono text-muted">Загрузка...</p>
             ) : (
               <select
                 id="copy-project-select"
                 value={selectedProjectId}
                 onChange={(e) => setSelectedProjectId(e.target.value)}
-                className="w-full border rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-gray-900"
+                className={`h-9 px-3 cursor-pointer ${FIELD}`}
               >
                 <option value="">Выберите проект</option>
                 {projects.map((p) => (
@@ -177,13 +178,13 @@ export function CopyToProjectDialog({
             <div className="space-y-1.5">
               <Label htmlFor="copy-phase-select">Фаза</Label>
               {loadingPhases ? (
-                <p className="text-sm text-gray-400">Загрузка...</p>
+                <p className="text-[12.5px] font-mono text-muted">Загрузка...</p>
               ) : (
                 <select
                   id="copy-phase-select"
                   value={selectedPhaseId}
                   onChange={(e) => setSelectedPhaseId(e.target.value)}
-                  className="w-full border rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-gray-900"
+                  className={`h-9 px-3 cursor-pointer ${FIELD}`}
                 >
                   <option value="">Выберите фазу</option>
                   {phases.map((ph) => (
@@ -194,13 +195,13 @@ export function CopyToProjectDialog({
                 </select>
               )}
               {!loadingPhases && phases.length === 0 && selectedProjectId && (
-                <p className="text-xs text-gray-400">В этом проекте нет фаз</p>
+                <p className="text-[12px] font-mono text-muted">В этом проекте нет фаз</p>
               )}
             </div>
           )}
 
-          {error && <p className="text-sm text-red-500">{error}</p>}
-          {success && <p className="text-sm text-green-600 font-medium">Скопировано!</p>}
+          {error && <p className="text-[12.5px] text-danger">{error}</p>}
+          {success && <p className="text-[12.5px] text-success font-medium">Скопировано!</p>}
         </div>
 
         <DialogFooter>

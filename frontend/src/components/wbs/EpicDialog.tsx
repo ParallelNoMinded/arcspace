@@ -66,7 +66,7 @@ export function EpicDialog({ open, onClose, phaseId, epic, onSaved, nextOrderInd
           <DialogTitle>{epic ? "Редактировать эпик" : "Добавить эпик"}</DialogTitle>
         </DialogHeader>
         {conflictMsg && (
-          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+          <div className="rounded-lg border border-[var(--danger-border)] bg-[var(--danger-bg)] px-3 py-2 text-[12.5px] text-[var(--danger)]">
             {conflictMsg}
           </div>
         )}

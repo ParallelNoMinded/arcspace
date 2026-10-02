@@ -11,14 +11,42 @@ import {
   type ValueGetterParams,
   type ValueSetterParams,
   type CellClassParams,
+  themeQuartz,
 } from "ag-grid-community";
-import "ag-grid-community/styles/ag-grid.css";
-import "ag-grid-community/styles/ag-theme-alpine.css";
 import type { WBSPhase } from "@/domain/wbs/types";
 import { RefreshCw } from "lucide-react";
 import { wbsFetch } from "./wbs-api";
 
 ModuleRegistry.registerModules([AllCommunityModule]);
+
+// Тема ag-grid (Theming API) на токенах ArcSpace: значения — CSS-переменные, поэтому
+// переключение data-theme dark/light перекрашивает таблицу без пересоздания темы.
+const wbsGridTheme = themeQuartz.withParams({
+  backgroundColor: "var(--bg-panel)",
+  foregroundColor: "var(--text-primary)",
+  textColor: "var(--text-primary)",
+  accentColor: "var(--accent)",
+  borderColor: "var(--border-color)",
+  chromeBackgroundColor: "var(--bg-elevated)",
+  headerBackgroundColor: "var(--bg-elevated)",
+  headerTextColor: "var(--text-muted)",
+  headerFontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+  headerFontSize: 11,
+  headerFontWeight: 600,
+  fontFamily: "inherit",
+  fontSize: 13,
+  rowBorder: { color: "var(--border-subtle)" },
+  columnBorder: { color: "var(--border-subtle)" },
+  headerColumnBorder: { color: "var(--border-color)" },
+  rowHoverColor: "var(--hover-row)",
+  selectedRowBackgroundColor: "var(--accent-bg)",
+  oddRowBackgroundColor: "var(--bg-panel)",
+  inputFocusBorder: { color: "var(--accent)" },
+  wrapperBorderRadius: 8,
+  borderRadius: 6,
+  spacing: 6,
+  browserColorScheme: "inherit",
+});
 
 // ─── Custom select editor (native <select> with auto-focus + keyboard nav) ────
 
@@ -41,7 +69,7 @@ const NativeSelectEditor = forwardRef((props: any, ref) => {
     <select
       ref={selectRef}
       defaultValue={props.value ?? ""}
-      style={{ width: "100%", height: "100%", border: "none", outline: "none", background: "white", fontSize: "inherit" }}
+      style={{ width: "100%", height: "100%", border: "none", outline: "none", background: "var(--bg-input)", color: "var(--text-primary)", fontSize: "inherit" }}
     >
       {(props.values ?? []).map((v: string) => (
         <option key={v} value={v}>{v || "—"}</option>
@@ -366,7 +394,8 @@ export function WBSTableView({ projectId, canViewFinancials: _canViewFinancials,
 
         cellStyle: (p: CellClassParams<WBSRow>) => {
           if (!p.data || isApplicable(p.data)) return null;
-          return { background: "var(--color-gray-100)", color: "var(--color-gray-300)", cursor: "default" };
+          // Неприменимое поле: лёгкая тень поверх цвета уровня строки (обе темы).
+          return { background: "color-mix(in srgb, var(--text-primary) 4%, transparent)", color: "var(--disabled-text)", cursor: "default" };
         },
 
         // «Название»: bold + visual indent по типу строки (фаза → эпик → стори → задача).
@@ -643,18 +672,19 @@ export function WBSTableView({ projectId, canViewFinancials: _canViewFinancials,
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
-        <RefreshCw className="h-5 w-5 animate-spin text-gray-400" />
+        <RefreshCw className="h-5 w-5 animate-spin text-muted" />
       </div>
     );
   }
 
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-xs text-gray-400">
+      <p className="text-[11.25px] font-mono text-muted">
         Двойной клик — редактировать · Enter внутри ячейки — перенос строки · Alt+Enter — новая строка того же уровня · Tab — новая дочерняя строка · Delete — удалить строку
       </p>
-      <div className="ag-theme-alpine wbs-table" style={{ height: "calc(100vh - 240px)", width: "100%" }}>
+      <div className="wbs-table" style={{ height: "calc(100vh - 240px)", width: "100%" }}>
         <AgGridReact<WBSRow>
+          theme={wbsGridTheme}
           ref={gridRef}
           rowData={rows}
           columnDefs={colDefs}
@@ -690,21 +720,6 @@ export function WBSTableView({ projectId, canViewFinancials: _canViewFinancials,
           singleClickEdit={false}
         />
       </div>
-      <style>{`
-        .wbs-table .wbs-row-phase { background-color: #dbeafe !important; font-weight: 600; }
-        .wbs-table .wbs-row-phase:hover { background-color: #bfdbfe !important; }
-        .wbs-table .wbs-row-epic  { background-color: #e5e7eb !important; }
-        .wbs-table .wbs-row-epic:hover  { background-color: #d1d5db !important; }
-        .wbs-table .wbs-row-story { background-color: #dcfce7 !important; font-style: italic; }
-        .wbs-table .wbs-row-story:hover { background-color: #bbf7d0 !important; }
-        .wbs-table .wbs-row-task  { background-color: #ffffff !important; }
-        .wbs-table .wbs-row-task:hover  { background-color: #f9fafb !important; }
-        .wbs-table .wbs-cell-name { font-weight: 600; font-style: normal; }
-        .wbs-table .wbs-indent-0 { padding-left: 12px !important; }
-        .wbs-table .wbs-indent-1 { padding-left: 30px !important; }
-        .wbs-table .wbs-indent-2 { padding-left: 48px !important; }
-        .wbs-table .wbs-indent-3 { padding-left: 66px !important; }
-      `}</style>
     </div>
   );
 }
