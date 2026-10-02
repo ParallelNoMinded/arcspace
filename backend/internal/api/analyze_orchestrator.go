@@ -67,13 +67,10 @@ func summarizeRequirements(ctx context.Context, queue *ai.RequestQueue, router *
 // epicId на первый эпик, выбрасывает эпики без сторей, логирует аномалии ссылок.
 // Используется и для извлечения из PRD, и для фолбэк-синтеза структуры ИИ.
 func validateWBSStructure(phases []WBSPhase, epics []WBSEpic, stories []WBSStory) ([]WBSPhase, []WBSEpic, []WBSStory) {
+	ensureWBSIDs(phases, epics, stories)
 	epicIDs := make(map[string]bool, len(epics))
 	for _, e := range epics {
 		epicIDs[e.ID] = true
-	}
-	phaseIDs := make(map[string]bool, len(phases))
-	for _, p := range phases {
-		phaseIDs[p.ID] = true
 	}
 
 	cleanStories := make([]WBSStory, 0, len(stories))
@@ -105,10 +102,10 @@ func validateWBSStructure(phases []WBSPhase, epics []WBSEpic, stories []WBSStory
 		slog.Warn("WBS validation: epic without stories removed", "epicID", e.ID, "name", e.Name)
 	}
 	epics = cleanEpics
+	// Эпик с несуществующей фазой не виден в дереве WBS — привязываем (по имени,
+	// к первой фазе или к фазе по умолчанию).
+	phases = attachEpicsToPhases(phases, epics)
 	for _, e := range epics {
-		if !phaseIDs[e.PhaseID] {
-			slog.Warn("WBS validation: epic references unknown phase", "epicID", e.ID, "phaseID", e.PhaseID)
-		}
 		if storiesByEpic[e.ID] < 3 {
 			slog.Warn("WBS validation: epic has fewer than 3 stories", "epicID", e.ID, "name", e.Name, "count", storiesByEpic[e.ID])
 		}
@@ -219,10 +216,7 @@ func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router,
 			return
 		}
 
-		phases := parseArrayResponse[WBSPhase](wbsResp.Content, "phases")
-		epics := parseArrayResponse[WBSEpic](wbsResp.Content, "epics")
-		stories := parseArrayResponse[WBSStory](wbsResp.Content, "stories")
-		phases, epics, stories = validateWBSStructure(phases, epics, stories)
+		phases, epics, stories := parseWBSStructure(wbsResp.Content)
 
 		if len(phases) == 0 && len(epics) == 0 && len(stories) == 0 {
 			// В PRD нет готовых эпиков/стори — синтезируем структуру вторым вызовом ИИ
@@ -235,10 +229,7 @@ func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router,
 				pr.appendThought(phaseErrMsg("WBS: синтез структуры", synErr))
 				return
 			}
-			phases = parseArrayResponse[WBSPhase](synResp.Content, "phases")
-			epics = parseArrayResponse[WBSEpic](synResp.Content, "epics")
-			stories = parseArrayResponse[WBSStory](synResp.Content, "stories")
-			phases, epics, stories = validateWBSStructure(phases, epics, stories)
+			phases, epics, stories = parseWBSStructure(synResp.Content)
 			if len(phases) == 0 && len(epics) == 0 && len(stories) == 0 {
 				slog.Warn("WBS synthesis returned empty arrays")
 				pr.appendThought("WBS: структуру извлечь или сгенерировать не удалось")

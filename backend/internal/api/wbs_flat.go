@@ -126,6 +126,10 @@ func GetWBSFlat(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, proj
 		Tasks:   resp.WBSTasks,
 		Risks:   resp.WBSRisks,
 	}
+	// Сохранённая WBS могла прийти от модели с битыми ссылками (эпик без фазы,
+	// история без эпика) — такие узлы не видны в редакторе. Чиним при чтении;
+	// в БД исправленная иерархия попадёт при следующем сохранении редактора.
+	payload.Phases, payload.Stories, payload.Tasks = repairWBSHierarchy(payload.Phases, payload.Epics, payload.Stories, payload.Tasks)
 	if payload.Risks == nil {
 		payload.Risks = []WBSRisk{}
 	}
@@ -826,10 +830,7 @@ func synthesizeMissingWBS(ctx context.Context, pool *pgxpool.Pool, projectID str
 			slog.Warn("WBS synthesis fallback failed", "error", err)
 			return fmt.Errorf("no stories found and AI failed to generate WBS structure: %w", err)
 		}
-		phases := parseArrayResponse[WBSPhase](genResp.Content, "phases")
-		epics := parseArrayResponse[WBSEpic](genResp.Content, "epics")
-		stories := parseArrayResponse[WBSStory](genResp.Content, "stories")
-		phases, epics, stories = validateWBSStructure(phases, epics, stories)
+		phases, epics, stories := parseWBSStructure(genResp.Content)
 		if len(stories) == 0 {
 			return fmt.Errorf("no stories found and AI returned no usable WBS structure")
 		}
@@ -844,7 +845,7 @@ func synthesizeMissingWBS(ctx context.Context, pool *pgxpool.Pool, projectID str
 			slog.Warn("story generation fallback failed", "error", err)
 			return fmt.Errorf("no stories found and AI failed to generate stories: %w", err)
 		}
-		generated := parseArrayResponse[WBSStory](genResp.Content, "stories")
+		generated := parseArrayResponse[WBSStory](coerceWBSJSON(genResp.Content), "stories")
 		epicIDs := make(map[string]bool, len(resp.WBSEpics))
 		for _, e := range resp.WBSEpics {
 			epicIDs[e.ID] = true
@@ -857,6 +858,7 @@ func synthesizeMissingWBS(ctx context.Context, pool *pgxpool.Pool, projectID str
 			}
 			clean = append(clean, s)
 		}
+		ensureWBSIDs(resp.WBSPhases, resp.WBSEpics, clean)
 		if len(clean) == 0 {
 			return fmt.Errorf("no stories found and AI returned no stories")
 		}
@@ -1007,7 +1009,7 @@ func generateTasksCore(ctx context.Context, pool *pgxpool.Pool, projectID string
 				errs <- fmt.Errorf("group %q: %w", g.epicNames, err)
 				return
 			}
-			parsed := parseArrayResponse[AIGeneratedTask](resp.Content, "tasks")
+			parsed := parseAITasks(resp.Content)
 			if len(parsed) == 0 {
 				slog.Warn("task group returned empty, retrying with truncated context", "epic", g.epicNames, "resp_preview", truncate(resp.Content, 500))
 				// Retry: truncate descriptions to 100 chars
@@ -1023,7 +1025,7 @@ func generateTasksCore(ctx context.Context, pool *pgxpool.Pool, projectID string
 				truncPrompt := buildTasksPromptWithNorms("", string(b), normsContext)
 				resp2, err2 := callAIWithChunkingPurpose(ctx, queue, router, truncPrompt, "wbs.tasks")
 				if err2 == nil && resp2 != nil {
-					parsed = parseArrayResponse[AIGeneratedTask](resp2.Content, "tasks")
+					parsed = parseAITasks(resp2.Content)
 					if len(parsed) > 0 {
 						slog.Info("task group recovered after truncation", "epic", g.epicNames, "count", len(parsed))
 					} else {
@@ -1217,7 +1219,7 @@ func ensureTasksPerStory(ctx context.Context, queue *ai.RequestQueue, router *ai
 			slog.Warn("ensureTasksPerStory AI call failed", "attempt", attempt+1, "missing", len(missing), "error", err)
 			continue
 		}
-		parsed := parseArrayResponse[AIGeneratedTask](resp.Content, "tasks")
+		parsed := parseAITasks(resp.Content)
 		if len(parsed) == 0 {
 			slog.Warn("ensureTasksPerStory empty response", "attempt", attempt+1)
 			continue

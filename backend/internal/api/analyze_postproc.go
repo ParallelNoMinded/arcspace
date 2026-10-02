@@ -53,7 +53,7 @@ func generateTasksFromStories(ctx context.Context, queue *ai.RequestQueue, route
 		return ensureTasksPerStory(ctx, queue, router, stories, nil, 2, nil)
 	}
 
-	parsed := parseArrayResponse[AIGeneratedTask](resp.Content, "tasks")
+	parsed := parseAITasks(resp.Content)
 	if len(parsed) == 0 {
 		slog.Warn("task generation returned empty, retrying with truncated stories", "resp_preview", truncate(resp.Content, 300))
 		parsed = retryTasksWithTruncatedStories(ctx, queue, router, stories, providerName...)
@@ -127,7 +127,7 @@ func retryTasksWithTruncatedStories(ctx context.Context, queue *ai.RequestQueue,
 		slog.Warn("task retry with truncated stories failed", "error", err)
 		return nil
 	}
-	parsed := parseArrayResponse[AIGeneratedTask](resp.Content, "tasks")
+	parsed := parseAITasks(resp.Content)
 	if len(parsed) == 0 {
 		slog.Warn("task retry with truncated stories still empty", "resp_preview", truncate(resp.Content, 300))
 	}
