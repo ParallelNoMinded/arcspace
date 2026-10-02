@@ -102,3 +102,20 @@ func TestParseC4Response_PlantUMLStillWrapped(t *testing.T) {
 		t.Fatalf("PlantUML should stay wrapped, got %q", d.PumlCode)
 	}
 }
+
+// TestParseC4Response_MultilineJSONString — регрессия: модель вернула JSON,
+// где внутри значения pumlCode стоят РЕАЛЬНЫЕ переводы строк (вместо \n).
+// Стандартный Unmarshal такое отвергает — терпимый сканер обязан спасти.
+func TestParseC4Response_MultilineJSONString(t *testing.T) {
+	raw := "{\n  \"pumlCode\": \"@startuml\n!include <C4/C4_Deployment>\nDeployment_Node(r, \"R\")\n@enduml\",\n  \"summary\": \"deploy\"\n}"
+	d := parseC4Response(context.Background(), raw)
+	if d == nil {
+		t.Fatal("expected diagram for multiline JSON string, got nil")
+	}
+	if !strings.Contains(d.PumlCode, "C4_Deployment") || !strings.Contains(d.PumlCode, "Deployment_Node") {
+		t.Fatalf("pumlCode lost content: %q", d.PumlCode)
+	}
+	if d.Summary != "deploy" {
+		t.Fatalf("summary not parsed: %q", d.Summary)
+	}
+}
