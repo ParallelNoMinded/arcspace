@@ -29,6 +29,11 @@ export function useSlidesWithDiagrams(
   const [slides, setSlides] = useState<Slide[]>([]);
   const cacheRef = useRef<Map<string, string>>(new Map());
   const pendingRef = useRef<Set<string>>(new Set());
+  // Сигнатура последней сборки: если контент слайдов и тема не изменились,
+  // setSlides не вызываем. Иначе нестабильные ссылки у вызывающего (новый
+  // costSlide/textSlides на каждый рендер) гоняли бы эффект бесконечно →
+  // React #185 «Maximum update depth exceeded».
+  const sigRef = useRef<string>("");
 
   const diagramSlides = useMemo<Slide[]>(() => {
     return DIAGRAM_SLIDE_ORDER
@@ -53,14 +58,18 @@ export function useSlidesWithDiagrams(
   useEffect(() => {
     const merged = [...textSlides, ...diagramSlides];
     if (costSlide) merged.push(costSlide);
-    setSlides(
-      merged.map((s) => {
-        const fixed = fixText(s);
-        if (!fixed.diagramId) return fixed;
-        const svg = cacheRef.current.get(`${fixed.diagramId}:${theme}`);
-        return svg ? { ...fixed, svg } : fixed;
-      })
-    );
+    const next = merged.map((s) => {
+      const fixed = fixText(s);
+      if (!fixed.diagramId) return fixed;
+      const svg = cacheRef.current.get(`${fixed.diagramId}:${theme}`);
+      return svg ? { ...fixed, svg } : fixed;
+    });
+    // Пересобираем состояние только при реальном изменении контента — защита
+    // от нестабильных ссылок во входных пропсах (см. sigRef выше).
+    const sig = JSON.stringify([theme, next.map((s) => [s.title, s.points, s.diagramId, s.puml, s.svg])]);
+    if (sig === sigRef.current) return;
+    sigRef.current = sig;
+    setSlides(next);
   }, [textSlides, diagramSlides, theme, costSlide, fixText]);
 
   const ensureSvg = useCallback(
