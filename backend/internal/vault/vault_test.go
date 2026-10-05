@@ -68,6 +68,20 @@ func TestValidName_Whitelist(t *testing.T) {
 	}
 }
 
+// TestValidNameExported — публичная обёртка для API/UI обязана совпадать
+// с внутренней проверкой, иначе сиротские записи вернутся.
+func TestValidNameExported(t *testing.T) {
+	cases := []string{"groq", "my-llm", "a b", "", "../x", "OpenCode Go"}
+	for _, n := range cases {
+		if ValidName(n) != validName(n) {
+			t.Errorf("ValidName(%q) != validName(%q)", n, n)
+		}
+	}
+	if ValidNameHint == "" {
+		t.Error("ValidNameHint must not be empty")
+	}
+}
+
 func TestRateLimiter_Window(t *testing.T) {
 	rateBuffs = map[string]*rateState{}
 	id := "rl-test@x.com"
