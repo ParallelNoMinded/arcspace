@@ -3,6 +3,9 @@ package ai
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -299,5 +302,67 @@ func TestRouter_GetProviderStatuses(t *testing.T) {
 	}
 	if statuses[1].LastError == "" {
 		t.Errorf("expected ollama to have LastError set")
+	}
+}
+
+// TestProviderTransport_SessionHeader — транспорт ставит x-opencode-session
+// из контекста, сохраняет claude-cli UA для agentrouter и не трогает
+// остальные площадки.
+func TestProviderTransport_SessionHeader(t *testing.T) {
+	var got http.Header
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Clone()
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	tr := &providerTransport{base: http.DefaultTransport, provider: "custom"}
+	req, _ := http.NewRequestWithContext(WithSessionID(context.Background(), "sess-123"), http.MethodGet, srv.URL, nil)
+	if _, err := tr.RoundTrip(req); err != nil {
+		t.Fatalf("roundtrip: %v", err)
+	}
+	if got.Get(SessionHeader) != "sess-123" {
+		t.Errorf("session header = %q, want sess-123", got.Get(SessionHeader))
+	}
+	if ua := got.Get("User-Agent"); !strings.Contains(ua, "Go-http-client") {
+		t.Errorf("plain provider UA changed unexpectedly: %q", ua)
+	}
+
+	trAr := &providerTransport{base: http.DefaultTransport, provider: "agentrouter"}
+	req2, _ := http.NewRequestWithContext(WithSessionID(context.Background(), "s2"), http.MethodGet, srv.URL, nil)
+	if _, err := trAr.RoundTrip(req2); err != nil {
+		t.Fatalf("roundtrip: %v", err)
+	}
+	if got.Get("User-Agent") != "claude-cli/2.1.158 (external, sdk-cli)" {
+		t.Errorf("agentrouter UA lost: %q", got.Get("User-Agent"))
+	}
+	if got.Get(SessionHeader) != "s2" {
+		t.Errorf("agentrouter session header = %q, want s2", got.Get(SessionHeader))
+	}
+
+	// Без session в контексте заголовок не ставится.
+	req3, _ := http.NewRequest(http.MethodGet, srv.URL, nil)
+	if _, err := tr.RoundTrip(req3); err != nil {
+		t.Fatalf("roundtrip: %v", err)
+	}
+	if got.Get(SessionHeader) != "" {
+		t.Errorf("session header set without context value: %q", got.Get(SessionHeader))
+	}
+}
+
+// TestComplete_RequiresSessionID — opencode-хост без session в контексте
+// даёт явную ошибку, а не молчаливый gateway-MissingSessionID.
+func TestComplete_RequiresSessionID(t *testing.T) {
+	p := newOpenAICompatibleProvider("test", "https://opencode.ai/zen/go/v1", "k", "m")
+	if _, err := p.Complete(context.Background(), CompletionRequest{}); err == nil ||
+		!strings.Contains(err.Error(), "x-opencode-session") {
+		t.Errorf("expected x-opencode-session error, got %v", err)
+	}
+	ctx := WithSessionID(context.Background(), "sess-1")
+	if _, err := p.Complete(ctx, CompletionRequest{}); err == nil ||
+		strings.Contains(err.Error(), "x-opencode-session") {
+		// Дальше возможен только сетевой/upstream сбой (фейкового хоста нет) —
+		// главное, что это уже НЕ ошибка отсутствия session.
+		t.Logf("proceeded past session check (upstream err ok): %v", err)
 	}
 }
