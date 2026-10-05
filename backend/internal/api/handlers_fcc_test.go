@@ -10,7 +10,9 @@ import (
 	"sync"
 	"testing"
 
+	"arcspace/backend/internal/ai"
 	"arcspace/backend/internal/mcp"
+	"arcspace/backend/internal/vault"
 )
 
 func TestSkillsItemHandler_GetAndPut(t *testing.T) {
@@ -121,4 +123,52 @@ func mustJSON(t *testing.T, s string) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+// TestProvidersHandler_PostInvalidName — имя с пробелом обязано дать 400
+// БЕЗ создания сиротской записи стора (регрессия: раньше был 201,
+// а vault молча отвергал имя — карточка «ключ есть», строки в vault нет).
+func TestProvidersHandler_PostInvalidName(t *testing.T) {
+	ps := mcp.LoadProviders(t.TempDir())
+	router := ai.NewRouter(ps)
+	vlt := vault.Load(nil)
+	h := ProvidersHandler(ps, router, vlt)
+
+	body := `{"name":"Bad Name","baseUrl":"https://api.example.com/v1","model":"m","apiKey":"sk-test-key-123"}`
+	rec := httptest.NewRecorder()
+	h(rec, httptest.NewRequest(http.MethodPost, "/api/fcc/providers", strings.NewReader(body)))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400: %s", rec.Code, rec.Body.String())
+	}
+	if ps.Get("Bad Name") != nil {
+		t.Fatal("orphan provider record created for invalid name")
+	}
+
+	valid := `{"name":"good-name","baseUrl":"https://api.example.com/v1","model":"m","apiKey":"sk-test-key-123"}`
+	rec2 := httptest.NewRecorder()
+	h(rec2, httptest.NewRequest(http.MethodPost, "/api/fcc/providers", strings.NewReader(valid)))
+	if rec2.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201: %s", rec2.Code, rec2.Body.String())
+	}
+	if ps.Get("good-name") == nil {
+		t.Fatal("valid provider was not created")
+	}
+}
+
+// TestVaultKeyItemHandler_PutInvalidName — личный ключ с пробелом в имени
+// провайдера обязан дать 400 с текстом правила, а не тихую ошибку.
+func TestVaultKeyItemHandler_PutInvalidName(t *testing.T) {
+	vlt := vault.Load(nil)
+	h := VaultKeyItemHandler(vlt)
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPut, "/api/vault/keys/Bad%20Name",
+		strings.NewReader(`{"apiKey":"sk-test-key-123"}`))
+	h(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "invalid provider name") {
+		t.Fatalf("error should explain the rule, got: %s", rec.Body.String())
+	}
 }

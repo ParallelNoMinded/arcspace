@@ -49,6 +49,10 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
   const [error, setError] = useState<string | null>(null);
   const [showCustom, setShowCustom] = useState(false);
   const [custom, setCustom] = useState({ name: "", baseUrl: "", model: "", apiKey: "" });
+  // Формат имени — как в vault (бэкенд отвечает 400 и ничего не создаёт).
+  const CUSTOM_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,79}$/;
+  const customNameOk = CUSTOM_NAME_RE.test(custom.name.trim());
+  const CUSTOM_NAME_HINT = "Только латиница, цифры и символы _ . : @ - без пробелов (так требует хранилище ключей)";
   const [forms, setForms] = useState<Record<string, ProviderForm>>({});
   // Per-user vault: мои зашифрованные ключи (приоритет выше глобальных)
   const [myKeys, setMyKeys] = useState<VaultEntry[]>([]);
@@ -223,11 +227,16 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
   };
 
   const handleAddCustom = async () => {
-    if (!custom.name || !custom.baseUrl || !custom.apiKey) return;
+    const name = custom.name.trim();
+    if (!name || !custom.baseUrl || !custom.apiKey) return;
+    if (!CUSTOM_NAME_RE.test(name)) {
+      setError(`Недопустимое название провайдера. ${CUSTOM_NAME_HINT}`);
+      return;
+    }
     setSaving(true);
     try {
       await createProvider({
-        name: custom.name,
+        name,
         baseUrl: custom.baseUrl,
         model: custom.model || "gpt-4o",
         apiKey: custom.apiKey,
@@ -236,7 +245,7 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
       setShowCustom(false);
       setCustom({ name: "", baseUrl: "", model: "", apiKey: "" });
       await loadProviders();
-      setSelected(custom.name);
+      setSelected(name);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       setError(`Ошибка при добавлении провайдера: ${msg}`);
@@ -651,6 +660,11 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
                       placeholder="Название (например: my-llm)"
                       className="bg-input border border-panel/80 rounded px-3 py-2 text-xs font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
                     />
+                    {custom.name && !customNameOk && (
+                      <div className="text-[11px] font-mono text-amber-300/90 mt-1 col-span-1 md:col-span-2">
+                        {CUSTOM_NAME_HINT}
+                      </div>
+                    )}
                     <input
                       value={custom.baseUrl}
                       onChange={(e) => setCustom(c => ({ ...c, baseUrl: e.target.value }))}
@@ -674,7 +688,7 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
                   <div className="flex gap-2 mt-3">
                     <button
                       onClick={handleAddCustom}
-                      disabled={saving || !custom.name || !custom.baseUrl || !custom.apiKey}
+                      disabled={saving || !custom.name || !custom.baseUrl || !custom.apiKey || !customNameOk}
                       className="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white text-xs font-mono rounded-lg transition-colors"
                     >
                       {saving ? "Сохранение..." : "Сохранить"}

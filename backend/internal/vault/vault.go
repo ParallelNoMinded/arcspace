@@ -180,6 +180,15 @@ func open(kek []byte, aadBytes, nonce, ct []byte) ([]byte, error) {
 
 func validName(s string) bool { return s != "" && len(s) <= maxNameLen && nameRe.MatchString(s) }
 
+// ValidName — публичная проверка имён провайдеров/записей vault:
+// латиница, цифры и _.:@-, без пробелов. Единое правило для UI и API,
+// чтобы не рождались сиротские записи (стор без строки vault).
+// Текст подсказки для UI — в ValidNameHint.
+func ValidName(s string) bool { return validName(s) }
+
+// ValidNameHint — человекочитаемое правило именования для UI и ошибок API.
+const ValidNameHint = "латиница, цифры и символы _ . : @ - (без пробелов)"
+
 func last4(key string) string {
 	if len(key) < 4 {
 		return "****"
