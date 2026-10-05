@@ -463,12 +463,26 @@ func persistAssistantMessage(req *anthropicRequest, content, model string, token
 
 // setUpstreamHeaders добавляет площадко-специфичные заголовки исходящего
 // запроса: agentrouter.org без claude-cli UA отвечает 401
-// "unauthorized client detected" (тот же набор, что agentrouterTransport).
-func setUpstreamHeaders(h http.Header, provider string) {
+// "unauthorized client detected" (тот же набор, что providerTransport для agentrouter).
+// sid — стабильный id диалога для x-opencode-session (шлюзы вроде
+// opencode.ai/zen без него отвечают MissingSessionID).
+func setUpstreamHeaders(h http.Header, provider, sid string) {
 	if strings.EqualFold(provider, "agentrouter") {
 		h.Set("User-Agent", "claude-cli/2.1.158 (external, sdk-cli)")
 		h.Set("Originator", "claude-cli")
 	}
+	if sid != "" {
+		h.Set(SessionHeader, sid)
+	}
+}
+
+// chatSessionID — стабильный id диалога для x-opencode-session:
+// id треда, иначе email автора.
+func chatSessionID(r *http.Request, req *anthropicRequest) string {
+	if req != nil && req.session != nil && req.session.ID != "" {
+		return req.session.ID
+	}
+	return auth.ContextEmail(r.Context())
 }
 
 func handleAnthropicStream(w http.ResponseWriter, r *http.Request, req *anthropicRequest) {
@@ -504,7 +518,7 @@ func handleAnthropicStream(w http.ResponseWriter, r *http.Request, req *anthropi
 		}
 		apiReq.Header.Set("Content-Type", "application/json")
 		apiReq.Header.Set("Authorization", "Bearer "+req.apiKey)
-		setUpstreamHeaders(apiReq.Header, req.provider)
+		setUpstreamHeaders(apiReq.Header, req.provider, chatSessionID(r, req))
 		return req.client.Do(apiReq)
 	}
 
@@ -611,7 +625,7 @@ func handleAnthropicNonStreaming(w http.ResponseWriter, r *http.Request, req *an
 		}
 		apiReq.Header.Set("Content-Type", "application/json")
 		apiReq.Header.Set("Authorization", "Bearer "+req.apiKey)
-		setUpstreamHeaders(apiReq.Header, req.provider)
+		setUpstreamHeaders(apiReq.Header, req.provider, chatSessionID(r, req))
 
 		httpResp, err := req.client.Do(apiReq)
 		if err != nil {

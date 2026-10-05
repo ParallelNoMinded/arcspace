@@ -306,6 +306,8 @@ func (s *Server) runHealthChecks(ctx context.Context) {
 			timeout = ai.HealthCheckSlowTimeout
 		}
 		testCtx, cancel := context.WithTimeout(ctx, timeout)
+		// Health-пинг тоже обязан нести session для шлюзов вроде opencode.ai/zen.
+		testCtx = ai.WithSessionID(testCtx, "arcspace-health")
 		_, err := p.Complete(testCtx, ai.CompletionRequest{
 			Messages:    []ai.Message{{Role: "user", Content: "test"}},
 			Temperature: ai.HealthCheckTemperature,

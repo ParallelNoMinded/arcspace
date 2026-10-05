@@ -66,25 +66,65 @@ func newOpenAICompatibleProvider(name, baseURL, apiKey, model string) *OpenAICom
 // User-Agent claude-cli — без них API отвечает 401 "unauthorized client
 // detected" (анти-бот фильтр площадки, не проблема ключа).
 func httpClientForProvider(name string) *http.Client {
-	client := &http.Client{Timeout: HTTPClientTimeout}
-	if strings.EqualFold(name, "agentrouter") {
-		client.Transport = &agentrouterTransport{base: http.DefaultTransport}
+	return &http.Client{
+		Timeout:   HTTPClientTimeout,
+		Transport: &providerTransport{base: http.DefaultTransport, provider: name},
 	}
-	return client
 }
 
-// agentrouterTransport добавляет обязательные для agentrouter.org заголовки.
-type agentrouterTransport struct{ base http.RoundTripper }
+// sessionIDCtxKey — ключ session id в контексте запроса.
+// opencode.ai/zen требует стабильный x-opencode-session на диалог
+// (без него — MissingSessionID), значение прокидывается вызывающим кодом
+// через WithSessionID: job ID для джоб, session ID треда для чата.
+type sessionIDCtxKey struct{}
 
-func (t *agentrouterTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+// SessionHeader — имя заголовка сессии opencode-совместимых шлюзов.
+const SessionHeader = "x-opencode-session"
+
+// WithSessionID кладёт session id в контекст исходящего запроса.
+func WithSessionID(ctx context.Context, sid string) context.Context {
+	if sid == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, sessionIDCtxKey{}, sid)
+}
+
+func sessionIDFromContext(ctx context.Context) string {
+	if sid, ok := ctx.Value(sessionIDCtxKey{}).(string); ok {
+		return sid
+	}
+	return ""
+}
+
+// providerTransport добавляет площадко-специфичные заголовки:
+// - agentrouter: обязательные claude-cli UA/Originator;
+// - x-opencode-session из контекста (для шлюзов вроде opencode.ai/zen,
+//   которые без него отвечают MissingSessionID).
+type providerTransport struct {
+	base     http.RoundTripper
+	provider string
+}
+
+func (t *providerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	clone := req.Clone(req.Context())
-	clone.Header.Set("User-Agent", "claude-cli/2.1.158 (external, sdk-cli)")
-	clone.Header.Set("Originator", "claude-cli")
+	if strings.EqualFold(t.provider, "agentrouter") {
+		clone.Header.Set("User-Agent", "claude-cli/2.1.158 (external, sdk-cli)")
+		clone.Header.Set("Originator", "claude-cli")
+	}
+	if sid := sessionIDFromContext(req.Context()); sid != "" {
+		clone.Header.Set(SessionHeader, sid)
+	}
 	base := t.base
 	if base == nil {
 		base = http.DefaultTransport
 	}
 	return base.RoundTrip(clone)
+}
+
+// requiresSessionID — шлюзам на opencode.ai нужен x-opencode-session,
+// без него они отвечают MissingSessionID вместо результата.
+func (p *OpenAICompatibleProvider) requiresSessionID() bool {
+	return strings.Contains(baseURLHost(p.baseURL), "opencode.ai")
 }
 
 // providerLabel — человекочитаемый идентификатор провайдера для метрик:
@@ -302,6 +342,9 @@ func (p *OpenAICompatibleProvider) Complete(ctx context.Context, req CompletionR
 		}
 		return nil, fmt.Errorf("openai-compatible provider not configured")
 	}
+	if p.requiresSessionID() && sessionIDFromContext(ctx) == "" {
+		return nil, fmt.Errorf("openai-compatible provider %q: x-opencode-session required", p.name)
+	}
 
 	start := time.Now()
 	spanCtx, span := p.genaiSpan(ctx, req)
@@ -384,6 +427,9 @@ func (p *OpenAICompatibleProvider) CompleteStream(ctx context.Context, req Compl
 			return nil, fmt.Errorf("openai-compatible provider %q: no API key configured", p.name)
 		}
 		return nil, fmt.Errorf("openai-compatible provider not configured")
+	}
+	if p.requiresSessionID() && sessionIDFromContext(ctx) == "" {
+		return nil, fmt.Errorf("openai-compatible provider %q: x-opencode-session required", p.name)
 	}
 
 	start := time.Now()

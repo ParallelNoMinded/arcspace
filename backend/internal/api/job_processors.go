@@ -57,6 +57,8 @@ func (s *JobProcessorSet) Processors() map[jobs.JobType]jobs.Processor {
 
 // analyzeProcessor — фоновый анализ: pipeline + post-processing + авто-сейв.
 func (s *JobProcessorSet) analyzeProcessor(ctx context.Context, job *jobs.Job, emit func(string, interface{})) ([]byte, string, error) {
+	// Session id для шлюзов типа opencode.ai/zen (стабилен на job).
+	ctx = ai.WithSessionID(ctx, job.ID)
 	var req EnqueueAnalysisReq
 	if err := json.Unmarshal(job.Payload, &req); err != nil {
 		return nil, "", fmt.Errorf("invalid analyze payload: %w", err)
@@ -111,6 +113,8 @@ func (s *JobProcessorSet) analyzeProcessor(ctx context.Context, job *jobs.Job, e
 
 // reanalyzeProcessor — перегенерация архитектуры по маппингам технологий.
 func (s *JobProcessorSet) reanalyzeProcessor(ctx context.Context, job *jobs.Job, emit func(string, interface{})) ([]byte, string, error) {
+	// Session id для шлюзов типа opencode.ai/zen (стабилен на job).
+	ctx = ai.WithSessionID(ctx, job.ID)
 	var req EnqueueAnalysisReq
 	if err := json.Unmarshal(job.Payload, &req); err != nil {
 		return nil, "", err
@@ -193,6 +197,8 @@ func (s *JobProcessorSet) reanalyzeProcessor(ctx context.Context, job *jobs.Job,
 
 // diagramProcessor — генерация отдельной C4-диаграммы.
 func (s *JobProcessorSet) diagramProcessor(ctx context.Context, job *jobs.Job, emit func(string, interface{})) ([]byte, string, error) {
+	// Session id для шлюзов типа opencode.ai/zen (стабилен на job).
+	ctx = ai.WithSessionID(ctx, job.ID)
 	var req EnqueueAnalysisReq
 	if err := json.Unmarshal(job.Payload, &req); err != nil {
 		return nil, "", err
@@ -260,6 +266,8 @@ type DiagramAllReq struct {
 // Генерирует диаграммы последовательно (не параллельно) для избежания
 // превышения rate limit. Результат сохраняется одним UPDATE в saved_projects.
 func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job, emit func(string, interface{})) ([]byte, string, error) {
+	// Session id для шлюзов типа opencode.ai/zen (стабилен на job).
+	ctx = ai.WithSessionID(ctx, job.ID)
 	var req DiagramAllReq
 	if err := json.Unmarshal(job.Payload, &req); err != nil {
 		return nil, "", err
@@ -399,6 +407,8 @@ func updateProjectDiagrams(ctx context.Context, pool *pgxpool.Pool, projectID st
 
 // wbsProcessor — генерация задач WBS из stories проекта.
 func (s *JobProcessorSet) wbsProcessor(ctx context.Context, job *jobs.Job, emit func(string, interface{})) ([]byte, string, error) {
+	// Session id для шлюзов типа opencode.ai/zen (стабилен на job).
+	ctx = ai.WithSessionID(ctx, job.ID)
 	var payload struct {
 		ProjectID string `json:"projectId"`
 	}

@@ -543,7 +543,7 @@ func ProviderTestHandler(ps *mcp.ProviderStore, router *ai.Router, vlt *vault.Va
 				}
 			}
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+		ctx, cancel := context.WithTimeout(ai.WithSessionID(r.Context(), "arcspace-test"), 90*time.Second)
 		defer cancel()
 		start := time.Now()
 		resp, err := rt.Complete(ctx, name, ai.CompletionRequest{
