@@ -820,16 +820,11 @@ func toTaskStories(stories []WBSStory) []taskStory {
 // показала её без повторного запуска анализа.
 func synthesizeMissingWBS(ctx context.Context, pool *pgxpool.Pool, projectID string, resp *AnalysisResponse, requirements string, queue *ai.RequestQueue, router *ai.Router) error {
 	if len(resp.WBSEpics) == 0 {
-		prompt := BuildPrompt(PTWbsSynthesize, requirements, "")
-		genResp, err := callAIWithChunkingPurpose(ctx, queue, router, prompt, "wbs.synthesize")
-		if err != nil || genResp == nil {
+		phases, epics, stories, _, err := analyzePrdLikeDolya(ctx, queue, router, requirements)
+		if err != nil {
 			slog.Warn("WBS synthesis fallback failed", "error", err)
 			return fmt.Errorf("no stories found and AI failed to generate WBS structure: %w", err)
 		}
-		phases := parseArrayResponse[WBSPhase](genResp.Content, "phases")
-		epics := parseArrayResponse[WBSEpic](genResp.Content, "epics")
-		stories := parseArrayResponse[WBSStory](genResp.Content, "stories")
-		phases, epics, stories = validateWBSStructure(phases, epics, stories)
 		if len(stories) == 0 {
 			return fmt.Errorf("no stories found and AI returned no usable WBS structure")
 		}

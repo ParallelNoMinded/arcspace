@@ -12,8 +12,6 @@ const (
 	PTSequence     PromptType = "sequence"
 	PTER           PromptType = "er"
 	PTAPIMap       PromptType = "api"
-	PTWbsExtract    PromptType = "wbsextract"
-	PTWbsSynthesize PromptType = "wbssynthesize"
 	PTWbsStories    PromptType = "wbsstories"
 	PTTasks         PromptType = "tasks"
 	PTOther        PromptType = "other"
@@ -30,10 +28,6 @@ func BuildPrompt(t PromptType, requirements, context string) string {
 	switch t {
 	case PTC1Context, PTC2Containers, PTC3Components, PTDeploy, PTSequence, PTER, PTAPIMap:
 		return C4PromptForType(t, requirements, context)
-	case PTWbsExtract:
-		return buildWbsExtractPrompt(requirements)
-	case PTWbsSynthesize:
-		return buildWbsSynthesizePrompt(requirements)
 	case PTWbsStories:
 		return buildWbsStoriesPrompt(context)
 	case PTTasks:
@@ -62,95 +56,6 @@ func baseJSONInstruction(fields ...string) string {
 }
 
 // WBS Extract: phases, epics, stories from PRD document
-func buildWbsExtractPrompt(prdText string) string {
-	return `## WBS Extraction from PRD / Извлечение WBS из PRD
-
-All text values in responses must be in Russian. Все текстовые значения — на русском языке. JSON keys in English.
-
-Given the following PRD document, extract the project structure.
-Дан следующий PRD-документ. Извлеки структуру проекта.
-
-PRD Document / PRD Документ:
-` + prdText + `
-
-Extract / Извлеки:
-- **Phases / Фазы** (1-3 phases, usually just "Прессейл")
-- **Epics / Эпики** (major feature groups from the document / крупные функциональные группы, 2-10)
-- **Stories / Сториз** (concrete user stories / конкретные user stories, min 3 per epic). Извлеки ВСЕ стори, перечисленные в PRD — каждая секция с заголовком вида EP-XX-ST-YY должна стать отдельной стори. Не объединяй и не пропускай ни одну стори.
-
-For each story, extract / Для каждой стори извлеки:
-- **name** = the story heading/title from the PRD (text after "#### US-XXX:" or "### EPIC-XXX:" or **bold heading** — whatever comes first as the title). If there is an explicit heading like "Загрузка документа", use that as name.
-  Имя стори = заголовок из PRD (текст после "#### US-XXX:" или "### EPIC-XXX:" или жирного заголовка).
-- **description** = the full As/I want/So that text combined (роль + цель + выгода, объединённые через пробел)
-- **acceptanceCriteria** = acceptance criteria / критерии приемки from the PRD (full text / полный текст)
-
-For each phase: id, projectId (empty string), name, description, orderIndex
-For each epic: id, phaseId, name (heading after "### EPIC-XXX:"), description, businessValue, orderIndex
-For each story: id, epicId, name (heading / заголовок), description (As/I want/So that / роль+цель+выгода), acceptanceCriteria (критерии приемки), constraints, complexityLabel (XS|S|M|L|XL), orderIndex
-
-IMPORTANT / ВАЖНО: 
-- Every epic MUST have at least 3 user stories / каждый эпик минимум 3 стори. Критически важно: каждый эпик должен получить минимум 3 конкретные стори.
-- Извлеки ВСЕ эпики, перечисленные в PRD — каждый EP-XX блок должен стать отдельным эпиком. Не объединяй и не пропускай эпики.
-- Извлеки ВСЕ стори из PRD — каждый блок с заголовком EP-XX-ST-YY или "User Story" должен стать отдельной стори.
-- Stories must reference their parent epic via epicId / стори ссылаются на родительский epicId.
-- Use PRD section headings to identify epics and stories / используй заголовки разделов PRD.
-- name = the EXACT heading/title from the PRD, NOT a synthesized phrase / name = заголовок ИЗ PRD, не синтезированная фраза.
-- description = the role+goal+benefit text / текст роли+цели+выгоды.
-- All text in Russian / все тексты на русском.
-
-` + baseJSONInstruction(
-		`"phases": [{"id": "PHASE-001", "projectId": "", "name": "Прессейл", "description": "Основная фаза проекта", "orderIndex": 0}]`,
-		`"epics": [{"id": "EPIC-001", "phaseId": "PHASE-001", "name": "Название эпика", "description": "Описание", "businessValue": "Высокая", "orderIndex": 0}]`,
-		`"stories": [{"id": "US-001", "epicId": "EPIC-001", "name": "Загрузка документа", "description": "Как оператор, я хочу загрузить PDF-документ через API, чтобы система присвоила ему уникальный идентификатор", "acceptanceCriteria": "1. Endpoint POST /documents. 2. Validation: format PDF, size ≤10MB...", "constraints": "", "complexityLabel": "M", "orderIndex": 0}]`,
-	) + `
-
-Return exactly three arrays: phases, epics, stories. All must be populated. All text values in Russian.`
-}
-
-
-
-// WBS Synthesize: AI invents a complete WBS structure when the PRD contains no
-// ready-made epics/stories (extraction returned empty arrays).
-func buildWbsSynthesizePrompt(prdText string) string {
-	return `## WBS Synthesis from Requirements / Синтез WBS из требований
-
-All text values in responses must be in Russian. Все текстовые значения — на русском языке. JSON keys in English.
-
-The following PRD document does NOT contain ready-made user stories or a work breakdown structure.
-Ниже приведён PRD-документ, который НЕ содержит готовых user stories и структуры работ.
-Your job is to SYNTHESIZE a complete project WBS from it: invent epics and user stories yourself,
-based strictly on what the document describes.
-Твоя задача — СИНТЕЗИРОВАТЬ полную структуру проекта: придумай эпики и user story самостоятельно,
-строго опираясь на то, что описано в документе.
-
-PRD Document / PRD Документ:
-` + prdText + `
-
-Generate / Сгенерируй:
-- **Phases / Фазы** (1-3 phases, usually just "Прессейл")
-- **Epics / Эпики** (major functional groups covering ALL described functionality, 2-10)
-- **Stories / Сториз** (concrete actionable user stories, min 3 per epic), каждая стори — отдельная фича с ролью, целью и выгодой
-
-For each phase: id, projectId (empty string), name, description, orderIndex
-For each epic: id, phaseId, name, description, businessValue, orderIndex
-For each story: id, epicId, name, description (Как <роль>, я хочу <цель>, чтобы <выгода>), acceptanceCriteria (конкретные проверяемые критерии), constraints, complexityLabel (XS|S|M|L|XL), orderIndex
-
-IMPORTANT / ВАЖНО:
-- Every epic MUST have at least 3 user stories / каждый эпик минимум 3 стори.
-- Cover ALL functionality mentioned in the PRD — nothing may be missed / покрой всю функциональность из PRD.
-- Stories must reference their parent epic via epicId / стори ссылаются на родительский epicId.
-- Use ids PHASE-001..., EPIC-001..., US-001...
-- All text in Russian / все тексты на русском.
-
-` + baseJSONInstruction(
-		`"phases": [{"id": "PHASE-001", "projectId": "", "name": "Прессейл", "description": "Основная фаза проекта", "orderIndex": 0}]`,
-		`"epics": [{"id": "EPIC-001", "phaseId": "PHASE-001", "name": "Название эпика", "description": "Описание", "businessValue": "Высокая", "orderIndex": 0}]`,
-		`"stories": [{"id": "US-001", "epicId": "EPIC-001", "name": "Загрузка документа", "description": "Как оператор, я хочу загрузить PDF-документ через API, чтобы система присвоила ему уникальный идентификатор", "acceptanceCriteria": "1. Endpoint POST /documents. 2. Валидация формата PDF, размер ≤10MB.", "constraints": "", "complexityLabel": "M", "orderIndex": 0}]`,
-	) + `
-
-Return exactly three arrays: phases, epics, stories. All must be populated. All text values in Russian.`
-}
-
 // WBS Stories: generate stories for already-known epics when the analysis found
 // epics but no stories.
 func buildWbsStoriesPrompt(epicsJSON string) string {
