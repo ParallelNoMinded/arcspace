@@ -1,5 +1,5 @@
-﻿import { useState, useEffect } from "react";
-import { FolderOpen, Trash2, User } from "lucide-react";
+﻿import { useState, useEffect, useMemo } from "react";
+import { FolderOpen, RotateCw, Search, Trash2, User, X } from "lucide-react";
 import { listProjects, deleteProject, type ProjectListItem } from "../services/api";
 
 interface ProjectListProps {
@@ -33,10 +33,35 @@ function formatRequirements(requirements: string): { files: string[]; text: stri
   return { files, text };
 }
 
+/** Нормализация для поиска: регистр, ё→е, лишние пробелы. */
+function norm(s: string): string {
+  return s.toLowerCase().replace(/ё/g, "е").replace(/\s+/g, " ").trim();
+}
+
+function displayTitleOf(p: ProjectListItem): string {
+  return p.title || (p.author ? "Project from " + p.author : "No name");
+}
+
+/** Подсветка найденного фрагмента в названии (длина нормализованной строки совпадает с исходной, кроме пробелов). */
+function Highlight({ text, query }: { text: string; query: string }) {
+  const q = norm(query);
+  if (!q) return <>{text}</>;
+  const i = text.toLowerCase().replace(/ё/g, "е").indexOf(q);
+  if (i < 0) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, i)}
+      <mark className="bg-[color-mix(in_srgb,var(--accent)_25%,transparent)] text-inherit rounded-sm px-px">{text.slice(i, i + q.length)}</mark>
+      {text.slice(i + q.length)}
+    </>
+  );
+}
+
 export function ProjectList({ onOpenProject, onRefresh }: ProjectListProps) {
   const [projects, setProjects] = useState<ProjectListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
 
   const load = async () => {
     setLoading(true);
@@ -53,6 +78,11 @@ export function ProjectList({ onOpenProject, onRefresh }: ProjectListProps) {
 
   useEffect(() => { load(); }, []);
 
+  const filtered = useMemo(() => {
+    const q = norm(query);
+    return q ? projects.filter((p) => norm(displayTitleOf(p)).includes(q)) : projects;
+  }, [projects, query]);
+
   const handleDelete = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
     try {
@@ -64,117 +94,142 @@ export function ProjectList({ onOpenProject, onRefresh }: ProjectListProps) {
     }
   };
 
-  if (loading) {
-    return (
-      <div className="w-full max-w-4xl z-10 mt-2">
-        <div className="bg-card/50 border-2 border-panel/60 rounded-xl p-3 text-center text-[12.5px] font-mono text-muted">
-          Загрузка проектов…
-        </div>
-      </div>
+  const message = (text: React.ReactNode, tone: "muted" | "error" = "muted") => (
+    <div className={`py-10 text-center text-[12.5px] font-mono ${tone === "error" ? "text-red-400" : "text-muted"}`}>{text}</div>
+  );
+
+  let content: React.ReactNode;
+  if (loading && projects.length === 0) {
+    content = message("Загрузка проектов…");
+  } else if (error) {
+    content = message(
+      <>
+        Не удалось загрузить список проектов: {error}{" "}
+        <button onClick={load} className="underline hover:text-primary cursor-pointer" title="Повторить">
+          повторить
+        </button>
+      </>,
+      "error",
     );
-  }
-  if (error) {
-    return (
-      <div className="w-full max-w-4xl z-10 mt-2">
-        <div className="bg-card/50 border-2 border-red-800/40 rounded-xl p-3 text-center text-[12.5px] font-mono text-red-300">
-          Не удалось загрузить список проектов: {error}{" "}
-          <button onClick={load} className="underline hover:text-primary cursor-pointer" title="Повторить">
-            повторить
+  } else if (projects.length === 0) {
+    content = message("Проектов пока нет — создайте первый через анализ PRD");
+  } else if (filtered.length === 0) {
+    content = message(<>Нет проектов с «{query.trim()}» в названии</>);
+  } else {
+    content = filtered.map((p) => {
+      const { files, text } = formatRequirements(p.requirements);
+      const displayTitle = displayTitleOf(p);
+      const displayDate = new Date(p.updated_at).toLocaleDateString("ru-RU", {
+        day: "numeric", month: "short", year: "numeric"
+      });
+
+      return (
+        <div
+          key={p.id}
+          onClick={() => onOpenProject(p.id)}
+          className="flex items-start gap-2 px-3 py-2.5 rounded-lg bg-card/40 border border-panel/40 hover:bg-elevated/60 hover:border-cyan-500/50 cursor-pointer transition-all group"
+        >
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2 mb-1">
+              <span className="text-[13px] font-semibold text-primary truncate">
+                <Highlight text={displayTitle} query={query} />
+              </span>
+              <span className="text-[11px] text-muted font-mono shrink-0">
+                {displayDate}
+              </span>
+            </div>
+            {p.author && (
+              <div className="flex items-center gap-1 mb-1">
+                <User className="w-3 h-3 text-cyan-400/70" />
+                <span className="text-[11px] text-cyan-400/70 font-mono">
+                  {p.author}
+                </span>
+              </div>
+            )}
+            {files.length > 0 && (
+              <div className="flex flex-wrap gap-1 mb-1">
+                {files.slice(0, 5).map((file, i) => (
+                  <span
+                    key={i}
+                    className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-cyan-950/40 text-cyan-400/80 border border-cyan-800/30"
+                    title={file}
+                  >
+                    {file.length > 20 ? file.slice(0, 18) + "..." : file}
+                  </span>
+                ))}
+                {files.length > 5 && (
+                  <span className="text-[10px] font-mono text-muted">
+                    +{files.length - 5}
+                  </span>
+                )}
+              </div>
+            )}
+            {text && (
+              <p className="text-[11px] text-muted/80 font-mono line-clamp-2 leading-relaxed">
+                {text.length > 160 ? text.slice(0, 158) + "..." : text}
+              </p>
+            )}
+          </div>
+          <button
+            onClick={(e) => handleDelete(p.id, e)}
+            className="text-muted hover:text-red-400 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-all p-1 shrink-0"
+            title="Удалить"
+            aria-label={`Удалить проект ${displayTitle}`}
+          >
+            <Trash2 className="w-3.5 h-3.5" />
           </button>
         </div>
-      </div>
-    );
-  }
-  if (projects.length === 0) {
-    return (
-      <div className="w-full max-w-4xl z-10 mt-2">
-        <div className="bg-card/50 border-2 border-panel/60 rounded-xl p-3 text-center text-[12.5px] font-mono text-muted">
-          Проектов пока нет — создайте первый через анализ PRD
-        </div>
-      </div>
-    );
+      );
+    });
   }
 
   return (
-    <div className="w-full max-w-4xl z-10 mt-2">
-      <div className="bg-card/50 border-2 border-panel/60 rounded-xl p-3">
-        <div className="flex items-center gap-2 mb-2">
+    <div className="w-full h-full min-h-0 flex flex-col z-10">
+      <div className="flex-1 min-h-0 flex flex-col bg-card/50 border-2 border-panel/60 rounded-xl p-3">
+        <div className="flex items-center gap-2 mb-2.5">
           <FolderOpen className="w-3.5 h-3.5 text-cyan-400" />
           <span className="text-xs font-mono text-secondary uppercase tracking-wider">
-            Saved projects
+            Сохранённые проекты
           </span>
-          <span className="text-[12.5px] font-mono text-muted ml-auto">
-            {projects.length}
+          <span className="text-[12.5px] font-mono text-muted ml-auto" data-testid="project-count">
+            {query.trim() ? `${filtered.length} из ${projects.length}` : projects.length}
           </span>
-          <button onClick={load} className="text-muted hover:text-primary text-[12.5px] font-mono underline" title="Refresh">
-            refresh
+          <button
+            onClick={load}
+            disabled={loading}
+            className="text-muted hover:text-primary p-1 rounded cursor-pointer disabled:opacity-50"
+            title="Обновить список"
+            aria-label="Обновить список"
+          >
+            <RotateCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
           </button>
         </div>
-        <div className="flex flex-col gap-1 max-h-[200px] overflow-y-auto">
-          {projects.map((p) => {
-            const { files, text } = formatRequirements(p.requirements);
-            const displayTitle = p.title || (p.author ? "Project from " + p.author : "No name");
-            const displayDate = new Date(p.updated_at).toLocaleDateString("ru-RU", {
-              day: "numeric", month: "short", year: "numeric"
-            });
-
-            return (
-              <div
-                key={p.id}
-                onClick={() => onOpenProject(p.id)}
-                className="flex items-start gap-2 px-3 py-2 rounded-lg bg-card/40 border border-panel/40 hover:bg-elevated/60 hover:border-cyan-500/50 cursor-pointer transition-all group"
-              >
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 mb-1">
-                    <span className="text-xs font-semibold text-primary truncate">
-                      {displayTitle}
-                    </span>
-                    <span className="text-[11px] text-muted font-mono shrink-0">
-                      {displayDate}
-                    </span>
-                  </div>
-                  {p.author && (
-                    <div className="flex items-center gap-1 mb-1">
-                      <User className="w-3 h-3 text-cyan-400/70" />
-                      <span className="text-[11px] text-cyan-400/70 font-mono">
-                        {p.author}
-                      </span>
-                    </div>
-                  )}
-                  {files.length > 0 && (
-                    <div className="flex flex-wrap gap-1 mb-1">
-                      {files.slice(0, 5).map((file, i) => (
-                        <span
-                          key={i}
-                          className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-cyan-950/40 text-cyan-400/80 border border-cyan-800/30"
-                          title={file}
-                        >
-                          {file.length > 20 ? file.slice(0, 18) + "..." : file}
-                        </span>
-                      ))}
-                      {files.length > 5 && (
-                        <span className="text-[10px] font-mono text-muted">
-                          +{files.length - 5}
-                        </span>
-                      )}
-                    </div>
-                  )}
-                  {text && (
-                    <p className="text-[11px] text-muted/80 font-mono line-clamp-2 leading-relaxed">
-                      {text.length > 120 ? text.slice(0, 118) + "..." : text}
-                    </p>
-                  )}
-                </div>
-                <button
-                  onClick={(e) => handleDelete(p.id, e)}
-                  className="text-muted hover:text-red-400 opacity-0 group-hover:opacity-100 transition-all p-1 shrink-0"
-                  title="Delete"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            );
-          })}
+        <label className="relative block mb-2.5">
+          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted pointer-events-none" />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Escape") setQuery(""); }}
+            placeholder="Поиск по названию"
+            aria-label="Поиск по названию проекта"
+            autoFocus
+            className="w-full bg-input border-2 border-panel/80 rounded-lg pl-8 pr-8 py-2 text-xs text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500 font-mono [&::-webkit-search-cancel-button]:hidden"
+          />
+          {query && (
+            <button
+              type="button"
+              onClick={() => setQuery("")}
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-muted hover:text-primary p-0.5 cursor-pointer"
+              title="Очистить"
+              aria-label="Очистить поиск"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </label>
+        <div className="flex-1 min-h-0 flex flex-col gap-1.5 overflow-y-auto pr-1" aria-label="Список проектов">
+          {content}
         </div>
       </div>
     </div>
