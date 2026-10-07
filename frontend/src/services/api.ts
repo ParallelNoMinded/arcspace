@@ -57,6 +57,7 @@ export interface ProviderInfo {
   hasKey: boolean;
   enabled: boolean;
   builtIn: boolean;
+  hasPersonal?: boolean;
   keyHint?: string;
 }
 

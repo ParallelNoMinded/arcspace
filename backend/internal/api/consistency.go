@@ -9,6 +9,7 @@ package api
 
 import (
 	"encoding/json"
+	"math"
 	"regexp"
 	"sort"
 	"strconv"
@@ -270,6 +271,25 @@ func CheckConsistency(in CheckInput) ConsistencyReport {
 		}
 	}
 
+	// JDBC в Python-стеке: грубая ошибка драйвера доступа к данным.
+	allText := strings.ToLower(c1 + "\n" + c2 + "\n" + c3 + "\n" + deploy + "\n" + seq + "\n" + erd + "\n" + in.Spec)
+	if strings.Contains(allText, "jdbc") &&
+		(strings.Contains(allText, "python") || strings.Contains(allText, "fastapi") ||
+			strings.Contains(allText, "sqlalchemy") || strings.Contains(allText, "psycopg") ||
+			strings.Contains(allText, "pandas")) {
+		add(ConsistencyFinding{
+			Category: "stack", Severity: string(SevMajor),
+			Message:   "JDBC в Python-стеке",
+			Location:  "c2/c3",
+			Suggestion: "В Python используйте SQLAlchemy/psycopg/asyncpg, не JDBC.",
+		})
+	}
+
+	// UI без фронтенд-часов: в схемах есть интерфейс, а в смете нет часов
+	// фронтендера. WBS-данные подтянутся ниже; флаг запоминаем здесь.
+	uiHintRe := regexp.MustCompile(`(?i)(web_ui|frontend|админка|admin_ui|интерфейс|interface)`)
+	uiMentioned := uiHintRe.MatchString(allText)
+
 	// --- structure: C3 boundary ∈ C2 containers; C2 containers ∈ deploy ---
 	namesOf := func(code string, re *regexp.Regexp) map[string]bool {
 		m := map[string]bool{}
@@ -368,6 +388,24 @@ func CheckConsistency(in CheckInput) ConsistencyReport {
 			Message:   "localhost в servers OpenAPI-спеки",
 			Location:  "openapi: servers",
 			Suggestion: "Параметризуйте базовый URL.",
+		})
+	}
+	// Файлы в application/json: бинарный payload требует multipart/form-data.
+	for _, idx := range binaryPayloadIdx(in.Spec) {
+		window := in.Spec[maxInt(0, idx-1500):minInt(len(in.Spec), idx+500)]
+		lw := strings.ToLower(window)
+		if strings.Contains(lw, "multipart/form-data") {
+			continue
+		}
+		if !strings.Contains(lw, "application/json") {
+			continue
+		}
+		path := nearestSpecPath(in.Spec, idx)
+		add(ConsistencyFinding{
+			Category: "api", Severity: string(SevMajor),
+			Message:   "Бинарные файлы в application/json — нужен multipart/form-data",
+			Location:  "openapi: " + path,
+			Suggestion: "Переведите загрузку файлов на multipart (или base64/presigned URL).",
 		})
 	}
 	// Enum sync: значения из spec enum[...] должны быть в ERD ENUM(...).
@@ -502,6 +540,53 @@ func CheckConsistency(in CheckInput) ConsistencyReport {
 		}
 	}
 
+	// UI без фронтенд-часов: интерфейс есть в схемах, а в смете
+	// ни одного часа фронтендера.
+	frontRe := regexp.MustCompile(`(?i)(фронт|frontend)`)
+	frontHours := 0.0
+	hasTasks := false
+	for _, t := range tasks {
+		hasTasks = true
+		if frontRe.MatchString(t.RoleName) && t.Hours > 0 {
+			frontHours += t.Hours
+		}
+	}
+	if uiMentioned && hasTasks && frontHours == 0 {
+		add(ConsistencyFinding{Category: "estimate", Severity: string(SevMajor),
+			Message:   "В схемах есть интерфейс, а в смете ноль часов фронтендера",
+			Location:  "wbs",
+			Suggestion: "Добавьте часы Frontend-разработчика на UI."})
+	}
+
+	// WBS rollup: сумма часов детей обязана сходиться с шапкой родителя.
+	rollup := func(children []wbsItem, parents []wbsItem, childKind, parentKind string) {
+		sum := map[string]float64{}
+		has := map[string]bool{}
+		for _, c := range children {
+			if c.ParentID == "" {
+				continue
+			}
+			has[c.ParentID] = true
+			if c.Hours >= 0 {
+				sum[c.ParentID] += c.Hours
+			}
+		}
+		for _, p := range parents {
+			if p.Hours < 0 || !has[p.ID] {
+				continue
+			}
+			if math.Abs(sum[p.ID]-p.Hours) > 0.011 {
+				add(ConsistencyFinding{Category: "estimate", Severity: string(SevMajor),
+					Message:   "Сумма часов " + childKind + " не сходится с шапкой",
+					Location:  "wbs " + parentKind + ": " + p.ID,
+					Suggestion: "Сверьте часы: сумма детей vs шапка."})
+			}
+		}
+	}
+	rollup(tasks, stories, "задач", "стори")
+	rollup(stories, epics, "стори", "эпика")
+	rollup(epics, phases, "эпиков", "фазы")
+
 	return ScoreReport(out)
 }
 
@@ -511,4 +596,41 @@ func isRounded2(f float64) bool {
 		return len(s)-dot-1 <= 2
 	}
 	return true
+}
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+func minInt(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+var binaryFormatRe = regexp.MustCompile(`(?i)format:\s*binary`)
+
+// binaryPayloadIdx — позиции "format: binary" в спеке.
+func binaryPayloadIdx(spec string) []int {
+	var out []int
+	for _, m := range binaryFormatRe.FindAllStringIndex(spec, -1) {
+		out = append(out, m[0])
+	}
+	return out
+}
+
+// nearestSpecPath — ближайший путь OpenAPI выше позиции (для локации).
+func nearestSpecPath(spec string, idx int) string {
+	best := "unknown path"
+	for _, m := range specPathRe.FindAllStringSubmatch(spec[:minInt(len(spec), idx)], -1) {
+		p := strings.TrimSpace(m[1])
+		if strings.HasPrefix(p, "/") && len(p) > 1 {
+			best = p
+		}
+	}
+	return best
 }
