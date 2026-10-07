@@ -9,6 +9,7 @@ import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
+import type { EstimateMode } from "@/domain/wbs/estimate";
 
 // Действия, которых нет в Доле, но есть в arcspace: генерация задач AI,
 // экспорт (CSV/Excel/TXT/PDF), push в Долю и экспорт архитектуры в GitLab.
@@ -42,10 +43,12 @@ function download(blob: Blob, name: string) {
 interface Props {
   projectId: string;
   projectName?: string;
+  /** Какая оценка уходит в Долю (ADR-027). */
+  estimateMode?: EstimateMode;
   onMessage: (msg: { type: "error" | "success"; text: string } | null) => void;
 }
 
-export function WBSArcspaceActions({ projectId, projectName, onMessage }: Props) {
+export function WBSArcspaceActions({ projectId, projectName, estimateMode = "full", onMessage }: Props) {
   const [generating, setGenerating] = useState(false);
   const [pushing, setPushing] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
@@ -67,7 +70,13 @@ export function WBSArcspaceActions({ projectId, projectName, onMessage }: Props)
 
   const buildExportRows = useCallback(() => {
     const data = store.getFlat(projectId);
-    const rows: string[][] = [["Phase", "Epic", "Story", "Ref Code", "Task Name", "Роль", "Description", "Hours", "Vibecoding Hours", "Norm"]];
+    // Hours — полная разработка, AI Hours — через вайбкодинг (ADR-027); задачи без
+    // норматива выгружаются с пометкой: в итоги они не входят до подтверждения риска.
+    const rows: string[][] = [[
+      "Phase", "Epic", "Story", "Ref Code", "Task Name", "Роль", "Description",
+      "Hours", "AI Hours", "Norm", "Norm Scale", "Estimate Rationale",
+      "Estimate Breakdown", "Estimate Drivers", "Estimate Assumptions", "AI Rationale", "Estimate Confidence", "Norm Risk",
+    ]];
     const order = <T extends { orderIndex: number }>(a: T, b: T) => a.orderIndex - b.orderIndex;
     for (const phase of [...data.phases].sort(order)) {
       for (const epic of data.epics.filter(e => e.phaseId === phase.id).sort(order)) {
@@ -82,8 +91,18 @@ export function WBSArcspaceActions({ projectId, projectName, onMessage }: Props)
               store.resolveRole(t).name,
               t.description || story.description || "",
               String(t.estimatedHours ?? 0),
-              String(Math.round((t.estimatedHours ?? 0) * 0.4)),
-              t.normId ? `NORM ${t.normId}` : "",
+              typeof t.aiHours === "number" ? String(t.aiHours) : "",
+              t.normId ? `NORM ${t.normId}${t.normTitle ? ` ${t.normTitle}` : ""}` : "",
+              typeof t.normScale === "number" ? String(t.normScale) : "",
+              t.estimateRationale || "",
+              (t.estimateDetails?.breakdown ?? []).map((it) => `${it.work} — ${it.hours} ч`).join("; "),
+              (t.estimateDetails?.drivers ?? []).join("; "),
+              t.estimateDetails?.assumptions || "",
+              t.estimateDetails?.aiRationale || "",
+              t.estimateDetails?.confidence || "",
+              t.normRisk === "pending"
+                ? "Нет норматива — ждёт решения, не в итогах"
+                : t.normRisk === "confirmed" ? "Нет норматива — риск подтверждён" : "",
             ]);
           }
         }
@@ -119,6 +138,7 @@ export function WBSArcspaceActions({ projectId, projectName, onMessage }: Props)
       head: [rows[0]],
       body: rows.slice(1),
       styles: { fontSize: 6, cellPadding: 1 },
+      columnStyles: { 6: { cellWidth: 40 }, 11: { cellWidth: 55 } },
       headStyles: { fillColor: [17, 24, 39] },
     });
     doc.save("wbs.pdf");
@@ -142,8 +162,9 @@ export function WBSArcspaceActions({ projectId, projectName, onMessage }: Props)
     setPushing(true);
     onMessage(null);
     try {
-      const r = await wbsFlatApi.pushWBSToEstimator(projectId, { estimatorProjectName: projectName });
-      if (r.status === "pushed") onMessage({ type: "success", text: `Отправлено в Долю (ID: ${r.estimatorProjectId})` });
+      const r = await wbsFlatApi.pushWBSToEstimator(projectId, { estimatorProjectName: projectName, estimateMode });
+      const modeText = estimateMode === "ai" ? "AI-оценка" : "полная оценка";
+      if (r.status === "pushed") onMessage({ type: "success", text: `Отправлено в Долю, ${modeText} (ID: ${r.estimatorProjectId})` });
       else if (r.status === "partial") onMessage({ type: "error", text: `Частично: ${r.error} (ID: ${r.estimatorProjectId})` });
       else onMessage({ type: "error", text: `Ошибка Доли: ${r.error || "неизвестно"}` });
     } catch (e) {
@@ -204,7 +225,13 @@ export function WBSArcspaceActions({ projectId, projectName, onMessage }: Props)
           </div>
         )}
       </div>
-      <Button size="sm" variant="outline" onClick={push} disabled={pushing}>
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={push}
+        disabled={pushing}
+        title={`Отправить в Долю: ${estimateMode === "ai" ? "AI-оценка" : "полная оценка"}, без задач без норматива`}
+      >
         <Upload className={`h-3.5 w-3.5 ${pushing ? "animate-bounce" : ""}`} /> {pushing ? "..." : "В Долю"}
       </Button>
       <Button size="sm" variant="outline" onClick={openGitLab}>

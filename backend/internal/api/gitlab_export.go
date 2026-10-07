@@ -461,6 +461,10 @@ func computePhaseStats(resp *AnalysisResponse) []phaseStats {
 			if !ok || epic.PhaseID != p.ID {
 				continue
 			}
+			// Работа без норматива не входит в итоги, пока риск не подтверждён.
+			if !countableTask(t) {
+				continue
+			}
 			st.tasks++
 			st.hours += t.EstimatedHours
 			st.cost += taskCost(t)

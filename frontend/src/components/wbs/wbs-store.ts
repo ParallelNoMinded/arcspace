@@ -189,7 +189,11 @@ async function flush(projectId: string, e: Entry): Promise<void> {
  */
 async function mutate<T>(projectId: string, fn: (d: Flat) => T): Promise<T> {
   const e = entry(projectId);
-  const d = await load(projectId);
+  await load(projectId);
+  // Берём актуальные данные ПОСЛЕ await: при параллельных правках каждая
+  // получает результат предыдущей (иначе все клонировали бы один старый снимок
+  // и выживала только последняя правка). Дальше всё синхронно до записи e.data.
+  const d = e.data!;
   const next: Flat = {
     phases: d.phases.map((x) => ({ ...x })),
     epics: d.epics.map((x) => ({ ...x })),
@@ -264,6 +268,11 @@ export function buildTree(projectId: string, projectName: string, d: Flat): WBST
     orderIndex: t.orderIndex,
     normId: nn(t.normId),
     normTitle: nn(t.normTitle),
+    aiHours: t.aiHours ?? null,
+    normScale: t.normScale ?? null,
+    estimateRationale: nn(t.estimateRationale),
+    normRisk: t.normRisk ?? null,
+    estimateDetails: t.estimateDetails ?? null,
     role: resolveRole(t),
     risks: risksBy("taskId", t.id),
   });
@@ -402,6 +411,16 @@ export function updateNode(projectId: string, type: NodeType, id: string, patch:
   });
 }
 
+/** Один и тот же patch для нескольких узлов — одной правкой (параллельные updateNode теряют изменения). */
+export function updateNodes(projectId: string, type: NodeType, ids: string[], patch: Record<string, unknown>): Promise<void> {
+  return mutate(projectId, (d) => {
+    const set = new Set(ids);
+    for (const item of listOf(d, type)) {
+      if (set.has(item.id)) applyPatch(item, type === "task" ? taskPatch(patch) : patch);
+    }
+  });
+}
+
 function collectSubtree(d: Flat, type: NodeType, id: string) {
   const phaseIds = new Set(type === "phase" ? [id] : []);
   const epicIds = new Set(type === "epic" ? [id] : d.epics.filter((e) => phaseIds.has(e.phaseId)).map((e) => e.id));
@@ -424,6 +443,24 @@ export function deleteNode(projectId: string, type: NodeType, id: string): Promi
       !(r.epicId && epicIds.has(r.epicId)) &&
       !(r.storyId && storyIds.has(r.storyId)) &&
       !(r.taskId && taskIds.has(r.taskId)));
+  });
+}
+
+/** Удалить несколько узлов одного типа (с поддеревьями) одной правкой (параллельные deleteNode теряют изменения). */
+export function deleteNodes(projectId: string, type: NodeType, ids: string[]): Promise<void> {
+  return mutate(projectId, (d) => {
+    const sets = ids.map((id) => collectSubtree(d, type, id));
+    const has = (key: "phaseIds" | "epicIds" | "storyIds" | "taskIds", id: string | undefined) =>
+      !!id && sets.some((x) => x[key].has(id));
+    d.phases = d.phases.filter((x) => !has("phaseIds", x.id));
+    d.epics = d.epics.filter((x) => !has("epicIds", x.id));
+    d.stories = d.stories.filter((x) => !has("storyIds", x.id));
+    d.tasks = d.tasks
+      .filter((x) => !has("taskIds", x.id))
+      .map((t) => (has("taskIds", t.predecessorTaskId) ? { ...t, predecessorTaskId: undefined } : t));
+    d.risks = d.risks.filter((r) =>
+      !has("phaseIds", r.phaseId) && !has("epicIds", r.epicId) &&
+      !has("storyIds", r.storyId) && !has("taskIds", r.taskId));
   });
 }
 

@@ -398,3 +398,27 @@ textarea::-webkit-scrollbar-thumb:hover {
 .wbs-table .wbs-indent-1 { padding-left: 30px !important; }
 .wbs-table .wbs-indent-2 { padding-left: 48px !important; }
 .wbs-table .wbs-indent-3 { padding-left: 66px !important; }
+
+/* Оценка задачи (ADR-027): часы — кнопка «Обоснование оценки». */
+.wbs-est-trigger {
+  color: inherit;
+  text-decoration: underline dotted color-mix(in srgb, currentColor 45%, transparent);
+  text-underline-offset: 3px;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.wbs-est-trigger:hover,
+.wbs-est-trigger.wbs-est-open { background: var(--accent-bg); color: var(--accent); text-decoration-color: currentColor; }
+.wbs-est-pending { color: var(--text-muted); text-decoration: line-through color-mix(in srgb, var(--warning) 70%, transparent); }
+.wbs-est-pending:hover,
+.wbs-est-pending.wbs-est-open { background: var(--warning-bg); color: var(--warning); }
+.wbs-est-fallback { color: var(--text-muted); }
+.wbs-est-mark { margin-left: 1px; color: var(--info); font-weight: 700; }
+.wbs-est-popover {
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.02);
+  animation: wbs-est-in 120ms ease-out;
+}
+[data-theme="light"] .wbs-est-popover { box-shadow: 0 12px 32px rgba(16, 24, 40, 0.16), 0 2px 6px rgba(16, 24, 40, 0.08); }
+@keyframes wbs-est-in { from { opacity: 0; transform: translateY(-2px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .wbs-est-popover { animation: none; } }
+.wbs-table .wbs-row-pending .wbs-cell-name { color: var(--text-muted); }
+.wbs-table .ag-header-cell.wbs-col-active .ag-header-cell-text { color: var(--accent); }

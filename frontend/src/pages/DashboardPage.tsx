@@ -6,6 +6,7 @@ import { SwaggerEditorPane } from "../components/SwaggerEditorPane";
 import { PresentationModal } from "../components/PresentationModal";
 import { Footer } from "../components/Footer";
 import { RiskPanel } from "../components/RiskPanel";
+import { NormRiskPanel, usePendingNormRiskCount } from "../components/NormRiskPanel";
 import { RegenerateModal } from "../components/RegenerateModal";
 import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, ExternalLink, Wrench, Link as LinkIcon, MessageSquare, RefreshCw, Activity, Gauge, KeyRound } from "lucide-react";
 import { useUIState, useUIActions } from "../context/DashboardContext";
@@ -58,6 +59,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
   const a = { ...useUIActions(), ...useDiagramActions(), ...useNormsActions() };
   const { theme } = useTheme();
   const { isAdmin, auth } = useAuth();
+  const pendingNormRisks = usePendingNormRiskCount(s.projectId);
   const canEditMd = auth?.role === "admin" || auth?.role === "developer";
   // Стабильные ссылки: эти значения уходят в useSlidesWithDiagrams, где эффект
   // пересобирает слайды по изменению зависимостей. Без мемоизации costSlide и
@@ -281,6 +283,14 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
               }`}
             >
               {tab === "schema" ? "Схема" : tab === "wbs" ? "WBS" : "Риски"}
+              {tab === "risks" && pendingNormRisks > 0 && (
+                <span
+                  className="badge badge-warning ml-1.5 !px-1.5 !py-0 normal-case tracking-normal"
+                  title={`Работ без норматива ждут решения: ${pendingNormRisks}`}
+                >
+                  {pendingNormRisks}
+                </span>
+              )}
             </button>
           ))}
           {s.activeC4Tab && (
@@ -385,14 +395,19 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
         )}
 
         {s.activeSection === "architecture" && s.dashboardTab === "risks" && (
-          <div className="h-full">
-            <RiskPanel
-              risks={s.risks}
-              unrecognizedTech={s.unrecognizedTech}
-              onRegenerate={a.onRegenerate}
-              isRegenerating={s.isRegenerating}
-              renderError={s.renderError}
-            />
+          <div className="h-full overflow-y-auto flex flex-col">
+            <div className="shrink-0">
+              <NormRiskPanel projectId={s.projectId} />
+            </div>
+            <div className="flex-1 min-h-[320px]">
+              <RiskPanel
+                risks={s.risks}
+                unrecognizedTech={s.unrecognizedTech}
+                onRegenerate={a.onRegenerate}
+                isRegenerating={s.isRegenerating}
+                renderError={s.renderError}
+              />
+            </div>
           </div>
         )}
 

@@ -113,6 +113,14 @@ type AIGeneratedTask struct {
 	Constraints        string   `json:"constraints,omitempty"`
 	OrderIndex         int      `json:"orderIndex"`
 	NormID             string   `json:"normId,omitempty"`
+	NormScale          aiNumber `json:"normScale,omitempty"`
+	EstimateRationale  aiText   `json:"estimateRationale,omitempty"`
+	// Структурированное обоснование (см. EstimateDetails).
+	EstimateBreakdown   []aiEstimateItem `json:"estimateBreakdown,omitempty"`
+	EstimateDrivers     aiStringList     `json:"estimateDrivers,omitempty"`
+	EstimateAssumptions aiText           `json:"estimateAssumptions,omitempty"`
+	AIRationale         aiText           `json:"aiRationale,omitempty"`
+	EstimateConfidence  aiText           `json:"estimateConfidence,omitempty"`
 }
 
 type AnalysisResponse struct {
@@ -234,6 +242,17 @@ type WBSTask struct {
 	OrderIndex         int      `json:"orderIndex"`
 	NormID             string   `json:"normId,omitempty"`
 	NormTitle          string   `json:"normTitle,omitempty"`
+	// Оценка по нормированию (wbs_estimates.go): EstimatedHours — полная
+	// разработка, AIHours — разработка через вайбкодинг, NormScale — применённый
+	// коэффициент норматива, EstimateRationale — обоснование оценки,
+	// NormRisk — "pending" (нет норматива, ждёт решения) | "confirmed" | "".
+	AIHours           float64 `json:"aiHours,omitempty"`
+	NormScale         float64 `json:"normScale,omitempty"`
+	EstimateRationale string  `json:"estimateRationale,omitempty"`
+	NormRisk          string  `json:"normRisk,omitempty"`
+	// EstimateDetails — структурированное обоснование: декомпозиция, факторы,
+	// допущения, AI-часть, уверенность (wbs_estimate_details.go).
+	EstimateDetails *EstimateDetails `json:"estimateDetails,omitempty"`
 }
 
 type TechMappingItem struct {

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Pencil, Trash2, Copy, ArrowRight, GripVertical } from "lucide-react";
+import { Pencil, Trash2, Copy, ArrowRight, GripVertical, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { Button } from "./ui/button";
@@ -7,6 +7,9 @@ import { formatCurrency, calculateTaskCost } from "@/domain/wbs/calculations";
 import { TaskDialog } from "./TaskDialog";
 import type { WBSTask } from "@/domain/wbs/types";
 import { wbsFetch } from "./wbs-api";
+import { EstimateHours } from "./EstimatePopover";
+import { useEstimateMode } from "./estimate-mode";
+import { estimateTask, isPendingNorm } from "@/domain/wbs/estimate";
 
 interface TaskRowProps {
   task: WBSTask;
@@ -29,7 +32,11 @@ const impactChipClass: Record<string, string> = {
 
 export function TaskRow({ task, taskIndex, storyIndex, epicIndex, phaseIndex, currency, onRefresh, canViewFinancials }: TaskRowProps) {
   const [editDialogOpen, setEditDialogOpen] = useState(false);
-  const cost = calculateTaskCost(task as Parameters<typeof calculateTaskCost>[0]);
+  const mode = useEstimateMode();
+  // Часы и стоимость — по выбранной оценке (Полная / AI, ADR-027).
+  const counted = estimateTask(task, mode);
+  const cost = calculateTaskCost(counted as Parameters<typeof calculateTaskCost>[0]);
+  const pending = isPendingNorm(task);
   const risks = task.risks ?? [];
 
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
@@ -83,6 +90,22 @@ export function TaskRow({ task, taskIndex, storyIndex, epicIndex, phaseIndex, cu
               {task.predecessor.name}
             </span>
           )}
+          {pending && (
+            <span
+              className="badge badge-warning leading-none shrink-0 whitespace-nowrap"
+              title="Норматива нет: задача не входит в итоги, пока риск не подтверждён во вкладке «Риски»"
+            >
+              <AlertTriangle className="inline h-3 w-3 mr-1 align-[-2px]" />Риск: нет норматива
+            </span>
+          )}
+          {task.normRisk === "confirmed" && (
+            <span
+              className="badge badge-neutral leading-none shrink-0 whitespace-nowrap"
+              title="Работа без норматива, риск подтверждён — входит в итоги"
+            >
+              <CheckCircle2 className="inline h-3 w-3 mr-1 align-[-2px] text-success" />без норматива · подтверждено
+            </span>
+          )}
           {risks.map((r) => (
             <span
               key={r.id}
@@ -97,7 +120,9 @@ export function TaskRow({ task, taskIndex, storyIndex, epicIndex, phaseIndex, cu
 
       <div className="flex items-center gap-4 font-mono text-[12px] shrink-0">
         <span className="badge badge-neutral leading-none">{task.role.labelRu ?? task.role.name}</span>
-        <span className="text-secondary w-16 text-right">{task.estimatedHours}ч</span>
+        <span className="text-secondary w-16 text-right">
+          <EstimateHours info={task} mode={mode} label={task.name} />
+        </span>
         {canViewFinancials && (
           <span className="text-muted w-20 text-right">{cost.rate.toLocaleString("ru-RU")} ₽/ч</span>
         )}
@@ -107,12 +132,15 @@ export function TaskRow({ task, taskIndex, storyIndex, epicIndex, phaseIndex, cu
           </span>
         )}
         {canViewFinancials ? (
-          <span className="text-primary w-28 text-right">
+          <span
+            className={`w-28 text-right ${pending ? "text-muted line-through decoration-[var(--warning)]" : "text-primary"}`}
+            title={pending ? "Не входит в итоги до подтверждения риска" : undefined}
+          >
             {formatCurrency(cost.adjustedCost, currency)}
           </span>
         ) : (
-          <span className="text-muted w-28 text-right">
-            ~{Math.round(task.estimatedHours * cost.riskMultiplier)}ч
+          <span className={`text-muted w-28 text-right ${pending ? "line-through decoration-[var(--warning)]" : ""}`}>
+            ~{Math.round(counted.estimatedHours * cost.riskMultiplier)}ч
           </span>
         )}
       </div>

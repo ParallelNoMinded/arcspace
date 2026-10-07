@@ -34,6 +34,27 @@ export interface Risk {
   updatedAt: string;
 }
 
+/** Одна работа в декомпозиции полной оценки задачи. */
+export interface EstimateItem {
+  work: string;
+  hours: number;
+}
+
+/** Структурированное обоснование оценки задачи (ADR-027). */
+export interface TaskEstimateDetails {
+  /** Декомпозиция полной оценки; сумма = estimatedHours. */
+  breakdown?: EstimateItem[];
+  /** Факторы относительно норматива: "+ …" увеличивает, "− …" уменьшает. */
+  drivers?: string[];
+  /** Границы работ: что включено и что нет. */
+  assumptions?: string;
+  /** Почему AI-разработка быстрее и где не ускоряет. */
+  aiRationale?: string;
+  confidence?: "high" | "medium" | "low";
+  /** Разбивка модели приведена к итоговым часам по нормативу. */
+  breakdownAdjusted?: boolean;
+}
+
 export interface Task {
   id: string;
   createdAt?: string;
@@ -56,6 +77,14 @@ export interface Task {
   /** arcspace: привязка к нормативу (в Доле нет). */
   normId?: string | null;
   normTitle?: string | null;
+  /** arcspace: оценка по нормированию. estimatedHours — полная разработка. */
+  aiHours?: number | null;
+  normScale?: number | null;
+  estimateRationale?: string | null;
+  /** "pending" — нет норматива, ждёт решения во вкладке «Риски» (не входит в итоги). */
+  normRisk?: "pending" | "confirmed" | null;
+  /** arcspace: структурированное обоснование оценки (декомпозиция, факторы, допущения, AI-часть). */
+  estimateDetails?: TaskEstimateDetails | null;
   role?: Role;
   risks?: Risk[];
   predecessor?: Pick<Task, "id" | "name"> | null;

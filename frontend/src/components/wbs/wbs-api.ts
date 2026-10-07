@@ -26,7 +26,7 @@ const FIELDS: Record<NodeType, string[]> = {
   task: [
     "name", "description", "acceptanceCriteria", "constraints", "roleId", "estimatedHours",
     "dailyHours", "customRate", "riskMultiplier", "startDate", "endDate", "predecessorTaskId",
-    "normId", "normTitle",
+    "normId", "normTitle", "aiHours", "normScale", "estimateRationale", "normRisk", "estimateDetails",
   ],
 };
 

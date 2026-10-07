@@ -14,6 +14,8 @@ import { RiskMultiplierBadge } from "./RiskMultiplierBadge";
 import { CopyToProjectDialog } from "./CopyToProjectDialog";
 import type { WBSPhase } from "@/domain/wbs/types";
 import { wbsFetch } from "./wbs-api";
+import { useEstimateMode } from "./estimate-mode";
+import { estimatePhase, formatHours } from "@/domain/wbs/estimate";
 
 interface PhaseRowProps {
   phase: WBSPhase;
@@ -30,7 +32,9 @@ export function PhaseRow({ phase, phaseIndex, currency, projectId, onRefresh, ca
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [copyDialogOpen, setCopyDialogOpen] = useState(false);
 
-  const totals = calculatePhaseTotals(phase as Parameters<typeof calculatePhaseTotals>[0]);
+  // Итоги — по выбранной оценке, без задач, ждущих решения по риску (ADR-027).
+  const estimateMode = useEstimateMode();
+  const totals = calculatePhaseTotals(estimatePhase(phase, estimateMode) as Parameters<typeof calculatePhaseTotals>[0]);
   const epics = [...(phase.epics ?? [])].sort((a, b) => a.orderIndex - b.orderIndex);
 
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
@@ -94,7 +98,7 @@ export function PhaseRow({ phase, phaseIndex, currency, projectId, onRefresh, ca
 
         <div className="flex items-center gap-5 font-mono text-[12.5px] shrink-0">
           <RiskMultiplierBadge risks={(phase as WBSPhase).risks ?? []} />
-          <span className="text-secondary w-16 text-right">{totals.totalHours.toLocaleString()}ч</span>
+          <span className="text-secondary w-16 text-right">{formatHours(totals.totalHours)}ч</span>
           {canViewFinancials && <span className="font-semibold text-heading w-28 text-right">{formatCurrency(totals.totalCost, currency)}</span>}
         </div>
 

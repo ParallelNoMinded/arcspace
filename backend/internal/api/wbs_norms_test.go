@@ -12,8 +12,8 @@ func TestResolveNorm(t *testing.T) {
 	titles := map[string]string{"SEC-OP-01": "Безопасность операций", "DEV-02": "Разработка API"}
 
 	cases := []struct {
-		id       string
-		wantID   string
+		id        string
+		wantID    string
 		wantTitle string
 	}{
 		{"", "", ""},
@@ -32,40 +32,29 @@ func TestResolveNorm(t *testing.T) {
 	}
 }
 
-func TestBuildNormsContext(t *testing.T) {
-	tasks := []db.NormTask{
-		{ID: "SEC-OP-01", Title: "Безопасность операций", Category: "Security", BaseHours: 12},
+func TestBuildNormsCatalogContext(t *testing.T) {
+	idx := newNormIndex([]db.NormTask{
+		{ID: "SEC-OP-01", Title: "Безопасность операций", Category: "Security", BaseHours: 12,
+			ScalingCoefficients: []db.ScalingCoefficient{{Multiplier: 1.5, Description: "до 10 интеграций"}}},
 		{ID: "DEV-02", Title: "Разработка API", Category: "Dev", BaseHours: 8},
-	}
+	})
 
-	ctx, byID := buildNormsContext(tasks)
-	if !strings.Contains(ctx, "SEC-OP-01") || !strings.Contains(ctx, "Безопасность операций") {
-		t.Errorf("norms context missing norm data: %s", ctx)
-	}
-	if byID["DEV-02"] != "Разработка API" {
-		t.Errorf("byID map wrong: %v", byID)
-	}
-
-	var entries []normPromptEntry
+	ctx := buildNormsCatalogContext(idx)
+	var entries []normCatalogPromptEntry
 	if err := json.Unmarshal([]byte(ctx), &entries); err != nil {
 		t.Fatalf("norms context is not valid JSON: %v", err)
 	}
-	if len(entries) != 2 || entries[0].BaseHours != 12 {
-		t.Errorf("unexpected entries: %+v", entries)
+	if len(entries) != 2 || entries[0].ID != "DEV-02" || entries[1].BaseHours != 12 {
+		t.Errorf("unexpected entries (sorted by id): %+v", entries)
 	}
-
-	if empty, m := buildNormsContext(nil); empty != "" || m != nil {
-		t.Errorf("empty norms should produce empty context, got %q, %v", empty, m)
+	if len(entries[1].Scales) != 1 || entries[1].Scales[0].K != 1.5 {
+		t.Errorf("scaling coefficients missing: %+v", entries[1])
 	}
-}
-
-func TestBuildNormsContextFromTitles(t *testing.T) {
-	ctx := buildNormsContextFromTitles(map[string]string{"SEC-OP-01": "Безопасность операций"})
-	if !strings.Contains(ctx, "SEC-OP-01") {
-		t.Errorf("titles context missing id: %s", ctx)
+	if idx.titles()["DEV-02"] != "Разработка API" {
+		t.Errorf("titles map wrong: %v", idx.titles())
 	}
-	if got := buildNormsContextFromTitles(nil); got != "" {
-		t.Errorf("empty titles should produce empty context, got %q", got)
+	if buildNormsCatalogContext(nil) != "" || newNormIndex(nil).titles() != nil {
+		t.Error("empty catalog should produce empty context")
 	}
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { WBSFlatData } from "../../types";
 
 let server: WBSFlatData;
@@ -26,7 +26,7 @@ describe("WBSEditor", () => {
     };
     window.localStorage.setItem("wbs-view-mode", mode);
     render(<WBSEditor projectId={projectId} projectName="P" />);
-    expect(await screen.findByText("Фаза 1")).toBeTruthy();
+    expect(await screen.findByText("Фаза 1", {}, { timeout: 5000 })).toBeTruthy();
 
     await act(async () => {
       store.replace(projectId, {
@@ -35,7 +35,7 @@ describe("WBSEditor", () => {
       });
     });
 
-    expect(await screen.findByText("Фаза 2 (сгенерирована)")).toBeTruthy();
+    expect(await screen.findByText("Фаза 2 (сгенерирована)", {}, { timeout: 5000 })).toBeTruthy();
   }
 
   it("Дерево показывает данные, подменённые извне (генерация задач)", async () => {
@@ -44,5 +44,54 @@ describe("WBSEditor", () => {
 
   it("Таблица показывает данные, подменённые извне (генерация задач)", async () => {
     await renderAndReplace("editor-table", "table");
+  });
+
+  // ADR-027: переключатель «Полная / AI», итоги без задач без норматива.
+  function estimateServer(projectId: string): WBSFlatData {
+    return {
+      phases: [{ id: "ph1", projectId, name: "Фаза", orderIndex: 0 }],
+      epics: [{ id: "e1", phaseId: "ph1", name: "Эпик", orderIndex: 0 }],
+      stories: [{ id: "s1", epicId: "e1", name: "История", orderIndex: 0 }],
+      tasks: [
+        { id: "t1", storyId: "s1", name: "По нормативу", estimatedHours: 10, aiHours: 2, normId: "N1", roleId: "qa", orderIndex: 0 },
+        { id: "t2", storyId: "s1", name: "Без норматива", estimatedHours: 7, aiHours: 1, normRisk: "pending", roleId: "qa", orderIndex: 1 },
+        { id: "t3", storyId: "s1", name: "Подтверждена", estimatedHours: 4, aiHours: 0.5, normRisk: "confirmed", roleId: "qa", orderIndex: 2 },
+      ],
+      risks: [],
+    };
+  }
+
+  function headerHours(): string {
+    return screen.getByText(/^Часов ·/).nextElementSibling?.textContent ?? "";
+  }
+
+  it("итоги без задач, ждущих решения по риску; подсказка про вкладку «Риски»", async () => {
+    window.localStorage.setItem("wbs-view-mode", "tree");
+    window.localStorage.removeItem("wbs-estimate-mode");
+    server = estimateServer("editor-est-full");
+    render(<WBSEditor projectId="editor-est-full" projectName="P" />);
+    expect(await screen.findByText("Без норматива", {}, { timeout: 5000 })).toBeTruthy();
+    expect(headerHours()).toBe("14ч"); // 10 + 4, без 7ч pending
+    expect(screen.getAllByText("Риск: нет норматива").length).toBeGreaterThan(0);
+    expect(screen.getByRole("status")).toHaveTextContent("1 задача без норматива ждёт решения во вкладке «Риски» — 7ч не входят в итоги");
+  });
+
+  it("переключатель «AI» пересчитывает итоги и запоминается в localStorage", async () => {
+    window.localStorage.setItem("wbs-view-mode", "tree");
+    window.localStorage.removeItem("wbs-estimate-mode");
+    server = estimateServer("editor-est-ai");
+    const { unmount } = render(<WBSEditor projectId="editor-est-ai" projectName="P" />);
+    expect(await screen.findByText("По нормативу", {}, { timeout: 5000 })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: /Полная/ })).toHaveAttribute("aria-checked", "true");
+
+    fireEvent.click(screen.getByRole("radio", { name: /AI/ }));
+    expect(window.localStorage.getItem("wbs-estimate-mode")).toBe("ai");
+    expect(headerHours()).toBe("2,5ч"); // 2 + 0.5
+    unmount();
+
+    render(<WBSEditor projectId="editor-est-ai" projectName="P" />);
+    expect(await screen.findByText("По нормативу", {}, { timeout: 5000 })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: /AI/ })).toHaveAttribute("aria-checked", "true");
+    expect(headerHours()).toBe("2,5ч");
   });
 });

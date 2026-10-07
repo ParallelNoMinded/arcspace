@@ -30,6 +30,7 @@ All architectural decisions for ArcSpace are recorded as ADR files in this direc
 | [024](024-two-roles.md) | Две роли вместо четырёх: developer + admin | Accepted | 2026-09-22 |
 | [025](025-client-routing-project-links.md) | Клиентский роутинг и постоянные ссылки на проекты | Accepted | 2026-09-30 |
 | [026](026-wbs-dolya-parity.md) | WBS-редактор идентичен Доле (project-estimator) | Accepted | 2026-10-01 |
+| [027](027-norm-based-estimates.md) | Оценка задач по нормированию: две оценки, обоснование, риски без норматива | Accepted | 2026-10-07 |
 
 ## ADR Lifecycle
 

@@ -104,4 +104,34 @@ describe("wbs-store (семантика API Доли)", () => {
     await store.load(projectId, true);
     expect(store.getRevision(projectId)).toBe(r0 + 2);
   });
+  it("поля оценки (aiHours, обоснование, normRisk) сохраняются и попадают в дерево", async () => {
+    await wbsFetch("/api/tasks/t1", {
+      method: "PUT",
+      body: JSON.stringify({ aiHours: 1.3, normScale: 1.5, estimateRationale: "По нормативу", normRisk: "pending" }),
+    });
+    const t = server.tasks.find((x) => x.id === "t1")!;
+    expect(t).toMatchObject({ aiHours: 1.3, normScale: 1.5, estimateRationale: "По нормативу", normRisk: "pending" });
+    const { project } = await store.getTree(projectId, "P");
+    const task = project.phases[0].epics[0].stories[0].tasks.find((x) => x.id === "t1")!;
+    expect(task).toMatchObject({ aiHours: 1.3, normScale: 1.5, estimateRationale: "По нормативу", normRisk: "pending" });
+  });
+
+  it("updateNodes / deleteNodes применяют правку к нескольким задачам одной записью", async () => {
+    await store.updateNodes(projectId, "task", ["t1", "t2"], { normRisk: "confirmed" });
+    expect(server.tasks.map((t) => t.normRisk)).toEqual(["confirmed", "confirmed"]);
+    await store.updateNode(projectId, "task", "t1", { predecessorTaskId: "t2" });
+    await store.deleteNodes(projectId, "task", ["t2"]);
+    expect(server.tasks.map((t) => t.id)).toEqual(["t1"]);
+    expect(server.tasks[0].predecessorTaskId).toBeUndefined();
+  });
+  it("параллельные правки не теряются (каждая видит результат предыдущей)", async () => {
+    await Promise.all([
+      store.updateNode(projectId, "task", "t1", { name: "A-параллельно" }),
+      store.updateNode(projectId, "task", "t2", { name: "B-параллельно" }),
+      store.deleteNode(projectId, "story", "s2"),
+    ]);
+    const names = server.tasks.map((t) => t.name).sort();
+    expect(names).toEqual(["A-параллельно", "B-параллельно"]);
+    expect(server.stories.map((s) => s.id)).toEqual(["s1"]);
+  });
 });

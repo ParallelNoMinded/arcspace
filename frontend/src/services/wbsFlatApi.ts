@@ -46,7 +46,7 @@ export interface PushEstimatorResult {
   error?: string;
 }
 
-export async function pushWBSToEstimator(projectId: string, body?: { estimatorProjectName?: string; defaultRoleName?: string }): Promise<PushEstimatorResult> {
+export async function pushWBSToEstimator(projectId: string, body?: { estimatorProjectName?: string; defaultRoleName?: string; estimateMode?: "full" | "ai" }): Promise<PushEstimatorResult> {
   return request<PushEstimatorResult>(`${BASE}/${projectId}/wbs-flat/push-to-estimator`, {
     method: "POST",
     body: body ? JSON.stringify(body) : undefined,

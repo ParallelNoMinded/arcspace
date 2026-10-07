@@ -13,6 +13,8 @@ import { RiskMultiplierBadge } from "./RiskMultiplierBadge";
 import { CopyToProjectDialog } from "./CopyToProjectDialog";
 import type { WBSEpic } from "@/domain/wbs/types";
 import { wbsFetch } from "./wbs-api";
+import { useEstimateMode } from "./estimate-mode";
+import { estimateEpic, formatHours } from "@/domain/wbs/estimate";
 
 interface EpicRowProps {
   epic: WBSEpic;
@@ -29,7 +31,9 @@ export function EpicRow({ epic, epicIndex, phaseIndex, currency, onRefresh, canV
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [copyDialogOpen, setCopyDialogOpen] = useState(false);
 
-  const totals = calculateEpicTotals(epic as Parameters<typeof calculateEpicTotals>[0]);
+  // Итоги — по выбранной оценке, без задач, ждущих решения по риску (ADR-027).
+  const estimateMode = useEstimateMode();
+  const totals = calculateEpicTotals(estimateEpic(epic, estimateMode) as Parameters<typeof calculateEpicTotals>[0]);
   const stories = [...(epic.stories ?? [])].sort((a, b) => a.orderIndex - b.orderIndex);
 
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
@@ -85,7 +89,7 @@ export function EpicRow({ epic, epicIndex, phaseIndex, currency, onRefresh, canV
         </button>
 
         <div className="flex items-center gap-5 font-mono text-[12px] shrink-0">
-          <span className="text-secondary w-16 text-right">{totals.totalHours}ч</span>
+          <span className="text-secondary w-16 text-right">{formatHours(totals.totalHours)}ч</span>
           {canViewFinancials && <span className="font-semibold text-primary w-28 text-right">{formatCurrency(totals.totalCost, currency)}</span>}
         </div>
 

@@ -36,31 +36,34 @@ func runPostProcessing(ctx context.Context, dbConn *db.Client, queue *ai.Request
 		if len(providerName) > 0 {
 			provider = providerName[0]
 		}
-		result.WBSTasks = generateTasksFromStories(ctx, queue, router, result.WBSStories, provider)
+		result.WBSTasks = generateTasksFromStories(ctx, queue, router, result.WBSStories, taskProjectContext(result.AnalysisSummary, ""), provider)
 		if len(result.WBSTasks) > 0 {
 			slog.Info("generated tasks from AI in post-processing", "count", len(result.WBSTasks))
 		}
 	}
 }
 
-func generateTasksFromStories(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, stories []WBSStory, providerName ...string) []WBSTask {
+func generateTasksFromStories(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, stories []WBSStory, projectContext string, providerName ...string) []WBSTask {
 	storiesJSON, _ := json.Marshal(stories)
-	prompt := buildTasksPrompt("", string(storiesJSON))
+	// Оценки задач опираются на каталог нормативов (wbs_estimates.go).
+	idx := newNormIndex(loadNormCatalogForGeneration(ctx, nil))
+	normsContext := buildNormsCatalogContext(idx)
+	prompt := buildTasksPromptWithNorms(projectContext, string(storiesJSON), normsContext)
 
 	resp, err := callAIWithChunkingPurpose(ctx, queue, router, prompt, "tasks", providerName...)
 	if err != nil || resp == nil {
 		slog.Warn("task generation from post-processing failed, using placeholders", "error", err)
-		return ensureTasksPerStory(ctx, queue, router, stories, nil, 2, nil)
+		return applyNormEstimates(ensureTasksPerStory(ctx, queue, router, stories, nil, 2, idx), idx)
 	}
 
 	parsed := parseArrayResponse[AIGeneratedTask](resp.Content, "tasks")
 	if len(parsed) == 0 {
 		slog.Warn("task generation returned empty, retrying with truncated stories", "resp_preview", truncate(resp.Content, 300))
-		parsed = retryTasksWithTruncatedStories(ctx, queue, router, stories, providerName...)
+		parsed = retryTasksWithTruncatedStories(ctx, queue, router, stories, projectContext, normsContext, providerName...)
 	}
 	if len(parsed) == 0 {
 		slog.Warn("task generation failed, using placeholders")
-		return ensureTasksPerStory(ctx, queue, router, stories, nil, 2, nil)
+		return applyNormEstimates(ensureTasksPerStory(ctx, queue, router, stories, nil, 2, idx), idx)
 	}
 
 	var tasks []WBSTask
@@ -84,7 +87,7 @@ func generateTasksFromStories(ctx context.Context, queue *ai.RequestQueue, route
 		if riskMul <= 0 {
 			riskMul = 1
 		}
-		normID, normTitle := resolveNorm(t.NormID, nil)
+		normID, normTitle := resolveNorm(t.NormID, idx.titles())
 		tasks = append(tasks, WBSTask{
 			ID:                 taskID,
 			StoryID:            storyID,
@@ -100,18 +103,21 @@ func generateTasksFromStories(ctx context.Context, queue *ai.RequestQueue, route
 			OrderIndex:         t.OrderIndex,
 			NormID:             normID,
 			NormTitle:          normTitle,
+			NormScale:          float64(t.NormScale),
+			EstimateRationale:  string(t.EstimateRationale),
+			EstimateDetails:    t.estimateDetails(),
 		})
 	}
 	if len(tasks) > 0 {
-		tasks = ensureTasksPerStory(ctx, queue, router, stories, tasks, 2, nil)
+		tasks = ensureTasksPerStory(ctx, queue, router, stories, tasks, 2, idx)
 	}
-	return tasks
+	return applyNormEstimates(tasks, idx)
 }
 
 // retryTasksWithTruncatedStories повторяет генерацию задач с усечёнными
 // описаниями стори (≤100 символов): длинный контекст часто заставляет модель
 // отвечать пояснениями вместо JSON.
-func retryTasksWithTruncatedStories(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, stories []WBSStory, providerName ...string) []AIGeneratedTask {
+func retryTasksWithTruncatedStories(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, stories []WBSStory, projectContext, normsContext string, providerName ...string) []AIGeneratedTask {
 	truncated := make([]WBSStory, 0, len(stories))
 	for _, s := range stories {
 		runes := []rune(s.Description)
@@ -121,7 +127,7 @@ func retryTasksWithTruncatedStories(ctx context.Context, queue *ai.RequestQueue,
 		truncated = append(truncated, s)
 	}
 	b, _ := json.Marshal(truncated)
-	prompt := buildTasksPrompt("", string(b))
+	prompt := buildTasksPromptWithNorms(projectContext, string(b), normsContext)
 	resp, err := callAIWithChunkingPurpose(ctx, queue, router, prompt, "tasks", providerName...)
 	if err != nil || resp == nil {
 		slog.Warn("task retry with truncated stories failed", "error", err)
