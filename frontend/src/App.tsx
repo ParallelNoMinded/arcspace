@@ -867,7 +867,7 @@ setActiveC4Tab("c1");
         <Route
           path="/projects"
           element={
-            <div className="h-dvh flex flex-col items-center justify-center px-6 relative overflow-hidden">
+            <div className="h-dvh flex flex-col items-center px-6 pt-20 pb-6 relative overflow-hidden">
               <div className="absolute top-6 left-6 z-10">
                 <button
                   onClick={() => navigate("/")}
@@ -876,7 +876,7 @@ setActiveC4Tab("c1");
                   ← Назад
                 </button>
               </div>
-              <div className="w-full max-w-4xl z-10">
+              <div className="w-full max-w-4xl flex-1 min-h-0 z-10">
                 <ProjectList onOpenProject={(id) => navigate(`/p/${id}`)} />
               </div>
             </div>
