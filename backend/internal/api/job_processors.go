@@ -229,16 +229,21 @@ func (s *JobProcessorSet) diagramProcessor(ctx context.Context, job *jobs.Job, e
 	purpose := "diagram." + req.Type
 	var promptText string
 	if req.Mode == "repair" {
-		promptText = buildRepairPrompt(req.Type, req.Requirements, req.CurrentCode, req.RenderError)
+		if req.Type == "api" {
+			// Спека чинится своим промптом (YAML + ошибки валидации), не PlantUML-ремонтом.
+			promptText = buildRepairSpecPrompt(req.CurrentSpec, req.ValidationErrors, "")
+		} else {
+			promptText = buildRepairPrompt(req.Type, req.Requirements, req.CurrentCode, req.RenderError)
+		}
 		purpose = "diagram." + req.Type + ".repair"
 	} else {
 		promptText = BuildPrompt(pt, req.Requirements, req.Context)
 	}
-	resp, err := callAIWithChunkingPurpose(ctx, s.Queue, router, promptText, purpose)
+	resp, err := callDiagramAI(ctx, s.Queue, router, pt, promptText, purpose)
 	if err != nil {
 		slog.Warn("diagram generation failed, retrying", "type", req.Type, "error", err)
 		time.Sleep(500 * time.Millisecond)
-		resp, err = callAIWithChunkingPurpose(ctx, s.Queue, router, promptText, purpose)
+		resp, err = callDiagramAI(ctx, s.Queue, router, pt, promptText, purpose)
 	}
 	if err != nil {
 		return nil, "", fmt.Errorf("diagram generation failed: %w", err)
@@ -247,7 +252,7 @@ func (s *JobProcessorSet) diagramProcessor(ctx context.Context, job *jobs.Job, e
 	d := parseC4Response(ctx, resp.Content)
 	if d == nil {
 		// Один retry: модели иногда ломают JSON-обёртку ответа.
-		if resp2, err2 := callAIWithChunkingPurpose(ctx, s.Queue, router, promptText, purpose); err2 == nil {
+		if resp2, err2 := callDiagramAI(ctx, s.Queue, router, pt, promptText, purpose); err2 == nil {
 			d = parseC4Response(ctx, resp2.Content)
 		}
 	}
@@ -275,6 +280,22 @@ func (s *JobProcessorSet) diagramProcessor(ctx context.Context, job *jobs.Job, e
 		return nil, "", err
 	}
 	return resultJSON, "", nil
+}
+
+// callDiagramAI — вызов модели для диаграммы. OpenAPI-спека объёмная: для API
+// увеличенный лимит ответа и JSON-режим (как в DiagramHandler); провайдер без
+// поддержки response_format получает повтор без него.
+func callDiagramAI(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, pt PromptType, promptText, purpose string) (*ai.CompletionResponse, error) {
+	if pt != PTAPIMap {
+		return callAIWithChunkingPurpose(ctx, queue, router, promptText, purpose)
+	}
+	resp, err := callAIWithChunkingPurposeWithResponseFormat(ctx, queue, router, promptText, purpose,
+		MaxAPIMapTokens, &ai.ResponseFormat{Type: ai.ResponseFormatJSONObject})
+	if err == nil || ctx.Err() != nil {
+		return resp, err
+	}
+	slog.Warn("api diagram: json mode failed, retrying without response_format", "error", err)
+	return callAIWithChunkingPurposeWithResponseFormat(ctx, queue, router, promptText, purpose, MaxAPIMapTokens, nil)
 }
 
 // gateRepairRender проверяет результат repair до ответа: код обязан
@@ -379,11 +400,11 @@ func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job
 
 		purpose := "diagram." + diagType
 		promptText := BuildPrompt(pt, req.Requirements, req.Context)
-		resp, err := callAIWithChunkingPurpose(ctx2, s.Queue, router, promptText, purpose)
+		resp, err := callDiagramAI(ctx2, s.Queue, router, pt, promptText, purpose)
 		if err != nil {
 			slog.Warn("diagram generation failed, retrying", "type", diagType, "error", err)
 			time.Sleep(500 * time.Millisecond)
-			resp, err = callAIWithChunkingPurpose(ctx2, s.Queue, router, promptText, purpose)
+			resp, err = callDiagramAI(ctx2, s.Queue, router, pt, promptText, purpose)
 		}
 		if err != nil {
 			cancel()
@@ -398,7 +419,7 @@ func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job
 		if d == nil {
 			// Retry once
 			ctx3, cancel3 := context.WithTimeout(ctx, C4Timeout)
-			if resp2, err2 := callAIWithChunkingPurpose(ctx3, s.Queue, router, promptText, purpose); err2 == nil {
+			if resp2, err2 := callDiagramAI(ctx3, s.Queue, router, pt, promptText, purpose); err2 == nil {
 				d = parseC4Response(ctx3, resp2.Content)
 			}
 			cancel3()
