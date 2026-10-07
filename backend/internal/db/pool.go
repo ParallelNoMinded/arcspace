@@ -161,6 +161,7 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		{"027_gpu_calc_v5", gpuCalcV5SQL},
 		{"028_vault_shared_models", vaultSharedModelsSQL},
 		{"029_roles_two", rolesTwoSQL},
+		{"030_consistency_reports", consistencyReportsSQL},
 	}
 
 	for _, m := range migrations {
@@ -334,6 +335,21 @@ ALTER TABLE app_users DROP CONSTRAINT IF EXISTS app_users_role_check;
 UPDATE app_users SET role = 'developer' WHERE role NOT IN ('developer', 'admin');
 ALTER TABLE app_users ALTER COLUMN role SET DEFAULT 'developer';
 ALTER TABLE app_users ADD CONSTRAINT app_users_role_check CHECK (role IN ('developer', 'admin'));
+`
+
+// consistencyReportsSQL — история отчётов консистентности артефактов
+// (метрика дрейфа): скор, вердикт и находки JSONB по проекту.
+const consistencyReportsSQL = `
+CREATE TABLE IF NOT EXISTS consistency_reports (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id TEXT NOT NULL DEFAULT '',
+    score INT NOT NULL DEFAULT 0,
+    verdict TEXT NOT NULL DEFAULT '',
+    findings JSONB NOT NULL DEFAULT '[]',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_consistency_reports_project
+    ON consistency_reports (project_id, created_at DESC);
 `
 
 const gpuCalcDefaultsSQL = `

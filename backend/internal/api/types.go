@@ -49,6 +49,13 @@ type ReAnalyzeReq struct {
 type DiagramReq struct {
 	Requirements string `json:"requirements"`
 	Context      string `json:"context,omitempty"`
+	// Repair-режим: чинить существующий код, а не генерировать заново.
+	// Mode: "" (как раньше) или "repair".
+	Mode             string `json:"mode,omitempty"`
+	CurrentCode      string `json:"currentCode,omitempty"`
+	RenderError      string `json:"renderError,omitempty"`
+	CurrentSpec      string `json:"currentSpec,omitempty"`
+	ValidationErrors string `json:"validationErrors,omitempty"`
 }
 
 type C4Diagram struct {

@@ -116,6 +116,9 @@ func registerRoutes(
 		mux.HandleFunc("/api/diagram/", gate(auth.RoleDeveloper, api.DiagramHandler(router, queue)))
 	}
 	mux.HandleFunc("/api/render-puml", gate(auth.RoleDeveloper, api.RenderHandler()))
+	// Консистентность артефактов (метрика дрейфа): проверка + история по проекту.
+	mux.HandleFunc("/api/consistency/check", gate(auth.RoleDeveloper, api.ConsistencyCheckHandler(pool)))
+	mux.HandleFunc("/api/consistency/history", gate(auth.RoleDeveloper, api.ConsistencyHistoryHandler(pool)))
 
 	// Каталог нормативов: чтение — developer, изменение — developer
 	mux.HandleFunc("/api/normative-tasks", gateRW(auth.RoleDeveloper, auth.RoleDeveloper, api.NormativeTasksHandler()))

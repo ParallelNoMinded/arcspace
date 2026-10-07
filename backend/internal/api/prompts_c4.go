@@ -1,5 +1,11 @@
 package api
 
+import (
+	"regexp"
+	"strconv"
+	"strings"
+)
+
 // C4PlantUMLGuide — единый справочник PlantUML C4-синтаксиса для всех типов.
 const C4PlantUMLGuide = `
 ## PlantUML C4 — строгий синтаксис (нарушение → брак)
@@ -660,4 +666,155 @@ func buildBestPracticesBlock(t PromptType) string {
 		c4GeneralRules() +
 		"\n" +
 		c4FewShot(t)
+}
+
+// --- Repair-режим: чинить сломанный код, а не генерировать заново ---
+
+var plantumlErrorLineRe = regexp.MustCompile(`(?i)error line (\d+)`)
+
+// ParsePlantUMLErrorLine извлекает номер строки из текста ошибки движка
+// PlantUML ("Error line N in file: ..."). Возвращает -1, если не найден.
+func ParsePlantUMLErrorLine(errText string) int {
+	m := plantumlErrorLineRe.FindStringSubmatch(errText)
+	if len(m) < 2 {
+		return -1
+	}
+	n, err := strconv.Atoi(m[1])
+	if err != nil || n < 1 {
+		return -1
+	}
+	return n
+}
+
+// ErrorContextLines вырезает окрестность ошибочной строки (до/после,
+// 1-based нумерация). Пустая строка при lineNo < 1 или пустом коде.
+func ErrorContextLines(code string, lineNo, radius int) string {
+	if lineNo < 1 || strings.TrimSpace(code) == "" {
+		return ""
+	}
+	if radius < 0 {
+		radius = 0
+	}
+	lines := strings.Split(code, "\n")
+	if lineNo > len(lines) {
+		return ""
+	}
+	from := lineNo - 1 - radius
+	if from < 0 {
+		from = 0
+	}
+	to := lineNo + radius
+	if to > len(lines) {
+		to = len(lines)
+	}
+	var sb strings.Builder
+	for i := from; i < to; i++ {
+		marker := "   "
+		if i == lineNo-1 {
+			marker = ">>>"
+		}
+		sb.WriteString(marker)
+		sb.WriteString(strings.TrimRight(lines[i], "\r"))
+		sb.WriteString("\n")
+	}
+	return sb.String()
+}
+
+// truncateCode обрезает код до лимита символов по границам строк.
+func truncateCode(code string, limit int) string {
+	if limit <= 0 || len(code) <= limit {
+		return code
+	}
+	cut := strings.LastIndex(code[:limit], "\n")
+	if cut < 0 {
+		return code[:limit]
+	}
+	return code[:cut]
+}
+
+// buildRepairPrompt собирает промпт точечной починки PlantUML-диаграммы:
+// текущий код целиком + точная ошибка + окрестность битой строки.
+// Явно запрещает переписывание, переименование сущностей и смену технологий.
+func buildRepairPrompt(typeName, requirements, currentCode, renderError string) string {
+	code := truncateCode(strings.TrimSpace(currentCode), 10000)
+	errBlock := strings.TrimSpace(renderError)
+	focus := ""
+	if lineNo := ParsePlantUMLErrorLine(renderError); lineNo > 0 {
+		if ctx := ErrorContextLines(currentCode, lineNo, 10); ctx != "" {
+			focus = "\n## Фокус ошибки (строка " + strconv.Itoa(lineNo) + " ±10, маркер >>>):\n" + ctx + "\n"
+		}
+	}
+	var sb strings.Builder
+	sb.WriteString("## REPAIR MODE — чинить, НЕ генерировать заново\n\n")
+	sb.WriteString("Ниже — ТЕКУЩАЯ диаграмма (" + typeName + ") и ТОЧНАЯ ошибка движка. ")
+	sb.WriteString("Исправь ТОЛЬКО то, на что указывает ошибка. Остальное не трогать.\n\n")
+	sb.WriteString("## Текущий код (единственный источник правды):\n" + code + "\n\n")
+	sb.WriteString("## Ошибка движка:\n" + errBlock + "\n")
+	sb.WriteString(focus)
+	if strings.TrimSpace(requirements) != "" {
+		sb.WriteString("\n## Требования (только фон, НЕ повод переписывать):\n" + strings.TrimSpace(requirements) + "\n")
+	}
+	sb.WriteString(`
+## СТРОГИЕ ЗАПРЕТЫ (нарушение = брак):
+- НЕ переименовывать сущности, участников, таблицы, модели — имена 1-в-1 как в текущем коде.
+- НЕ менять технологии, провайдеры, регионы, протоколы.
+- НЕ менять тип диаграммы и не добавлять новые элементы "про запас".
+- НЕ возвращать объяснения, markdown-фенсы и комментарии — только код.
+## Формат ответа: ПОЛНЫЙ исправленный код целиком (от @startuml до @enduml) в поле pumlCode + summary одной строкой.
+`)
+	return sb.String()
+}
+
+// buildRepairSpecPrompt собирает промпт точечной починки OpenAPI-спеки
+// по ошибкам YAML-валидатора. Структура и пути сохраняются.
+func buildRepairSpecPrompt(currentSpec, validationErrors, feedback string) string {
+	spec := truncateCode(strings.TrimSpace(currentSpec), 12000)
+	var sb strings.Builder
+	sb.WriteString("## REPAIR MODE — чинить OpenAPI-спецификацию, НЕ генерировать заново\n\n")
+	sb.WriteString("Ниже — ТЕКУЩАЯ спецификация (единственный источник правды) и ошибки валидатора. ")
+	sb.WriteString("Исправь ТОЛЬКО то, на что указывают ошибки. Пути, схемы, operationId не переименовывать, ничего не удалять.\n\n")
+	sb.WriteString("## Текущая спецификация:\n" + spec + "\n\n")
+	sb.WriteString("## Ошибки валидатора:\n" + strings.TrimSpace(validationErrors) + "\n")
+	if strings.TrimSpace(feedback) != "" {
+		sb.WriteString("\n## Фидбек пользователя:\n" + strings.TrimSpace(feedback) + "\n")
+	}
+	sb.WriteString(`
+## Формат ответа: ПОЛНАЯ исправленная OpenAPI 3.0 YAML-спецификация целиком в поле openapiSpec (без обрамления) + summary одной строкой.
+`)
+	return sb.String()
+}
+
+// pumlEntityNames извлекает множество имён сущностей PlantUML-кода:
+// C4-макросы Person/System/Container(...), actor/participant/database,
+// class/object/entity имена. Для structural guard (потеря имён = переписывание).
+func pumlEntityNames(code string) map[string]bool {
+	out := map[string]bool{}
+	macroRe := regexp.MustCompile(`(?m)^\s*(?:Person|System|System_Ext|Container|ContainerDb|ContainerQueue|Component|Deployment_Node|System_Boundary|Container_Boundary)\s*\(\s*([A-Za-z0-9_]+)`)
+	for _, m := range macroRe.FindAllStringSubmatch(code, -1) {
+		out[strings.ToLower(m[1])] = true
+	}
+	declRe := regexp.MustCompile(`(?m)^\s*(?:actor|participant|database|collections|boundary|entity|class|object)\s+(?:"([^"]+)"\s+as\s+)?([A-Za-z0-9_а-яА-ЯёЁ]+)`)
+	for _, m := range declRe.FindAllStringSubmatch(code, -1) {
+		name := m[2]
+		if name == "" {
+			name = m[1]
+		}
+		out[strings.ToLower(name)] = true
+	}
+	return out
+}
+
+// entityLossRatio — доля имён из before, отсутствующих в after (0..1).
+// Пустой before считается потерей 0.
+func entityLossRatio(before, after map[string]bool) float64 {
+	if len(before) == 0 {
+		return 0
+	}
+	lost := 0
+	for n := range before {
+		if !after[n] {
+			lost++
+		}
+	}
+	return float64(lost) / float64(len(before))
 }

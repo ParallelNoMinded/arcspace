@@ -119,3 +119,57 @@ func TestParseC4Response_MultilineJSONString(t *testing.T) {
 		t.Fatalf("summary not parsed: %q", d.Summary)
 	}
 }
+
+func TestParsePlantUMLErrorLine(t *testing.T) {
+	if n := ParsePlantUMLErrorLine("Error line 42 in file: diagram.puml"); n != 42 {
+		t.Fatalf("got %d, want 42", n)
+	}
+	if n := ParsePlantUMLErrorLine("error LINE 7: something"); n != 7 {
+		t.Fatalf("got %d, want 7", n)
+	}
+	if n := ParsePlantUMLErrorLine("no line info here"); n != -1 {
+		t.Fatalf("got %d, want -1", n)
+	}
+	if n := ParsePlantUMLErrorLine(""); n != -1 {
+		t.Fatalf("got %d, want -1", n)
+	}
+}
+
+func TestErrorContextLines(t *testing.T) {
+	code := "l1\nl2\nl3\nl4\nl5"
+	ctx := ErrorContextLines(code, 3, 1)
+	if !strings.Contains(ctx, ">>>l3") {
+		t.Fatalf("error line not marked: %q", ctx)
+	}
+	if !strings.Contains(ctx, "l2") || !strings.Contains(ctx, "l4") {
+		t.Fatalf("radius broken: %q", ctx)
+	}
+	if ErrorContextLines(code, 0, 1) != "" || ErrorContextLines("", 3, 1) != "" {
+		t.Fatal("expected empty for invalid input")
+	}
+}
+
+func TestBuildRepairPrompt_ContainsCodeAndError(t *testing.T) {
+	code := "@startuml\nContainer(api, \"API\", \"Go\")\n@enduml"
+	p := buildRepairPrompt("deploy", "reqs", code, "Error line 2 in file")
+	for _, want := range []string{"REPAIR", "Container(api", "Error line 2", "НЕ переименовывать", "ПОЛНЫЙ"} {
+		if !strings.Contains(p, want) {
+			t.Fatalf("prompt missing %q", want)
+		}
+	}
+}
+
+func TestEntityLossRatio(t *testing.T) {
+	before := pumlEntityNames("@startuml\nContainer(api, \"A\", \"Go\")\nContainer(db, \"B\", \"Go\")\n@enduml")
+	afterSame := pumlEntityNames("@startuml\nContainer(api, \"A\", \"Go\")\nContainer(db, \"B\", \"Go\")\n@enduml")
+	if r := entityLossRatio(before, afterSame); r != 0 {
+		t.Fatalf("same entities loss = %v, want 0", r)
+	}
+	afterHalf := pumlEntityNames("@startuml\nContainer(api, \"A\", \"Go\")\n@enduml")
+	if r := entityLossRatio(before, afterHalf); r != 0.5 {
+		t.Fatalf("half entities loss = %v, want 0.5", r)
+	}
+	if r := entityLossRatio(map[string]bool{}, afterSame); r != 0 {
+		t.Fatalf("empty before loss = %v, want 0", r)
+	}
+}

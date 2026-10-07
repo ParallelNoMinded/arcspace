@@ -8,7 +8,7 @@ import { Footer } from "../components/Footer";
 import { RiskPanel } from "../components/RiskPanel";
 import { NormRiskPanel, usePendingNormRiskCount } from "../components/NormRiskPanel";
 import { RegenerateModal } from "../components/RegenerateModal";
-import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, ExternalLink, Wrench, Link as LinkIcon, MessageSquare, RefreshCw, Activity, Gauge, KeyRound } from "lucide-react";
+import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, ExternalLink, Wrench, Link as LinkIcon, MessageSquare, RefreshCw, Activity, Gauge, KeyRound, ShieldCheck } from "lucide-react";
 import { useUIState, useUIActions } from "../context/DashboardContext";
 import { useDiagramState, useDiagramActions } from "../context/DiagramContext";
 import { useNormsState, useNormsActions } from "../context/NormsContext";
@@ -20,7 +20,7 @@ import { AgentPage } from "./AgentPage";
 import { AgentChatProvider } from "../context/AgentChatContext";
 import { NormsPage } from "./NormsPage";
 import { SkillsPage } from "./SkillsPage";
-import { MonitoringPage } from "./MonitoringPage";
+import { MonitoringPage, type MonitorTab } from "./MonitoringPage";
 import { MCPPage } from "./MCPPage";
 import { ClaudeMdPage } from "./ClaudeMdPage";
 import { ProviderSelectPage } from "./ProviderSelectPage";
@@ -82,6 +82,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
   const { slides: slideDeck, ensureSvg } = useSlidesWithDiagrams(presentationSlides, s.diagrams, theme, costSlide);
   const [isCodeCollapsed, setIsCodeCollapsed] = useState(false);
   const [showRegenerateApi, setShowRegenerateApi] = useState(false);
+  const [monitorTab, setMonitorTab] = useState<MonitorTab | null>(null);
 
   return (
     <div className="flex-1 flex flex-col min-h-0">
@@ -219,14 +220,21 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 id: "monitoring-dashboards",
                 label: "Дашборды",
                 icon: <Gauge className="w-3.5 h-3.5 text-cyan-400" />,
-                onClick: () => a.onSetActiveSection("monitoring"),
+                onClick: () => { setMonitorTab("overview"); a.onSetActiveSection("monitoring"); },
                 active: s.activeSection === "monitoring",
               },
               {
                 id: "monitoring-jobs",
                 label: "AI Jobs",
                 icon: <RefreshCw className="w-3.5 h-3.5 text-emerald-400" />,
-                onClick: () => a.onSetActiveSection("monitoring"),
+                onClick: () => { setMonitorTab("jobs"); a.onSetActiveSection("monitoring"); },
+                active: s.activeSection === "monitoring",
+              },
+              {
+                id: "monitoring-consistency",
+                label: "Консистентность",
+                icon: <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />,
+                onClick: () => { setMonitorTab("consistency"); a.onSetActiveSection("monitoring"); },
                 active: s.activeSection === "monitoring",
               },
             ]}
@@ -378,9 +386,11 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
               <SVGCanvas
                 backendSvg={s.backendSvg}
                 activeC4Tab={s.activeC4Tab}
-                renderError={s.renderError}
+                renderError={s.renderErrors?.[s.activeC4Tab] ?? s.renderError}
                 onRegenerateFeedback={a.onRegenerateFeedback}
                 onRegenerateTab={a.onRegenerateTab}
+                onRollbackTab={a.onRollbackTab}
+                canRollback={!!s.canRollback}
                 isRegenerating={s.isRegenerating}
                 isRendering={s.isRendering}
               />
@@ -411,7 +421,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
           </div>
         )}
 
-        {s.activeSection === "monitoring" && <MonitoringPage />}
+        {s.activeSection === "monitoring" && <MonitoringPage key={monitorTab ?? "default"} initialTab={monitorTab ?? undefined} />}
 
         {s.activeSection === "gpucalc" && <GpuCalcPage />}
 
