@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from "react";
+import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import type { ReactNode } from "react";
 import { Routes, Route, Navigate, useNavigate, useParams } from "react-router-dom";
 
@@ -16,7 +16,7 @@ import { UIProvider } from "./context/DashboardContext";
 import { DiagramProvider } from "./context/DiagramContext";
 import { NormsProvider } from "./context/NormsContext";
 import { TechMapping, SectionTab, C4Tab, C4Diagram, AnalysisData } from "./types";
-import { reAnalyze as apiReAnalyze, fetchDiagram, streamAnalyze as apiStreamAnalyze, getProject, saveProject, updateProject } from "./services/api";
+import { reAnalyze as apiReAnalyze, fetchDiagram, renderPuml as renderPumlStrict, streamAnalyze as apiStreamAnalyze, getProject, saveProject, updateProject } from "./services/api";
 
 import { ProjectTabs } from "./components/ProjectTabs";
 import { ProjectList } from "./components/ProjectList";
@@ -27,6 +27,12 @@ interface OpenProjectEntry {
   requirements: string;
   data: AnalysisData;
 }
+
+// Ключи диаграмм в saved_projects.result.
+const DIAGRAM_RESULT_KEYS: Record<C4Tab, string> = {
+  c1: "c1Context", c2: "c2Containers", c3: "_c3", deploy: "_deploy",
+  sequence: "_sequence", er: "_er", api: "_api",
+};
 
 // Заглушки OpenAPI: если в сохранённом проекте поле _api не похоже на OpenAPI (пустое,
 // содержит дефолтную заглушку вида «юридический переводчик» и т.п.) — трактуем его
@@ -79,6 +85,21 @@ export default function App() {
   const [architectName, setArchitectName] = useState(() => localStorage.getItem("arcspace_architect_name") ?? "");
   const [openProjects, setOpenProjects] = useState<OpenProjectEntry[]>([]);
   const [activeTabProjectId, setActiveTabProjectId] = useState<string | null>(null);
+
+  // Требования активного проекта. requirementsInput — поле стартовой страницы:
+  // при открытии проекта из списка, по ссылке /p/:id или при переключении
+  // вкладок проектов оно пустое или от другого проекта, и генерация C3+
+  // уходила без PRD («requirements required») или с чужими требованиями.
+  const activeRequirements = useMemo(() => {
+    const entry = openProjects.find(p => p.id === activeTabProjectId);
+    return (entry?.requirements || requirementsInput).trim();
+  }, [openProjects, activeTabProjectId, requirementsInput]);
+  // Зеркала для долгих генераций: ответ приходит через минуты, когда
+  // пользователь мог переключить проект или вкладку схемы.
+  const openProjectsRef = useRef(openProjects);
+  openProjectsRef.current = openProjects;
+  const activeProjectRef = useRef(activeTabProjectId);
+  activeProjectRef.current = activeTabProjectId;
 
   const storeProjectName = useCallback((name: string) => {
     setProjectName(name);
@@ -133,6 +154,8 @@ export default function App() {
   // Navigation state
   const [activeSection, setActiveSection] = useState<SectionTab>("architecture");
   const [activeC4Tab, setActiveC4Tab] = useState<C4Tab>("c2");
+  const activeC4TabRef = useRef(activeC4Tab);
+  activeC4TabRef.current = activeC4Tab;
   const [dashboardTab, setDashboardTab] = useState<"schema" | "wbs" | "risks">("schema");
   const { theme, isProductView, toggleTheme } = useTheme();
   const [selectedNormId, setSelectedNormId] = useState<string>("SEC-OP-01");
@@ -316,6 +339,30 @@ setActiveC4Tab("c1");
     }
   }, [activeTabProjectId, openProjects, pumlCode, analysisSummary, thoughts, presentationSlides, risks, unrecognizedTech, matchedTasks, recipeSteps, bddScenario, diagrams]);
 
+  // Сохраняет одну диаграмму в проект, для которого её генерировали: частичный
+  // PUT (сервер сливает result по ключам) + запись в открытых проектах.
+  // saveCurrentProjectData() сразу после setDiagram читал старое замыкание
+  // diagrams — свежая вкладка не попадала в БД и пропадала после перезагрузки.
+  const persistDiagram = useCallback((projectId: string | null, tab: C4Tab, diagram: C4Diagram) => {
+    if (!projectId || projectId === "saving...") return;
+    const key = DIAGRAM_RESULT_KEYS[tab];
+    setOpenProjects(prev => prev.map(p => p.id === projectId ? { ...p, data: { ...p.data, [key]: diagram } as AnalysisData } : p));
+    const entry = openProjectsRef.current.find(p => p.id === projectId);
+    if (!entry) return;
+    updateProject(projectId, entry.projectName, entry.requirements, { [key]: diagram } as unknown as AnalysisData)
+      .catch(e => console.error("save diagram", tab, e));
+  }, []);
+
+  // Результат генерации: сохраняем в исходный проект; на экран — только если
+  // пользователь всё ещё в нём (иначе диаграмма «перескочила» бы в чужой проект).
+  const applyGeneratedDiagram = useCallback((projectId: string | null, tab: C4Tab, diagram: C4Diagram): boolean => {
+    persistDiagram(projectId, tab, diagram);
+    if (activeProjectRef.current !== projectId) return false;
+    diagramsRef.current = { ...diagramsRef.current, [tab]: diagram };
+    setDiagram(tab, diagram);
+    return true;
+  }, [persistDiagram, setDiagram]);
+
   // Автосохранение правок OpenAPI-спеки из Swagger-редактора (аналогично PUML):
   // дебаунс 800 мс → обновляем diagrams.api.openapiSpec и пишем проект в БД.
   const swaggerSaveTimerRef = useRef<number | null>(null);
@@ -375,7 +422,7 @@ setActiveC4Tab("c1");
   const handleRegenerateWithFeedback = useCallback(async (feedback: string) => {
     setIsRegenerating(true);
     try {
-      const augmentedReq = buildRegenPrompt(requirementsInput, feedback, loadingError, null, false);
+      const augmentedReq = buildRegenPrompt(activeRequirements, feedback, loadingError, null, false);
       const resData = await apiReAnalyze(augmentedReq, [], activeTabProjectId ?? undefined);
       if (!resData) {
         setLoadingError("Пустой ответ от сервера");
@@ -401,12 +448,12 @@ setActiveC4Tab("c1");
     } finally {
       setIsRegenerating(false);
     }
-  }, [requirementsInput, updateFromAnalysis, renderPuml, theme, extractNormId, setState, setLoadingError, setDiagram, setBackendSvg, setSelectedNormId, setActiveC4Tab, loadingError, buildRegenPrompt, saveCurrentProjectData, activeTabProjectId]);
+  }, [activeRequirements, updateFromAnalysis, renderPuml, theme, extractNormId, setState, setLoadingError, setDiagram, setBackendSvg, setSelectedNormId, setActiveC4Tab, loadingError, buildRegenPrompt, saveCurrentProjectData, activeTabProjectId]);
 
   const handleRegenerate = useCallback(async (techMappings: TechMapping[], feedback?: string) => {
     setIsRegenerating(true);
     try {
-      const resData = await apiReAnalyze(buildRegenPrompt(requirementsInput, feedback, loadingError, null, false), techMappings, activeTabProjectId ?? undefined);
+      const resData = await apiReAnalyze(buildRegenPrompt(activeRequirements, feedback, loadingError, null, false), techMappings, activeTabProjectId ?? undefined);
       if (!resData) {
         setLoadingError("Пустой ответ от сервера");
         setIsRegenerating(false);
@@ -430,7 +477,7 @@ setActiveC4Tab("c1");
     } finally {
       setIsRegenerating(false);
     }
-  }, [requirementsInput, updateFromAnalysis, renderPuml, theme, extractNormId, setState, setLoadingError, setDiagram, activeTabProjectId, loadingError, buildRegenPrompt, saveCurrentProjectData]);
+  }, [activeRequirements, updateFromAnalysis, renderPuml, theme, extractNormId, setState, setLoadingError, setDiagram, activeTabProjectId, loadingError, buildRegenPrompt, saveCurrentProjectData]);
 
   // renderOrRepair: пробует отрендерить результат; при ошибке рендера —
   // ОДНА авто-попытка repair (текущий код + текст ошибки), иначе проброс.
@@ -446,8 +493,10 @@ setActiveC4Tab("c1");
       throw new Error("ИИ не вернул OpenAPI-спецификацию (получен PlantUML или пустой ответ) — повторите генерацию");
     }
     if (!result.pumlCode) throw new Error(`Пустой ответ от ИИ при генерации ${tab}`);
+    // Строгий рендер: renderPuml из useAnalyze глотает ошибку и возвращает "",
+    // из-за чего авто-починка не запускалась, а вкладка оставалась пустой.
     try {
-      const svg = await renderPuml(result.pumlCode, theme);
+      const svg = await renderPumlStrict(result.pumlCode, theme);
       return { diagram: result, svg };
     } catch (renderErr) {
       const errText = renderErr instanceof Error ? renderErr.message : String(renderErr);
@@ -459,30 +508,44 @@ setActiveC4Tab("c1");
         renderError: errText,
       });
       if (!rep.pumlCode) throw new Error(`Перегенерация ${tab} не дала кода: ${errText}`);
-      const svg2 = await renderPuml(rep.pumlCode, theme);
+      const svg2 = await renderPumlStrict(rep.pumlCode, theme);
       return { diagram: rep, svg: svg2 };
     }
-  }, [renderPuml, theme, activeTabProjectId]);
+  }, [theme, activeTabProjectId]);
 
   const handleRollbackTab = useCallback((tab: C4Tab) => {
     const prev = prevDiagrams[tab];
     if (!prev) return;
-    setDiagram(tab, prev);
+    applyGeneratedDiagram(activeTabProjectId, tab, prev);
     setRenderErrors(s => ({ ...s, [tab]: null }));
     delete failedResults.current[tab];
     if (tab === "api") {
       setSwaggerErrors(null);
-      saveCurrentProjectData({ apiDiagram: prev });
       return;
     }
     setIsRendering(true);
     renderPuml(prev.pumlCode || "", theme)
       .then((svg) => { setBackendSvg(svg); setIsRendering(false); })
       .catch(() => setIsRendering(false));
-    saveCurrentProjectData();
-  }, [prevDiagrams, setDiagram, renderPuml, theme, saveCurrentProjectData]);
+  }, [prevDiagrams, applyGeneratedDiagram, activeTabProjectId, renderPuml, theme]);
 
   const handleRegenerateTab = useCallback(async (tab: C4Tab, feedback?: string) => {
+    const projectId = activeTabProjectId;
+    const reqs = activeRequirements;
+    if (!reqs) {
+      setLoadingError(`Ошибка перегенерации ${tab}: у проекта нет текста требований (PRD)`);
+      return;
+    }
+    // Готовый результат: в БД исходного проекта, на экран — если он ещё открыт.
+    const finish = (done: { diagram: C4Diagram; svg: string }) => {
+      const prev = diagramsRef.current[tab];
+      if (!applyGeneratedDiagram(projectId, tab, done.diagram)) return;
+      setPrevDiagrams(p => ({ ...p, [tab]: prev }));
+      delete failedResults.current[tab];
+      setRenderErrors(s => ({ ...s, [tab]: null }));
+      if (tab === "api") setSwaggerErrors(null);
+      else if (activeC4TabRef.current === tab) setBackendSvg(done.svg);
+    };
     setIsRegenerating(true);
     setLoadingError(null);
     setBackendSvg("");
@@ -494,80 +557,54 @@ setActiveC4Tab("c1");
       const tabError = renderErrors[tab];
       if ((failed?.pumlCode || tabError) && tab !== "api") {
         const base = failed?.pumlCode ?? diagrams[tab]?.pumlCode ?? "";
-        const parts = [requirementsInput];
+        const parts = [reqs];
         if (feedback && feedback.trim()) parts.push(`Фидбек пользователя:\n${feedback}`);
         const rep = await fetchDiagram(tab, parts.join("\n\n"), {
-          projectId: activeTabProjectId ?? undefined,
+          projectId: projectId ?? undefined,
           mode: "repair",
           currentCode: base,
           renderError: tabError ?? "ручной запрос исправления",
         });
-        const done = await renderOrRepair(tab, rep, requirementsInput);
-        setPrevDiagrams(prev => ({ ...prev, [tab]: diagrams[tab] }));
-        delete failedResults.current[tab];
-        setRenderErrors(s => ({ ...s, [tab]: null }));
-        setDiagram(tab, done.diagram);
-        setBackendSvg(done.svg);
-        saveCurrentProjectData();
+        finish(await renderOrRepair(tab, rep, reqs));
         return;
       }
       if (tab === "api" && (tabError || failed || swaggerErrors)) {
         const curSpec = failed?.openapiSpec
           ?? diagramsRef.current.api?.openapiSpec
           ?? "";
-        const rep = await fetchDiagram(tab, requirementsInput, {
-          projectId: activeTabProjectId ?? undefined,
+        const rep = await fetchDiagram(tab, reqs, {
+          projectId: projectId ?? undefined,
           mode: "repair",
           currentSpec: curSpec,
           validationErrors: swaggerErrors ?? tabError ?? "ручной запрос исправления",
         });
         const spec = extractOpenApiSpec(rep);
         if (!spec) throw new Error("Починка спеки не дала OpenAPI — повторите");
-        const nextApi: C4Diagram = { ...rep, openapiSpec: spec, pumlCode: "" };
-        diagramsRef.current = { ...diagramsRef.current, api: nextApi };
-        setPrevDiagrams(prev => ({ ...prev, [tab]: diagrams[tab] }));
-        delete failedResults.current[tab];
-        setRenderErrors(s => ({ ...s, [tab]: null }));
-        setDiagram("api", nextApi);
-        setSwaggerErrors(null);
-        saveCurrentProjectData({ apiDiagram: nextApi });
+        finish({ diagram: { ...rep, openapiSpec: spec, pumlCode: "" }, svg: "" });
         return;
       }
       const prompt = buildRegenPrompt(
-        requirementsInput, feedback, loadingError, swaggerErrors,
+        reqs, feedback, loadingError, swaggerErrors,
         tab === "api",
         tab === "api" ? diagramsRef.current.api?.openapiSpec : undefined
       );
-      const result = await fetchDiagram(tab, prompt, context, activeTabProjectId ?? undefined);
+      const result = await fetchDiagram(tab, prompt, context, projectId ?? undefined);
       if (tab === "api") {
-        // Для API-вкладки контент — это OpenAPI YAML (openapiSpec), а не PlantUML:
-        // renderPuml не вызываем, «Пустой ответ» не показываем, если спека пришла.
+        // Для API-вкладки контент — это OpenAPI YAML (openapiSpec), а не PlantUML.
         // Защитно извлекаем YAML из pumlCode — модели иногда кладут его туда.
         const spec = extractOpenApiSpec(result);
         if (!spec) {
           setLoadingError("ИИ не вернул OpenAPI-спецификацию (получен PlantUML или пустой ответ) — повторите генерацию");
           return;
         }
-        // Синхронно обновляем ref перед сохранением: saveCurrentProjectData читает
-        // diagramsRef.current.api, а setState асинхронный — иначе в БД запишется
-        // старая спека (заглушка) и вернётся после перезагрузки страницы.
-        const nextApi: C4Diagram = { ...result, openapiSpec: spec, pumlCode: "" };
-        diagramsRef.current = { ...diagramsRef.current, api: nextApi };
-        setDiagram("api", nextApi);
-        setSwaggerErrors(null); // ошибки валидации прошлой спеки больше не актуальны
-        saveCurrentProjectData({ apiDiagram: nextApi });
+        finish({ diagram: { ...result, openapiSpec: spec, pumlCode: "" }, svg: "" });
         return;
       }
       setIsRendering(true);
       try {
-        const done = await renderOrRepair(tab, result, prompt);
-        setPrevDiagrams(prev => ({ ...prev, [tab]: diagrams[tab] }));
-        delete failedResults.current[tab];
-        setRenderErrors(s => ({ ...s, [tab]: null }));
-        setDiagram(tab, done.diagram);
-        setBackendSvg(done.svg);
-        saveCurrentProjectData();
+        finish(await renderOrRepair(tab, result, prompt));
       } catch (renderErr) {
+        if (activeProjectRef.current !== projectId) return;
         const msg = renderErr instanceof Error ? renderErr.message : String(renderErr);
         failedResults.current[tab] = result;
         setRenderErrors(s => ({ ...s, [tab]: msg }));
@@ -582,7 +619,7 @@ setActiveC4Tab("c1");
     } finally {
       setIsRegenerating(false);
     }
-  }, [diagrams, requirementsInput, theme, setDiagram, renderPuml, setBackendSvg, setLoadingError, setSwaggerErrors, activeTabProjectId, loadingError, swaggerErrors, buildRegenPrompt, saveCurrentProjectData, renderOrRepair]);
+  }, [diagrams, activeRequirements, activeTabProjectId, setBackendSvg, setLoadingError, setSwaggerErrors, loadingError, swaggerErrors, buildRegenPrompt, renderOrRepair, applyGeneratedDiagram, renderErrors]);
 
   const handleC4TabChange = useCallback(async (tab: C4Tab) => {
     setActiveC4Tab(tab);
@@ -593,41 +630,40 @@ setActiveC4Tab("c1");
     const c4OnDemand: C4Tab[] = ["c3", "deploy", "sequence", "er", "api"];
     const existing = diagrams[tab];
     const hasContent = !!existing && (!!existing.pumlCode || !!existing.openapiSpec);
-    if (c4OnDemand.includes(tab) && !hasContent && !generatingTabs.has(tab)) {
-      setGeneratingTabs(prev => new Set(prev).add(tab));
+    if (!c4OnDemand.includes(tab) || hasContent || generatingTabs.has(tab)) return;
+    const projectId = activeTabProjectId;
+    const reqs = activeRequirements;
+    if (!reqs) {
+      setLoadingError(`Ошибка генерации ${tab}: у проекта нет текста требований (PRD) — запустите анализ заново`);
+      return;
+    }
+    setGeneratingTabs(prev => new Set(prev).add(tab));
+    try {
+      const context = diagrams.c1?.pumlCode || diagrams.c2?.pumlCode || "";
+      const result = await fetchDiagram(tab, reqs, context, projectId ?? undefined);
       try {
-        const context = diagrams.c1?.pumlCode || diagrams.c2?.pumlCode || "";
-        const result = await fetchDiagram(tab, requirementsInput, context, activeTabProjectId ?? undefined);
-        try {
-          const done = await renderOrRepair(tab, result, requirementsInput);
+        const done = await renderOrRepair(tab, result, reqs);
+        if (applyGeneratedDiagram(projectId, tab, done.diagram)) {
           delete failedResults.current[tab];
           setRenderErrors(s => ({ ...s, [tab]: null }));
-          if (tab === "api") {
-            const nextApi: C4Diagram = { ...done.diagram, openapiSpec: done.diagram.openapiSpec, pumlCode: "" };
-            diagramsRef.current = { ...diagramsRef.current, api: nextApi };
-            setDiagram(tab, nextApi);
-            setSwaggerErrors(null);
-            saveCurrentProjectData({ apiDiagram: nextApi });
-          } else {
-            setDiagram(tab, done.diagram);
-            setBackendSvg(done.svg);
-            saveCurrentProjectData();
-          }
-        } catch (renderErr) {
-          const msg = renderErr instanceof Error ? renderErr.message : String(renderErr);
-          failedResults.current[tab] = result;
-          setRenderErrors(s => ({ ...s, [tab]: msg }));
-          setLoadingError(`Ошибка генерации ${tab}: ${msg} (авто-починка не удалась — нажмите «Исправить»)`);
+          if (tab === "api") setSwaggerErrors(null);
+          else if (activeC4TabRef.current === tab) setBackendSvg(done.svg);
         }
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
-        console.error("[handleC4TabChange]", tab, msg);
-        setLoadingError(`Ошибка генерации ${tab}: ${msg}`);
-      } finally {
-        setGeneratingTabs(prev => { const n = new Set(prev); n.delete(tab); return n; });
+      } catch (renderErr) {
+        if (activeProjectRef.current !== projectId) return;
+        const msg = renderErr instanceof Error ? renderErr.message : String(renderErr);
+        failedResults.current[tab] = result;
+        setRenderErrors(s => ({ ...s, [tab]: msg }));
+        setLoadingError(`Ошибка генерации ${tab}: ${msg} (авто-починка не удалась — нажмите «Исправить»)`);
       }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error("[handleC4TabChange]", tab, msg);
+      if (activeProjectRef.current === projectId) setLoadingError(`Ошибка генерации ${tab}: ${msg}`);
+    } finally {
+      setGeneratingTabs(prev => { const n = new Set(prev); n.delete(tab); return n; });
     }
-  }, [diagrams, requirementsInput, setDiagram, setLoadingError, activeTabProjectId, saveCurrentProjectData, generatingTabs, renderOrRepair]);
+  }, [diagrams, activeRequirements, activeTabProjectId, setBackendSvg, setLoadingError, generatingTabs, renderOrRepair, applyGeneratedDiagram]);
 
   const handleOpenProject = useCallback(async (id: string) => {
     try {
@@ -789,7 +825,7 @@ setActiveC4Tab("c1");
       >
         <UIProvider
           state={{
-            activeSection, dashboardTab, projectId: activeTabProjectId ?? "", requirementsInput,
+            activeSection, dashboardTab, projectId: activeTabProjectId ?? "", requirementsInput: activeRequirements,
             isProductView, showHelp, isRegenerating,
             isSlidesOpen, currentSlideIdx,
             copiedRecipe, hasWorkingProvider: !!activeProvider,
