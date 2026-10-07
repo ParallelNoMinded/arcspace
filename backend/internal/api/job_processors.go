@@ -14,6 +14,8 @@ import (
 	"arcspace/backend/internal/vault"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	plantumlLib "arcspace/backend/internal/plantuml"
 )
 
 // JobProcessorSet — набор процессоров AI-операций для menеджера очереди.
@@ -225,7 +227,13 @@ func (s *JobProcessorSet) diagramProcessor(ctx context.Context, job *jobs.Job, e
 	router := s.jobRouter(ctx, job.Author)
 
 	purpose := "diagram." + req.Type
-	promptText := BuildPrompt(pt, req.Requirements, req.Context)
+	var promptText string
+	if req.Mode == "repair" {
+		promptText = buildRepairPrompt(req.Type, req.Requirements, req.CurrentCode, req.RenderError)
+		purpose = "diagram." + req.Type + ".repair"
+	} else {
+		promptText = BuildPrompt(pt, req.Requirements, req.Context)
+	}
 	resp, err := callAIWithChunkingPurpose(ctx, s.Queue, router, promptText, purpose)
 	if err != nil {
 		slog.Warn("diagram generation failed, retrying", "type", req.Type, "error", err)
@@ -247,11 +255,65 @@ func (s *JobProcessorSet) diagramProcessor(ctx context.Context, job *jobs.Job, e
 		return nil, "", fmt.Errorf("failed to parse AI response: %s", truncate(resp.Content, 200))
 	}
 
+	// Серверный гейт repair: отремонтированный код обязан рендериться.
+	// До 2 кругов уточнения; не сошлось — ошибка вместо битого результата.
+	if req.Mode == "repair" && req.Type != "api" && d.PumlCode != "" {
+		if repaired, ok := gateRepairRender(ctx, s, router, pt, req, d); ok {
+			d = repaired
+		} else {
+			return nil, "", fmt.Errorf("repair failed validation: result does not render")
+		}
+	}
+	if req.Mode == "repair" && req.Type == "api" && d.OpenAPISpec != "" {
+		if !looksLikeOpenAPIYAML(d.OpenAPISpec) {
+			return nil, "", fmt.Errorf("repair failed validation: result is not OpenAPI YAML")
+		}
+	}
+
 	resultJSON, err := json.Marshal(d)
 	if err != nil {
 		return nil, "", err
 	}
 	return resultJSON, "", nil
+}
+
+// gateRepairRender проверяет результат repair до ответа: код обязан
+// рендериться движком и сохранять сущности исходника (потеря >30% имён —
+// признак «переписал заново», отклоняем). До 2 кругов уточнения с моделью;
+// не сошлось — (nil, false), вызывающий вернёт ошибку вместо битого результата.
+func gateRepairRender(ctx context.Context, s *JobProcessorSet, router *ai.Router, pt PromptType, req EnqueueAnalysisReq, d *C4Diagram) (*C4Diagram, bool) {
+	before := pumlEntityNames(req.CurrentCode)
+	cur := d
+	for round := 0; round < 2; round++ {
+		if strings.TrimSpace(cur.PumlCode) == "" {
+			return nil, false
+		}
+		if _, err := plantumlLib.Render(ctx, cur.PumlCode); err == nil {
+			if entityLossRatio(before, pumlEntityNames(cur.PumlCode)) <= 0.30 {
+				return cur, true
+			}
+			slog.Warn("repair rejected: entities rewritten, refining", "type", req.Type, "round", round)
+		} else {
+			slog.Warn("repair rejected: still not rendering, refining", "type", req.Type, "round", round, "error", err)
+		}
+		if round == 1 {
+			break
+		}
+		refinePrompt := buildRepairPrompt(
+			req.Type, req.Requirements, cur.PumlCode,
+			"Предыдущая попытка починки НЕ прошла проверку. Рендер падает, либо потеряны сущности исходника. Верни ПОЛНЫЙ исправленный код, минимально меняя текущую версию.",
+		)
+		resp, err := callAIWithChunkingPurpose(ctx, s.Queue, router, refinePrompt, "diagram."+req.Type+".repair")
+		if err != nil {
+			return nil, false
+		}
+		next := parseC4Response(ctx, resp.Content)
+		if next == nil || strings.TrimSpace(next.PumlCode) == "" {
+			return nil, false
+		}
+		cur = next
+	}
+	return nil, false
 }
 
 // DiagramAllReq — payload для batch-генерации всех 7 диаграмм.
@@ -349,6 +411,10 @@ func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job
 		}
 	}
 
+	// Consistency-гейт batch: один круг точечных починок по находкам,
+	// затем финальный отчёт в историю (если есть projectId).
+	s.consistencyAutofix(ctx, router, req, results)
+
 	resultJSON, err := json.Marshal(results)
 	if err != nil {
 		return nil, "", err
@@ -365,10 +431,162 @@ func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job
 		} else {
 			slog.Info("diagram_all job saved", "project", projectID, "diagrams", len(results))
 		}
+		// Финальный отчёт консистентности — в историю дрейфа проекта.
+		finalRep := CheckConsistency(checkInputFromResults(results))
+		if err := saveConsistencyReport(ctx, s.Pool, projectID, finalRep); err != nil {
+			slog.Warn("consistency history save failed", "project", projectID, "error", err)
+		} else {
+			slog.Info("consistency report saved", "project", projectID,
+				"score", finalRep.Score, "verdict", finalRep.Verdict)
+		}
 	}
 
 	emit("done", map[string]interface{}{"diagrams": len(results)})
 	return resultJSON, projectID, nil
+}
+
+// consistencyAutofix — bounded auto-fix после batch-генерации: один круг
+// repair по вкладкам с находками (максимум один вызов модели на вкладку,
+// без циклов). Возвращает число применённых починок.
+func (s *JobProcessorSet) consistencyAutofix(ctx context.Context, router *ai.Router, req DiagramAllReq, results map[string]interface{}) int {
+	in := checkInputFromResults(results)
+	rep := CheckConsistency(in)
+	tabs := []string{}
+	seen := map[string]bool{}
+	msgsByTab := map[string][]string{}
+	for _, f := range rep.Findings {
+		tab := findingTab(f.Location)
+		if tab == "" || seen[tab] {
+			continue
+		}
+		seen[tab] = true
+		tabs = append(tabs, tab)
+	}
+	for _, f := range rep.Findings {
+		if tab := findingTab(f.Location); tab != "" {
+			msgsByTab[tab] = append(msgsByTab[tab], f.Message)
+		}
+	}
+	fixed := 0
+	for _, tab := range tabs {
+		cur, isSpec := currentTabContent(results, tab)
+		if cur == "" {
+			continue
+		}
+		violation := "Проверка консистентности нашла нарушения:\n- " + strings.Join(msgsByTab[tab], "\n- ")
+		var prompt string
+		if isSpec {
+			prompt = buildRepairSpecPrompt(cur, violation, "")
+		} else {
+			prompt = buildRepairPrompt(tab, req.Requirements, cur, violation)
+		}
+		resp, err := callAIWithChunkingPurpose(ctx, s.Queue, router, prompt, "diagram."+tab+".autofix")
+		if err != nil {
+			slog.Warn("consistency autofix call failed", "tab", tab, "error", err)
+			continue
+		}
+		d := parseC4Response(ctx, resp.Content)
+		if d == nil {
+			continue
+		}
+		if isSpec {
+			if !looksLikeOpenAPIYAML(d.OpenAPISpec) {
+				continue
+			}
+			results["_api"] = d
+			fixed++
+			continue
+		}
+		if strings.TrimSpace(d.PumlCode) == "" {
+			continue
+		}
+		if _, err := plantumlLib.Render(ctx, d.PumlCode); err != nil {
+			slog.Warn("consistency autofix rejected: not rendering", "tab", tab)
+			continue
+		}
+		if entityLossRatio(pumlEntityNames(cur), pumlEntityNames(d.PumlCode)) > 0.30 {
+			slog.Warn("consistency autofix rejected: entities rewritten", "tab", tab)
+			continue
+		}
+		results["_"+tab] = d
+		fixed++
+	}
+	if fixed > 0 {
+		slog.Info("consistency autofix applied", "fixed", fixed)
+	}
+	return fixed
+}
+
+// checkInputFromResults собирает CheckInput из result-карты batch-процессора.
+func checkInputFromResults(results map[string]interface{}) CheckInput {
+	var in CheckInput
+	in.Diagrams = map[string]string{}
+	for tab, v := range results {
+		name := strings.TrimPrefix(tab, "_")
+		switch d := v.(type) {
+		case *C4Diagram:
+			if d == nil {
+				continue
+			}
+			if d.PumlCode != "" {
+				in.Diagrams[name] = d.PumlCode
+			}
+			if d.OpenAPISpec != "" {
+				in.Spec = d.OpenAPISpec
+			}
+		case C4Diagram:
+			if d.PumlCode != "" {
+				in.Diagrams[name] = d.PumlCode
+			}
+			if d.OpenAPISpec != "" {
+				in.Spec = d.OpenAPISpec
+			}
+		}
+	}
+	return in
+}
+
+// findingTab извлекает вкладку из Location находки ("c3: ...", "erd: ...",
+// "openapi ...", "wbs ..."). WBS и прочее без вкладки дают "".
+func findingTab(loc string) string {
+	head := strings.ToLower(strings.TrimSpace(loc))
+	if i := strings.Index(head, ":"); i > 0 {
+		head = strings.TrimSpace(head[:i])
+	} else {
+		return ""
+	}
+	switch head {
+	case "c1", "c2", "c3", "deploy", "sequence", "er":
+		return head
+	case "api", "openapi", "openapi vs erd":
+		return "api"
+	}
+	return ""
+}
+
+// currentTabContent возвращает текущий контент вкладки из результатов:
+// (код/спека, isSpec).
+func currentTabContent(results map[string]interface{}, tab string) (string, bool) {
+	v, ok := results["_"+tab]
+	if !ok {
+		return "", false
+	}
+	switch d := v.(type) {
+	case *C4Diagram:
+		if d == nil {
+			return "", false
+		}
+		if tab == "api" {
+			return d.OpenAPISpec, true
+		}
+		return d.PumlCode, false
+	case C4Diagram:
+		if tab == "api" {
+			return d.OpenAPISpec, true
+		}
+		return d.PumlCode, false
+	}
+	return "", false
 }
 
 // updateProjectDiagrams сохраняет сгенерированные диаграммы в saved_projects.

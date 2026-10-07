@@ -10,6 +10,8 @@ export interface DiagramState {
   backendSvg: string;
   generatingTabs: Set<string>;
   isRendering: boolean;
+  renderErrors: Partial<Record<C4Tab, string | null>>;
+  canRollback: boolean;
 }
 
 export interface DiagramActions {
@@ -18,6 +20,7 @@ export interface DiagramActions {
   onSetPumlCode: (code: string) => void;
   onSetDiagram: (tab: C4Tab, diagram?: C4Diagram) => void;
   onRegenerateTab?: (tab: C4Tab, feedback?: string) => void;
+  onRollbackTab?: (tab: C4Tab) => void;
 }
 
 const StateCtx = createContext<DiagramState | null>(null);

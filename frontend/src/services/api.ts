@@ -264,8 +264,29 @@ export async function reAnalyze(requirements: string, techMappings: TechMapping[
   return normalizeAnalysisData(raw);
 }
 
-export async function fetchDiagram(type: string, requirements: string, context?: string, projectId?: string): Promise<C4Diagram> {
-  const job = await createAnalysisJob("diagram", { type, requirements, context, projectId });
+export interface FetchDiagramOptions {
+  context?: string;
+  projectId?: string;
+  // Repair-режим: чинить текущий код по ошибке, а не генерировать заново.
+  mode?: "generate" | "repair";
+  currentCode?: string;
+  renderError?: string;
+  currentSpec?: string;
+  validationErrors?: string;
+}
+
+export async function fetchDiagram(type: string, requirements: string, opts?: FetchDiagramOptions | string, projectId?: string): Promise<C4Diagram> {
+  const o: FetchDiagramOptions = typeof opts === "string" ? { context: opts, projectId } : (opts ?? {});
+  const job = await createAnalysisJob("diagram", {
+    type, requirements,
+    context: o.context,
+    projectId: o.projectId,
+    mode: o.mode,
+    currentCode: o.currentCode,
+    renderError: o.renderError,
+    currentSpec: o.currentSpec,
+    validationErrors: o.validationErrors,
+  });
   const raw = await waitForJobResult<C4Diagram>(job.jobId);
   return raw
     ? { pumlCode: raw.pumlCode || "", openapiSpec: raw.openapiSpec || "", summary: raw.summary || "" }
@@ -884,6 +905,44 @@ export async function fetchMonitoringStatus(): Promise<MonitoringStatus> {
 /** Последние AI-job из БД (для панели Jobs во вкладке «Мониторинг»). */
 export async function fetchRecentJobs(limit = 50): Promise<RecentJob[]> {
   return request<RecentJob[]>(`/api/admin/jobs/recent?limit=${limit}`);
+}
+
+export interface ConsistencyFinding {
+  category: string;
+  severity: string;
+  message: string;
+  location?: string;
+  suggestion?: string;
+}
+
+export interface ConsistencyReport {
+  score: number;
+  verdict: string;
+  findings: ConsistencyFinding[];
+}
+
+export interface ConsistencyHistoryItem {
+  id: string;
+  score: number;
+  verdict: string;
+  findings: ConsistencyFinding[];
+  createdAt: string;
+}
+
+/** Проверка консистентности артефактов проекта (метрика дрейфа). */
+export async function checkConsistency(projectId?: string): Promise<ConsistencyReport> {
+  return request<ConsistencyReport>("/api/consistency/check", {
+    method: "POST",
+    body: JSON.stringify({ projectId: projectId ?? "" }),
+  });
+}
+
+/** История отчётов консистентности проекта (новые сверху). */
+export async function fetchConsistencyHistory(projectId: string): Promise<ConsistencyHistoryItem[]> {
+  const res = await request<{ reports: ConsistencyHistoryItem[] }>(
+    `/api/consistency/history?projectId=${encodeURIComponent(projectId)}`
+  );
+  return res.reports ?? [];
 }
 
 // --- Projects ---

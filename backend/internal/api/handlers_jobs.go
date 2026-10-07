@@ -32,6 +32,12 @@ type EnqueueAnalysisReq struct {
 	Type         string            `json:"type,omitempty"` // для diagram
 	Context      string            `json:"context,omitempty"`
 	TechMappings []TechMappingItem `json:"techMappings,omitempty"`
+	// Repair-режим для diagram: чинить currentCode по renderError.
+	Mode             string `json:"mode,omitempty"`
+	CurrentCode      string `json:"currentCode,omitempty"`
+	RenderError      string `json:"renderError,omitempty"`
+	CurrentSpec      string `json:"currentSpec,omitempty"`
+	ValidationErrors string `json:"validationErrors,omitempty"`
 }
 
 // enqueue — общий конвейер: Create → 202 + позиция в очереди.

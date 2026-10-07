@@ -1,17 +1,22 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Activity, BarChart3, Bot, FileJson, RefreshCw, ExternalLink } from "lucide-react";
-import { fetchMonitoringStatus, fetchRecentJobs } from "../services/api";
+import { Activity, BarChart3, Bot, FileJson, RefreshCw, ExternalLink, ShieldCheck, History } from "lucide-react";
+import { fetchMonitoringStatus, fetchRecentJobs, checkConsistency, fetchConsistencyHistory } from "../services/api";
 import type { MonitoringStatus, RecentJob } from "../types";
+import type { ConsistencyReport, ConsistencyHistoryItem } from "../services/api";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../hooks/useAuth";
+import { useUIState } from "../context/DashboardContext";
+import { useDiagramActions } from "../context/DiagramContext";
+import type { C4Tab } from "../types";
 
-type MonitorTab = "overview" | "jobs" | "llm" | "logs";
+export type MonitorTab = "overview" | "jobs" | "llm" | "logs" | "consistency";
 
 const TABS: { id: MonitorTab; label: string; icon: ReactNode }[] = [
   { id: "overview", label: "Обзор", icon: <Activity className="w-3.5 h-3.5" /> },
   { id: "jobs", label: "Jobs", icon: <FileJson className="w-3.5 h-3.5" /> },
   { id: "llm", label: "LLM", icon: <Bot className="w-3.5 h-3.5" /> },
   { id: "logs", label: "Логи", icon: <BarChart3 className="w-3.5 h-3.5" /> },
+  { id: "consistency", label: "Консистентность", icon: <ShieldCheck className="w-3.5 h-3.5" /> },
 ];
 
 const STATUS_COLOR: Record<string, string> = {
@@ -61,7 +66,174 @@ function EmptyState({ title, hint }: { title: string; hint: string }) {
   );
 }
 
-export function MonitoringPage() {
+const SEV_STYLE: Record<string, string> = {
+  blocker: "border-red-500/50 bg-red-950/20 text-red-300",
+  major: "border-amber-500/40 bg-amber-950/20 text-amber-300",
+  minor: "border-panel text-muted bg-card",
+};
+
+function ConsistencyTabPanel() {
+  const { projectId } = useUIState();
+  const { onRegenerateTab } = useDiagramActions();
+  const [report, setReport] = useState<ConsistencyReport | null>(null);
+  const [history, setHistory] = useState<ConsistencyHistoryItem[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [sevFilter, setSevFilter] = useState<string>("all");
+
+  const loadHistory = useCallback(async () => {
+    if (!projectId) return;
+    try {
+      setHistory(await fetchConsistencyHistory(projectId));
+    } catch {
+      // истории может не быть — не шумим
+    }
+  }, [projectId]);
+
+  const runCheck = useCallback(async () => {
+    if (!projectId) {
+      setError("Откройте проект, чтобы проверить консистентность");
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const rep = await checkConsistency(projectId);
+      setReport(rep);
+      await loadHistory();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
+    }
+  }, [projectId, loadHistory]);
+
+  useEffect(() => {
+    loadHistory();
+  }, [loadHistory]);
+
+  const tabForLocation = (loc?: string): C4Tab | null => {
+    if (!loc) return null;
+    const head = loc.split(":")[0].trim().toLowerCase();
+    const tabs: C4Tab[] = ["c1", "c2", "c3", "deploy", "sequence", "er", "api"];
+    if ((tabs as string[]).includes(head)) return head as C4Tab;
+    if (head.includes("openapi") || head.includes("spec")) return "api";
+    return null;
+  };
+
+  const findings = (report?.findings ?? []).filter(
+    (f) => sevFilter === "all" || f.severity === sevFilter
+  );
+  const scoreColor =
+    report == null
+      ? "text-muted"
+      : report.score >= 85 && report.verdict === "pass"
+        ? "text-emerald-400"
+        : report.score >= 60
+          ? "text-amber-400"
+          : "text-red-400";
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex items-center gap-2">
+        <h3 className="text-sm font-semibold text-heading font-mono uppercase tracking-wider">
+          Консистентность артефактов
+        </h3>
+        <button
+          onClick={runCheck}
+          disabled={loading || !projectId}
+          className="ml-auto px-2.5 py-1.5 text-[11px] font-mono rounded-lg border border-panel text-secondary hover:text-accent transition-colors flex items-center gap-1 disabled:opacity-50"
+          title="Перепроверить текущее состояние проекта"
+        >
+          <RefreshCw className={`w-3 h-3 ${loading ? "animate-spin" : ""}`} />
+          {loading ? "Проверка..." : "Перепроверить"}
+        </button>
+      </div>
+      {!projectId && (
+        <div className="text-xs font-mono text-muted border border-dashed border-panel rounded-lg px-3 py-4 text-center">
+          Откройте проект, чтобы проверить консистентность его артефактов.
+        </div>
+      )}
+      {error && (
+        <div className="text-xs font-mono text-red-400 border border-red-800/40 bg-red-950/20 rounded-lg px-3 py-2">
+          {error}
+        </div>
+      )}
+      {report && (
+        <div className="rounded-xl border border-panel bg-card p-4 flex items-center gap-4">
+          <div className={`text-4xl font-mono font-bold ${scoreColor}`}>{report.score}</div>
+          <div>
+            <div className={`text-xs font-mono uppercase tracking-wider ${scoreColor}`}>
+              {report.verdict === "pass" ? "принят" : "не принят"}
+            </div>
+            <div className="text-[11px] font-mono text-muted mt-1">
+              порог 85 без блокеров · находок: {report.findings.length}
+            </div>
+          </div>
+          <div className="ml-auto flex items-center gap-1">
+            {(["all", "blocker", "major", "minor"] as const).map((s) => (
+              <button
+                key={s}
+                onClick={() => setSevFilter(s)}
+                className={`px-2 py-1 text-[10.5px] font-mono rounded border transition-colors ${
+                  sevFilter === s
+                    ? "border-cyan-500/60 text-cyan-300"
+                    : "border-panel text-muted hover:text-primary"
+                }`}
+              >
+                {s === "all" ? "все" : s}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {findings.map((f, i) => {
+        const tab = tabForLocation(f.location);
+        return (
+          <div key={i} className={`rounded-lg border px-3 py-2 ${SEV_STYLE[f.severity] ?? SEV_STYLE.minor}`}>
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] font-mono uppercase tracking-wider opacity-80">
+                {f.severity} · {f.category}
+              </span>
+              {tab && onRegenerateTab && (
+                <button
+                  onClick={() => onRegenerateTab(tab)}
+                  className="ml-auto text-[10.5px] font-mono underline hover:text-accent"
+                  title="Перегенерировать диаграмму"
+                >
+                  Перегенерировать
+                </button>
+              )}
+            </div>
+            <div className="text-[12px] font-mono mt-1">{f.message}</div>
+            {f.location && <div className="text-[11px] font-mono opacity-80 mt-0.5">{f.location}</div>}
+            {f.suggestion && <div className="text-[11px] font-mono opacity-80 mt-0.5">→ {f.suggestion}</div>}
+          </div>
+        );
+      })}
+      {history.length > 0 && (
+        <div className="mt-1">
+          <div className="flex items-center gap-1.5 mb-2 text-[11px] font-mono uppercase tracking-wider text-muted">
+            <History className="w-3 h-3" /> История проверок
+          </div>
+          <div className="flex flex-col gap-1">
+            {history.map((h) => (
+              <div key={h.id} className="flex items-center gap-2 text-[11.5px] font-mono text-secondary border border-panel rounded-lg px-3 py-1.5">
+                <span className={h.verdict === "pass" ? "text-emerald-400" : "text-red-400"}>
+                  {h.score}
+                </span>
+                <span className="text-muted">{h.verdict}</span>
+                <span className="ml-auto text-muted">{h.findings.length} находок · {h.createdAt}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function MonitoringPage({ initialTab }: { initialTab?: MonitorTab }) {
   const [tab, setTab] = useState<MonitorTab>("overview");
   const [status, setStatus] = useState<MonitoringStatus | null>(null);
   const [jobs, setJobs] = useState<RecentJob[]>([]);
@@ -93,6 +265,10 @@ export function MonitoringPage() {
   useEffect(() => {
     loadStatus();
   }, [loadStatus]);
+
+  useEffect(() => {
+    if (initialTab) setTab(initialTab);
+  }, [initialTab]);
 
   useEffect(() => {
     if (tab !== "jobs" || !isAdmin) return;
@@ -272,6 +448,8 @@ export function MonitoringPage() {
             )}
           </div>
         )}
+        {/* Консистентность: метрика дрейфа артефактов */}
+        {tab === "consistency" && <ConsistencyTabPanel />}
       </div>
     </div>
   );

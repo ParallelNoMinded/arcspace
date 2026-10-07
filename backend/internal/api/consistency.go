@@ -1,0 +1,514 @@
+package api
+
+// Проверка консистентности артефактов проекта: C4-диаграммы, Sequence, ERD,
+// OpenAPI-спека, WBS-смета.
+//
+// Все проверки детерминированные (regex/парсинг, без LLM): один и тот же вход
+// всегда даёт один и тот же отчёт. Используется вкладкой «Консистентность»
+// в Мониторинге и авто-repair пайплайном.
+
+import (
+	"encoding/json"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+type ConsistencySeverity string
+
+const (
+	SevBlocker ConsistencySeverity = "blocker"
+	SevMajor   ConsistencySeverity = "major"
+	SevMinor   ConsistencySeverity = "minor"
+)
+
+type ConsistencyFinding struct {
+	Category   string `json:"category"` // structure|api|data|stack|estimate|security
+	Severity   string `json:"severity"` // blocker|major|minor
+	Message    string `json:"message"`
+	Location   string `json:"location,omitempty"`
+	Suggestion string `json:"suggestion,omitempty"`
+}
+
+type ConsistencyReport struct {
+	Score    int                  `json:"score"`
+	Verdict  string               `json:"verdict"` // pass|fail
+	Findings []ConsistencyFinding `json:"findings"`
+}
+
+// Веса категорий метрики дрейфа (сумма 100). Порог приёмки: >=85 без блокеров.
+var consistencyWeights = map[string]int{
+	"structure": 30,
+	"api":       25,
+	"data":      20,
+	"stack":     15,
+	"estimate":  10,
+}
+
+// security схлопывается в structure-бакет скора (блокеры всё равно валят вердикт).
+func consistencyBucket(cat string) string {
+	if cat == "security" {
+		return "structure"
+	}
+	return cat
+}
+
+const (
+	penaltyBlocker = 25
+	penaltyMajor   = 5
+	penaltyMinor   = 1
+	maxFindings    = 50
+)
+
+// ScoreReport считает скор 0..100 и вердикт pass/fail.
+func ScoreReport(findings []ConsistencyFinding) ConsistencyReport {
+	pen := map[string]int{}
+	blockers := 0
+	for _, f := range findings {
+		switch ConsistencySeverity(f.Severity) {
+		case SevBlocker:
+			blockers++
+			pen[consistencyBucket(f.Category)] += penaltyBlocker
+		case SevMajor:
+			pen[consistencyBucket(f.Category)] += penaltyMajor
+		default:
+			pen[consistencyBucket(f.Category)] += penaltyMinor
+		}
+	}
+	score := 100
+	for cat, w := range consistencyWeights {
+		if pen[cat] > w {
+			pen[cat] = w
+		}
+		score -= pen[cat]
+	}
+	if score < 0 {
+		score = 0
+	}
+	verdict := "pass"
+	if score < 85 || blockers > 0 {
+		verdict = "fail"
+	}
+	if findings == nil {
+		findings = []ConsistencyFinding{}
+	}
+	return ConsistencyReport{Score: score, Verdict: verdict, Findings: findings}
+}
+
+type wbsItem struct {
+	ID       string
+	Name     string
+	ParentID string
+	Hours    float64
+	RoleName string
+}
+
+func getStr(m map[string]any, keys ...string) string {
+	for _, k := range keys {
+		if v, ok := m[k]; ok {
+			if s, ok := v.(string); ok {
+				return s
+			}
+		}
+	}
+	return ""
+}
+
+func getFloat(m map[string]any, keys ...string) (float64, bool) {
+	for _, k := range keys {
+		if v, ok := m[k]; ok {
+			switch n := v.(type) {
+			case float64:
+				return n, true
+			case int:
+				return float64(n), true
+			case string:
+				if f, err := strconv.ParseFloat(strings.TrimSpace(n), 64); err == nil {
+					return f, true
+				}
+			}
+		}
+	}
+	return 0, false
+}
+
+func parseWBSItems(raw json.RawMessage, parentKeys ...string) []wbsItem {
+	var arr []map[string]any
+	if err := json.Unmarshal(raw, &arr); err != nil || arr == nil {
+		return nil
+	}
+	out := make([]wbsItem, 0, len(arr))
+	for _, m := range arr {
+		it := wbsItem{ID: getStr(m, "id"), Name: getStr(m, "name")}
+		for _, k := range parentKeys {
+			if v := getStr(m, k); v != "" {
+				it.ParentID = v
+				break
+			}
+		}
+		if h, ok := getFloat(m, "estimatedHours", "hours"); ok {
+			it.Hours = h
+		} else {
+			it.Hours = -1 // часов нет вообще — отдельная проверка не требуется
+		}
+		it.RoleName = getStr(m, "roleName", "role")
+		out = append(out, it)
+	}
+	return out
+}
+
+var (
+	relLineRe    = regexp.MustCompile(`(?m)^\s*Rel\w*\(([^)]*)\)`)
+	relSplitRe   = regexp.MustCompile(`"[^"]*"|[A-Za-z0-9_]+`)
+	dbNameRe     = regexp.MustCompile(`(?i)^(postgres|postgresql|mysql|mariadb|mongo\w*|.*_db|.*db)$`)
+	uiNameRe     = regexp.MustCompile(`(?i)^(.*_?ui|web|frontend|admin.*|.*admin_ui)$`)
+	tableDeclRe  = regexp.MustCompile(`(?m)^\s*class\s+"([^"]+)"\s+as\s+([A-Za-z0-9_]+)`)
+	fkFieldRe    = regexp.MustCompile(`(?m)^\s*\+([A-Za-z0-9_]+)\s*:.*\[FK\]`)
+	enumParenRe  = regexp.MustCompile(`ENUM\s*\(([^)]*)\)`)
+	specEnumBrRe = regexp.MustCompile(`(?m)^\s*enum:\s*\[([^\]]*)\]`)
+	specEnumDash = regexp.MustCompile(`(?m)^(\s*)enum:\s*$\n((?:\s*-\s*.+\n?)+)`)
+	httpVerbRe   = regexp.MustCompile(`(?m)\b(GET|POST|PUT|PATCH|DELETE)\s+(/[A-Za-z0-9_\-{}/.:]+)`)
+	specPathRe   = regexp.MustCompile(`(?m)^\s*(/[A-Za-z0-9_\-{}/.]*):\s*$`)
+	c4BoundRe    = regexp.MustCompile(`(?m)^\s*(?:Container_Boundary|System_Boundary)\(\s*([A-Za-z0-9_]+)`)
+	c4ContRe     = regexp.MustCompile(`(?m)^\s*(?:Container|ContainerDb|ContainerQueue|System|Component)\(\s*([A-Za-z0-9_]+)`)
+	c4ExtRe      = regexp.MustCompile(`(?m)^\s*System_Ext\(\s*([A-Za-z0-9_]+)`)
+	cloudBanRe   = regexp.MustCompile(`(?i)\b(aws|amazon|eu-west-\d|us-east-\d|us-west-\d|gcp|google\s+cloud|azure)\b`)
+	pdfLibRe     = regexp.MustCompile(`(?i)\b(PyPDF2?|pdf2text|tika)\b`)
+	excelLibRe   = regexp.MustCompile(`(?i)\b(openpyxl|pandas)\b`)
+)
+
+// CheckInput — входные данные проверки. Diagrams: tab->pumlCode
+// (c1,c2,c3,deploy,sequence,er). OpenAPI — спека целиком.
+type CheckInput struct {
+	Diagrams map[string]string
+	Spec     string
+	WBS      struct {
+		Phases  json.RawMessage `json:"phases"`
+		Epics   json.RawMessage `json:"epics"`
+		Stories json.RawMessage `json:"stories"`
+		Tasks   json.RawMessage `json:"tasks"`
+	} `json:"wbs"`
+}
+
+// CheckConsistency выполняет все детерминированные проверки и считает скор.
+func CheckConsistency(in CheckInput) ConsistencyReport {
+	var out []ConsistencyFinding
+	add := func(f ConsistencyFinding) {
+		if len(out) < maxFindings {
+			out = append(out, f)
+		}
+	}
+
+	c1 := in.Diagrams["c1"]
+	c2 := in.Diagrams["c2"]
+	c3 := in.Diagrams["c3"]
+	deploy := in.Diagrams["deploy"]
+	seq := in.Diagrams["sequence"]
+	erd := in.Diagrams["er"]
+
+	// --- security: UI напрямую в БД ---
+	for tab, code := range map[string]string{"c3": c3, "deploy": deploy, "c2": c2} {
+		if strings.TrimSpace(code) == "" {
+			continue
+		}
+		for _, m := range relLineRe.FindAllStringSubmatch(code, -1) {
+			args := relSplitRe.FindAllString(m[1], -1)
+			if len(args) < 2 {
+				continue
+			}
+			src, dst := strings.Trim(args[0], `"`), strings.Trim(args[1], `"`)
+			if uiNameRe.MatchString(src) && dbNameRe.MatchString(dst) {
+				add(ConsistencyFinding{
+					Category: "security", Severity: string(SevBlocker),
+					Message:   "UI обращается к БД напрямую, без API-слоя",
+					Location:  tab + ": " + src + " -> " + dst,
+					Suggestion: "Пустите связь через API-сервис.",
+				})
+			}
+		}
+	}
+
+	// --- stack: запрещённые облака в deploy ---
+	if strings.TrimSpace(deploy) != "" {
+		if loc := cloudBanRe.FindString(deploy); loc != "" {
+			add(ConsistencyFinding{
+				Category: "stack", Severity: string(SevBlocker),
+				Message:   "Запрещённое облако/регион в схеме развёртывания",
+				Location:  "deploy: " + strings.TrimSpace(loc),
+				Suggestion: "Только Yandex Cloud / Cloud.ru (ru-central1-*).",
+			})
+		}
+		pdfLibs := map[string]bool{}
+		for _, m := range pdfLibRe.FindAllString(deploy + "\n" + c2 + "\n" + c3, -1) {
+			pdfLibs[strings.ToLower(m)] = true
+		}
+		if len(pdfLibs) > 1 {
+			keys := []string{}
+			for k := range pdfLibs {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			add(ConsistencyFinding{
+				Category: "stack", Severity: string(SevMajor),
+				Message:   "Несколько PDF-библиотек: " + strings.Join(keys, ", "),
+				Location:  "c2/c3/deploy",
+				Suggestion: "Выберите одну (рекомендуется PyPDF + LLM).",
+			})
+		}
+		excelLibs := map[string]bool{}
+		for _, m := range excelLibRe.FindAllString(deploy + "\n" + c2 + "\n" + c3, -1) {
+			excelLibs[strings.ToLower(m)] = true
+		}
+		if len(excelLibs) > 1 {
+			add(ConsistencyFinding{
+				Category: "stack", Severity: string(SevMajor),
+				Message:   "Дублирующиеся Excel-библиотеки (openpyxl + pandas)",
+				Location:  "c2/c3/deploy",
+				Suggestion: "Оставьте одну.",
+			})
+		}
+	}
+
+	// --- structure: C3 boundary ∈ C2 containers; C2 containers ∈ deploy ---
+	namesOf := func(code string, re *regexp.Regexp) map[string]bool {
+		m := map[string]bool{}
+		for _, x := range re.FindAllStringSubmatch(code, -1) {
+			m[strings.ToLower(x[1])] = true
+		}
+		return m
+	}
+	if strings.TrimSpace(c3) != "" && strings.TrimSpace(c2) != "" {
+		bounds := namesOf(c3, c4BoundRe)
+		conts := namesOf(c2, c4ContRe)
+		miss := 0
+		for b := range bounds {
+			if !conts[b] {
+				miss++
+				if miss <= 5 {
+					add(ConsistencyFinding{
+						Category: "structure", Severity: string(SevMajor),
+						Message:   "Граница C3 отсутствует среди контейнеров C2",
+						Location:  "c3: " + b,
+						Suggestion: "C3 должен декомпозировать конкретный контейнер C2.",
+					})
+				}
+			}
+		}
+	}
+	if strings.TrimSpace(c2) != "" && strings.TrimSpace(deploy) != "" {
+		conts := namesOf(c2, c4ContRe)
+		dep := namesOf(deploy, c4ContRe)
+		miss := 0
+		for c := range conts {
+			if !dep[c] {
+				miss++
+				if miss <= 5 {
+					add(ConsistencyFinding{
+						Category: "structure", Severity: string(SevMajor),
+						Message:   "Контейнер C2 отсутствует в Deploy",
+						Location:  "c2->deploy: " + c,
+						Suggestion: "Добавьте контейнер в узлы развёртывания.",
+					})
+				}
+			}
+		}
+	}
+	// Экстерналы C1 должны встречаться ниже по уровням.
+	if strings.TrimSpace(c1) != "" {
+		ext1 := namesOf(c1, c4ExtRe)
+		low := namesOf(c2, c4ExtRe)
+		for k, v := range namesOf(deploy, c4ExtRe) {
+			low[k] = v
+		}
+		miss := 0
+		for e := range ext1 {
+			if !low[e] {
+				miss++
+				if miss <= 5 {
+					add(ConsistencyFinding{
+						Category: "structure", Severity: string(SevMajor),
+						Message:   "Внешняя система C1 потеряна на нижних уровнях",
+						Location:  "c1: " + e,
+					})
+				}
+			}
+		}
+	}
+
+	// --- api: endpoints Sequence ⊆ OpenAPI paths; localhost; enum sync ---
+	if strings.TrimSpace(seq) != "" && strings.TrimSpace(in.Spec) != "" {
+		paths := map[string]bool{}
+		for _, m := range specPathRe.FindAllStringSubmatch(in.Spec, -1) {
+			p := strings.TrimSpace(m[1])
+			if strings.HasPrefix(p, "/") && len(p) > 1 {
+				paths[strings.ToLower(p)] = true
+			}
+		}
+		seen := map[string]bool{}
+		for _, m := range httpVerbRe.FindAllStringSubmatch(seq, -1) {
+			ep := strings.ToLower(strings.TrimSpace(m[2]))
+			if seen[ep] {
+				continue
+			}
+			seen[ep] = true
+			if !paths[ep] {
+				add(ConsistencyFinding{
+					Category: "api", Severity: string(SevMajor),
+					Message:   "Эндпоинт из Sequence отсутствует в OpenAPI",
+					Location:  "sequence: " + m[1] + " " + m[2],
+					Suggestion: "Добавьте путь в спеку или уберите стрелку.",
+				})
+			}
+		}
+	}
+	if strings.Contains(strings.ToLower(in.Spec), "localhost") || strings.Contains(in.Spec, "127.0.0.1") {
+		add(ConsistencyFinding{
+			Category: "api", Severity: string(SevMajor),
+			Message:   "localhost в servers OpenAPI-спеки",
+			Location:  "openapi: servers",
+			Suggestion: "Параметризуйте базовый URL.",
+		})
+	}
+	// Enum sync: значения из spec enum[...] должны быть в ERD ENUM(...).
+	if strings.TrimSpace(erd) != "" && strings.TrimSpace(in.Spec) != "" {
+		erdVals := map[string]bool{}
+		for _, m := range enumParenRe.FindAllStringSubmatch(erd, -1) {
+			for _, tok := range strings.Split(m[1], ",") {
+				t := strings.ToLower(strings.Trim(strings.TrimSpace(tok), `"'`))
+				if t != "" {
+					erdVals[t] = true
+				}
+			}
+		}
+		specVals := map[string]bool{}
+		for _, m := range specEnumBrRe.FindAllStringSubmatch(in.Spec, -1) {
+			for _, tok := range strings.Split(m[1], ",") {
+				t := strings.ToLower(strings.Trim(strings.TrimSpace(tok), `"'`))
+				if t != "" {
+					specVals[t] = true
+				}
+			}
+		}
+		for _, m := range specEnumDash.FindAllStringSubmatch(in.Spec, -1) {
+			indent := m[1]
+			for _, ln := range strings.Split(m[2], "\n") {
+				if !strings.HasPrefix(ln, indent+"- ") && !strings.HasPrefix(ln, indent+"-") {
+					continue
+				}
+				t := strings.ToLower(strings.Trim(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(ln), "-")), `"'`))
+				if t != "" && !strings.Contains(t, " ") {
+					specVals[t] = true
+				}
+			}
+		}
+		miss := 0
+		for v := range specVals {
+			if !erdVals[v] {
+				miss++
+				if miss <= 5 {
+					add(ConsistencyFinding{
+						Category: "data", Severity: string(SevMajor),
+						Message:   "Значение enum из спеки отсутствует в ERD",
+						Location:  "openapi vs erd: " + v,
+						Suggestion: "Синхронизируйте enum'ы.",
+					})
+				}
+			}
+		}
+	}
+
+	// --- data: таблицы, FK, висячие сущности ---
+	if strings.TrimSpace(erd) != "" {
+		tables := map[string]bool{}
+		for _, m := range tableDeclRe.FindAllStringSubmatch(erd, -1) {
+			tables[strings.ToLower(m[1])] = true
+		}
+		stem := func(fk string) string {
+			s := strings.ToLower(strings.TrimSuffix(fk, "_id"))
+			s = strings.TrimRight(s, "0123456789")
+			s = strings.TrimSuffix(s, "_")
+			return s
+		}
+		for _, m := range fkFieldRe.FindAllStringSubmatch(erd, -1) {
+			f := strings.ToLower(m[1])
+			st := stem(f)
+			if st == "" {
+				continue
+			}
+			if !tables[st] && !tables[st+"s"] && !tables[strings.TrimSuffix(st, "s")] {
+				add(ConsistencyFinding{
+					Category: "data", Severity: string(SevBlocker),
+					Message:   "FK ссылается на несуществующую таблицу",
+					Location:  "erd: поле " + m[1],
+					Suggestion: "Добавьте таблицу или исправьте имя поля.",
+				})
+			}
+		}
+
+	}
+
+	// --- estimate: WBS-гигиена и дубли ---
+	phases := parseWBSItems(in.WBS.Phases)
+	epics := parseWBSItems(in.WBS.Epics, "phaseId", "phase_id")
+	stories := parseWBSItems(in.WBS.Stories, "epicId", "epic_id")
+	tasks := parseWBSItems(in.WBS.Tasks, "storyId", "story_id")
+	phaseIDs := map[string]bool{}
+	for _, p := range phases {
+		phaseIDs[p.ID] = true
+	}
+	epicIDs := map[string]bool{}
+	for _, e := range epics {
+		epicIDs[e.ID] = true
+		if e.ParentID != "" && !phaseIDs[e.ParentID] {
+			add(ConsistencyFinding{Category: "estimate", Severity: string(SevMajor),
+				Message: "Эпик ссылается на несуществующую фазу", Location: "wbs epic: " + e.ID})
+		}
+	}
+	storyIDs := map[string]bool{}
+	for _, s := range stories {
+		storyIDs[s.ID] = true
+		if s.ParentID != "" && !epicIDs[s.ParentID] {
+			add(ConsistencyFinding{Category: "estimate", Severity: string(SevMajor),
+				Message: "Стори ссылается на несуществующий эпик", Location: "wbs story: " + s.ID})
+		}
+	}
+	seenNames := map[string]string{}
+	for _, t := range tasks {
+		norm := strings.ToLower(strings.Join(strings.Fields(t.Name), " "))
+		if norm == "" {
+			add(ConsistencyFinding{Category: "estimate", Severity: string(SevMajor),
+				Message: "Задача без названия", Location: "wbs task: " + t.ID})
+			continue
+		}
+		if prev, ok := seenNames[norm]; ok {
+			add(ConsistencyFinding{Category: "estimate", Severity: string(SevMajor),
+				Message: "Дублирующиеся задачи", Location: "wbs task: " + t.ID + " ~ " + prev,
+				Suggestion: "Объедините или переименуйте."})
+		} else {
+			seenNames[norm] = t.ID
+		}
+		if t.ParentID != "" && !storyIDs[t.ParentID] {
+			add(ConsistencyFinding{Category: "estimate", Severity: string(SevMajor),
+				Message: "Задача ссылается на несуществующую стори", Location: "wbs task: " + t.ID})
+		}
+		if t.Hours >= 0 && t.Hours == 0 {
+			add(ConsistencyFinding{Category: "estimate", Severity: string(SevMajor),
+				Message: "Нулевая оценка задачи", Location: "wbs task: " + t.ID})
+		}
+		if t.Hours > 0 && !isRounded2(t.Hours) {
+			add(ConsistencyFinding{Category: "estimate", Severity: string(SevMinor),
+				Message: "Некруглые часы (мусор точности float)", Location: "wbs task: " + t.ID})
+		}
+	}
+
+	return ScoreReport(out)
+}
+
+func isRounded2(f float64) bool {
+	s := strconv.FormatFloat(f, 'f', -1, 64)
+	if dot := strings.IndexByte(s, '.'); dot >= 0 {
+		return len(s)-dot-1 <= 2
+	}
+	return true
+}
