@@ -114,3 +114,43 @@ func TestScoreReport_Pass(t *testing.T) {
 		t.Errorf("single minor should score 99, got %+v", rep2)
 	}
 }
+
+func TestCheckConsistency_RollupMultipartJDBC(t *testing.T) {
+	in := CheckInput{Diagrams: map[string]string{}}
+	in.Diagrams["c2"] = "@startuml\nContainer(api, \"API\", \"Python / FastAPI\", \"d\")\n@enduml"
+	in.Spec = "openapi: 3.0.3\ninfo:\n  title: T\n  version: 1.0.0\npaths:\n  /chat:\n    post:\n      summary: Chat\n      requestBody:\n        content:\n          application/json:\n            schema:\n              type: object\n              properties:\n                files:\n                  type: array\n                  items:\n                    type: string\n                    format: binary\n"
+	in.WBS.Stories = json.RawMessage(`[{"id":"ST-1","epicId":"EP-1","name":"S","estimatedHours":4}]`)
+	in.WBS.Epics = json.RawMessage(`[{"id":"EP-1","phaseId":"PH-1","name":"E"}]`)
+	in.WBS.Phases = json.RawMessage(`[{"id":"PH-1","name":"P"}]`)
+	in.WBS.Tasks = json.RawMessage(`[
+	  {"id":"T-1","storyId":"ST-1","name":"A","estimatedHours":12,"roleName":"Бэкенд-разработчик"},
+	  {"id":"T-2","storyId":"ST-1","name":"B","estimatedHours":4,"roleName":"Бэкенд-разработчик"}
+	]`)
+	rep := CheckConsistency(in)
+	for _, want := range []struct{ cat, sev, sub string }{
+		{"estimate", "major", "не сходится"},
+		{"api", "major", "multipart"},
+	} {
+		if !hasFinding(rep, want.cat, want.sev, want.sub) {
+			t.Errorf("missing %s/%s ~ %q", want.cat, want.sev, want.sub)
+		}
+	}
+	// JDBC-case отдельно: нужен JDBC в тексте диаграмм
+	in2 := CheckInput{Diagrams: map[string]string{
+		"c3": "@startuml\nComponent(a, \"A\", \"Python\")\nRel(a, b, \"x\", \"JDBC\")\n@enduml",
+	}}
+	rep2 := CheckConsistency(in2)
+	if !hasFinding(rep2, "stack", "major", "JDBC") {
+		t.Error("missing stack/major JDBC finding")
+	}
+	// UI без фронтендера
+	in3 := CheckInput{Diagrams: map[string]string{
+		"c2": "@startuml\nContainer(web_ui, \"Web\", \"React\", \"d\")\n@enduml",
+	}}
+	in3.WBS.Tasks = json.RawMessage(`[{"id":"T-9","storyId":"ST-9","name":"API","estimatedHours":5,"roleName":"Бэкенд-разработчик"}]`)
+	in3.WBS.Stories = json.RawMessage(`[{"id":"ST-9","epicId":"EP-9","name":"S"}]`)
+	rep3 := CheckConsistency(in3)
+	if !hasFinding(rep3, "estimate", "major", "фронтендера") {
+		t.Error("missing estimate/major frontend-hours finding")
+	}
+}

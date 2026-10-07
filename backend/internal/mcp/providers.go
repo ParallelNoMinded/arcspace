@@ -29,6 +29,10 @@ type SafeProvider struct {
 	Model         string `json:"model"`
 	EffectiveModel string `json:"effectiveModel,omitempty"`
 	HasKey        bool   `json:"hasKey"`
+	// HasPersonal — у провайдера есть личные ключи разработчиков в vault.
+	// Нужно админу, чтобы отличать «ключа нет ни у кого» от
+	// «ключ есть только у разработчиков» (их ключи ему не видны).
+	HasPersonal   bool   `json:"hasPersonal"`
 	Enabled       bool   `json:"enabled"`
 	BuiltIn       bool   `json:"builtIn"`
 	KeyHint       string `json:"keyHint,omitempty"`
@@ -196,9 +200,18 @@ func (ps *ProviderStore) ListSafe() []SafeProvider {
 func (ps *ProviderStore) ListSafeWithEffective(ctx context.Context, email string, vlt *vault.Vault) []SafeProvider {
 	ps.mu.RLock()
 	defer ps.mu.RUnlock()
+	personal := map[string]bool{}
+	if vlt != nil && vlt.Enabled() {
+		for _, e := range vlt.ListAll(ctx) {
+			if e.Owner != "" && e.Owner != vault.GlobalOwner {
+				personal[strings.ToLower(e.Provider)] = true
+			}
+		}
+	}
 	out := make([]SafeProvider, len(ps.Providers))
 	for i, p := range ps.Providers {
 		s := ToSafe(p)
+		s.HasPersonal = personal[strings.ToLower(p.Name)]
 		if vlt != nil && vlt.Enabled() && email != "" {
 			if _, m := vlt.ResolveEffective(ctx, email, p.Name); m != "" {
 				s.EffectiveModel = m

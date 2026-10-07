@@ -401,9 +401,11 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
                       <span className={`ml-auto text-[9px] font-mono px-1.5 py-0.5 rounded-full border ${
                         provider.hasKey
                           ? "text-emerald-300 border-emerald-800/30 bg-emerald-950/20"
-                          : "text-amber-300 border-amber-800/30 bg-amber-950/20"
-                      }`}>
-                        {provider.hasKey ? "✅ ключ есть" : "⚠️ нет ключа"}
+                          : provider.hasPersonal
+                            ? "text-cyan-300 border-cyan-800/30 bg-cyan-950/20"
+                            : "text-amber-300 border-amber-800/30 bg-amber-950/20"
+                      }`} title={provider.hasKey ? undefined : provider.hasPersonal ? "Общего ключа нет, но у разработчиков есть личные ключи" : undefined}>
+                        {provider.hasKey ? "✅ ключ есть" : provider.hasPersonal ? "👤 ключ у разработчиков" : "⚠️ нет ключа"}
                       </span>
                     </div>
                     <div className="space-y-2" onClick={(e) => e.stopPropagation()}>
