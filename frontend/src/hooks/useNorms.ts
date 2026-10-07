@@ -28,6 +28,7 @@ export const useNorms = () => {
               sheetName: t.sheetName ?? "",
               dodItems: t.dodItems ?? [],
               dorItems: t.dorItems ?? [],
+              scalingCoefficients: t.scalingCoefficients ?? [],
             } as NormItem))
           : []);
       } catch (err) {

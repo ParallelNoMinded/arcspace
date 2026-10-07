@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Check, ChevronDown, ChevronRight, ClipboardCheck, Loader2, RotateCcw, X } from "lucide-react";
-import type { WBSTask } from "../types";
+import { AlertTriangle, Check, ChevronDown, ChevronRight, ClipboardCheck, Link2, Loader2, RotateCcw, X } from "lucide-react";
+import type { NormItem, WBSTask } from "../types";
 import * as store from "./wbs/wbs-store";
 import { ConfidenceBadge, RationaleDetails, hasRationaleDetails } from "./wbs/EstimateRationale";
+import { NormLinkDialog } from "./NormLinkDialog";
 
 /**
  * Раздел «Работы без норматива» вкладки «Риски» (ADR-027).
  *
  * Задачи WBS, для которых ИИ не нашёл норматив, приходят с normRisk = "pending":
  * они видны в WBS, но не входят в итоги. Здесь их подтверждают (normRisk =
- * "confirmed" — задача считается как обычная) или отклоняют (задача удаляется
- * из WBS). Данные — общее клиентское хранилище WBS (wbs-store), поэтому
+ * "confirmed" — задача считается как обычная), отклоняют (задача удаляется
+ * из WBS) или привязывают к нормативу из каталога (часы пересчитываются по
+ * нормативу, риск снимается). Данные — общее клиентское хранилище WBS (wbs-store), поэтому
  * редактор WBS видит изменения сразу, а автосохранение пишет их на сервер.
  */
 
@@ -89,18 +91,22 @@ const btnBase =
 const btnConfirm = `${btnBase} bg-[var(--success-bg)] border-[var(--success-border)] text-success hover:bg-[color-mix(in_srgb,var(--success)_22%,transparent)]`;
 const btnReject = `${btnBase} bg-[var(--danger-bg)] border-[var(--danger-border)] text-danger hover:bg-[color-mix(in_srgb,var(--danger)_22%,transparent)]`;
 const btnNeutral = `${btnBase} bg-elevated border-subtle text-secondary hover:text-primary`;
+const btnLink = `${btnBase} bg-[var(--accent-bg)] border-[color-mix(in_srgb,var(--accent)_45%,transparent)] text-[var(--accent)] hover:bg-[color-mix(in_srgb,var(--accent)_22%,transparent)]`;
 
 interface NormRiskPanelProps {
   projectId: string;
+  /** Каталог нормативов — для привязки работы к нормативу. */
+  norms?: NormItem[];
 }
 
-export function NormRiskPanel({ projectId }: NormRiskPanelProps) {
+export function NormRiskPanel({ projectId, norms = [] }: NormRiskPanelProps) {
   const real = isRealProject(projectId);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState<Set<string>>(new Set());
   const [actionError, setActionError] = useState<string | null>(null);
   const [showConfirmed, setShowConfirmed] = useState(false);
+  const [linking, setLinking] = useState<{ task: WBSTask; story: string } | null>(null);
   const { flat, save } = useFlat(projectId);
 
   useEffect(() => {
@@ -142,6 +148,11 @@ export function NormRiskPanel({ projectId }: NormRiskPanelProps) {
   const setRisk = (ids: string[], normRisk: "pending" | "confirmed") =>
     run(ids, () => store.updateNodes(projectId, "task", ids, { normRisk }));
   const remove = (ids: string[]) => run(ids, () => store.deleteNodes(projectId, "task", ids));
+  const linkButton = (t: WBSTask, story: string) => (
+    <button type="button" className={btnLink} disabled={busy.has(t.id)} onClick={() => setLinking({ task: t, story })} title="Подобрать норматив и пересчитать часы">
+      <Link2 className="w-3 h-3" /> К нормативу
+    </button>
+  );
 
   const onReject = (t: WBSTask) => {
     if (!window.confirm(`Отклонить работу «${t.name}»? Задача будет удалена из WBS.`)) return;
@@ -213,13 +224,15 @@ export function NormRiskPanel({ projectId }: NormRiskPanelProps) {
               Для этих работ в каталоге нормирования не нашлось подходящего норматива — часы оценены ИИ экспертно.
               Пока решения нет, задачи видны в WBS, но <span className="text-warning">не входят в итоги</span>.{" "}
               <span className="text-success">Подтвердить</span> — задача остаётся в WBS и считается как обычная;{" "}
-              <span className="text-danger">Отклонить</span> — задача удаляется из WBS.
+              <span className="text-danger">Отклонить</span> — задача удаляется из WBS;{" "}
+              <span className="text-[var(--accent)]">К нормативу</span> — подобрать норматив из каталога: часы пересчитаются как норматив × коэффициент, риск снимется.
             </p>
             {pending.map((g) => (
               <div key={g.key} className="space-y-2">
                 <GroupPath group={g} />
                 {g.tasks.map((t) => (
                   <TaskCard key={t.id} task={t} kind="pending" busy={busy.has(t.id)}>
+                    {linkButton(t, g.story)}
                     <button type="button" className={btnConfirm} disabled={busy.has(t.id)} onClick={() => setRisk([t.id], "confirmed")}>
                       <Check className="w-3 h-3" /> Подтвердить
                     </button>
@@ -252,6 +265,7 @@ export function NormRiskPanel({ projectId }: NormRiskPanelProps) {
                     <GroupPath group={g} />
                     {g.tasks.map((t) => (
                       <TaskCard key={t.id} task={t} kind="confirmed" busy={busy.has(t.id)}>
+                        {linkButton(t, g.story)}
                         <button type="button" className={btnNeutral} disabled={busy.has(t.id)} onClick={() => setRisk([t.id], "pending")}>
                           <RotateCcw className="w-3 h-3" /> Вернуть в риски
                         </button>
@@ -264,6 +278,27 @@ export function NormRiskPanel({ projectId }: NormRiskPanelProps) {
           </div>
         )}
       </div>
+
+      <NormLinkDialog
+        open={!!linking}
+        task={linking?.task ?? null}
+        storyName={linking?.story}
+        norms={norms}
+        onClose={() => setLinking(null)}
+        onLink={async (patch) => {
+          const id = linking!.task.id;
+          let failed = false;
+          await run([id], async () => {
+            try {
+              await store.updateNodes(projectId, "task", [id], patch);
+            } catch (e) {
+              failed = true;
+              throw e;
+            }
+          });
+          if (!failed) setLinking(null);
+        }}
+      />
     </section>
   );
 }
@@ -352,7 +387,7 @@ function TaskCard({ task, kind, busy, children }: { task: WBSTask; kind: "pendin
             <div className="text-[10.5px] font-mono uppercase tracking-wider text-muted">AI</div>
             <div className="text-[13px] font-mono font-semibold text-[var(--accent)] tabular-nums">{fmtHours(task.aiHours)}</div>
           </div>
-          <div className="flex items-center gap-1.5">{children}</div>
+          <div className="flex flex-wrap items-center gap-1.5">{children}</div>
         </div>
       </div>
     </div>
