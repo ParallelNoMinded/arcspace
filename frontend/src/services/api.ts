@@ -27,6 +27,8 @@ export interface NormativeTask {
   sheetName: string;
   dodItems: string[];
   dorItems: string[];
+  /** Коэффициенты масштабирования норматива (часы = baseHours × multiplier). */
+  scalingCoefficients?: { multiplier: number; description: string; sortOrder: number }[];
 }
 export interface AIProvider {
   name: string;

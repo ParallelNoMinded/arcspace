@@ -407,7 +407,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
         {s.activeSection === "architecture" && s.dashboardTab === "risks" && (
           <div className="h-full overflow-y-auto flex flex-col">
             <div className="shrink-0">
-              <NormRiskPanel projectId={s.projectId} />
+              <NormRiskPanel projectId={s.projectId} norms={s.allNorms} />
             </div>
             <div className="flex-1 min-h-[320px]">
               <RiskPanel

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
-import type { WBSFlatData } from "../types";
+import type { NormItem, WBSFlatData } from "../types";
 
 let server: WBSFlatData;
 
@@ -117,5 +117,70 @@ describe("NormRiskPanel", () => {
   it("не грузит WBS для несохранённого проекта", () => {
     render(<NormRiskPanel projectId="saving..." />);
     expect(screen.getByText(/Проект ещё не сохранён/)).toBeTruthy();
+  });
+});
+
+function norm(p: Partial<NormItem> & Pick<NormItem, "id" | "title" | "baseHours">): NormItem {
+  return {
+    category: "", difficultyLevel: "", vibecodingHours: 0, dor: "", dod: "", risksBlockers: "", scaleDescription: "",
+    supportHoursMonthly: 0, sheetName: "", dodItems: [], dorItems: [], ...p,
+  };
+}
+
+const NORMS: NormItem[] = [
+  norm({ id: "INT-07", title: "Интеграция с 1С: синхронизация справочников", category: "Integration", baseHours: 20, vibecodingHours: 2.5,
+    scalingCoefficients: [{ multiplier: 1.5, description: "6–10 справочников", sortOrder: 1 }] }),
+  norm({ id: "UI-01", title: "Экран списка", category: "Frontend", baseHours: 8 }),
+];
+
+describe("NormRiskPanel — привязка к нормативу", () => {
+  it("подсказывает похожий норматив и пересчитывает часы по нормативу × коэффициент", async () => {
+    render(<NormRiskPanel projectId={projectId} norms={NORMS} />);
+    const card = await screen.findByTestId("norm-risk-T2");
+    fireEvent.click(within(card).getByText("К нормативу"));
+
+    const dialog = await screen.findByRole("dialog");
+    // Лучшая подсказка выбрана сразу.
+    expect(within(within(dialog).getByLabelText("Похожие нормативы")).getByText(/синхронизация справочников/)).toBeTruthy();
+    expect(within(dialog).getByLabelText("Предпросмотр оценки").textContent).toContain("20 ч × 1 = 20 ч");
+
+    fireEvent.click(within(dialog).getByRole("radio", { name: /× 1,5/ }));
+    expect(within(dialog).getByLabelText("Предпросмотр оценки").textContent).toContain("= 30 ч");
+
+    await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: /Привязать$/ })); });
+    await waitFor(() => {
+      const t = server.tasks!.find((x) => x.id === "T2")!;
+      expect(t.normRisk).toBeUndefined();
+      expect(t).toMatchObject({ normId: "INT-07", normScale: 1.5, estimatedHours: 30, aiHours: 3.8 });
+      expect(t.estimateRationale).toContain("INT-07");
+      expect(t.estimateRationale).toMatch(/при разборе рисков\.$/);
+    });
+    expect(screen.queryByTestId("norm-risk-T2")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("поиск по каталогу и норматив без своих коэффициентов", async () => {
+    render(<NormRiskPanel projectId={projectId} norms={NORMS} />);
+    const card = await screen.findByTestId("norm-risk-T3");
+    fireEvent.click(within(card).getByText("К нормативу"));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Поиск норматива"), { target: { value: "ui-01" } });
+    const catalog = within(dialog).getByLabelText("Каталог нормативов");
+    fireEvent.click(within(catalog).getByText("Экран списка"));
+    fireEvent.change(within(dialog).getByLabelText("Коэффициент"), { target: { value: "1.33" } });
+    expect(within(dialog).getByLabelText("Предпросмотр оценки").textContent).toContain("8 ч × 1,35 = 10,8 ч");
+
+    fireEvent.click(within(dialog).getByText("Отмена"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(server.tasks!.find((t) => t.id === "T3")!.normRisk).toBe("pending");
+  });
+
+  it("без каталога предупреждает и не даёт привязать", async () => {
+    render(<NormRiskPanel projectId={projectId} />);
+    const card = await screen.findByTestId("norm-risk-T2");
+    fireEvent.click(within(card).getByText("К нормативу"));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("alert").textContent).toMatch(/Каталог нормативов недоступен/);
+    expect((within(dialog).getByRole("button", { name: /Привязать$/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
