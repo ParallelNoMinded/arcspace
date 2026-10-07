@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"arcspace/backend/internal/ai"
-	"arcspace/backend/internal/db"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -23,6 +22,9 @@ import (
 type PushEstimatorReq struct {
 	EstimatorProjectName string `json:"estimatorProjectName,omitempty"`
 	DefaultRoleName      string `json:"defaultRoleName,omitempty"`
+	// EstimateMode — какая оценка уходит в часы задач: "full" (по умолчанию,
+	// полная разработка) или "ai" (через вайбкодинг) — как переключатель в WBS.
+	EstimateMode string `json:"estimateMode,omitempty"`
 }
 
 type estimatorRoleDTO struct {
@@ -351,7 +353,7 @@ func PushWBSToEstimator(w http.ResponseWriter, r *http.Request, pool *pgxpool.Po
 		failPushEstimator(w, estimatorProjectID, mapping, err)
 		return
 	}
-	if err := pushWBSTasks(ctx, client, estimatorBaseURL, estimatorAPIKey, defaultRoleID, rolesByName, mapping, resp.WBSTasks); err != nil {
+	if err := pushWBSTasks(ctx, client, estimatorBaseURL, estimatorAPIKey, defaultRoleID, rolesByName, mapping, tasksForEstimator(resp.WBSTasks, reqBody.EstimateMode)); err != nil {
 		failPushEstimator(w, estimatorProjectID, mapping, err)
 		return
 	}
@@ -421,6 +423,22 @@ func pushWBSStories(ctx context.Context, client *http.Client, baseURL, apiKey st
 		slog.Info("story created", "arcID", story.ID, "estimatorID", id)
 	}
 	return nil
+}
+
+// tasksForEstimator — задачи для push в Долю: без работ, по которым риск «нет
+// норматива» ещё не подтверждён, с часами выбранной оценки (full | ai).
+func tasksForEstimator(tasks []WBSTask, mode string) []WBSTask {
+	out := make([]WBSTask, 0, len(tasks))
+	for _, t := range tasks {
+		if !countableTask(t) {
+			continue
+		}
+		if mode == "ai" && t.AIHours > 0 {
+			t.EstimatedHours = t.AIHours
+		}
+		out = append(out, t)
+	}
+	return out
 }
 
 func pushWBSTasks(ctx context.Context, client *http.Client, baseURL, apiKey, defaultRoleID string, rolesByName map[string]string, m *EstimatorMapping, tasks []WBSTask) error {
@@ -741,50 +759,6 @@ type taskStory struct {
 	Constraints        string `json:"constraints,omitempty"`
 }
 
-// normPromptEntry — компактное представление норматива для промпта генерации задач.
-type normPromptEntry struct {
-	ID        string  `json:"id"`
-	Title     string  `json:"title"`
-	Category  string  `json:"category,omitempty"`
-	BaseHours float64 `json:"baseHours"`
-}
-
-// buildNormsContext сериализует matched-нормативы в компактный JSON-блок
-// для промпта генерации задач и маппит id норматива → название.
-func buildNormsContext(tasks []db.NormTask) (string, map[string]string) {
-	if len(tasks) == 0 {
-		return "", nil
-	}
-	entries := make([]normPromptEntry, 0, len(tasks))
-	byID := make(map[string]string, len(tasks))
-	for _, t := range tasks {
-		entries = append(entries, normPromptEntry{ID: t.ID, Title: t.Title, Category: t.Category, BaseHours: t.BaseHours})
-		byID[t.ID] = t.Title
-	}
-	b, err := json.Marshal(entries)
-	if err != nil {
-		return "", byID
-	}
-	return string(b), byID
-}
-
-// buildNormsContextFromTitles — вариант buildNormsContext, когда доступны
-// только id→title (ensureTasksPerStory): без часов и категорий.
-func buildNormsContextFromTitles(byID map[string]string) string {
-	if len(byID) == 0 {
-		return ""
-	}
-	entries := make([]normPromptEntry, 0, len(byID))
-	for id, title := range byID {
-		entries = append(entries, normPromptEntry{ID: id, Title: title})
-	}
-	b, err := json.Marshal(entries)
-	if err != nil {
-		return ""
-	}
-	return string(b)
-}
-
 func toTaskStories(stories []WBSStory) []taskStory {
 	out := make([]taskStory, 0, len(stories))
 	for _, s := range stories {
@@ -792,13 +766,15 @@ func toTaskStories(stories []WBSStory) []taskStory {
 		if len([]rune(desc)) > 500 {
 			desc = string([]rune(desc)[:500]) + "..."
 		}
+		// Критерии приёмки и ограничения — основа обоснования часов, поэтому
+		// передаём их полнее, чем описание.
 		ac := s.AcceptanceCriteria
-		if len([]rune(ac)) > 300 {
-			ac = string([]rune(ac)[:300]) + "..."
+		if len([]rune(ac)) > 800 {
+			ac = string([]rune(ac)[:800]) + "..."
 		}
 		cn := s.Constraints
-		if len([]rune(cn)) > 300 {
-			cn = string([]rune(cn)[:300]) + "..."
+		if len([]rune(cn)) > 500 {
+			cn = string([]rune(cn)[:500]) + "..."
 		}
 		out = append(out, taskStory{
 			ID:                 s.ID,
@@ -973,14 +949,19 @@ func generateTasksCore(ctx context.Context, pool *pgxpool.Pool, projectID string
 	var grp sync.WaitGroup
 	errs := make(chan error, len(taskGroups))
 
-	normsContext, normTitles := buildNormsContext(resp.MatchedTasks)
+	// Оценки задач опираются на полный каталог нормативов (fallback — нормативы,
+	// сопоставленные при анализе), см. wbs_estimates.go.
+	normIdx := newNormIndex(loadNormCatalogForGeneration(ctx, resp.MatchedTasks))
+	normsContext := buildNormsCatalogContext(normIdx)
+	normTitles := normIdx.titles()
+	projectContext := taskProjectContext(resp.AnalysisSummary, requirements)
 
 	for _, group := range taskGroups {
 		grp.Add(1)
 		g := group
 		go func() {
 			defer grp.Done()
-			prompt := buildTasksPromptWithNorms("", g.storiesJSON, normsContext)
+			prompt := buildTasksPromptWithNorms(projectContext, g.storiesJSON, normsContext)
 			slog.Info("task group calling AI", "epic", g.epicNames, "prompt_chars", len(prompt))
 			var resp *ai.CompletionResponse
 			var err error
@@ -1015,7 +996,7 @@ func generateTasksCore(ctx context.Context, pool *pgxpool.Pool, projectID string
 					}
 				}
 				b, _ := json.Marshal(truncated)
-				truncPrompt := buildTasksPromptWithNorms("", string(b), normsContext)
+				truncPrompt := buildTasksPromptWithNorms(projectContext, string(b), normsContext)
 				resp2, err2 := callAIWithChunkingPurpose(ctx, queue, router, truncPrompt, "wbs.tasks")
 				if err2 == nil && resp2 != nil {
 					parsed = parseArrayResponse[AIGeneratedTask](resp2.Content, "tasks")
@@ -1103,10 +1084,14 @@ func generateTasksCore(ctx context.Context, pool *pgxpool.Pool, projectID string
 			OrderIndex:         t.OrderIndex,
 			NormID:             normID,
 			NormTitle:          normTitle,
+			NormScale:          float64(t.NormScale),
+			EstimateRationale:  string(t.EstimateRationale),
+			EstimateDetails:    t.estimateDetails(),
 		})
 	}
 
-	wbsTasks = ensureTasksPerStory(ctx, queue, router, resp.WBSStories, wbsTasks, 2, normTitles)
+	wbsTasks = ensureTasksPerStory(ctx, queue, router, resp.WBSStories, wbsTasks, 2, normIdx)
+	wbsTasks = applyNormEstimates(wbsTasks, normIdx)
 	resp.WBSTasks = wbsTasks
 	pruneWBSRisks(&resp)
 	slog.Info("GenerateTasks complete",
@@ -1165,7 +1150,8 @@ func resolveNorm(id string, normTitles map[string]string) (string, string) {
 // ensureTasksPerStory guarantees every story has at least minTasks tasks.
 // Stories that fall short are topped up via a targeted AI call; if the AI
 // still fails, placeholder tasks are appended so the WBS stays complete.
-func ensureTasksPerStory(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, stories []WBSStory, tasks []WBSTask, minTasks int, normTitles map[string]string) []WBSTask {
+func ensureTasksPerStory(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, stories []WBSStory, tasks []WBSTask, minTasks int, normIdx normIndex) []WBSTask {
+	normTitles := normIdx.titles()
 	counts := make(map[string]int, len(stories))
 	for _, t := range tasks {
 		counts[t.StoryID]++
@@ -1203,7 +1189,7 @@ func ensureTasksPerStory(ctx context.Context, queue *ai.RequestQueue, router *ai
 	}
 
 	var extra []WBSTask
-	normsContext := buildNormsContextFromTitles(normTitles)
+	normsContext := buildNormsCatalogContext(normIdx)
 	for attempt := 0; attempt < 2 && len(extra) == 0; attempt++ {
 		b, _ := json.Marshal(missing)
 		prompt := buildTasksPromptWithNorms("", string(b), normsContext)
@@ -1242,6 +1228,9 @@ func ensureTasksPerStory(ctx context.Context, queue *ai.RequestQueue, router *ai
 				OrderIndex:         len(tasks) + len(extra),
 				NormID:             normID,
 				NormTitle:          normTitle,
+				NormScale:          float64(t.NormScale),
+				EstimateRationale:  string(t.EstimateRationale),
+				EstimateDetails:    t.estimateDetails(),
 			})
 		}
 	}
@@ -1260,6 +1249,8 @@ func ensureTasksPerStory(ctx context.Context, queue *ai.RequestQueue, router *ai
 				Name:           placeholders[counts[m.ID]%len(placeholders)] + ": " + m.Name,
 				EstimatedHours: 4,
 				OrderIndex:     len(tasks),
+				// Заглушка без норматива: уйдёт в риски на подтверждение.
+				EstimateRationale: "Задача-заглушка: модель не вернула задачи для этой истории, оценка условная (4 ч). Требует подтверждения во вкладке «Риски».",
 			})
 			counts[m.ID]++
 		}

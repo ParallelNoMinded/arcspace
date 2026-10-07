@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import {
   DndContext,
   DragEndEvent,
@@ -17,10 +17,12 @@ import { PhaseRow } from "./PhaseRow";
 import { PhaseDialog } from "./PhaseDialog";
 import { WBSTableView } from "./WBSTableView";
 import type { WBSTree, WBSPhase } from "@/domain/wbs/types";
-import { Plus, RefreshCw, LayoutList, Table2, Check, AlertCircle, X } from "lucide-react";
+import { Plus, RefreshCw, LayoutList, Table2, Check, AlertCircle, AlertTriangle, X, Hammer, Sparkles } from "lucide-react";
 import { WBSArcspaceActions } from "./WBSArcspaceActions";
 import { wbsFetch } from "./wbs-api";
 import * as store from "./wbs-store";
+import { EstimateModeContext, readEstimateMode, writeEstimateMode } from "./estimate-mode";
+import { estimateStats, formatHours, plural, summarizeForEstimate, type EstimateMode } from "@/domain/wbs/estimate";
 
 
 type ViewMode = "tree" | "table";
@@ -43,6 +45,12 @@ function readViewMode(): ViewMode {
 const VIEW_MODES: { mode: ViewMode; label: string; Icon: typeof LayoutList }[] = [
   { mode: "tree", label: "Дерево", Icon: LayoutList },
   { mode: "table", label: "Таблица", Icon: Table2 },
+];
+
+// Переключатель оценки (ADR-027): какая оценка идёт в часы, итоги, стоимость и «В Долю».
+const ESTIMATE_MODES: { mode: EstimateMode; label: string; title: string; Icon: typeof LayoutList }[] = [
+  { mode: "full", label: "Полная", title: "Полная разработка (норматив × коэффициент)", Icon: Hammer },
+  { mode: "ai", label: "AI", title: "AI-разработка / вайбкодинг (норматив × коэффициент)", Icon: Sparkles },
 ];
 
 interface WBSEditorProps {
@@ -69,6 +77,7 @@ export function WBSEditor({ projectId, projectName, currency = "RUB", canViewFin
   const [loading, setLoading] = useState(true);
   const [phaseDialogOpen, setPhaseDialogOpen] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>(readViewMode);
+  const [estimateMode, setEstimateMode] = useState<EstimateMode>(readEstimateMode);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [message, setMessage] = useState<{ type: "error" | "success"; text: string } | null>(null);
   const [saveState, setSaveState] = useState(() => store.getSaveState(projectId));
@@ -79,6 +88,16 @@ export function WBSEditor({ projectId, projectName, currency = "RUB", canViewFin
     setViewMode(mode);
     try { window.localStorage.setItem(WBS_VIEW_MODE_KEY, mode); } catch { /* private mode */ }
   }, []);
+
+  const handleEstimateModeChange = useCallback((mode: EstimateMode) => {
+    setEstimateMode(mode);
+    writeEstimateMode(mode);
+  }, []);
+
+  // Итоги шапки — по выбранной оценке, без задач без норматива (ждут решения).
+  const project = data?.project;
+  const summary = useMemo(() => (project ? summarizeForEstimate(project, estimateMode) : undefined), [project, estimateMode]);
+  const stats = useMemo(() => (project ? estimateStats(project, estimateMode) : null), [project, estimateMode]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } })
@@ -313,12 +332,12 @@ export function WBSEditor({ projectId, projectName, currency = "RUB", canViewFin
     );
   }
 
-  const summary = data?.summary;
   const phases = data?.project.phases;
   const sortedPhases = phases ? [...phases].sort((a, b) => a.orderIndex - b.orderIndex) : [];
 
   return (
     // Все виды на полную ширину: в шапке arcspace больше кнопок, при сужении она переносится.
+    <EstimateModeContext.Provider value={estimateMode}>
     <div className="wbs-ui min-h-full bg-page">
     <div className="px-6 py-5">
       {/* Summary bar */}
@@ -357,14 +376,34 @@ export function WBSEditor({ projectId, projectName, currency = "RUB", canViewFin
             ))}
           </div>
 
+          {/* Оценка: полная / AI (ADR-027) */}
+          <div className="flex items-center rounded-lg border border-panel bg-elevated p-0.5 shrink-0" role="radiogroup" aria-label="Оценка задач">
+            {ESTIMATE_MODES.map(({ mode, label, title, Icon }) => (
+              <button
+                key={mode}
+                role="radio"
+                aria-checked={estimateMode === mode}
+                title={title}
+                onClick={() => handleEstimateModeChange(mode)}
+                className={`flex items-center gap-1.5 h-7 px-3 rounded-md text-[11.25px] font-mono uppercase tracking-wider transition-colors cursor-pointer focus-ring ${
+                  estimateMode === mode
+                    ? "bg-[var(--accent-bg)] text-[var(--accent)]"
+                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" /> {label}
+              </button>
+            ))}
+          </div>
+
           {/* arcspace: генерация задач, экспорт, В Долю, В GitLab (в Доле здесь AI-ревью и Jira) */}
-          <WBSArcspaceActions projectId={projectId} projectName={projectName} onMessage={setMessage} />
+          <WBSArcspaceActions projectId={projectId} projectName={projectName} estimateMode={estimateMode} onMessage={setMessage} />
 
           {summary && (
             <div className="flex items-center gap-5 pl-4 border-l border-panel shrink-0">
               <div className="text-right">
-                <p className="text-[10.5px] font-mono uppercase tracking-wider text-muted">Часов</p>
-                <p className="font-mono font-semibold text-[14px] text-heading whitespace-nowrap">{summary.totalHours.toLocaleString()}ч</p>
+                <p className="text-[10.5px] font-mono uppercase tracking-wider text-muted">Часов · {estimateMode === "ai" ? "AI" : "полн."}</p>
+                <p className="font-mono font-semibold text-[14px] text-heading whitespace-nowrap">{formatHours(summary.totalHours)}ч</p>
               </div>
               {canViewFinancials && (
                 <>
@@ -388,6 +427,28 @@ export function WBSEditor({ projectId, projectName, currency = "RUB", canViewFin
           )}
         </div>
       </div>
+
+      {stats && (stats.pendingCount > 0 || stats.aiFallbackCount > 0) && (
+        <div className="mb-4 flex flex-wrap gap-2">
+          {stats.pendingCount > 0 && (
+            <div className="rounded-lg border border-[var(--warning-border)] bg-[var(--warning-bg)] px-3 py-1.5 text-[12.5px] text-[var(--warning)] inline-flex items-center gap-2" role="status">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                <b className="font-mono">{stats.pendingCount}</b> {plural(stats.pendingCount, ["задача", "задачи", "задач"])} без норматива{" "}
+                {plural(stats.pendingCount, ["ждёт", "ждут", "ждут"])} решения во вкладке «Риски» — {formatHours(stats.pendingHours)}ч не входят в итоги
+              </span>
+            </div>
+          )}
+          {stats.aiFallbackCount > 0 && (
+            <div className="rounded-lg border border-[var(--info-border)] bg-[var(--info-bg)] px-3 py-1.5 text-[12.5px] text-[var(--info)] inline-flex items-center gap-2" role="status">
+              <Sparkles className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                У <b className="font-mono">{stats.aiFallbackCount}</b> {plural(stats.aiFallbackCount, ["задачи", "задач", "задач"])} нет AI-оценки — учтена полная (помечены <span className="font-mono font-bold">*</span>)
+              </span>
+            </div>
+          )}
+        </div>
+      )}
 
       {message && (
         <div className={`mb-4 rounded-lg border px-3 py-2 text-[12.5px] flex items-start justify-between gap-3 ${
@@ -471,5 +532,6 @@ export function WBSEditor({ projectId, projectName, currency = "RUB", canViewFin
       />
     </div>
     </div>
+    </EstimateModeContext.Provider>
   );
 }

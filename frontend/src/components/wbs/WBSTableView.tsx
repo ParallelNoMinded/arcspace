@@ -11,11 +11,15 @@ import {
   type ValueGetterParams,
   type ValueSetterParams,
   type CellClassParams,
+  type ICellRendererParams,
   themeQuartz,
 } from "ag-grid-community";
 import type { WBSPhase } from "@/domain/wbs/types";
 import { RefreshCw } from "lucide-react";
 import { wbsFetch } from "./wbs-api";
+import { EstimateHours } from "./EstimatePopover";
+import { useEstimateMode } from "./estimate-mode";
+import { formatHours, isPendingNorm, type EstimateMode } from "@/domain/wbs/estimate";
 
 ModuleRegistry.registerModules([AllCommunityModule]);
 
@@ -104,7 +108,18 @@ interface WBSRow {
   roleName: string | null;
   estimatedHours: number | null;
   customRate: number | null;
+  // Оценка по нормированию (ADR-027) — только у задач.
+  aiHours: number | null;
+  normId: string | null;
+  normTitle: string | null;
+  normScale: number | null;
+  estimateRationale: string | null;
+  normRisk: "pending" | "confirmed" | null;
 }
+
+const NO_ESTIMATE = {
+  aiHours: null, normId: null, normTitle: null, normScale: null, estimateRationale: null, normRisk: null,
+} as const;
 
 interface Role {
   id: string;
@@ -128,7 +143,7 @@ function flattenWBS(phases: WBSPhase[]): WBSRow[] {
       endDate: phase.endDate ? new Date(phase.endDate).toISOString().slice(0, 10) : null,
       businessValue: null, assumptions: null,
       acceptanceCriteria: null, constraints: null, complexityLabel: null,
-      roleId: null, roleName: null, estimatedHours: null, customRate: null,
+      roleId: null, roleName: null, estimatedHours: null, customRate: null, ...NO_ESTIMATE,
     });
 
     const epics = [...(phase.epics ?? [])].sort((a, b) => a.orderIndex - b.orderIndex);
@@ -141,7 +156,7 @@ function flattenWBS(phases: WBSPhase[]): WBSRow[] {
         businessValue: epic.businessValue ?? null,
         assumptions: epic.assumptions ?? null,
         acceptanceCriteria: null, constraints: null, complexityLabel: null,
-        roleId: null, roleName: null, estimatedHours: null, customRate: null,
+        roleId: null, roleName: null, estimatedHours: null, customRate: null, ...NO_ESTIMATE,
       });
 
       const stories = [...(epic.stories ?? [])].sort((a, b) => a.orderIndex - b.orderIndex);
@@ -154,7 +169,7 @@ function flattenWBS(phases: WBSPhase[]): WBSRow[] {
           acceptanceCriteria: story.acceptanceCriteria ?? null,
           constraints: story.constraints ?? null,
           complexityLabel: story.complexityLabel ?? null,
-          roleId: null, roleName: null, estimatedHours: null, customRate: null,
+          roleId: null, roleName: null, estimatedHours: null, customRate: null, ...NO_ESTIMATE,
         });
 
         const tasks = [...(story.tasks ?? [])].sort((a, b) => a.orderIndex - b.orderIndex);
@@ -172,6 +187,12 @@ function flattenWBS(phases: WBSPhase[]): WBSRow[] {
             roleName: task.role?.labelRu ?? task.role?.name ?? null,
             estimatedHours: task.estimatedHours ?? null,
             customRate: null,
+            aiHours: typeof task.aiHours === "number" ? task.aiHours : null,
+            normId: task.normId ?? null,
+            normTitle: task.normTitle ?? null,
+            normScale: typeof task.normScale === "number" ? task.normScale : null,
+            estimateRationale: task.estimateRationale ?? null,
+            normRisk: task.normRisk ?? null,
           });
         }
       }
@@ -274,7 +295,9 @@ async function saveField(row: WBSRow, field: string, value: unknown) {
 //  Ограничения         │       │      │  ✓    │  ✓
 //  Сложность           │       │      │  ✓    │
 //  Роль                │       │      │       │  ✓
-//  Часы                │       │      │       │  ✓
+//  Часы (полная / AI)  │       │      │       │  ✓     (клик/наведение — обоснование)
+//  Норматив            │       │      │       │  ✓     (только чтение; «нет норматива» — риск)
+//  Обоснование         │       │      │       │  ✓
 //  Старт               │  ✓    │      │       │
 //  Конец               │  ✓    │      │       │
 
@@ -287,6 +310,8 @@ type ColSlot = {
   width: number;
   editor?: string;
   editorParams?: object;
+  /** Только чтение (норматив выбирается при генерации). */
+  readOnly?: boolean;
 };
 
 const SLOTS: ColSlot[] = [
@@ -298,10 +323,50 @@ const SLOTS: ColSlot[] = [
   { header: "Ограничения",     width: 220,                                              story: "constraints",        task: "constraints",        editor: "agTextCellEditor" },
   { header: "Сложность",       width: 120,                                              story: "complexityLabel",                                editor: "agSelectCellEditor" },
   { header: "Роль",            width: 160,                                                                           task: "roleName",           editor: "agSelectCellEditor" },
-  { header: "Часы",            width: 90,                                                                            task: "estimatedHours",     editor: "agTextCellEditor" },
+  { header: "Полная, ч",       width: 100,                                                                           task: "estimatedHours",     editor: "agTextCellEditor" },
+  { header: "AI, ч",           width: 90,                                                                            task: "aiHours",            editor: "agTextCellEditor" },
+  { header: "Норматив",        width: 240,                                                                           task: "normTitle",          readOnly: true },
+  { header: "Обоснование",     width: 300,                                                                           task: "estimateRationale",  editor: "agLargeTextCellEditor" },
   { header: "Старт",           width: 120, phase: "startDate",                                                                                   editor: "agTextCellEditor" },
   { header: "Конец",           width: 120, phase: "endDate",                                                                                     editor: "agTextCellEditor" },
 ];
+
+// ─── Оценка (ADR-027): ячейки часов и норматива ───────────────────────────────
+
+const HOURS_MODE: Partial<Record<keyof WBSRow, EstimateMode>> = { estimatedHours: "full", aiHours: "ai" };
+
+function HoursCell({ row, field, mode }: { row: WBSRow; field: "estimatedHours" | "aiHours"; mode: EstimateMode }) {
+  const value = row[field];
+  return (
+    <EstimateHours
+      info={{ ...row, estimatedHours: row.estimatedHours ?? 0 }}
+      mode={mode}
+      hours={value}
+      label={row.name}
+      className={field === "aiHours" && value === null ? "text-muted" : undefined}
+    />
+  );
+}
+
+function NormCell({ row }: { row: WBSRow }) {
+  if (isPendingNorm(row)) {
+    return <span className="badge badge-warning leading-none whitespace-nowrap" title="Не входит в итоги, пока риск не подтверждён во вкладке «Риски»">Риск: нет норматива</span>;
+  }
+  const scale = row.normScale !== null ? ` ×${formatHours(row.normScale)}` : "";
+  return (
+    <span className="inline-flex items-center gap-1.5 min-w-0 max-w-full">
+      {row.normRisk === "confirmed" && <span className="badge badge-success leading-none whitespace-nowrap" title="Работа без норматива, риск подтверждён — входит в итоги">без норматива · подтверждено</span>}
+      {row.normId || row.normTitle ? (
+        <span className="truncate" title={`${row.normTitle ?? ""}${row.normId ? ` (${row.normId})` : ""}${scale}`}>
+          {row.normTitle || row.normId}
+          {scale && <span className="font-mono text-muted">{scale}</span>}
+        </span>
+      ) : (
+        row.normRisk !== "confirmed" && <span className="text-muted">—</span>
+      )}
+    </span>
+  );
+}
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
@@ -315,6 +380,7 @@ interface WBSTableViewProps {
 
 export function WBSTableView({ projectId, canViewFinancials: _canViewFinancials, onWBSChanged }: WBSTableViewProps) {
   const gridRef = useRef<AgGridReact<WBSRow>>(null);
+  const estimateMode = useEstimateMode();
   const [rows, setRows] = useState<WBSRow[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
   const [loading, setLoading] = useState(true);
@@ -358,16 +424,30 @@ export function WBSTableView({ projectId, canViewFinancials: _canViewFinancials,
 
       const isApplicable = (row: WBSRow) => !!fieldForRow(row.type);
 
+      const taskField = slot.task;
+      const hoursMode = taskField ? HOURS_MODE[taskField] : undefined;
+
       return {
         headerName: slot.header,
         colId: `slot_${slotIdx}`,
         width: slot.width,
-        editable: (p) => !!p.data && isApplicable(p.data),
+        // Колонка часов выбранной оценки подсвечена — она идёт в итоги.
+        headerClass: hoursMode === estimateMode ? "wbs-col-active" : undefined,
+        headerTooltip: hoursMode === estimateMode ? "Выбранная оценка — идёт в итоги" : undefined,
+        editable: (p) => !slot.readOnly && !!p.data && isApplicable(p.data),
+        cellRenderer: hoursMode || taskField === "normTitle"
+          ? (p: ICellRendererParams<WBSRow>) => {
+              if (!p.data || p.data.type !== "task") return p.value ?? "";
+              if (taskField === "normTitle") return <NormCell row={p.data} />;
+              return <HoursCell row={p.data} field={taskField as "estimatedHours" | "aiHours"} mode={estimateMode} />;
+            }
+          : undefined,
         cellEditorSelector: (p: { data?: WBSRow }) => {
           if (!p.data) return { component: "agTextCellEditor" };
           const field = fieldForRow(p.data.type);
           if (field === "complexityLabel") return { component: "NativeSelectEditor", params: { values: ["", "XS", "S", "M", "L", "XL"] } };
           if (field === "roleName") return { component: "NativeSelectEditor", params: { values: roleOptions } };
+          if (field === "estimateRationale") return { component: "agLargeTextCellEditor", popup: true, params: { maxLength: 4000, rows: 8, cols: 60 } };
           return { component: "agTextCellEditor" };
         },
 
@@ -414,7 +494,7 @@ export function WBSTableView({ projectId, canViewFinancials: _canViewFinancials,
         },
       } as ColDef<WBSRow>;
     });
-  }, [roleOptions, getRoleId]);
+  }, [roleOptions, getRoleId, estimateMode]);
 
   // ── Save on edit ───────────────────────────────────────────────────────────
   const onCellValueChanged = useCallback(async (e: CellValueChangedEvent<WBSRow>) => {
@@ -441,6 +521,17 @@ export function WBSTableView({ projectId, canViewFinancials: _canViewFinancials,
       const num = parseFloat(String(e.newValue));
       if (isNaN(num) || num <= 0) return;
       apiValue = num;
+      row.estimatedHours = num;
+    } else if (field === "aiHours") {
+      // Пусто — убрать AI-оценку (в режиме AI задача считается по полной).
+      if (e.newValue === null || String(e.newValue).trim() === "") {
+        apiValue = null;
+      } else {
+        const num = parseFloat(String(e.newValue).replace(",", "."));
+        if (isNaN(num) || num < 0) return;
+        apiValue = num;
+        row.aiHours = num;
+      }
     } else {
       apiValue = e.newValue === "" ? null : e.newValue;
     }
@@ -458,7 +549,7 @@ export function WBSTableView({ projectId, canViewFinancials: _canViewFinancials,
       case "phase": return "wbs-row-phase";
       case "epic":  return "wbs-row-epic";
       case "story": return "wbs-row-story";
-      default:      return "wbs-row-task";
+      default:      return isPendingNorm(p.data ?? {}) ? "wbs-row-task wbs-row-pending" : "wbs-row-task";
     }
   }, []);
 
@@ -502,6 +593,7 @@ export function WBSTableView({ projectId, canViewFinancials: _canViewFinancials,
         roleName: role ? role.labelRu ?? role.name : null,
         estimatedHours: type === "task" ? 1 : null,
         customRate: null,
+        ...NO_ESTIMATE,
       };
     },
     [roles],

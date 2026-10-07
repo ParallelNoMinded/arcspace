@@ -117,6 +117,21 @@ export interface WBSTask {
   orderIndex: number;
   normId?: string;
   normTitle?: string;
+  // Оценка по нормированию: estimatedHours — полная разработка, aiHours — через вайбкодинг.
+  aiHours?: number;
+  normScale?: number;
+  estimateRationale?: string;
+  // "pending" — нет норматива, ждёт решения во вкладке «Риски» (не входит в итоги); "confirmed" — риск подтверждён.
+  normRisk?: "pending" | "confirmed";
+  // Структурированное обоснование оценки: декомпозиция, факторы, допущения, AI-часть.
+  estimateDetails?: {
+    breakdown?: { work: string; hours: number }[];
+    drivers?: string[];
+    assumptions?: string;
+    aiRationale?: string;
+    confidence?: "high" | "medium" | "low";
+    breakdownAdjusted?: boolean;
+  };
 }
 
 export interface Role {

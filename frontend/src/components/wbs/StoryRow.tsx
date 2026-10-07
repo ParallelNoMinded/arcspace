@@ -12,6 +12,8 @@ import { StoryDialog } from "./StoryDialog";
 import { RiskMultiplierBadge } from "./RiskMultiplierBadge";
 import type { WBSStory } from "@/domain/wbs/types";
 import { wbsFetch } from "./wbs-api";
+import { useEstimateMode } from "./estimate-mode";
+import { estimateStory, formatHours } from "@/domain/wbs/estimate";
 
 interface StoryRowProps {
   story: WBSStory;
@@ -37,7 +39,9 @@ export function StoryRow({ story, storyIndex, epicIndex, phaseIndex, currency, o
   const [taskDialogOpen, setTaskDialogOpen] = useState(false);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
 
-  const totals = calculateStoryTotals(story as Parameters<typeof calculateStoryTotals>[0]);
+  // Итоги — по выбранной оценке, без задач, ждущих решения по риску (ADR-027).
+  const estimateMode = useEstimateMode();
+  const totals = calculateStoryTotals(estimateStory(story, estimateMode) as Parameters<typeof calculateStoryTotals>[0]);
   const tasks = [...(story.tasks ?? [])].sort((a, b) => a.orderIndex - b.orderIndex);
 
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
@@ -105,7 +109,7 @@ export function StoryRow({ story, storyIndex, epicIndex, phaseIndex, currency, o
         </button>
 
         <div className="flex items-center gap-5 font-mono text-[12px] shrink-0">
-          <span className="text-muted w-16 text-right">{totals.totalHours}ч</span>
+          <span className="text-muted w-16 text-right">{formatHours(totals.totalHours)}ч</span>
           {canViewFinancials && <span className="text-secondary w-28 text-right">{formatCurrency(totals.totalCost, currency)}</span>}
         </div>
 
