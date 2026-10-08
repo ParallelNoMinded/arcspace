@@ -986,6 +986,12 @@ export async function updateProject(id: string, title: string, requirements: str
   });
 }
 
+// Копия проекта на сервере: требования, анализ, схемы и WBS; без связей с Долей
+// и GitLab. Название — «Копия — …», автор — текущий пользователь.
+export async function copyProject(id: string): Promise<{ id: string; title: string }> {
+  return request<{ id: string; title: string }>(`/api/projects/${id}/copy`, { method: "POST" });
+}
+
 export async function deleteProject(id: string): Promise<void> {
   await request(`/api/projects/${id}`, {
     method: "DELETE",
