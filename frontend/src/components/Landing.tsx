@@ -7,6 +7,8 @@ interface LandingProps {
   requirementsInput: string;
   onRequirementsChange: (value: string) => void;
   onAnalyze: (text: string) => void;
+  /** Имя загруженного файла PRD (null — текст введён вручную или файл убран). */
+  onFileNameChange?: (name: string | null) => void;
   onOpenAgent: () => void;
   projectName?: string;
   onProjectNameChange?: (v: string) => void;
@@ -19,6 +21,7 @@ export function Landing({
   requirementsInput,
   onRequirementsChange,
   onAnalyze,
+  onFileNameChange,
   onOpenAgent,
   projectName = "",
   onProjectNameChange,
@@ -36,6 +39,7 @@ export function Landing({
 
   const readFile = (file: File) => {
     setFileName(file.name);
+    onFileNameChange?.(file.name);
     const reader = new FileReader();
     reader.onload = (event) => {
       const text = event.target?.result as string;
@@ -287,7 +291,7 @@ export function Landing({
               <div className="flex items-center gap-2 px-3 py-2 bg-cyan-950/20 border border-cyan-800/30 rounded-lg">
                 <FileText className="w-4 h-4 text-cyan-400" />
                 <span className="text-xs font-mono text-cyan-300 flex-1 truncate">{fileName}</span>
-                <button onClick={() => { setFileName(null); onRequirementsChange(""); }} className="text-[12.5px] text-muted hover:text-primary font-mono">×</button>
+                <button onClick={() => { setFileName(null); onFileNameChange?.(null); onRequirementsChange(""); }} className="text-[12.5px] text-muted hover:text-primary font-mono">×</button>
               </div>
             ) : (
               <div className="flex items-center gap-2">

@@ -252,9 +252,16 @@ export async function* streamJob(jobId: string): AsyncGenerator<SSEEvent> {
   }
 }
 
-export async function* streamAnalyze(requirements: string, provider?: string): AsyncGenerator<SSEEvent> {
+export async function* streamAnalyze(
+  requirements: string,
+  provider?: string,
+  extra?: { projectName?: string; prdFileName?: string },
+): AsyncGenerator<SSEEvent> {
   const body: Record<string, unknown> = { requirements };
   if (provider) body.provider = provider;
+  // Название проекта и имя файла PRD — сервер сохраняет их в проект при анализе.
+  if (extra?.projectName?.trim()) body.projectName = extra.projectName.trim();
+  if (extra?.prdFileName?.trim()) body.prdFileName = extra.prdFileName.trim();
   const job = await createAnalysisJob("analyze", body);
   yield { event: "queued", data: { jobId: job.jobId, position: job.position } };
   for await (const msg of streamJob(job.jobId)) {

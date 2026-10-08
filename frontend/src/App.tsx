@@ -20,6 +20,7 @@ import { reAnalyze as apiReAnalyze, fetchDiagram, renderPuml as renderPumlStrict
 
 import { ProjectTabs } from "./components/ProjectTabs";
 import { MAX_PROJECT_TITLE } from "./components/EditableProjectTitle";
+import type { PrdSource } from "./domain/prd";
 import { ProjectList } from "./components/ProjectList";
 
 interface OpenProjectEntry {
@@ -82,6 +83,8 @@ export default function App() {
   const navigate = useNavigate();
   const [analysisActive, setAnalysisActive] = useState(false);
   const [requirementsInput, setRequirementsInput] = useState("");
+  // Имя файла PRD, загруженного на стартовой странице (уходит в анализ).
+  const [prdFileName, setPrdFileName] = useState<string | null>(null);
   const [projectName, setProjectName] = useState(() => localStorage.getItem("arcspace_project_name") ?? "");
   const [architectName, setArchitectName] = useState(() => localStorage.getItem("arcspace_architect_name") ?? "");
   const [openProjects, setOpenProjects] = useState<OpenProjectEntry[]>([]);
@@ -229,7 +232,7 @@ export default function App() {
     }, 180);
 
     try {
-      for await (const msg of apiStreamAnalyze(prompt, provider)) {
+      for await (const msg of apiStreamAnalyze(prompt, provider, { projectName, prdFileName: prdFileName ?? undefined })) {
         switch (msg.event) {
           case "c1": {
             const d = msg.data as C4Diagram | null;
@@ -306,7 +309,7 @@ setActiveC4Tab("c1");
       setAnalysisActive(false);
       clearInterval(progressInterval);
     }
-  }, [thoughts, updateFromAnalysis, renderPuml, extractNormId, setState, setLoadingError, setDiagram, navigate, projectName]);
+  }, [thoughts, updateFromAnalysis, renderPuml, extractNormId, setState, setLoadingError, setDiagram, navigate, projectName, prdFileName]);
 
   const saveCurrentProjectData = useCallback((overrides?: { apiDiagram?: C4Diagram }) => {
     if (!activeTabProjectId) return;
@@ -782,6 +785,11 @@ setActiveC4Tab("c1");
     }
   }, []);
 
+  const activePrdSource = useMemo(() => {
+    const data = openProjects.find(p => p.id === activeTabProjectId)?.data as { prdSource?: PrdSource } | undefined;
+    return data?.prdSource ?? null;
+  }, [openProjects, activeTabProjectId]);
+
   const handleCloseProject = useCallback((id: string) => {
     saveCurrentProjectData();
     const remaining = openProjects.filter(p => p.id !== id);
@@ -865,7 +873,7 @@ setActiveC4Tab("c1");
       >
         <UIProvider
           state={{
-            activeSection, dashboardTab, projectId: activeTabProjectId ?? "", projectName: activeProjectName, requirementsInput: activeRequirements,
+            activeSection, dashboardTab, projectId: activeTabProjectId ?? "", projectName: activeProjectName, requirementsInput: activeRequirements, prdSource: activePrdSource,
             isProductView, showHelp, isRegenerating,
             isSlidesOpen, currentSlideIdx,
             copiedRecipe, hasWorkingProvider: !!activeProvider,
@@ -917,6 +925,7 @@ setActiveC4Tab("c1");
               requirementsInput={requirementsInput}
               onRequirementsChange={setRequirementsInput}
               onAnalyze={() => navigate("/provider-select")}
+              onFileNameChange={setPrdFileName}
               onOpenAgent={handleOpenAgent}
               projectName={projectName}
               onProjectNameChange={storeProjectName}
