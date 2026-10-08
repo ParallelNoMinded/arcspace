@@ -5,6 +5,8 @@ export interface UIState {
   activeSection: SectionTab;
   dashboardTab: "schema" | "wbs" | "risks";
   projectId: string;
+  /** Название открытого проекта. */
+  projectName: string;
   requirementsInput: string;
   isProductView: boolean;
   showHelp: boolean;
@@ -36,6 +38,8 @@ export interface UIActions {
   onSetSwaggerErrors: (e: string | null) => void;
   onSetSwaggerSpec: (yaml: string) => void;
   onSetActiveModel: (m: string | null) => void;
+  /** Переименовать открытый проект. */
+  onRenameProject: (title: string) => Promise<void>;
 }
 
 const StateCtx = createContext<UIState | null>(null);

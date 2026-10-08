@@ -8,6 +8,7 @@ import { Footer } from "../components/Footer";
 import { RiskPanel } from "../components/RiskPanel";
 import { NormRiskPanel, usePendingNormRiskCount } from "../components/NormRiskPanel";
 import { RegenerateModal } from "../components/RegenerateModal";
+import { EditableProjectTitle } from "../components/EditableProjectTitle";
 import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, ExternalLink, Wrench, Link as LinkIcon, MessageSquare, RefreshCw, Activity, Gauge, KeyRound, ShieldCheck } from "lucide-react";
 import { useUIState, useUIActions } from "../context/DashboardContext";
 import { useDiagramState, useDiagramActions } from "../context/DiagramContext";
@@ -243,6 +244,17 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
 
         {s.activeSection === "architecture" && (
           <div className="flex flex-col gap-1 px-4 pt-1.5 pb-1.5">
+            {s.projectId && (
+              <div className="flex items-center gap-2 min-w-0 pb-1" data-testid="project-title">
+                <FolderOpen className="w-4 h-4 text-cyan-400 shrink-0" aria-hidden />
+                <EditableProjectTitle
+                  title={s.projectName}
+                  onRename={a.onRenameProject}
+                  disabled={s.projectId === "saving..."}
+                  disabledHint="Проект ещё сохраняется"
+                />
+              </div>
+            )}
             <div className="flex gap-1">
             {C4_TABS.map((tab) => {
               const isLoaded = tab.id === "c1" || tab.id === "c2" || !!s.diagrams[tab.id];

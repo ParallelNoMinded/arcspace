@@ -19,6 +19,7 @@ import { TechMapping, SectionTab, C4Tab, C4Diagram, AnalysisData } from "./types
 import { reAnalyze as apiReAnalyze, fetchDiagram, renderPuml as renderPumlStrict, streamAnalyze as apiStreamAnalyze, getProject, saveProject, updateProject } from "./services/api";
 
 import { ProjectTabs } from "./components/ProjectTabs";
+import { MAX_PROJECT_TITLE } from "./components/EditableProjectTitle";
 import { ProjectList } from "./components/ProjectList";
 
 interface OpenProjectEntry {
@@ -742,6 +743,30 @@ setActiveC4Tab("c1");
     }
   }, [openProjects, saveCurrentProjectData, updateFromAnalysis, setState, setDiagram, renderPuml, theme, setBackendSvg]);
 
+  // Название открытого проекта (поле стартовой страницы — для нового анализа).
+  const activeProjectName = useMemo(
+    () => openProjects.find(p => p.id === activeTabProjectId)?.projectName ?? "",
+    [openProjects, activeTabProjectId],
+  );
+
+  // Переименование: сразу в закладке и шапке, затем PUT (title; requirements
+  // передаём текущие — сервер перезаписывает их). Ошибка — откат и проброс.
+  const handleRenameProject = useCallback(async (id: string, title: string) => {
+    const name = title.trim().slice(0, MAX_PROJECT_TITLE);
+    if (!name) throw new Error("название не может быть пустым");
+    const entry = openProjectsRef.current.find(p => p.id === id);
+    if (!entry || entry.projectName === name) return;
+    const prevName = entry.projectName;
+    setOpenProjects(prev => prev.map(p => p.id === id ? { ...p, projectName: name } : p));
+    if (id === "saving...") return;
+    try {
+      await updateProject(id, name, entry.requirements);
+    } catch (e) {
+      setOpenProjects(prev => prev.map(p => p.id === id ? { ...p, projectName: prevName } : p));
+      throw e;
+    }
+  }, []);
+
   const handleCloseProject = useCallback((id: string) => {
     saveCurrentProjectData();
     const remaining = openProjects.filter(p => p.id !== id);
@@ -825,7 +850,7 @@ setActiveC4Tab("c1");
       >
         <UIProvider
           state={{
-            activeSection, dashboardTab, projectId: activeTabProjectId ?? "", requirementsInput: activeRequirements,
+            activeSection, dashboardTab, projectId: activeTabProjectId ?? "", projectName: activeProjectName, requirementsInput: activeRequirements,
             isProductView, showHelp, isRegenerating,
             isSlidesOpen, currentSlideIdx,
             copiedRecipe, hasWorkingProvider: !!activeProvider,
@@ -846,15 +871,17 @@ setActiveC4Tab("c1");
             onSetSwaggerErrors: setSwaggerErrors,
             onSetSwaggerSpec: handleSwaggerSpecChange,
             onSetActiveModel: setActiveModel,
+            onRenameProject: (title) => activeTabProjectId ? handleRenameProject(activeTabProjectId, title) : Promise.resolve(),
           }}
         >
-          <DashboardPage projectName={projectName} />
+          <DashboardPage projectName={activeProjectName || projectName} />
           {openProjects.length > 0 && (
             <ProjectTabs
               projects={openProjects.map(p => ({ id: p.id, author: p.projectName, requirements: p.requirements }))}
               activeProjectId={activeTabProjectId ?? ""}
               onSwitch={(id) => navigate(`/p/${id}`)}
               onClose={handleCloseProject}
+              onRename={handleRenameProject}
             />
           )}
         </UIProvider>
