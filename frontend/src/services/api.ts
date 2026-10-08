@@ -61,6 +61,7 @@ export interface ProviderInfo {
   builtIn: boolean;
   hasPersonal?: boolean;
   keyHint?: string;
+  apiKind?: string;
 }
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
@@ -609,14 +610,14 @@ export async function toggleProvider(name: string, enabled: boolean): Promise<vo
   });
 }
 
-export async function updateProvider(name: string, data: { apiKey?: string; model?: string; baseUrl?: string; enabled?: boolean }): Promise<void> {
+export async function updateProvider(name: string, data: { apiKey?: string; model?: string; baseUrl?: string; enabled?: boolean; apiKind?: string }): Promise<void> {
   await request(`/api/fcc/providers/${name}`, {
     method: "PATCH",
     body: JSON.stringify(data),
   });
 }
 
-export async function createProvider(data: { name: string; baseUrl: string; model: string; apiKey: string; enabled: boolean }): Promise<void> {
+export async function createProvider(data: { name: string; baseUrl: string; model: string; apiKey: string; enabled: boolean; apiKind?: string }): Promise<void> {
   await request("/api/fcc/providers", {
     method: "POST",
     body: JSON.stringify(data),

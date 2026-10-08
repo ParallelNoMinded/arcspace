@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Added
+- **Протокол API провайдера: chat / responses / messages**: у провайдера поле `apiKind` (`chat` — `/chat/completions`, `responses` — `/responses`, `messages` — `/messages` в стиле Anthropic). POST/PATCH `/api/fcc/providers` принимают и валидируют `apiKind` (мусор — 400), в UI селектор протокола на карточке провайдера и в форме «Новый провайдер» + бейдж на карточке. Тесты без сети: парсинг `responses`/`messages`, оба SSE-стрима, POST/PATCH.
+
 ### Fixed
 - **Схемы C3, Deploy, Sequence, ER и API не строились или пропадали**:
   - в проекте, открытом из списка, по ссылке `/p/:id` или переключением вкладок проектов, генерация вкладок уходила без PRD (`requirements required`) или с требованиями другого проекта — теперь берутся требования активного проекта;

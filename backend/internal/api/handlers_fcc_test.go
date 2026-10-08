@@ -125,8 +125,7 @@ func mustJSON(t *testing.T, s string) string {
 	return string(b)
 }
 
-// TestProvidersHandler_PostInvalidName — имя с пробелом обязано дать 400
-// БЕЗ создания сиротской записи стора (регрессия: раньше был 201,
+// TestProvidersHandler_PostInvalidName — имя с пробелом обязано дать 400// БЕЗ создания сиротской записи стора (регрессия: раньше был 201,
 // а vault молча отвергал имя — карточка «ключ есть», строки в vault нет).
 func TestProvidersHandler_PostInvalidName(t *testing.T) {
 	ps := mcp.LoadProviders(t.TempDir())
@@ -170,5 +169,51 @@ func TestVaultKeyItemHandler_PutInvalidName(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), "invalid provider name") {
 		t.Fatalf("error should explain the rule, got: %s", rec.Body.String())
+	}
+}
+
+// TestProvidersAPIKind_PostPatch — apiKind принимается в POST/PATCH,
+// мусор отвергается 400, регистр нормализуется.
+func TestProvidersAPIKind_PostPatch(t *testing.T) {
+	ps := mcp.LoadProviders(t.TempDir())
+	router := ai.NewRouter(ps)
+	vlt := vault.Load(nil)
+	post := ProvidersHandler(ps, router, vlt)
+	item := ProvidersItemHandler(ps, router, vlt)
+
+	bad := `{"name":"kind-bad","baseUrl":"https://api.example.com/v1","model":"m","apiKey":"sk-test-key-123","apiKind":"grpc"}`
+	rec := httptest.NewRecorder()
+	post(rec, httptest.NewRequest(http.MethodPost, "/api/fcc/providers", strings.NewReader(bad)))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("bad apiKind status = %d, want 400: %s", rec.Code, rec.Body.String())
+	}
+
+	ok := `{"name":"kind-ok","baseUrl":"https://api.example.com/v1","model":"m","apiKey":"sk-test-key-123","apiKind":"Responses"}`
+	rec2 := httptest.NewRecorder()
+	post(rec2, httptest.NewRequest(http.MethodPost, "/api/fcc/providers", strings.NewReader(ok)))
+	if rec2.Code != http.StatusCreated {
+		t.Fatalf("post status = %d, want 201: %s", rec2.Code, rec2.Body.String())
+	}
+	if got := ps.Get("kind-ok"); got == nil || got.APIKind != "responses" {
+		t.Fatalf("apiKind not stored normalized, got %+v", got)
+	}
+
+	patchBad := httptest.NewRecorder()
+	patchBadReq := httptest.NewRequest(http.MethodPatch, "/api/fcc/providers/kind-ok",
+		strings.NewReader(`{"apiKind":"soap"}`))
+	item(patchBad, patchBadReq)
+	if patchBad.Code != http.StatusBadRequest {
+		t.Fatalf("patch bad apiKind status = %d, want 400", patchBad.Code)
+	}
+
+	patch := httptest.NewRecorder()
+	patchReq := httptest.NewRequest(http.MethodPatch, "/api/fcc/providers/kind-ok",
+		strings.NewReader(`{"apiKind":"messages"}`))
+	item(patch, patchReq)
+	if patch.Code != http.StatusOK {
+		t.Fatalf("patch status = %d, want 200: %s", patch.Code, patch.Body.String())
+	}
+	if got := ps.Get("kind-ok"); got == nil || got.APIKind != "messages" {
+		t.Fatalf("patched apiKind not stored, got %+v", got)
 	}
 }
