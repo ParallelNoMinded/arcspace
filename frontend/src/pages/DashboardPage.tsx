@@ -9,6 +9,7 @@ import { RiskPanel } from "../components/RiskPanel";
 import { NormRiskPanel, usePendingNormRiskCount } from "../components/NormRiskPanel";
 import { RegenerateModal } from "../components/RegenerateModal";
 import { EditableProjectTitle } from "../components/EditableProjectTitle";
+import { PrdView } from "../components/PrdView";
 import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, ExternalLink, Wrench, Link as LinkIcon, MessageSquare, RefreshCw, Activity, Gauge, KeyRound, ShieldCheck } from "lucide-react";
 import { useUIState, useUIActions } from "../context/DashboardContext";
 import { useDiagramState, useDiagramActions } from "../context/DiagramContext";
@@ -82,6 +83,8 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
   );
   const { slides: slideDeck, ensureSvg } = useSlidesWithDiagrams(presentationSlides, s.diagrams, theme, costSlide);
   const [isCodeCollapsed, setIsCodeCollapsed] = useState(false);
+  // Раздел «PRD» рядом с C1…API: исходные требования вместо схемы.
+  const [prdOpen, setPrdOpen] = useState(false);
   const [showRegenerateApi, setShowRegenerateApi] = useState(false);
   const [monitorTab, setMonitorTab] = useState<MonitorTab | null>(null);
 
@@ -255,14 +258,27 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 />
               </div>
             )}
-            <div className="flex gap-1">
+            <div className="flex flex-wrap items-center gap-1">
+            <button
+              onClick={() => { setPrdOpen(true); a.onSetDashboardTab("schema"); }}
+              title="Исходные требования проекта (PRD) в том виде, в каком они загружены"
+              aria-pressed={prdOpen}
+              className={`px-3 py-1.5 text-[12.5px] font-mono rounded transition-colors ${
+                prdOpen
+                  ? "accent-bg text-accent border border-accent/30"
+                  : "text-secondary hover:text-accent border border-transparent hover:border-border-color"
+              }`}
+            >
+              PRD
+            </button>
+            <span className="w-px h-5 bg-[var(--border-color)] mx-1" aria-hidden />
             {C4_TABS.map((tab) => {
               const isLoaded = tab.id === "c1" || tab.id === "c2" || !!s.diagrams[tab.id];
-              const isActive = s.activeC4Tab === tab.id;
+              const isActive = !prdOpen && s.activeC4Tab === tab.id;
               return (
                 <button
                   key={tab.id}
-                  onClick={() => a.onSetActiveC4Tab(tab.id)}
+                  onClick={() => { setPrdOpen(false); a.onSetActiveC4Tab(tab.id); }}
                   title={tab.description}
                   className={`px-3 py-1.5 text-[12.5px] font-mono rounded transition-colors ${
                     isActive
@@ -278,6 +294,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
             })}
             </div>
             <div className="text-[12.5px] font-mono text-muted">
+              {prdOpen ? "PRD — исходные требования проекта: отрисованный markdown или текст как есть." : <>
               {s.activeC4Tab === "c1" && "C1 — System Context: система и её внешние зависимости."}
               {s.activeC4Tab === "c2" && "C2 — Container: высокоуровневые модули/сервисы."}
               {s.activeC4Tab === "c3" && "C3 — Component: компоненты внутри контейнера."}
@@ -285,8 +302,9 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
               {s.activeC4Tab === "sequence" && "Sequence: временной поток взаимодействия между компонентами."}
               {s.activeC4Tab === "er" && "ER: сущности и связи между ними."}
               {s.activeC4Tab === "api" && "API: контракты внешних интеграций."}
+              </>}
             </div>
-            {s.generatingTabs.has(s.activeC4Tab) && (
+            {!prdOpen && s.generatingTabs.has(s.activeC4Tab) && (
               <div role="status" className="text-[12.5px] font-mono text-warning">
                 ◌ Схема генерируется — на большом PRD это может занять до 10–15 минут.
                 Результат сохранится в проект, даже если уйти со страницы.
@@ -320,17 +338,24 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
               )}
             </button>
           ))}
-          {s.activeC4Tab && (
+          {(prdOpen || s.activeC4Tab) && (
             <div className="flex items-center px-2 text-[12.5px] font-mono text-muted">
-              <Cpu className="w-2.5 h-2.5 mr-1" />
-              {C4_DESC[s.activeC4Tab]}
+              {prdOpen && s.dashboardTab === "schema" ? (
+                <><FileText className="w-2.5 h-2.5 mr-1" />PRD — требования проекта в том виде, в каком загружены</>
+              ) : (
+                <><Cpu className="w-2.5 h-2.5 mr-1" />{C4_DESC[s.activeC4Tab]}</>
+              )}
             </div>
           )}
         </div>
       )}
 
       <main className="flex-1 overflow-y-auto min-h-0 bg-page">
-        {s.activeSection === "architecture" && s.dashboardTab === "schema" && (
+        {s.activeSection === "architecture" && s.dashboardTab === "schema" && prdOpen && (
+          <PrdView requirements={s.requirementsInput} source={s.prdSource} projectName={s.projectName} />
+        )}
+
+        {s.activeSection === "architecture" && s.dashboardTab === "schema" && !prdOpen && (
               <div className="h-full flex min-h-0">
             {!isCodeCollapsed && s.activeC4Tab !== "api" && (
               <div className="flex flex-col border-r border-panel/80 min-w-[0] w-2/5 max-w-[50%] overflow-y-auto">

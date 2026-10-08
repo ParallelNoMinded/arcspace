@@ -422,3 +422,62 @@ textarea::-webkit-scrollbar-thumb:hover {
 @media (prefers-reduced-motion: reduce) { .wbs-est-popover { animation: none; } }
 .wbs-table .wbs-row-pending .wbs-cell-name { color: var(--text-muted); }
 .wbs-table .ag-header-cell.wbs-col-active .ag-header-cell-text { color: var(--accent); }
+
+/* ── PRD: отрисованный markdown (components/PrdView.tsx) ───────────────── */
+.prd-markdown {
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.prd-markdown > :first-child { margin-top: 0; }
+.prd-markdown h1, .prd-markdown h2, .prd-markdown h3, .prd-markdown h4, .prd-markdown h5, .prd-markdown h6 {
+  color: var(--text-heading);
+  font-weight: 650;
+  line-height: 1.3;
+  margin: 1.6em 0 0.6em;
+  scroll-margin-top: 12px;
+}
+.prd-markdown h1 { font-size: 1.6em; padding-bottom: 0.3em; border-bottom: 1px solid var(--border-color); }
+.prd-markdown h2 { font-size: 1.3em; padding-bottom: 0.25em; border-bottom: 1px solid var(--border-subtle); }
+.prd-markdown h3 { font-size: 1.12em; }
+.prd-markdown h4, .prd-markdown h5, .prd-markdown h6 { font-size: 1em; }
+.prd-markdown p, .prd-markdown ul, .prd-markdown ol, .prd-markdown blockquote, .prd-markdown table, .prd-markdown pre { margin: 0 0 1em; }
+.prd-markdown ul, .prd-markdown ol { padding-left: 1.6em; }
+.prd-markdown ul { list-style: disc; }
+.prd-markdown ol { list-style: decimal; }
+.prd-markdown li { margin: 0.25em 0; }
+.prd-markdown li > ul, .prd-markdown li > ol { margin: 0.25em 0 0; }
+.prd-markdown input[type="checkbox"] { margin-right: 0.4em; vertical-align: middle; }
+.prd-markdown a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.prd-markdown strong { color: var(--text-heading); font-weight: 650; }
+.prd-markdown hr { border: 0; border-top: 1px solid var(--border-color); margin: 1.6em 0; }
+.prd-markdown blockquote {
+  padding: 0.4em 1em;
+  border-left: 3px solid var(--accent);
+  background: var(--accent-bg);
+  color: var(--text-secondary);
+  border-radius: 0 6px 6px 0;
+}
+.prd-markdown blockquote > :last-child { margin-bottom: 0; }
+.prd-markdown code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.88em;
+  padding: 0.12em 0.35em;
+  border-radius: 4px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+}
+.prd-markdown pre {
+  padding: 0.9em 1em;
+  border-radius: 8px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  overflow-x: auto;
+}
+.prd-markdown pre code { padding: 0; border: 0; background: none; font-size: 0.86em; }
+.prd-markdown table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; font-size: 0.92em; }
+.prd-markdown th, .prd-markdown td { border: 1px solid var(--border-color); padding: 0.45em 0.75em; text-align: left; vertical-align: top; }
+.prd-markdown th { background: var(--bg-elevated); color: var(--text-heading); font-weight: 600; }
+.prd-markdown tr:nth-child(even) td { background: color-mix(in srgb, var(--bg-elevated) 50%, transparent); }
+.prd-markdown img { max-width: 100%; border-radius: 6px; }

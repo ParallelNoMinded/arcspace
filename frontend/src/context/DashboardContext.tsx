@@ -1,5 +1,6 @@
 import { createContext, useContext, type ReactNode } from "react";
 import type { SectionTab } from "../types";
+import type { PrdSource } from "../domain/prd";
 
 export interface UIState {
   activeSection: SectionTab;
@@ -8,6 +9,8 @@ export interface UIState {
   /** Название открытого проекта. */
   projectName: string;
   requirementsInput: string;
+  /** Источник PRD открытого проекта (файл, дата загрузки). */
+  prdSource: PrdSource | null;
   isProductView: boolean;
   showHelp: boolean;
   isRegenerating: boolean;

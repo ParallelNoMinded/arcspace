@@ -90,6 +90,7 @@ func (s *JobProcessorSet) analyzeProcessor(ctx context.Context, job *jobs.Job, e
 	router := s.jobRouter(ctx, job.Author)
 	runPipeline(ctx, s.Queue, router, req.Requirements, pr, sink, req.Provider)
 	runPostProcessing(ctx, s.DB, s.Queue, router, pr, req.Provider)
+	result.PrdSource = &PrdSource{FileName: strings.TrimSpace(req.PrdFileName), UploadedAt: time.Now().UTC()}
 
 	resultJSON, err := json.Marshal(result)
 	if err != nil {
@@ -188,7 +189,7 @@ func (s *JobProcessorSet) reanalyzeProcessor(ctx context.Context, job *jobs.Job,
 	// Авто-сейв: если клиент указал проект — обновляем существующий.
 	projectID := ""
 	if req.ProjectID != "" && s.Pool != nil {
-		if pid, saveErr := updateProjectResult(ctx, s.Pool, req.ProjectID, job.Author, req.ProjectName, req.Requirements, resultJSON); saveErr == nil {
+		if pid, saveErr := updateProjectResult(ctx, s.Pool, req.ProjectID, req.ProjectName, resultJSON); saveErr == nil {
 			projectID = pid
 		} else {
 			slog.Warn("reanalyze auto-update failed", "job", job.ID, "error", saveErr)
@@ -698,22 +699,19 @@ func autoSaveProject(ctx context.Context, pool *pgxpool.Pool, author, projectNam
 // Существующий title сохраняется, если переданный пуст. Результат мержится с
 // текущим содержимым saved_projects.result (top-level merge), поэтому повторная
 // генерация не затирает уже сохранённые WBS / дополнительные диаграммы (_c3.._api).
-func updateProjectResult(ctx context.Context, pool *pgxpool.Pool, projectID, author, title, requirements string, result []byte) (string, error) {
-	var existingResultJSON []byte
-	if err := pool.QueryRow(ctx,
-		`SELECT result FROM saved_projects WHERE id=$1`, projectID).Scan(&existingResultJSON); err != nil {
-		return "", err
-	}
-
-	merged, err := mergeResultJSON(existingResultJSON, result)
+// updateProjectResult сохраняет результат перегенерации в проект: верхнеуровневое
+// слияние result атомарно (jsonb ||, без чтения-записи). Требования и автор
+// проекта не трогаются: в задачу перегенерации приходит не исходный PRD, а
+// промпт с фидбеком и ошибками схемы — раньше он затирал загруженный PRD.
+func updateProjectResult(ctx context.Context, pool *pgxpool.Pool, projectID, title string, result []byte) (string, error) {
+	tag, err := pool.Exec(ctx,
+		`UPDATE saved_projects SET title=COALESCE(NULLIF($1, ''), title), result=COALESCE(result, '{}'::jsonb) || $2::jsonb, updated_at=NOW() WHERE id=$3`,
+		title, string(result), projectID)
 	if err != nil {
-		return "", fmt.Errorf("merge reanalyze result: %w", err)
-	}
-
-	if _, err := pool.Exec(ctx,
-		`UPDATE saved_projects SET author=$1, title=COALESCE(NULLIF($2, ''), title), requirements=$3, result=$4, updated_at=NOW() WHERE id=$5`,
-		author, title, requirements, string(merged), projectID); err != nil {
 		return "", err
+	}
+	if tag.RowsAffected() == 0 {
+		return "", fmt.Errorf("project %s not found", projectID)
 	}
 	return projectID, nil
 }

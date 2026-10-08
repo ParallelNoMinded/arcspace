@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"arcspace/backend/internal/db"
 )
@@ -136,6 +137,8 @@ type AnalysisResponse struct {
 	AnalysisSummary    string           `json:"analysisSummary"`
 	// Сжатый PRD (если исходный длиннее maxSummaryTokens) — его же берут схемы C3+.
 	RequirementsDigest *requirementsDigest `json:"requirementsDigest,omitempty"`
+	// Источник PRD: имя загруженного файла и время загрузки (текст — в requirements проекта).
+	PrdSource *PrdSource `json:"prdSource,omitempty"`
 	PresentationSlides []Slide          `json:"presentationSlides"`
 	Risks              []RiskItem       `json:"risks"`
 	UnrecognizedTech   []string         `json:"unrecognizedTech"`
@@ -268,4 +271,10 @@ type TechMappingItem struct {
 	Tech    string         `json:"tech"`
 	Action  string         `json:"action"`
 	NewNorm *db.NormTask `json:"newNorm,omitempty"`
+}
+
+// PrdSource — откуда пришёл PRD проекта.
+type PrdSource struct {
+	FileName   string    `json:"fileName,omitempty"`
+	UploadedAt time.Time `json:"uploadedAt"`
 }
