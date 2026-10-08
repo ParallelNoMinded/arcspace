@@ -661,6 +661,7 @@ func (s *JobProcessorSet) wbsProcessor(ctx context.Context, job *jobs.Job, emit 
 	ctx = ai.WithSessionID(ctx, job.ID)
 	var payload struct {
 		ProjectID string `json:"projectId"`
+		Track     string `json:"track"`
 	}
 	if err := json.Unmarshal(job.Payload, &payload); err != nil {
 		return nil, "", err
@@ -671,7 +672,7 @@ func (s *JobProcessorSet) wbsProcessor(ctx context.Context, job *jobs.Job, emit 
 
 	// GenerateTasks обновляет saved_projects сам и возвращает payload.
 	router := s.jobRouter(ctx, job.Author)
-	resultJSON, err := generateTasksCore(ctx, s.Pool, payload.ProjectID, s.Queue, router)
+	resultJSON, err := generateTasksCore(ctx, s.Pool, payload.ProjectID, s.Queue, router, payload.Track)
 	if err != nil {
 		return nil, "", err
 	}

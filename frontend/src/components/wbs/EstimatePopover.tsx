@@ -69,12 +69,19 @@ export function EstimateDetails({ info, mode }: { info: EstimateInfo; mode: Esti
       </div>
 
       <div className="flex gap-2">
-        {tile("Полная", `${formatHours(info.estimatedHours ?? 0)} ч`, mode === "full" && !pending)}
-        {tile(
-          "AI",
-          ai === null ? "—" : `${formatHours(ai)} ч`,
-          mode === "ai" && !pending,
-          ai === null ? "нет AI-оценки" : undefined,
+        {info.track === "ai" ? (
+          // Задача AI-трека: своя декомпозиция, оценка — только AI-разработка.
+          tile("AI-разработка", `${formatHours(info.estimatedHours ?? 0)} ч`, !pending, "задача набора AI-разработки")
+        ) : (
+          <>
+            {tile("Полная", `${formatHours(info.estimatedHours ?? 0)} ч`, mode === "full" && !pending)}
+            {tile(
+              "AI",
+              ai === null ? "—" : `${formatHours(ai)} ч`,
+              mode === "ai" && !pending,
+              ai === null ? "нет AI-оценки" : undefined,
+            )}
+          </>
         )}
       </div>
 

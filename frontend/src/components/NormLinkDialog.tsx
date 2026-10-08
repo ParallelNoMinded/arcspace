@@ -25,17 +25,19 @@ const fmtK = (k: number) => k.toLocaleString("ru-RU", { maximumFractionDigits: 2
 export function buildNormLinkPatch(task: WBSTask, norm: NormItem, scale: number, rationale: string) {
   const k = snapNormScale(scale, norm);
   const { full, ai } = normHours(norm, k);
+  // У задачи набора AI-разработки (ADR-029) её часы — AI-оценка норматива.
+  const hours = task.track === "ai" ? ai : full;
   // Недописанный черновик («…при разборе рисков: ») сохраняется законченной фразой.
   const text = rationale.trim().replace(/[\s:—-]+$/, "");
   return {
     normId: norm.id,
     normTitle: norm.title,
     normScale: k,
-    estimatedHours: full,
+    estimatedHours: hours,
     aiHours: ai,
     normRisk: null,
     estimateRationale: text ? (/[.!?]$/.test(text) ? text : `${text}.`) : `Привязано к нормативу «${norm.title}» (${norm.id}) с коэффициентом ${fmtK(k)}.`,
-    estimateDetails: fitBreakdown(task.estimateDetails ?? null, full),
+    estimateDetails: fitBreakdown(task.estimateDetails ?? null, hours),
   };
 }
 
@@ -85,7 +87,9 @@ export function NormLinkDialog({ open, task, storyName, norms, onClose, onLink }
 
   if (!task) return null;
   const current = task.estimatedHours ?? 0;
-  const delta = hours ? hours.full - current : 0;
+  const aiTask = task.track === "ai";
+  const target = hours ? (aiTask ? hours.ai : hours.full) : 0;
+  const delta = hours ? target - current : 0;
 
   const normRow = (n: NormItem, score?: number) => {
     const active = n.id === selectedId;
@@ -132,7 +136,7 @@ export function NormLinkDialog({ open, task, storyName, norms, onClose, onLink }
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><Link2 className="h-4 w-4" /> Привязать к нормативу</DialogTitle>
           <DialogDescription>
-            «{task.name}» — сейчас {fmt(current)} ч полная{typeof task.aiHours === "number" ? ` · ${fmt(task.aiHours)} ч AI` : ""} (экспертная оценка ИИ).
+            «{task.name}» — сейчас {aiTask ? `${fmt(current)} ч AI-разработки` : <>{fmt(current)} ч полная{typeof task.aiHours === "number" ? ` · ${fmt(task.aiHours)} ч AI` : ""}</>} (экспертная оценка ИИ).
             После привязки часы пересчитываются по нормативу, риск снимается, задача входит в итоги.
           </DialogDescription>
         </DialogHeader>
@@ -228,10 +232,12 @@ export function NormLinkDialog({ open, task, storyName, norms, onClose, onLink }
 
                   <div className="rounded-md border border-[color-mix(in_srgb,var(--accent)_40%,transparent)] bg-[var(--accent-bg)] p-3" aria-label="Предпросмотр оценки">
                     <p className="font-mono text-[13px] text-heading">
-                      {fmt(selected.baseHours)} ч × {fmtK(k)} = {fmt(hours.full)} ч <span className="text-secondary">· AI {fmt(hours.ai)} ч</span>
+                      {aiTask
+                        ? <>AI-разработка: {fmt(selected.vibecodingHours > 0 ? selected.vibecodingHours : selected.baseHours * 0.125)} ч × {fmtK(k)} = {fmt(hours.ai)} ч</>
+                        : <>{fmt(selected.baseHours)} ч × {fmtK(k)} = {fmt(hours.full)} ч <span className="text-secondary">· AI {fmt(hours.ai)} ч</span></>}
                     </p>
                     <p className="mt-1 text-[12px] text-secondary flex items-center gap-1.5 flex-wrap">
-                      было {fmt(current)} ч <ArrowRight className="h-3 w-3" /> станет {fmt(hours.full)} ч
+                      было {fmt(current)} ч <ArrowRight className="h-3 w-3" /> станет {fmt(target)} ч
                       {Math.abs(delta) >= 0.05 && (
                         <span className={delta > 0 ? "text-warning" : "text-success"}>({delta > 0 ? "+" : "−"}{fmt(Math.abs(delta))} ч)</span>
                       )}

@@ -32,6 +32,7 @@ All architectural decisions for ArcSpace are recorded as ADR files in this direc
 | [026](026-wbs-dolya-parity.md) | WBS-редактор идентичен Доле (project-estimator) | Accepted | 2026-10-01 |
 | [027](027-norm-based-estimates.md) | Оценка задач по нормированию: две оценки, обоснование, риски без норматива | Accepted | 2026-10-07 |
 | [028](028-diagram-repair-consistency.md) | Repair-режим диаграмм и метрика дрейфа артефактов | Accepted | 2026-10-07 |
+| [029](029-wbs-task-tracks.md) | Отдельные наборы задач WBS для полной и AI-разработки | Accepted | 2026-10-08 |
 
 ## ADR Lifecycle
 

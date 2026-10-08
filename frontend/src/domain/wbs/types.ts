@@ -83,6 +83,8 @@ export interface Task {
   estimateRationale?: string | null;
   /** "pending" — нет норматива, ждёт решения во вкладке «Риски» (не входит в итоги). */
   normRisk?: "pending" | "confirmed" | null;
+  /** arcspace: трек задачи — "ai" (AI-разработка, свой набор задач) или полная разработка. */
+  track?: "ai" | null;
   /** arcspace: структурированное обоснование оценки (декомпозиция, факторы, допущения, AI-часть). */
   estimateDetails?: TaskEstimateDetails | null;
   role?: Role;

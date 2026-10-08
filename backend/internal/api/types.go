@@ -265,6 +265,9 @@ type WBSTask struct {
 	// EstimateDetails — структурированное обоснование: декомпозиция, факторы,
 	// допущения, AI-часть, уверенность (wbs_estimate_details.go).
 	EstimateDetails *EstimateDetails `json:"estimateDetails,omitempty"`
+	// Track — трек задачи (wbs_tracks.go): "" — полная разработка, "ai" —
+	// AI-разработка; у треков свои наборы задач под общими историями.
+	Track string `json:"track,omitempty"`
 }
 
 type TechMappingItem struct {

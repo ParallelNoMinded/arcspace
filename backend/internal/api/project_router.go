@@ -148,7 +148,11 @@ func (h *ProjectHandler) handleProjectCRUD(w http.ResponseWriter, r *http.Reques
 
 // enqueueGenerateTasks ставит генерацию задач WBS в очередь и возвращает 202.
 func (h *ProjectHandler) enqueueGenerateTasks(w http.ResponseWriter, r *http.Request, projectID string) {
-	payload, _ := json.Marshal(map[string]string{"projectId": projectID})
+	var body struct {
+		Track string `json:"track"`
+	}
+	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&body)
+	payload, _ := json.Marshal(map[string]string{"projectId": projectID, "track": normalizeTrack(body.Track)})
 	author := auth.ContextEmail(r.Context())
 	job, err := h.JobManager.Enqueue(r.Context(), jobs.JobWBSTasks, author, "", payload)
 	if err != nil {

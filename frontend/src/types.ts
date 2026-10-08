@@ -123,6 +123,8 @@ export interface WBSTask {
   estimateRationale?: string;
   // "pending" — нет норматива, ждёт решения во вкладке «Риски» (не входит в итоги); "confirmed" — риск подтверждён.
   normRisk?: "pending" | "confirmed";
+  // Трек задачи: "ai" — AI-разработка (свой набор задач), нет — полная разработка.
+  track?: "ai";
   // Структурированное обоснование оценки: декомпозиция, факторы, допущения, AI-часть.
   estimateDetails?: {
     breakdown?: { work: string; hours: number }[];
