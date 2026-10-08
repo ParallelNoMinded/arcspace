@@ -221,10 +221,15 @@ func (s *JobProcessorSet) diagramProcessor(ctx context.Context, job *jobs.Job, e
 		return nil, "", fmt.Errorf("requirements required")
 	}
 
+	router := s.jobRouter(ctx, job.Author)
+	// Длинный PRD — сжатый, как у C1/C2 при анализе (diagram_requirements.go).
+	// Сжатие идёт до C4Timeout: у него свой бюджет.
+	if !(req.Mode == "repair" && req.Type == "api") {
+		req.Requirements = s.diagramRequirements(ctx, router, req.ProjectID, req.Requirements)
+	}
+
 	ctx, cancel := context.WithTimeout(ctx, C4Timeout)
 	defer cancel()
-
-	router := s.jobRouter(ctx, job.Author)
 
 	purpose := "diagram." + req.Type
 	var promptText string
@@ -274,6 +279,10 @@ func (s *JobProcessorSet) diagramProcessor(ctx context.Context, job *jobs.Job, e
 			return nil, "", fmt.Errorf("repair failed validation: result is not OpenAPI YAML")
 		}
 	}
+
+	// Сохраняем в проект на сервере: генерация идёт минутами, и браузер
+	// пользователя к её концу может быть уже на другой странице.
+	s.saveDiagramToProject(ctx, req.ProjectID, req.Type, d)
 
 	resultJSON, err := json.Marshal(d)
 	if err != nil {
@@ -377,6 +386,7 @@ func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job
 	}
 
 	router := s.jobRouter(ctx, job.Author)
+	req.Requirements = s.diagramRequirements(ctx, router, req.ProjectID, req.Requirements)
 
 	// Результаты всех диаграмм
 	results := make(map[string]interface{})

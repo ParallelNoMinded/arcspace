@@ -260,7 +260,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                         : "text-muted border border-dashed border-panel hover:border-border-color hover:text-secondary"
                   }`}
                 >
-                  {s.generatingTabs.has(tab.id) ? "◌" : tab.label}
+                  {s.generatingTabs.has(tab.id) ? `◌ ${tab.label}` : tab.label}
                 </button>
               );
             })}
@@ -268,11 +268,18 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
             <div className="text-[12.5px] font-mono text-muted">
               {s.activeC4Tab === "c1" && "C1 — System Context: система и её внешние зависимости."}
               {s.activeC4Tab === "c2" && "C2 — Container: высокоуровневые модули/сервисы."}
+              {s.activeC4Tab === "c3" && "C3 — Component: компоненты внутри контейнера."}
               {s.activeC4Tab === "deploy" && "Deployment: физическое развёртывание (ноды, окружения)."}
               {s.activeC4Tab === "sequence" && "Sequence: временной поток взаимодействия между компонентами."}
               {s.activeC4Tab === "er" && "ER: сущности и связи между ними."}
               {s.activeC4Tab === "api" && "API: контракты внешних интеграций."}
             </div>
+            {s.generatingTabs.has(s.activeC4Tab) && (
+              <div role="status" className="text-[12.5px] font-mono text-warning">
+                ◌ Схема генерируется — на большом PRD это может занять до 10–15 минут.
+                Результат сохранится в проект, даже если уйти со страницы.
+              </div>
+            )}
           </div>
         )}
       </div>

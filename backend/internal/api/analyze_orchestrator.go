@@ -90,6 +90,9 @@ func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router,
 			summaryTokens := CountTokens(summary)
 			slog.Info("requirements summarized", "original_tokens", reqTokens, "summary_tokens", summaryTokens)
 			req = summary
+			pr.mu.Lock()
+			pr.result.RequirementsDigest = newRequirementsDigest(originalReq, summary)
+			pr.mu.Unlock()
 		}
 	}
 

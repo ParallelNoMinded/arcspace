@@ -355,8 +355,12 @@ setActiveC4Tab("c1");
 
   // Результат генерации: сохраняем в исходный проект; на экран — только если
   // пользователь всё ещё в нём (иначе диаграмма «перескочила» бы в чужой проект).
-  const applyGeneratedDiagram = useCallback((projectId: string | null, tab: C4Tab, diagram: C4Diagram): boolean => {
-    persistDiagram(projectId, tab, diagram);
+  const applyGeneratedDiagram = useCallback((projectId: string | null, tab: C4Tab, diagram: C4Diagram, persist = true): boolean => {
+    if (persist) persistDiagram(projectId, tab, diagram);
+    else if (projectId) {
+      const key = DIAGRAM_RESULT_KEYS[tab];
+      setOpenProjects(prev => prev.map(p => p.id === projectId ? { ...p, data: { ...p.data, [key]: diagram } as AnalysisData } : p));
+    }
     if (activeProjectRef.current !== projectId) return false;
     diagramsRef.current = { ...diagramsRef.current, [tab]: diagram };
     setDiagram(tab, diagram);
@@ -639,6 +643,17 @@ setActiveC4Tab("c1");
     }
     setGeneratingTabs(prev => new Set(prev).add(tab));
     try {
+      // Схему мог уже сохранить сервер: генерация идёт минутами, и начатая
+      // раньше могла закончиться, пока пользователь был на другой странице.
+      if (projectId && projectId !== "saving...") {
+        const fresh = await getProject(projectId).catch(() => null);
+        const raw = (fresh?.result as Record<string, unknown> | null | undefined)?.[DIAGRAM_RESULT_KEYS[tab]] as C4Diagram | undefined;
+        const stored = raw ? normalizeStoredDiagram(raw) : undefined;
+        if (stored && (tab === "api" ? !isApiPlaceholder(stored) : !!stored.pumlCode)) {
+          applyGeneratedDiagram(projectId, tab, stored, false);
+          return;
+        }
+      }
       const context = diagrams.c1?.pumlCode || diagrams.c2?.pumlCode || "";
       const result = await fetchDiagram(tab, reqs, context, projectId ?? undefined);
       try {
