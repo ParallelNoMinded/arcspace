@@ -20,6 +20,8 @@ import { wbsFetch } from "./wbs-api";
 import { EstimateHours } from "./EstimatePopover";
 import { useEstimateMode } from "./estimate-mode";
 import { formatHours, isPendingNorm, type EstimateMode } from "@/domain/wbs/estimate";
+import { trackForMode } from "@/domain/wbs/tracks";
+import * as store from "./wbs-store";
 
 ModuleRegistry.registerModules([AllCommunityModule]);
 
@@ -115,10 +117,12 @@ interface WBSRow {
   normScale: number | null;
   estimateRationale: string | null;
   normRisk: "pending" | "confirmed" | null;
+  /** Трек задачи: "ai" — AI-разработка (domain/wbs/tracks.ts). */
+  track: "ai" | null;
 }
 
 const NO_ESTIMATE = {
-  aiHours: null, normId: null, normTitle: null, normScale: null, estimateRationale: null, normRisk: null,
+  aiHours: null, normId: null, normTitle: null, normScale: null, estimateRationale: null, normRisk: null, track: null,
 } as const;
 
 interface Role {
@@ -193,6 +197,7 @@ function flattenWBS(phases: WBSPhase[]): WBSRow[] {
             normScale: typeof task.normScale === "number" ? task.normScale : null,
             estimateRationale: task.estimateRationale ?? null,
             normRisk: task.normRisk ?? null,
+            track: task.track ?? null,
           });
         }
       }
@@ -390,7 +395,7 @@ export function WBSTableView({ projectId, canViewFinancials: _canViewFinancials,
     setLoading(true);
     try {
       const [wbsRes, rolesRes] = await Promise.all([
-        wbsFetch(`/api/projects/${projectId}/wbs`, { cache: "no-store" }),
+        wbsFetch(`/api/projects/${projectId}/wbs?mode=${estimateMode}`, { cache: "no-store" }),
         wbsFetch(`/api/roles`),
       ]);
       const wbs = await wbsRes.json();
@@ -404,7 +409,13 @@ export function WBSTableView({ projectId, canViewFinancials: _canViewFinancials,
     } finally {
       setLoading(false);
     }
-  }, [projectId]);
+  }, [projectId, estimateMode]);
+
+  // В режиме AI с AI-треком задачи — AI-разработка: одна колонка часов.
+  const aiTrackView = useMemo(
+    () => trackForMode(store.getFlat(projectId).tasks, estimateMode) === "ai",
+    [projectId, estimateMode, rows], // eslint-disable-line react-hooks/exhaustive-deps
+  );
 
   useEffect(() => { refresh(); }, [refresh]);
 
@@ -425,10 +436,12 @@ export function WBSTableView({ projectId, canViewFinancials: _canViewFinancials,
       const isApplicable = (row: WBSRow) => !!fieldForRow(row.type);
 
       const taskField = slot.task;
-      const hoursMode = taskField ? HOURS_MODE[taskField] : undefined;
+      // У задач AI-трека «estimatedHours» — часы AI-разработки.
+      const hoursMode = taskField === "estimatedHours" && aiTrackView ? "ai" : taskField ? HOURS_MODE[taskField] : undefined;
 
       return {
-        headerName: slot.header,
+        headerName: aiTrackView && taskField === "estimatedHours" ? "AI-разработка, ч" : slot.header,
+        hide: aiTrackView && taskField === "aiHours",
         colId: `slot_${slotIdx}`,
         width: slot.width,
         // Колонка часов выбранной оценки подсвечена — она идёт в итоги.
@@ -494,7 +507,7 @@ export function WBSTableView({ projectId, canViewFinancials: _canViewFinancials,
         },
       } as ColDef<WBSRow>;
     });
-  }, [roleOptions, getRoleId, estimateMode]);
+  }, [roleOptions, getRoleId, estimateMode, aiTrackView]);
 
   // ── Save on edit ───────────────────────────────────────────────────────────
   const onCellValueChanged = useCallback(async (e: CellValueChangedEvent<WBSRow>) => {

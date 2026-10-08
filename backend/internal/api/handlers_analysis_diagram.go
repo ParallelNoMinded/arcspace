@@ -239,7 +239,8 @@ func consistencyInputFromResult(resultJSON []byte) CheckInput {
 			case "wbsStories":
 				in.WBS.Stories = raw
 			case "wbsTasks":
-				in.WBS.Tasks = raw
+				// Итоги и сверка — по полной разработке (у AI-трека свои задачи).
+				in.WBS.Tasks = withoutAITasksJSON(raw)
 			}
 		}
 	}

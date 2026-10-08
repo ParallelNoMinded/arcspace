@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useMemo } from "react";
+import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import {
   DndContext,
   DragEndEvent,
@@ -24,6 +24,7 @@ import { wbsFetch } from "./wbs-api";
 import * as store from "./wbs-store";
 import { EstimateModeContext, readEstimateMode, writeEstimateMode } from "./estimate-mode";
 import { estimateStats, formatHours, plural, summarizeForEstimate, type EstimateMode } from "@/domain/wbs/estimate";
+import { hasAiTrack, trackForMode } from "@/domain/wbs/tracks";
 
 
 type ViewMode = "tree" | "table";
@@ -95,6 +96,13 @@ export function WBSEditor({ projectId, projectName, currency = "RUB", canViewFin
     writeEstimateMode(mode);
   }, []);
 
+  // Режим оценки выбирает и набор задач (треки, domain/wbs/tracks.ts): ref —
+  // для загрузки и подписки на хранилище, которые не должны пересоздаваться.
+  const estimateModeRef = useRef(estimateMode);
+  estimateModeRef.current = estimateMode;
+  // revision — пересчёт при любой правке хранилища.
+  const aiTrackReady = useMemo(() => hasAiTrack(store.getFlat(projectId).tasks), [projectId, revision]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Итоги шапки — по выбранной оценке, без задач без норматива (ждут решения).
   const project = data?.project;
   const summary = useMemo(() => (project ? summarizeForEstimate(project, estimateMode) : undefined), [project, estimateMode]);
@@ -113,7 +121,7 @@ export function WBSEditor({ projectId, projectName, currency = "RUB", canViewFin
     setLoading(true);
     setLoadError(null);
     try {
-      setData(await store.getTree(projectId, projectName ?? "", force));
+      setData(await store.getTree(projectId, projectName ?? "", force, estimateModeRef.current));
     } catch (e) {
       setLoadError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -137,9 +145,21 @@ export function WBSEditor({ projectId, projectName, currency = "RUB", canViewFin
     return store.subscribe(projectId, () => {
       setSaveState(store.getSaveState(projectId));
       setRevision(store.getRevision(projectId));
-      setData(store.buildTree(projectId, projectName ?? "", store.getFlat(projectId)));
+      setData(store.buildTree(projectId, projectName ?? "", store.getFlat(projectId), estimateModeRef.current));
     });
   }, [projectId, projectName]);
+
+  // Смена «Полная / AI» показывает задачи другого трека — дерево из хранилища,
+  // без перезагрузки (она отбросила бы несохранённые правки).
+  useEffect(() => {
+    if (projectId === "saving...") return;
+    setData((prev) => (prev ? store.buildTree(projectId, projectName ?? "", store.getFlat(projectId), estimateMode) : prev));
+  }, [estimateMode, projectId, projectName]);
+
+  // Новые задачи создаются в треке, который сейчас на экране.
+  useEffect(() => {
+    store.setCreateTrack(projectId, trackForMode(store.getFlat(projectId).tasks, estimateMode));
+  }, [projectId, estimateMode, aiTrackReady]);
 
   // ── Drag handlers ──────────────────────────────────────────────────────────
 
@@ -428,6 +448,16 @@ export function WBSEditor({ projectId, projectName, currency = "RUB", canViewFin
           )}
         </div>
       </div>
+
+      {estimateMode === "ai" && !aiTrackReady && !!project?.phases?.length && (
+        <div className="mb-3 rounded-lg border border-[var(--info-border)] bg-[var(--info-bg)] px-3 py-1.5 text-[12.5px] text-[var(--info)] inline-flex items-center gap-2" role="status" data-testid="ai-track-missing">
+          <Sparkles className="h-3.5 w-3.5 shrink-0" />
+          <span>
+            Задач AI-разработки ещё нет — показаны задачи полной разработки с их AI-оценкой.
+            Отдельный набор: «Перегенерировать задачи» → «AI-разработка».
+          </span>
+        </div>
+      )}
 
       {stats && (stats.pendingCount > 0 || stats.aiFallbackCount > 0) && (
         <div className="mb-4 flex flex-wrap gap-2">

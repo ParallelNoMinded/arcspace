@@ -10,6 +10,7 @@ import { SHOW_FINANCIALS } from "@/domain/financials";
 import type { Task, Role } from "@/domain/wbs/types";
 import { wbsFetch } from "./wbs-api";
 import { formatHours } from "@/domain/wbs/estimate";
+import * as store from "./wbs-store";
 import { AlertTriangle, BookOpen, CheckCircle2 } from "lucide-react";
 
 // Внутренние (бюджетные) проекты Доли в arcspace не используются — всегда null.
@@ -28,6 +29,8 @@ interface TaskDialogProps {
 
 export function TaskDialog({ open, onClose, storyId, task, onSaved, nextOrderIndex }: TaskDialogProps) {
   const internal = useInternalEstimate();
+  // Задача AI-трека (своя декомпозиция AI-разработки): одна оценка — AI-часы.
+  const isAiTrack = task ? task.track === "ai" : store.getCreateTrack(store.findProjectByNodeId(storyId) ?? "") === "ai";
   // Ставки и стоимость скрыты, если финансы выключены (domain/financials.ts).
   const showMoney = SHOW_FINANCIALS && (!internal || internal.canViewFinancials);
   const [loading, setLoading] = useState(false);
@@ -96,10 +99,12 @@ export function TaskDialog({ open, onClose, storyId, task, onSaved, nextOrderInd
         roleId: form.roleId,
         estimatedHours: parseFloat(form.estimatedHours),
         // Оценка по нормированию (ADR-027): пусто — очистить AI-часы/обоснование.
-        aiHours: aiHours !== null && Number.isFinite(aiHours) ? aiHours : null,
+        // У задачи AI-трека AI-часы = её часы.
+        aiHours: isAiTrack ? parseFloat(form.estimatedHours) : aiHours !== null && Number.isFinite(aiHours) ? aiHours : null,
         estimateRationale: form.estimateRationale.trim() || null,
-        customRate: null,
-        riskMultiplier: 1.0,
+        // Ставка и множитель риска не редактируются в диалоге — сохраняем как есть.
+        customRate: task?.customRate ?? null,
+        riskMultiplier: task?.riskMultiplier ?? 1.0,
         predecessorTaskId: form.predecessorTaskId || null,
         startDate: form.startDate || null,
         endDate: form.endDate || null,
@@ -178,7 +183,7 @@ export function TaskDialog({ open, onClose, storyId, task, onSaved, nextOrderInd
             </div>
 
             <div className="space-y-1.5">
-              <Label>Часов, полная *</Label>
+              <Label>{isAiTrack ? "Часов, AI-разработка *" : "Часов, полная *"}</Label>
               <Input
                 type="number"
                 min="0.5"
@@ -194,6 +199,14 @@ export function TaskDialog({ open, onClose, storyId, task, onSaved, nextOrderInd
 
           {/* Оценка по нормированию (ADR-027): AI-часы, норматив (только чтение), обоснование */}
           <div className="grid grid-cols-2 gap-4">
+            {isAiTrack ? (
+              <div className="space-y-1.5">
+                <Label>Набор задач</Label>
+                <p className="min-h-9 flex items-center rounded-lg border border-dashed border-[var(--border-color)] px-3 py-1.5 text-[12.5px] leading-snug text-secondary">
+                  AI-разработка — у этой задачи одна оценка
+                </p>
+              </div>
+            ) : (
             <div className="space-y-1.5">
               <Label htmlFor="task-ai-hours">Часов, AI-разработка</Label>
               <Input
@@ -208,6 +221,7 @@ export function TaskDialog({ open, onClose, storyId, task, onSaved, nextOrderInd
                 className="[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
               />
             </div>
+            )}
             <div className="space-y-1.5">
               <Label>Норматив</Label>
               <div

@@ -9,7 +9,7 @@ import type { WBSTask } from "@/domain/wbs/types";
 import { wbsFetch } from "./wbs-api";
 import { EstimateHours } from "./EstimatePopover";
 import { useEstimateMode } from "./estimate-mode";
-import { estimateTask, isPendingNorm } from "@/domain/wbs/estimate";
+import { estimateTask, isPendingNorm, formatHours } from "@/domain/wbs/estimate";
 
 interface TaskRowProps {
   task: WBSTask;
@@ -140,7 +140,7 @@ export function TaskRow({ task, taskIndex, storyIndex, epicIndex, phaseIndex, cu
           </span>
         ) : (
           <span className={`text-muted w-28 text-right ${pending ? "line-through decoration-[var(--warning)]" : ""}`}>
-            ~{Math.round(counted.estimatedHours * cost.riskMultiplier)}ч
+            ~{formatHours(counted.estimatedHours * cost.riskMultiplier)}ч
           </span>
         )}
       </div>

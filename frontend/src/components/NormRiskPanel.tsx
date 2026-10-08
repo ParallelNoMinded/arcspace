@@ -4,6 +4,7 @@ import type { NormItem, WBSTask } from "../types";
 import * as store from "./wbs/wbs-store";
 import { ConfidenceBadge, RationaleDetails, hasRationaleDetails } from "./wbs/EstimateRationale";
 import { NormLinkDialog } from "./NormLinkDialog";
+import { hasAiTrack, isAiTask } from "../domain/wbs/tracks";
 
 /**
  * Раздел «Работы без норматива» вкладки «Риски» (ADR-027).
@@ -124,8 +125,13 @@ export function NormRiskPanel({ projectId, norms = [] }: NormRiskPanelProps) {
   const confirmed = useMemo(() => (flat ? groupTasks(flat, "confirmed") : []), [flat]);
   const pendingTasks = pending.flatMap((g) => g.tasks);
   const confirmedCount = confirmed.reduce((n, g) => n + g.tasks.length, 0);
-  const pendingFull = pendingTasks.reduce((n, t) => n + (t.estimatedHours ?? 0), 0);
-  const pendingAi = pendingTasks.reduce((n, t) => n + (t.aiHours ?? 0), 0);
+  // У полной и AI-разработки свои задачи (ADR-029): полная — по задачам полного
+  // набора, AI — по задачам AI-набора, а пока его нет — по AI-оценке полных.
+  const aiTrack = !!flat && hasAiTrack(flat.tasks);
+  const pendingFull = pendingTasks.filter((t) => !isAiTask(t)).reduce((n, t) => n + (t.estimatedHours ?? 0), 0);
+  const pendingAi = aiTrack
+    ? pendingTasks.filter(isAiTask).reduce((n, t) => n + (t.estimatedHours ?? 0), 0)
+    : pendingTasks.reduce((n, t) => n + (t.aiHours ?? 0), 0);
 
   // Правки — одной мутацией хранилища на набор задач: параллельные updateNode /
   // deleteNode читают один и тот же снимок и теряют изменения друг друга.
@@ -350,6 +356,7 @@ function TaskCard({ task, kind, busy, children }: { task: WBSTask; kind: "pendin
               : <Check className="w-3.5 h-3.5 text-success shrink-0" />}
             <span className="text-[13px] font-semibold text-primary">{task.name}</span>
             <span className="badge badge-neutral font-mono">{role.labelRu || role.name}</span>
+            {isAiTask(task) && <span className="badge badge-info font-mono" title="Задача набора AI-разработки">AI-разработка</span>}
             <span className="text-[11.25px] font-mono text-muted">{task.id}</span>
             <ConfidenceBadge confidence={details?.confidence} />
           </div>
@@ -379,10 +386,13 @@ function TaskCard({ task, kind, busy, children }: { task: WBSTask; kind: "pendin
           )}
         </div>
         <div className="flex items-center gap-4 shrink-0">
-          <div className="text-right">
-            <div className="text-[10.5px] font-mono uppercase tracking-wider text-muted">Полная</div>
-            <div className="text-[13px] font-mono font-semibold text-primary tabular-nums">{fmtHours(task.estimatedHours)}</div>
-          </div>
+          {/* У задачи набора AI-разработки одна оценка — AI. */}
+          {!isAiTask(task) && (
+            <div className="text-right">
+              <div className="text-[10.5px] font-mono uppercase tracking-wider text-muted">Полная</div>
+              <div className="text-[13px] font-mono font-semibold text-primary tabular-nums">{fmtHours(task.estimatedHours)}</div>
+            </div>
+          )}
           <div className="text-right">
             <div className="text-[10.5px] font-mono uppercase tracking-wider text-muted">AI</div>
             <div className="text-[13px] font-mono font-semibold text-[var(--accent)] tabular-nums">{fmtHours(task.aiHours)}</div>

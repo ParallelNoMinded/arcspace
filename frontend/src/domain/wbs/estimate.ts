@@ -16,7 +16,7 @@ export type EstimateMode = "full" | "ai";
 /** Поля задачи, нужные для показа оценки (Task и строка таблицы WBS). */
 export type EstimateInfo = Pick<
   Task,
-  "estimatedHours" | "aiHours" | "normId" | "normTitle" | "normScale" | "estimateRationale" | "normRisk" | "estimateDetails"
+  "estimatedHours" | "aiHours" | "normId" | "normTitle" | "normScale" | "estimateRationale" | "normRisk" | "estimateDetails" | "track"
 >;
 
 /** Задача без норматива ждёт решения во вкладке «Риски» и не входит в итоги. */

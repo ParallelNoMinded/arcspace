@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronDown, Download, FileDown, FileSpreadsheet, FileText, FileType, GitBranch, ListChecks, Upload } from "lucide-react";
+import { ChevronDown, Download, FileDown, FileSpreadsheet, FileText, FileType, GitBranch, Hammer, ListChecks, Sparkles, Upload } from "lucide-react";
 import * as XLSX from "xlsx";
 import jsPDF from "jspdf";
 import "jspdf-autotable";
@@ -9,7 +9,9 @@ import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
-import type { EstimateMode } from "@/domain/wbs/estimate";
+import { plural, type EstimateMode } from "@/domain/wbs/estimate";
+import { TRACK_LABEL, taskTrack, tasksForMode, type TaskTrack } from "@/domain/wbs/tracks";
+import type { GenerateTrack } from "../../services/wbsFlatApi";
 
 // Действия, которых нет в Доле, но есть в arcspace: генерация задач AI,
 // экспорт (CSV/Excel/TXT/PDF), push в Долю и экспорт архитектуры в GitLab.
@@ -52,12 +54,23 @@ export function WBSArcspaceActions({ projectId, projectName, estimateMode = "ful
   const [generating, setGenerating] = useState(false);
   const [pushing, setPushing] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [genOpen, setGenOpen] = useState(false);
+  const genRef = useRef<HTMLDivElement>(null);
   const [gitlabOpen, setGitlabOpen] = useState(false);
   const [gitlabName, setGitlabName] = useState("");
   const [gitlabNamespace, setGitlabNamespace] = useState("");
   const [pushingGitlab, setPushingGitlab] = useState(false);
   const [gitlabError, setGitlabError] = useState<string | null>(null);
   const exportRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!genOpen) return;
+    const handler = (e: MouseEvent) => {
+      if (genRef.current && !genRef.current.contains(e.target as Node)) setGenOpen(false);
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [genOpen]);
 
   useEffect(() => {
     if (!exportOpen) return;
@@ -70,18 +83,20 @@ export function WBSArcspaceActions({ projectId, projectName, estimateMode = "ful
 
   const buildExportRows = useCallback(() => {
     const data = store.getFlat(projectId);
+    // Выгружается набор задач выбранной оценки (полная или AI-разработка).
+    const tasks = tasksForMode(data.tasks, estimateMode);
     // Hours — полная разработка, AI Hours — через вайбкодинг (ADR-027); задачи без
     // норматива выгружаются с пометкой: в итоги они не входят до подтверждения риска.
     const rows: string[][] = [[
       "Phase", "Epic", "Story", "Ref Code", "Task Name", "Роль", "Description",
       "Hours", "AI Hours", "Norm", "Norm Scale", "Estimate Rationale",
-      "Estimate Breakdown", "Estimate Drivers", "Estimate Assumptions", "AI Rationale", "Estimate Confidence", "Norm Risk",
+      "Estimate Breakdown", "Estimate Drivers", "Estimate Assumptions", "AI Rationale", "Estimate Confidence", "Norm Risk", "Набор задач",
     ]];
     const order = <T extends { orderIndex: number }>(a: T, b: T) => a.orderIndex - b.orderIndex;
     for (const phase of [...data.phases].sort(order)) {
       for (const epic of data.epics.filter(e => e.phaseId === phase.id).sort(order)) {
         for (const story of data.stories.filter(s => s.epicId === epic.id).sort(order)) {
-          for (const t of data.tasks.filter(t => t.storyId === story.id).sort(order)) {
+          for (const t of tasks.filter(t => t.storyId === story.id).sort(order)) {
             rows.push([
               phase.name || "",
               epic.name || "",
@@ -103,13 +118,14 @@ export function WBSArcspaceActions({ projectId, projectName, estimateMode = "ful
               t.normRisk === "pending"
                 ? "Нет норматива — ждёт решения, не в итогах"
                 : t.normRisk === "confirmed" ? "Нет норматива — риск подтверждён" : "",
+              TRACK_LABEL[taskTrack(t)],
             ]);
           }
         }
       }
     }
     return rows;
-  }, [projectId]);
+  }, [projectId, estimateMode]);
 
   const exportCSV = () => {
     setExportOpen(false);
@@ -144,13 +160,27 @@ export function WBSArcspaceActions({ projectId, projectName, estimateMode = "ful
     doc.save("wbs.pdf");
   };
 
-  const generateTasks = async () => {
+  // Перегенерация задач трека (ADR-029): задачи другого трека не меняются.
+  const generateTasks = async (track: GenerateTrack) => {
+    setGenOpen(false);
+    const existing = store.getFlat(projectId).tasks;
+    const affected = track === "both" ? existing.length : existing.filter((t) => taskTrack(t) === track).length;
+    if (affected > 0) {
+      const what = track === "both" ? "Задачи обоих наборов" : `Задачи набора «${TRACK_LABEL[track]}»`;
+      if (!window.confirm(`${what} (${affected}) будут заменены новыми — ручные правки этих задач пропадут. Продолжить?`)) return;
+    }
     setGenerating(true);
     onMessage(null);
     try {
-      const d = await wbsFlatApi.generateTasks(projectId);
+      const d = await wbsFlatApi.generateTasks(projectId, track);
       store.replace(projectId, d);
-      onMessage({ type: "success", text: `Сгенерировано ${d.tasks.length} задач` });
+      const count = (tr: TaskTrack) => d.tasks.filter((t) => taskTrack(t) === tr).length;
+      const parts = (track === "both" ? (["full", "ai"] as TaskTrack[]) : [track as TaskTrack])
+        .filter((tr) => count(tr) > 0)
+        .map((tr) => `${TRACK_LABEL[tr].toLowerCase()} — ${count(tr)} ${plural(count(tr), ["задача", "задачи", "задач"])}`);
+      const hint = track !== "full" && estimateMode === "full" ? " Чтобы увидеть AI-задачи, переключите оценку на «AI»." : "";
+      const warn = d.warnings?.length ? ` Не удалось: ${d.warnings.join("; ")}` : "";
+      onMessage({ type: d.warnings?.length ? "error" : "success", text: `Сгенерировано: ${parts.join(", ")}.${hint}${warn}` });
     } catch (e) {
       onMessage({ type: "error", text: e instanceof Error ? e.message : String(e) });
     } finally {
@@ -208,10 +238,28 @@ export function WBSArcspaceActions({ projectId, projectName, estimateMode = "ful
 
   return (
     <div className="flex items-center gap-2 shrink-0">
-      <Button size="sm" variant="outline" onClick={generateTasks} disabled={generating}>
-        <ListChecks className={`h-3.5 w-3.5 ${generating ? "animate-pulse" : ""}`} />
-        {generating ? "Генерация..." : "Перегенерировать задачи"}
-      </Button>
+      <div className="relative" ref={genRef}>
+        <Button size="sm" variant="outline" onClick={() => setGenOpen(!genOpen)} disabled={generating} aria-haspopup="menu" aria-expanded={genOpen}>
+          <ListChecks className={`h-3.5 w-3.5 ${generating ? "animate-pulse" : ""}`} />
+          {generating ? "Генерация..." : "Перегенерировать задачи"} <ChevronDown className="h-3 w-3 opacity-70" />
+        </Button>
+        {genOpen && (
+          <div role="menu" className="absolute left-0 top-full mt-1 w-64 rounded-lg border border-panel bg-elevated shadow-card z-50 p-1 text-[13px]">
+            <button role="menuitem" onClick={() => generateTasks("full")} className={menuItem}>
+              <Hammer className="h-3.5 w-3.5 text-info" /> Полная разработка
+            </button>
+            <button role="menuitem" onClick={() => generateTasks("ai")} className={menuItem}>
+              <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" /> AI-разработка
+            </button>
+            <button role="menuitem" onClick={() => generateTasks("both")} className={menuItem}>
+              <ListChecks className="h-3.5 w-3.5 text-success" /> Оба набора
+            </button>
+            <p className="px-3 pt-1.5 pb-1 text-[11px] text-muted leading-snug border-t border-[var(--border-subtle)] mt-1">
+              Наборы задач независимы: перегенерация одного не меняет другой.
+            </p>
+          </div>
+        )}
+      </div>
       <div className="relative" ref={exportRef}>
         <Button size="sm" variant="outline" onClick={() => setExportOpen(!exportOpen)}>
           <Download className="h-3.5 w-3.5" /> Экспорт <ChevronDown className="h-3 w-3 opacity-70" />

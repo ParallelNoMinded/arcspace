@@ -475,7 +475,7 @@ func computePhaseStats(resp *AnalysisResponse) []phaseStats {
 			st.epics++
 			st.stories += len(epicStoryIDs[eid])
 		}
-		for _, t := range resp.WBSTasks {
+		for _, t := range tasksForTotals(resp.WBSTasks) {
 			story, ok := storyByID[t.StoryID]
 			if !ok {
 				continue
