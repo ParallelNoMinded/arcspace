@@ -21,6 +21,8 @@ type AIProvider struct {
 	APIKey  string `json:"-"`
 	Enabled bool   `json:"enabled"`
 	BuiltIn bool   `json:"builtIn"`
+	// APIKind — протокол запросов: chat (дефолт), responses, messages.
+	APIKind string `json:"apiKind,omitempty"`
 }
 
 type SafeProvider struct {
@@ -35,6 +37,8 @@ type SafeProvider struct {
 	HasPersonal   bool   `json:"hasPersonal"`
 	Enabled       bool   `json:"enabled"`
 	BuiltIn       bool   `json:"builtIn"`
+	// APIKind — протокол запросов: chat (дефолт), responses, messages.
+	APIKind       string `json:"apiKind,omitempty"`
 	KeyHint       string `json:"keyHint,omitempty"`
 }
 
@@ -44,6 +48,7 @@ type ProviderInput struct {
 	Model   string `json:"model"`
 	APIKey  string `json:"apiKey,omitempty"`
 	Enabled bool   `json:"enabled"`
+	APIKind string `json:"apiKind,omitempty"`
 }
 
 type ProviderStore struct {
@@ -178,6 +183,7 @@ func ToSafe(p AIProvider) SafeProvider {
 		HasKey:  p.APIKey != "",
 		Enabled: p.Enabled,
 		BuiltIn: p.BuiltIn,
+		APIKind: p.APIKind,
 	}
 	if len(p.APIKey) > 4 {
 		s.KeyHint = p.APIKey[:4] + "..." + p.APIKey[len(p.APIKey)-4:]

@@ -366,6 +366,11 @@ func ProvidersHandler(ps *mcp.ProviderStore, router *ai.Router, vlt *vault.Vault
 				Model:   input.Model,
 				APIKey:  input.APIKey,
 				Enabled: input.Enabled,
+				APIKind: ai.NormalizeAPIKind(input.APIKind),
+			}
+			if strings.TrimSpace(input.APIKind) != "" && p.APIKind != strings.ToLower(strings.TrimSpace(input.APIKind)) {
+				JSONError(w, "invalid apiKind: chat, responses or messages", http.StatusBadRequest)
+				return
 			}
 			if err := ps.Add(p); err != nil {
 				JSONError(w, err.Error(), http.StatusConflict)
@@ -411,15 +416,26 @@ func ProvidersItemHandler(ps *mcp.ProviderStore, router *ai.Router, vlt *vault.V
 				APIKey  *string `json:"apiKey,omitempty"`
 				Model   *string `json:"model,omitempty"`
 				BaseURL *string `json:"baseUrl,omitempty"`
+				APIKind *string `json:"apiKind,omitempty"`
 			}
 			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384)).Decode(&update); err != nil {
 				JSONError(w, "invalid body", http.StatusBadRequest)
 				return
 			}
+			if update.APIKind != nil {
+				raw := strings.TrimSpace(*update.APIKind)
+				if raw != "" && ai.NormalizeAPIKind(raw) != strings.ToLower(raw) {
+					JSONError(w, "invalid apiKind: chat, responses or messages", http.StatusBadRequest)
+					return
+				}
+			}
 			existing := ps.Get(name)
 			if existing == nil {
 				JSONError(w, "provider not found", http.StatusNotFound)
 				return
+			}
+			if update.APIKind != nil {
+				existing.APIKind = ai.NormalizeAPIKind(strings.TrimSpace(*update.APIKind))
 			}
 			actor := auth.ContextEmail(r.Context())
 			if update.Enabled != nil {
