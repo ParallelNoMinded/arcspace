@@ -16,6 +16,13 @@ lint-backend:
 lint-frontend:
   stage: lint
   image: node:20-alpine
+  # npm registry иногда недоступен с раннеров (ETIMEDOUT) — повторяем.
+  retry:
+    max: 2
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
+      - script_failure
   before_script:
     - cd frontend && npm ci
   script:
@@ -33,6 +40,13 @@ test-backend:
 test-frontend:
   stage: test
   image: node:20-alpine
+  # npm registry иногда недоступен с раннеров (ETIMEDOUT) — повторяем.
+  retry:
+    max: 2
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
+      - script_failure
   before_script:
     - cd frontend && npm ci
   script:
