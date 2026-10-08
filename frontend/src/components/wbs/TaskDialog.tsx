@@ -6,6 +6,7 @@ import { Label } from "./ui/label";
 import { Textarea } from "./ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { internalRoleRate, calculateTaskCost } from "@/domain/wbs/calculations";
+import { SHOW_FINANCIALS } from "@/domain/financials";
 import type { Task, Role } from "@/domain/wbs/types";
 import { wbsFetch } from "./wbs-api";
 import { formatHours } from "@/domain/wbs/estimate";
@@ -27,6 +28,8 @@ interface TaskDialogProps {
 
 export function TaskDialog({ open, onClose, storyId, task, onSaved, nextOrderIndex }: TaskDialogProps) {
   const internal = useInternalEstimate();
+  // Ставки и стоимость скрыты, если финансы выключены (domain/financials.ts).
+  const showMoney = SHOW_FINANCIALS && (!internal || internal.canViewFinancials);
   const [loading, setLoading] = useState(false);
   const [conflictMsg, setConflictMsg] = useState<string | null>(null);
   const [roles, setRoles] = useState<Role[]>([]);
@@ -127,7 +130,7 @@ export function TaskDialog({ open, onClose, storyId, task, onSaved, nextOrderInd
         <DialogHeader>
           <DialogTitle>{task ? "Редактировать задачу" : "Добавить задачу"}</DialogTitle>
           <DialogDescription>
-            {internal ? "Бюджет = Часы × Предельная ставка роли." : "Стоимость = Часы × Ставка роли."} Риски задаются в разделе «Риски».
+            {showMoney && (internal ? "Бюджет = Часы × Предельная ставка роли. " : "Стоимость = Часы × Ставка роли. ")}Риски задаются в разделе «Риски».
           </DialogDescription>
         </DialogHeader>
         {conflictMsg && (
@@ -167,7 +170,7 @@ export function TaskDialog({ open, onClose, storyId, task, onSaved, nextOrderInd
                 <SelectContent>
                   {roles.map((r) => (
                     <SelectItem key={r.id} value={r.id}>
-                      {r.labelRu ?? r.name}{(!internal || internal.canViewFinancials) && <> — {(internal ? internalRoleRate(internal.rates, r.id) : r.defaultRate).toLocaleString("ru-RU")} ₽/ч</>}
+                      {r.labelRu ?? r.name}{showMoney && <> — {(internal ? internalRoleRate(internal.rates, r.id) : r.defaultRate).toLocaleString("ru-RU")} ₽/ч</>}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -254,7 +257,7 @@ export function TaskDialog({ open, onClose, storyId, task, onSaved, nextOrderInd
           </div>
 
           {/* Cost preview */}
-          {(!internal || internal.canViewFinancials) && <div className="rounded-lg border border-[var(--info-border)] bg-[var(--accent-bg)] px-4 py-3">
+          {showMoney && <div className="rounded-lg border border-[var(--info-border)] bg-[var(--accent-bg)] px-4 py-3">
             <div className="flex justify-between items-baseline">
               <span className="text-[11.25px] font-mono uppercase tracking-wider text-secondary">{internal ? "Базовый бюджет" : "Базовая стоимость"}</span>
               <span className="font-mono font-bold text-heading">{previewCost.toLocaleString("ru-RU", { maximumFractionDigits: 0 })} ₽</span>

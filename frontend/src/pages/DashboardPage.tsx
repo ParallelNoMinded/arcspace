@@ -70,11 +70,11 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
   const presentationSlides = useMemo(() => s.presentationSlides ?? [], [s.presentationSlides]);
   const costSlide: Slide | null = useMemo(
     () => s.totalTraditional > 0 ? {
-      title: "Стоимость внедрения",
+      title: "Трудоёмкость внедрения",
       points: [
         `Традиционная разработка: ${s.totalTraditional} ч`,
         `Vibe-конфигураторы: ${s.totalVibecoding} ч`,
-        `Экономия бюджета: ${s.savingsPercent}%`,
+        `Экономия трудозатрат: ${s.savingsPercent}%`,
         `Сроки внедрения: в ${s.speedMultiplier} раза быстрее`,
       ],
     } : null,
