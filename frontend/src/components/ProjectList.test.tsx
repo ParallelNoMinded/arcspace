@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 vi.mock("../services/api", () => ({
   listProjects: vi.fn(async () => [
@@ -8,11 +8,13 @@ vi.mock("../services/api", () => ({
     { id: "p3", title: "Интеграция с 1С", author: "", requirements: "", created_at: "2026-09-01", updated_at: "2026-09-04" },
   ]),
   deleteProject: vi.fn(async () => {}),
+  copyProject: vi.fn(async () => ({ id: "p4", title: "Копия — Интеграция с 1С" })),
 }));
 
 import { ProjectList } from "./ProjectList";
+import * as api from "../services/api";
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe("ProjectList", () => {
   it("фильтрует проекты по названию без учёта регистра и ё", async () => {
@@ -40,5 +42,43 @@ describe("ProjectList", () => {
     render(<ProjectList onOpenProject={onOpen} />);
     fireEvent.click(await screen.findByText("Интеграция с 1С"));
     expect(onOpen).toHaveBeenCalledWith("p3");
+  });
+
+  it("копирует проект: копия первой в списке, уведомление с «Открыть»", async () => {
+    const onOpen = vi.fn();
+    render(<ProjectList onOpenProject={onOpen} />);
+    await screen.findByText("Интеграция с 1С");
+    // Сервер после копирования отдаёт список уже с копией (автор — текущий пользователь).
+    const before = await api.listProjects();
+    vi.mocked(api.listProjects).mockResolvedValueOnce([
+      { id: "p4", title: "Копия — Интеграция с 1С", author: "me@raftds.com", requirements: "", created_at: "2026-10-08", updated_at: "2026-10-08" },
+      ...before,
+    ]);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Скопировать проект Интеграция с 1С" }));
+    });
+    expect(api.copyProject).toHaveBeenCalledWith("p3");
+    const status = await screen.findByRole("status");
+    expect(status.textContent).toContain("Создана копия «Копия — Интеграция с 1С»");
+    await waitFor(() => expect(screen.getByTestId("project-count").textContent).toBe("4"));
+    const items = screen.getAllByTestId(/^project-item-/);
+    expect(items[0].getAttribute("data-testid")).toBe("project-item-p4");
+    fireEvent.click(within(status).getByText("Открыть"));
+    expect(onOpen).toHaveBeenCalledWith("p4");
+  });
+
+  it("удаляет только после подтверждения", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    render(<ProjectList onOpenProject={() => {}} />);
+    await screen.findByText("Интеграция с 1С");
+    fireEvent.click(screen.getByRole("button", { name: "Удалить проект Интеграция с 1С" }));
+    expect(confirm).toHaveBeenCalled();
+    expect(api.deleteProject).not.toHaveBeenCalled();
+    confirm.mockReturnValue(true);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Удалить проект Интеграция с 1С" }));
+    });
+    expect(api.deleteProject).toHaveBeenCalledWith("p3");
+    expect(screen.queryByText("Интеграция с 1С")).toBeNull();
   });
 });

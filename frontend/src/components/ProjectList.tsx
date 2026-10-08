@@ -1,6 +1,6 @@
 ﻿import { useState, useEffect, useMemo } from "react";
-import { FolderOpen, RotateCw, Search, Trash2, User, X } from "lucide-react";
-import { listProjects, deleteProject, type ProjectListItem } from "../services/api";
+import { Copy, FolderOpen, Loader2, RotateCw, Search, Trash2, User, X } from "lucide-react";
+import { listProjects, deleteProject, copyProject, type ProjectListItem } from "../services/api";
 
 interface ProjectListProps {
   onOpenProject: (id: string) => void;
@@ -62,6 +62,10 @@ export function ProjectList({ onOpenProject, onRefresh }: ProjectListProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [copying, setCopying] = useState<string | null>(null);
+  // Только что созданная копия: подсветка в списке и ссылка «Открыть».
+  const [copied, setCopied] = useState<{ id: string; title: string } | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const load = async () => {
     setLoading(true);
@@ -83,14 +87,41 @@ export function ProjectList({ onOpenProject, onRefresh }: ProjectListProps) {
     return q ? projects.filter((p) => norm(displayTitleOf(p)).includes(q)) : projects;
   }, [projects, query]);
 
-  const handleDelete = async (id: string, e: React.MouseEvent) => {
+  const handleDelete = async (p: ProjectListItem, e: React.MouseEvent) => {
     e.stopPropagation();
+    if (!window.confirm(`Удалить проект «${displayTitleOf(p)}»? Это действие нельзя отменить.`)) return;
+    setActionError(null);
     try {
-      await deleteProject(id);
-      setProjects(prev => prev.filter(p => p.id !== id));
+      await deleteProject(p.id);
+      setProjects(prev => prev.filter(x => x.id !== p.id));
+      if (copied?.id === p.id) setCopied(null);
       onRefresh?.();
-    } catch (e) {
-      console.error("delete project", e);
+    } catch (err) {
+      setActionError(`Не удалось удалить проект: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  // Копия создаётся на сервере и встаёт в начало списка; оригинал не меняется.
+  const handleCopy = async (p: ProjectListItem, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (copying) return;
+    setCopying(p.id);
+    setActionError(null);
+    try {
+      const created = await copyProject(p.id);
+      const now = new Date().toISOString();
+      setProjects(prev => [
+        { ...p, id: created.id, title: created.title, created_at: now, updated_at: now },
+        ...prev,
+      ]);
+      setCopied(created);
+      onRefresh?.();
+      // Автор копии — текущий пользователь: подтягиваем точные данные с сервера.
+      listProjects().then(setProjects).catch(() => {});
+    } catch (err) {
+      setActionError(`Не удалось скопировать проект: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setCopying(null);
     }
   };
 
@@ -127,7 +158,10 @@ export function ProjectList({ onOpenProject, onRefresh }: ProjectListProps) {
         <div
           key={p.id}
           onClick={() => onOpenProject(p.id)}
-          className="flex items-start gap-2 px-3 py-2.5 rounded-lg bg-card/40 border border-panel/40 hover:bg-elevated/60 hover:border-cyan-500/50 cursor-pointer transition-all group"
+          data-testid={`project-item-${p.id}`}
+          className={`flex items-start gap-2 px-3 py-2.5 rounded-lg bg-card/40 border hover:bg-elevated/60 hover:border-cyan-500/50 cursor-pointer transition-all group ${
+            copied?.id === p.id ? "border-cyan-500/70 ring-1 ring-cyan-500/40" : "border-panel/40"
+          }`}
         >
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 mb-1">
@@ -170,14 +204,25 @@ export function ProjectList({ onOpenProject, onRefresh }: ProjectListProps) {
               </p>
             )}
           </div>
-          <button
-            onClick={(e) => handleDelete(p.id, e)}
-            className="text-muted hover:text-red-400 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-all p-1 shrink-0"
-            title="Удалить"
-            aria-label={`Удалить проект ${displayTitle}`}
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
+          <div className={`flex items-center gap-0.5 shrink-0 transition-all ${copying === p.id ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-within:opacity-100"}`}>
+            <button
+              onClick={(e) => handleCopy(p, e)}
+              disabled={!!copying}
+              className="text-muted hover:text-cyan-400 p-1 rounded cursor-pointer disabled:cursor-wait"
+              title="Скопировать проект"
+              aria-label={`Скопировать проект ${displayTitle}`}
+            >
+              {copying === p.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Copy className="w-3.5 h-3.5" />}
+            </button>
+            <button
+              onClick={(e) => handleDelete(p, e)}
+              className="text-muted hover:text-red-400 p-1 rounded cursor-pointer"
+              title="Удалить"
+              aria-label={`Удалить проект ${displayTitle}`}
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       );
     });
@@ -228,6 +273,21 @@ export function ProjectList({ onOpenProject, onRefresh }: ProjectListProps) {
             </button>
           )}
         </label>
+        {copied && (
+          <div role="status" className="mb-2.5 flex items-center gap-2 rounded-lg border border-cyan-500/40 bg-cyan-950/20 px-3 py-2 text-[12px] font-mono text-primary">
+            <Copy className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+            <span className="min-w-0 truncate">Создана копия «{copied.title}»</span>
+            <button onClick={() => onOpenProject(copied.id)} className="ml-auto shrink-0 underline text-cyan-400 hover:text-primary cursor-pointer">
+              Открыть
+            </button>
+            <button onClick={() => setCopied(null)} className="shrink-0 text-muted hover:text-primary p-0.5 cursor-pointer" aria-label="Скрыть уведомление">
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+        {actionError && (
+          <div role="alert" className="mb-2.5 rounded-lg border border-red-800/40 px-3 py-2 text-[12px] font-mono text-red-400">{actionError}</div>
+        )}
         <div className="flex-1 min-h-0 flex flex-col gap-1.5 overflow-y-auto pr-1" aria-label="Список проектов">
           {content}
         </div>
