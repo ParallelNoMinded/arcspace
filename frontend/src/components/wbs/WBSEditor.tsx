@@ -12,6 +12,7 @@ import {
 } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { formatCurrency } from "@/domain/wbs/calculations";
+import { SHOW_FINANCIALS } from "@/domain/financials";
 import { Button } from "./ui/button";
 import { PhaseRow } from "./PhaseRow";
 import { PhaseDialog } from "./PhaseDialog";
@@ -72,7 +73,7 @@ function parseId(prefixedId: string): { type: string; id: string } {
  * Оформление — дизайн-система ArcSpace (токены темы dark/light, ADR-026).
  * Данные — плоская WBS arcspace через wbs-store (автосохранение).
  */
-export function WBSEditor({ projectId, projectName, currency = "RUB", canViewFinancials = true }: WBSEditorProps) {
+export function WBSEditor({ projectId, projectName, currency = "RUB", canViewFinancials = SHOW_FINANCIALS }: WBSEditorProps) {
   const [data, setData] = useState<WBSTree | null>(null);
   const [loading, setLoading] = useState(true);
   const [phaseDialogOpen, setPhaseDialogOpen] = useState(false);

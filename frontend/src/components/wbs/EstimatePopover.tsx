@@ -10,6 +10,7 @@ import {
   type EstimateInfo,
   type EstimateMode,
 } from "@/domain/wbs/estimate";
+import { SHOW_FINANCIALS } from "@/domain/financials";
 import { ConfidenceBadge, RationaleDetails, hasRationaleDetails } from "./EstimateRationale";
 
 // Всплывающее «Обоснование оценки» у часов задачи (ADR-027): обе оценки, норматив
@@ -124,7 +125,7 @@ export function EstimateDetails({ info, mode }: { info: EstimateInfo; mode: Esti
       {pending && (
         <div className="rounded-md border border-[var(--warning-border)] bg-[var(--warning-bg)] px-2.5 py-2 text-[12px] leading-snug text-warning flex gap-1.5">
           <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-px" />
-          <span>Не входит в итоги и стоимость, пока риск не подтверждён во вкладке «Риски».</span>
+          <span>Не входит в итоги{SHOW_FINANCIALS ? " и стоимость" : ""}, пока риск не подтверждён во вкладке «Риски».</span>
         </div>
       )}
       {confirmed && (

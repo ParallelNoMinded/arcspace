@@ -11,6 +11,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -264,17 +265,14 @@ func buildADR000(resp *AnalysisResponse, requirements, projectName, date string)
 	b.WriteString(fmt.Sprintf("- Историй: **%d**\n", len(resp.WBSStories)))
 	b.WriteString(fmt.Sprintf("- Задач: **%d**\n", totalTasks))
 	b.WriteString(fmt.Sprintf("- Суммарные трудозатраты: **%.1f ч**\n", math.Round(totalHours*10)/10))
-	b.WriteString(fmt.Sprintf("- Оценка бюджета: **%s руб** (предварительно, по ставкам ролей WBS)\n\n", formatMoney(totalCost)))
+	if showFinancials() {
+		b.WriteString(fmt.Sprintf("- Оценка бюджета: **%s руб** (предварительно, по ставкам ролей WBS)\n", formatMoney(totalCost)))
+	}
+	b.WriteString("\n")
 
 	if len(stats) > 0 {
 		b.WriteString("Распределение по фазам:\n\n")
-		b.WriteString("| Фаза | Эпиков | Историй | Задач | Часы | Стоимость, руб |\n")
-		b.WriteString("|------|--------|---------|-------|------|----------------|\n")
-		for _, st := range stats {
-			b.WriteString(fmt.Sprintf("| %s | %d | %d | %d | %.1f | %s |\n",
-				st.name, st.epics, st.stories, st.tasks, math.Round(st.hours*10)/10, formatMoney(st.cost)))
-		}
-		b.WriteString("\n")
+		writePhaseStatsTable(&b, stats, false)
 	} else {
 		b.WriteString("WBS не сформирован (нет фаз/задач).\n\n")
 	}
@@ -327,19 +325,7 @@ func buildGitLabReport(resp *AnalysisResponse, requirements, projectName, date s
 	if len(stats) == 0 {
 		b.WriteString("WBS не сформирован.\n\n")
 	} else {
-		totalTasks, totalHours, totalCost := 0, 0.0, 0.0
-		b.WriteString("| Фаза | Эпиков | Историй | Задач | Часы | Стоимость, руб |\n")
-		b.WriteString("|------|--------|---------|-------|------|----------------|\n")
-		for _, st := range stats {
-			totalTasks += st.tasks
-			totalHours += st.hours
-			totalCost += st.cost
-			b.WriteString(fmt.Sprintf("| %s | %d | %d | %d | %.1f | %s |\n",
-				st.name, st.epics, st.stories, st.tasks, math.Round(st.hours*10)/10, formatMoney(st.cost)))
-		}
-		b.WriteString(fmt.Sprintf("| **Итого** | **%d** | **%d** | **%d** | **%.1f** | **%s** |\n",
-			len(stats), len(resp.WBSEpics), len(resp.WBSStories), math.Round(totalHours*10)/10, formatMoney(totalCost)))
-		b.WriteString("\n")
+		writePhaseStatsTable(&b, stats, true)
 	}
 
 	if len(resp.Risks) > 0 {
@@ -401,6 +387,43 @@ func taskCost(t WBSTask) float64 {
 		mult = *t.RiskMultiplier
 	}
 	return math.Round(t.EstimatedHours * taskRate(t) * mult)
+}
+
+// showFinancials — показывать ли стоимость работ (бюджет, ставки) в отчётах.
+// По требованию заказчика стоимость скрыта; вернуть: SHOW_FINANCIALS=true.
+func showFinancials() bool {
+	return strings.EqualFold(strings.TrimSpace(os.Getenv("SHOW_FINANCIALS")), "true")
+}
+
+// writePhaseStatsTable — таблица «Фаза | Эпиков | Историй | Задач | Часы»
+// (+ «Стоимость, руб», если стоимость не скрыта) и строка «Итого».
+func writePhaseStatsTable(b *strings.Builder, stats []phaseStats, withTotal bool) {
+	money := showFinancials()
+	if money {
+		b.WriteString("| Фаза | Эпиков | Историй | Задач | Часы | Стоимость, руб |\n")
+		b.WriteString("|------|--------|---------|-------|------|----------------|\n")
+	} else {
+		b.WriteString("| Фаза | Эпиков | Историй | Задач | Часы |\n")
+		b.WriteString("|------|--------|---------|-------|------|\n")
+	}
+	var epics, stories, tasks int
+	var hours, cost float64
+	row := func(name string, e, s, t int, h, c float64) {
+		line := fmt.Sprintf("| %s | %d | %d | %d | %.1f |", name, e, s, t, math.Round(h*10)/10)
+		if money {
+			line += " " + formatMoney(c) + " |"
+		}
+		b.WriteString(line + "\n")
+	}
+	for _, st := range stats {
+		epics, stories, tasks = epics+st.epics, stories+st.stories, tasks+st.tasks
+		hours, cost = hours+st.hours, cost+st.cost
+		row(st.name, st.epics, st.stories, st.tasks, st.hours, st.cost)
+	}
+	if withTotal {
+		row("**Итого**", epics, stories, tasks, hours, cost)
+	}
+	b.WriteString("\n")
 }
 
 func formatMoney(v float64) string {
