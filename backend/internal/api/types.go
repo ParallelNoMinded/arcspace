@@ -134,6 +134,8 @@ type AnalysisResponse struct {
 	Thoughts           []string         `json:"thoughts"`
 	PumlCode             string           `json:"pumlCode"`
 	AnalysisSummary    string           `json:"analysisSummary"`
+	// Сжатый PRD (если исходный длиннее maxSummaryTokens) — его же берут схемы C3+.
+	RequirementsDigest *requirementsDigest `json:"requirementsDigest,omitempty"`
 	PresentationSlides []Slide          `json:"presentationSlides"`
 	Risks              []RiskItem       `json:"risks"`
 	UnrecognizedTech   []string         `json:"unrecognizedTech"`
