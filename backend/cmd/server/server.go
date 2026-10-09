@@ -191,6 +191,9 @@ func NewServer() (*Server, error) {
 		}).Processors()
 		jobManager = jobs.NewManager(jobStore, processors,
 			jobs.WithMaxJobDuration(time.Duration(cfg.GetIntEnv("AI_JOB_MAX_DURATION", 600))*time.Second),
+			// Генерация WBS агентом Hermes идёт десятки минут (ADR-030).
+			jobs.WithJobTypeMaxDuration(jobs.JobWBSHermes, api.HermesJobMaxDuration()),
+			jobs.WithJobTypeMaxDuration(jobs.JobHermesCalibrate, api.HermesJobMaxDuration()),
 		)
 		jobManager.Start(context.Background(), cfg.GetIntEnv("AI_JOB_WORKERS", 4))
 		slog.Info("job queue started", "workers", cfg.GetIntEnv("AI_JOB_WORKERS", 4))

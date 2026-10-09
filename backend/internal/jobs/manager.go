@@ -52,6 +52,8 @@ type Manager struct {
 	processors      map[JobType]Processor
 	heartbeatTTL    time.Duration
 	maxJobDuration  time.Duration
+	// typeDurations — свой дедлайн для долгих типов (например, wbs_hermes).
+	typeDurations map[JobType]time.Duration
 
 	mu      sync.RWMutex
 	subs    map[string]map[*EventChannel]struct{}
@@ -69,6 +71,24 @@ func WithHeartbeatTTL(d time.Duration) Option {
 // job завершается со статусом failed и ошибкой "job timeout".
 func WithMaxJobDuration(d time.Duration) Option {
 	return func(m *Manager) { m.maxJobDuration = d }
+}
+
+// WithJobTypeMaxDuration задаёт дедлайн для одного типа job (вместо общего).
+func WithJobTypeMaxDuration(t JobType, d time.Duration) Option {
+	return func(m *Manager) {
+		if m.typeDurations == nil {
+			m.typeDurations = make(map[JobType]time.Duration)
+		}
+		m.typeDurations[t] = d
+	}
+}
+
+// maxDurationFor — дедлайн job данного типа.
+func (m *Manager) maxDurationFor(t JobType) time.Duration {
+	if d, ok := m.typeDurations[t]; ok && d > 0 {
+		return d
+	}
+	return m.maxJobDuration
 }
 
 // NewManager создаёт менеджер. store — персистентное хранилище.
@@ -249,7 +269,8 @@ func (m *Manager) runJob(ctx context.Context, job *Job) {
 	logger.InfoContext(ctx, "job started")
 
 	// Жёсткий дедлайн: зависший провайдер не должен держать job часами.
-	jobCtx, cancel := context.WithTimeout(ctx, m.maxJobDuration)
+	maxDuration := m.maxDurationFor(job.Type)
+	jobCtx, cancel := context.WithTimeout(ctx, maxDuration)
 	defer cancel()
 
 	// Heartbeat: пока процессор работает, обновляем updated_at, чтобы
@@ -303,7 +324,7 @@ func (m *Manager) runJob(ctx context.Context, job *Job) {
 
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
-			err = fmt.Errorf("job timeout: exceeded %s", m.maxJobDuration)
+			err = fmt.Errorf("job timeout: exceeded %s", maxDuration)
 		}
 		logger.WarnContext(ctx, "job failed", "error", err)
 		if span != nil {
@@ -348,6 +369,18 @@ func (m *Manager) runJob(ctx context.Context, job *Job) {
 	m.closeSubscribers(job.ID)
 }
 
+// Publish добавляет событие в ленту job извне процессора (например, прогресс,
+// о котором сообщает внешний агент через MCP) и рассылает подписчикам.
+func (m *Manager) Publish(ctx context.Context, jobID, event string, data interface{}) error {
+	b := marshal(data)
+	seq, err := m.store.AppendEvent(ctx, jobID, event, b)
+	if err != nil {
+		return err
+	}
+	m.broadcast(jobID, JobEvent{Seq: seq, Name: event, Data: b})
+	return nil
+}
+
 func (m *Manager) broadcast(jobID string, e JobEvent) {
 	m.mu.RLock()
 	set := m.subs[jobID]
@@ -387,10 +420,22 @@ func (m *Manager) reclaimLoop(ctx context.Context) {
 			}
 			// Страховка: job висит дольше дедлайна даже с живым heartbeat
 			// (например, блокирующий вызов, игнорирующий отмену контекста).
-			expired, err := m.store.RequeueExpired(ctx, int(m.maxJobDuration.Seconds())+300)
+			overridden := make([]JobType, 0, len(m.typeDurations))
+			for t := range m.typeDurations {
+				overridden = append(overridden, t)
+			}
+			expired, err := m.store.RequeueExpired(ctx, int(m.maxJobDuration.Seconds())+300, nil, overridden)
 			if err != nil {
 				slog.Warn("job reclaim expired failed", "error", err)
 				continue
+			}
+			for t, d := range m.typeDurations {
+				n, err := m.store.RequeueExpired(ctx, int(d.Seconds())+300, []JobType{t}, nil)
+				if err != nil {
+					slog.Warn("job reclaim expired failed", "type", t, "error", err)
+					continue
+				}
+				expired += n
 			}
 			if expired > 0 {
 				slog.Warn("expired running jobs reclaimed as failed", "count", expired)

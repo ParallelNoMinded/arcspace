@@ -241,7 +241,16 @@ func consistencyInputFromResult(resultJSON []byte) CheckInput {
 			case "wbsTasks":
 				// Итоги и сверка — по полной разработке (у AI-трека свои задачи).
 				in.WBS.Tasks = withoutAITasksJSON(raw)
+				_ = json.Unmarshal(raw, &in.TaskDetails)
 			}
+		}
+	}
+	if raw, ok := full["wbsGeneration"]; ok {
+		var gen struct {
+			Source string `json:"source"`
+		}
+		if json.Unmarshal(raw, &gen) == nil {
+			in.WBSSource = gen.Source
 		}
 	}
 	return in
@@ -292,7 +301,7 @@ func saveConsistencyReport(ctx context.Context, pool *pgxpool.Pool, projectID st
 	}
 	_, err := pool.Exec(ctx,
 		`INSERT INTO consistency_reports (project_id, score, verdict, findings)
-		 VALUES ($1,$2,$3,$4)`, projectID, rep.Score, rep.Verdict, fj)
+		 VALUES ($1,$2,$3,$4::jsonb)`, projectID, rep.Score, rep.Verdict, string(fj))
 	return err
 }
 

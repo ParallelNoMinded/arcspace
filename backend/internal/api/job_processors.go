@@ -49,11 +49,13 @@ func (s *JobProcessorSet) jobRouter(ctx context.Context, author string) *ai.Rout
 // Processors возвращает map процессоров для jobs.Manager.
 func (s *JobProcessorSet) Processors() map[jobs.JobType]jobs.Processor {
 	return map[jobs.JobType]jobs.Processor{
-		jobs.JobAnalyze:    s.analyzeProcessor,
-		jobs.JobReanalyze:  s.reanalyzeProcessor,
-		jobs.JobDiagram:    s.diagramProcessor,
-		jobs.JobDiagramAll: s.diagramAllProcessor,
-		jobs.JobWBSTasks:   s.wbsProcessor,
+		jobs.JobAnalyze:         s.analyzeProcessor,
+		jobs.JobReanalyze:       s.reanalyzeProcessor,
+		jobs.JobDiagram:         s.diagramProcessor,
+		jobs.JobDiagramAll:      s.diagramAllProcessor,
+		jobs.JobWBSTasks:        s.wbsProcessor,
+		jobs.JobWBSHermes:       s.wbsHermesProcessor,
+		jobs.JobHermesCalibrate: s.hermesCalibrateProcessor,
 	}
 }
 
@@ -91,6 +93,11 @@ func (s *JobProcessorSet) analyzeProcessor(ctx context.Context, job *jobs.Job, e
 	runPipeline(ctx, s.Queue, router, req.Requirements, pr, sink, req.Provider)
 	runPostProcessing(ctx, s.DB, s.Queue, router, pr, req.Provider)
 	result.PrdSource = &PrdSource{FileName: strings.TrimSpace(req.PrdFileName), UploadedAt: time.Now().UTC()}
+	if src := req.PrdSource; src != nil && src.System == "sirin" && src.DocumentID != "" {
+		sirin := *src
+		sirin.FileName, sirin.UploadedAt = "", time.Now().UTC()
+		result.PrdSource = &sirin
+	}
 
 	resultJSON, err := json.Marshal(result)
 	if err != nil {
@@ -653,7 +660,6 @@ func updateProjectDiagrams(ctx context.Context, pool *pgxpool.Pool, projectID st
 		string(merged), projectID)
 	return err
 }
-
 
 // wbsProcessor — генерация задач WBS из stories проекта.
 func (s *JobProcessorSet) wbsProcessor(ctx context.Context, job *jobs.Job, emit func(string, interface{})) ([]byte, string, error) {

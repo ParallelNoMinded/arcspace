@@ -108,7 +108,7 @@ func (f *apiFakeStore) RequeueStale(ctx context.Context, ttl int) (int, error) {
 	return 0, nil
 }
 
-func (f *apiFakeStore) RequeueExpired(ctx context.Context, maxDurationSeconds int) (int, error) {
+func (f *apiFakeStore) RequeueExpired(ctx context.Context, maxDurationSeconds int, onlyTypes, excludeTypes []jobs.JobType) (int, error) {
 	return 0, nil
 }
 

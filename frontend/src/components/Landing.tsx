@@ -1,5 +1,7 @@
 import React, { useState, useRef } from "react";
-import { FileCode, ArrowRight, Bot, Upload, FileText, FolderKanban, Sun, Moon } from "lucide-react";
+import { FileCode, ArrowRight, Bot, Upload, FileText, FolderKanban, Sun, Moon, BookOpen } from "lucide-react";
+import { SirinPicker, type SirinPick } from "./SirinPicker";
+import type { PrdSource } from "../domain/prd";
 import { useParticleAnimation } from "../hooks/useParticleAnimation";
 import { useTheme } from "../context/ThemeContext";
 
@@ -9,6 +11,8 @@ interface LandingProps {
   onAnalyze: (text: string) => void;
   /** Имя загруженного файла PRD (null — текст введён вручную или файл убран). */
   onFileNameChange?: (name: string | null) => void;
+  /** PRD выбран из Сирин (документ и ревизия) или источник сброшен (null). */
+  onPrdSourceChange?: (source: PrdSource | null) => void;
   onOpenAgent: () => void;
   projectName?: string;
   onProjectNameChange?: (v: string) => void;
@@ -22,6 +26,7 @@ export function Landing({
   onRequirementsChange,
   onAnalyze,
   onFileNameChange,
+  onPrdSourceChange,
   onOpenAgent,
   projectName = "",
   onProjectNameChange,
@@ -31,6 +36,7 @@ export function Landing({
 }: LandingProps) {
   const [dragActive, setDragActive] = useState(false);
   const [fileName, setFileName] = useState<string | null>(null);
+  const [sirinOpen, setSirinOpen] = useState(false);
   const MAX_REQ_LENGTH = 100000;
   const isOverLimit = requirementsInput.length > MAX_REQ_LENGTH;
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -40,12 +46,22 @@ export function Landing({
   const readFile = (file: File) => {
     setFileName(file.name);
     onFileNameChange?.(file.name);
+    onPrdSourceChange?.(null);
     const reader = new FileReader();
     reader.onload = (event) => {
       const text = event.target?.result as string;
       onRequirementsChange(text);
     };
     reader.readAsText(file);
+  };
+
+  // PRD из Сирин: текст в поле, источник с ревизией — в анализ, название проекта — если пусто.
+  const pickSirin = (p: SirinPick) => {
+    setFileName(`Сирин: ${p.source.title ?? p.projectTitle}${p.source.revision ? ` · ревизия ${p.source.revision}` : ""}`);
+    onFileNameChange?.(null);
+    onPrdSourceChange?.(p.source);
+    onRequirementsChange(p.text);
+    if (!projectName.trim() && p.projectTitle) onProjectNameChange?.(p.projectTitle);
   };
 
   const handleDrag = (e: React.DragEvent) => {
@@ -279,6 +295,8 @@ export function Landing({
               </div>
             </div>
 
+            <SirinPicker open={sirinOpen} onClose={() => setSirinOpen(false)} onPick={pickSirin} />
+
             <input
               ref={fileInputRef}
               type="file"
@@ -291,12 +309,15 @@ export function Landing({
               <div className="flex items-center gap-2 px-3 py-2 bg-cyan-950/20 border border-cyan-800/30 rounded-lg">
                 <FileText className="w-4 h-4 text-cyan-400" />
                 <span className="text-xs font-mono text-cyan-300 flex-1 truncate">{fileName}</span>
-                <button onClick={() => { setFileName(null); onFileNameChange?.(null); onRequirementsChange(""); }} className="text-[12.5px] text-muted hover:text-primary font-mono">×</button>
+                <button onClick={() => { setFileName(null); onFileNameChange?.(null); onPrdSourceChange?.(null); onRequirementsChange(""); }} className="text-[12.5px] text-muted hover:text-primary font-mono" aria-label="Убрать PRD">×</button>
               </div>
             ) : (
               <div className="flex items-center gap-2">
                 <button onClick={() => fileInputRef.current?.click()} className="px-3 py-2 text-[12.5px] font-mono rounded-lg bg-elevated border-2 border-panel hover:border-cyan-500/60 text-primary hover:text-primary transition-colors flex items-center gap-1.5 cursor-pointer">
                   <Upload className="w-3.5 h-3.5" /> Выбрать .md файл
+                </button>
+                <button onClick={() => setSirinOpen(true)} className="px-3 py-2 text-[12.5px] font-mono rounded-lg bg-elevated border-2 border-panel hover:border-cyan-500/60 text-primary hover:text-primary transition-colors flex items-center gap-1.5 cursor-pointer" title="Выбрать PRD из Сирин (SalesWiki)">
+                  <BookOpen className="w-3.5 h-3.5" /> Из Сирин
                 </button>
                 <span className="text-[12.5px] font-mono text-primary">или вставьте текст ниже</span>
               </div>
