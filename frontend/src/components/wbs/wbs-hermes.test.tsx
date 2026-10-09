@@ -5,6 +5,8 @@ import type { WBSFlatData } from "../../types";
 // Режим Hermes (ADR-030): WBS только для просмотра, генерирует агент.
 let server: WBSFlatData;
 const generateWithHermes = vi.fn();
+const getActiveHermesJob = vi.fn(async (_pid: string): Promise<string | null> => null);
+const followHermesJob = vi.fn();
 
 vi.mock("../../services/wbsConfig", () => ({
   getWBSConfig: vi.fn(async () => ({ generator: "hermes", readOnly: true, hermesConfigured: true })),
@@ -13,6 +15,8 @@ vi.mock("../../services/wbsFlatApi", () => ({
   getWBSFlat: vi.fn(async () => structuredClone(server)),
   putWBSFlat: vi.fn(async () => ({ status: "ok" })),
   generateWithHermes: (...args: unknown[]) => generateWithHermes(...args),
+  getActiveHermesJob: (pid: string) => getActiveHermesJob(pid),
+  followHermesJob: (...args: unknown[]) => followHermesJob(...args),
 }));
 
 import { WBSEditor } from "./WBSEditor";
@@ -71,5 +75,24 @@ describe("WBS в режиме Hermes", () => {
     expect(screen.queryByRole("button", { name: /Подтвердить/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /Отклонить/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /К нормативу/ })).toBeNull();
+  });
+
+  it("после анализа подключается к идущей генерации Hermes и показывает WBS", async () => {
+    const pid = "hermes-auto";
+    server = { phases: [], epics: [], stories: [], tasks: [], risks: [] };
+    window.localStorage.setItem("wbs-view-mode", "tree");
+    getActiveHermesJob.mockImplementation(async (p: string) => (p === pid ? "job-h1" : null));
+    let finish: (d: WBSFlatData) => void = () => {};
+    followHermesJob.mockImplementation((_job: string, onProgress: (m: string) => void) => {
+      onProgress("Читаю PRD");
+      return new Promise<WBSFlatData>((resolve) => { finish = resolve; });
+    });
+    render(<WBSEditor projectId={pid} projectName="P" />);
+    expect(await screen.findByText("Hermes: Читаю PRD", {}, { timeout: 5000 })).toBeTruthy();
+    expect(followHermesJob).toHaveBeenCalledWith("job-h1", expect.any(Function));
+    expect(screen.getByRole("button", { name: /Hermes работает/ })).toHaveProperty("disabled", true);
+    await act(async () => { finish(seed(pid)); });
+    expect(await screen.findByText("REST API заявки")).toBeTruthy();
+    expect(screen.getByText(/Hermes сгенерировал WBS: 1 история/)).toBeTruthy();
   });
 });

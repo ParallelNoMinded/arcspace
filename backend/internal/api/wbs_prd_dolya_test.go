@@ -214,3 +214,34 @@ func TestAnalyzePrdLikeDolyaRetriesWithoutJSONMode(t *testing.T) {
 		t.Error("retry still sends response_format")
 	}
 }
+
+// В режиме Hermes (ADR-030) анализ не запускает встроенный разбор PRD для WBS:
+// WBS строит Hermes отдельной задачей после сохранения проекта.
+func TestRunPipelineSkipsBuiltinWBSInHermesMode(t *testing.T) {
+	for _, gen := range []string{"hermes", "builtin"} {
+		t.Run(gen, func(t *testing.T) {
+			t.Setenv("WBS_GENERATOR", gen)
+			srv, reqs := fakeDolyaProvider(t, false)
+			router := newFakeRouter(t, srv.URL)
+			queue := ai.NewRequestQueue(4, time.Minute)
+			res := &AnalysisResponse{Thoughts: []string{}}
+			runPipeline(context.Background(), queue, router, "PRD: Фаза 1 — MVP", newPhaseResult(res), func(string, interface{}) bool { return true }, "fake")
+
+			prdCalls := 0
+			for _, body := range *reqs {
+				msgs, _ := body["messages"].([]any)
+				if len(msgs) > 0 && msgs[0].(map[string]any)["content"] == dolyaPrdSystemPrompt {
+					prdCalls++
+				}
+			}
+			thoughts := strings.Join(res.Thoughts, "\n")
+			if gen == "hermes" {
+				if prdCalls != 0 || len(res.WBSPhases) != 0 || !strings.Contains(thoughts, "WBS построит Hermes") {
+					t.Errorf("hermes: prd calls=%d phases=%d thoughts=%q", prdCalls, len(res.WBSPhases), thoughts)
+				}
+			} else if prdCalls != 1 || len(res.WBSPhases) == 0 {
+				t.Errorf("builtin: prd calls=%d phases=%d", prdCalls, len(res.WBSPhases))
+			}
+		})
+	}
+}
