@@ -665,10 +665,43 @@ export interface AdminUserInfo {
   email: string;
   role: string;
   created_at?: string;
+  last_login_at?: string | null;
 }
 
 export async function fetchAdminUsers(): Promise<AdminUserInfo[]> {
   return request<AdminUserInfo[]>("/api/admin/users");
+}
+
+export async function addUsersToWhitelist(emails: string[], role?: string): Promise<{ added: number; total: number }> {
+  return request<{ added: number; total: number }>("/api/admin/users", {
+    method: "POST",
+    body: JSON.stringify({ emails, role }),
+  });
+}
+
+export async function setUserRole(email: string, role: string): Promise<void> {
+  await request(`/api/admin/users/${encodeURIComponent(email)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ role }),
+  });
+}
+
+export async function deleteUserAccess(email: string): Promise<void> {
+  await request(`/api/admin/users/${encodeURIComponent(email)}`, {
+    method: "DELETE",
+  });
+}
+
+export interface RoleJournalEntry {
+  actor: string;
+  email: string;
+  old_role: string;
+  new_role: string;
+  created_at: string;
+}
+
+export async function fetchRoleJournal(): Promise<RoleJournalEntry[]> {
+  return request<RoleJournalEntry[]>("/api/admin/roles/journal");
 }
 
 export async function fetchMyVaultKeys(): Promise<VaultEntry[]> {

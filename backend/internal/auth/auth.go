@@ -172,6 +172,14 @@ func (s *Store) RoleFor(ctx context.Context, email string) (Role, error) {
 	s.mu.Lock()
 	s.cache[email] = cacheEntry{role: role, expires: now.Add(cacheTTL)}
 	s.mu.Unlock()
+
+	// Первый вход: фиксируем last_login_at один раз (NULL → now).
+	// Ошибка не фатальна и на роль не влияет.
+	if _, terr := s.pool.Exec(ctx,
+		`UPDATE app_users SET last_login_at = now() WHERE email = $1 AND last_login_at IS NULL`,
+		email); terr != nil {
+		slog.Warn("last login touch failed", "email", email, "error", terr)
+	}
 	return role, nil
 }
 
@@ -202,12 +210,89 @@ func (s *Store) SetRole(ctx context.Context, email string, role Role) error {
 	return nil
 }
 
-// User — запись о пользователе.
-type User struct {
+// RoleOf возвращает текущую роль без автосоздания ("" — записи нет).
+func (s *Store) RoleOf(ctx context.Context, email string) Role {
+	if s.pool == nil {
+		return ""
+	}
+	var role Role
+	if err := s.pool.QueryRow(ctx, `SELECT role FROM app_users WHERE email = $1`, email).Scan(&role); err != nil {
+		return ""
+	}
+	return role
+}
+
+// DeleteUser удаляет доступ пользователя (запись app_users).
+// При мягком whitelist повторный вход пересоздаст запись с DefaultRole.
+func (s *Store) DeleteUser(ctx context.Context, email string) error {
+	if s.pool == nil {
+		return errors.New("database not available")
+	}
+	if _, err := s.pool.Exec(ctx, `DELETE FROM app_users WHERE email = $1`, email); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	delete(s.cache, email)
+	s.mu.Unlock()
+	return nil
+}
+
+// RoleAuditEntry — строка журнала смены ролей.
+type RoleAuditEntry struct {
+	Actor     string    `json:"actor"`
 	Email     string    `json:"email"`
-	Role      Role      `json:"role"`
+	OldRole   string    `json:"old_role"`
+	NewRole   string    `json:"new_role"`
 	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// LogRoleChange пишет событие в журнал (best-effort: ошибка только логируется).
+func (s *Store) LogRoleChange(ctx context.Context, actor, email, oldRole, newRole string) {
+	if s.pool == nil {
+		return
+	}
+	if _, err := s.pool.Exec(ctx,
+		`INSERT INTO role_audit (actor, email, old_role, new_role) VALUES ($1, $2, $3, $4)`,
+		actor, email, oldRole, newRole); err != nil {
+		slog.Warn("role audit write failed", "email", email, "error", err)
+	}
+}
+
+// Journal возвращает последние события смены ролей.
+func (s *Store) Journal(ctx context.Context, limit int) ([]RoleAuditEntry, error) {
+	if s.pool == nil {
+		return nil, errors.New("database not available")
+	}
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	rows, err := s.pool.Query(ctx,
+		`SELECT actor, email, old_role, new_role, created_at FROM role_audit ORDER BY created_at DESC LIMIT $1`,
+		limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []RoleAuditEntry
+	for rows.Next() {
+		var e RoleAuditEntry
+		if err := rows.Scan(&e.Actor, &e.Email, &e.OldRole, &e.NewRole, &e.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// User — запись о пользователе. LastLoginAt == nil означает, что
+// пользователь ни разу не входил («ожидает регистрации»: запись создана
+// заранее через белый список).
+type User struct {
+	Email       string     `json:"email"`
+	Role        Role       `json:"role"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
+	LastLoginAt *time.Time `json:"last_login_at,omitempty"`
 }
 
 // List возвращает всех пользователей.
@@ -216,7 +301,7 @@ func (s *Store) List(ctx context.Context) ([]User, error) {
 		return nil, errors.New("database not available")
 	}
 	rows, err := s.pool.Query(ctx,
-		`SELECT email, role, created_at, updated_at FROM app_users ORDER BY email`)
+		`SELECT email, role, created_at, updated_at, last_login_at FROM app_users ORDER BY email`)
 	if err != nil {
 		return nil, err
 	}
@@ -224,7 +309,7 @@ func (s *Store) List(ctx context.Context) ([]User, error) {
 	var users []User
 	for rows.Next() {
 		var u User
-		if err := rows.Scan(&u.Email, &u.Role, &u.CreatedAt, &u.UpdatedAt); err != nil {
+		if err := rows.Scan(&u.Email, &u.Role, &u.CreatedAt, &u.UpdatedAt, &u.LastLoginAt); err != nil {
 			return nil, err
 		}
 		users = append(users, u)

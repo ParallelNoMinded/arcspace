@@ -162,6 +162,7 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		{"028_vault_shared_models", vaultSharedModelsSQL},
 		{"029_roles_two", rolesTwoSQL},
 		{"030_consistency_reports", consistencyReportsSQL},
+		{"031_access_audit", accessAuditSQL},
 	}
 
 	for _, m := range migrations {
@@ -335,6 +336,22 @@ ALTER TABLE app_users DROP CONSTRAINT IF EXISTS app_users_role_check;
 UPDATE app_users SET role = 'developer' WHERE role NOT IN ('developer', 'admin');
 ALTER TABLE app_users ALTER COLUMN role SET DEFAULT 'developer';
 ALTER TABLE app_users ADD CONSTRAINT app_users_role_check CHECK (role IN ('developer', 'admin'));
+`
+
+// accessAuditSQL — управление доступами: отметка первого входа
+// (NULL = «ожидает регистрации», белый список добавляет записи заранее)
+// и журнал смены ролей. Идемпотентна.
+const accessAuditSQL = `
+ALTER TABLE app_users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ;
+CREATE TABLE IF NOT EXISTS role_audit (
+    id BIGSERIAL PRIMARY KEY,
+    actor TEXT NOT NULL DEFAULT '',
+    email TEXT NOT NULL DEFAULT '',
+    old_role TEXT NOT NULL DEFAULT '',
+    new_role TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_role_audit_created ON role_audit (created_at DESC);
 `
 
 // consistencyReportsSQL — история отчётов консистентности артефактов
