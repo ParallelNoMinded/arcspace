@@ -25,6 +25,9 @@ import * as store from "./wbs-store";
 import { EstimateModeContext, readEstimateMode, writeEstimateMode } from "./estimate-mode";
 import { estimateStats, formatHours, plural, summarizeForEstimate, type EstimateMode } from "@/domain/wbs/estimate";
 import { hasAiTrack, trackForMode } from "@/domain/wbs/tracks";
+import { WBSReadOnlyContext } from "./readonly";
+import { HermesGenerationNote } from "./HermesGenerationNote";
+import { getWBSConfig, type WBSConfig } from "../../services/wbsConfig";
 
 
 type ViewMode = "tree" | "table";
@@ -81,10 +84,18 @@ export function WBSEditor({ projectId, projectName, currency = "RUB", canViewFin
   const [viewMode, setViewMode] = useState<ViewMode>(readViewMode);
   const [estimateMode, setEstimateMode] = useState<EstimateMode>(readEstimateMode);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [message, setMessage] = useState<{ type: "error" | "success"; text: string } | null>(null);
+  const [message, setMessage] = useState<{ type: "error" | "success" | "info"; text: string } | null>(null);
   const [saveState, setSaveState] = useState(() => store.getSaveState(projectId));
   const [loadError, setLoadError] = useState<string | null>(null);
   const [revision, setRevision] = useState(() => store.getRevision(projectId));
+  // Режим WBS (ADR-030): при генерации Hermes ArcSpace только показывает WBS.
+  const [wbsConfig, setWbsConfig] = useState<WBSConfig | null>(null);
+  useEffect(() => {
+    let alive = true;
+    getWBSConfig().then((c) => { if (alive) setWbsConfig(c); });
+    return () => { alive = false; };
+  }, []);
+  const readOnly = !!wbsConfig?.readOnly;
 
   const handleViewModeChange = useCallback((mode: ViewMode) => {
     setViewMode(mode);
@@ -358,6 +369,7 @@ export function WBSEditor({ projectId, projectName, currency = "RUB", canViewFin
 
   return (
     // Все виды на полную ширину: в шапке arcspace больше кнопок, при сужении она переносится.
+    <WBSReadOnlyContext.Provider value={readOnly}>
     <EstimateModeContext.Provider value={estimateMode}>
     <div className="wbs-ui min-h-full bg-page">
     <div className="px-6 py-5">
@@ -418,7 +430,7 @@ export function WBSEditor({ projectId, projectName, currency = "RUB", canViewFin
           </div>
 
           {/* arcspace: генерация задач, экспорт, В Долю, В GitLab (в Доле здесь AI-ревью и Jira) */}
-          <WBSArcspaceActions projectId={projectId} projectName={projectName} estimateMode={estimateMode} onMessage={setMessage} />
+          <WBSArcspaceActions projectId={projectId} projectName={projectName} estimateMode={estimateMode} onMessage={setMessage} generator={wbsConfig?.generator ?? "builtin"} />
 
           {summary && (
             <div className="flex items-center gap-5 pl-4 border-l border-panel shrink-0">
@@ -441,7 +453,7 @@ export function WBSEditor({ projectId, projectName, currency = "RUB", canViewFin
             </div>
           )}
 
-          {viewMode === "tree" && (
+          {viewMode === "tree" && !readOnly && (
             <Button onClick={() => setPhaseDialogOpen(true)}>
               <Plus className="h-3.5 w-3.5" /> Фаза
             </Button>
@@ -481,11 +493,22 @@ export function WBSEditor({ projectId, projectName, currency = "RUB", canViewFin
         </div>
       )}
 
+      {wbsConfig?.generator === "hermes" && <HermesGenerationNote projectId={projectId} refreshKey={revision} />}
+
+      {readOnly && (
+        <div className="mb-3 rounded-lg border border-[var(--border-color)] bg-[var(--bg-panel)] px-3 py-1.5 text-[12.5px] text-secondary inline-flex items-center gap-2" role="note" data-testid="wbs-readonly">
+          <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+          <span>WBS только для просмотра: её генерирует Hermes, правки вносятся в «Доле».</span>
+        </div>
+      )}
+
       {message && (
         <div className={`mb-4 rounded-lg border px-3 py-2 text-[12.5px] flex items-start justify-between gap-3 ${
           message.type === "error"
             ? "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger)]"
-            : "border-[var(--success-border)] bg-[var(--success-bg)] text-[var(--success)]"
+            : message.type === "info"
+              ? "border-[var(--info-border)] bg-[var(--info-bg)] text-[var(--info)]"
+              : "border-[var(--success-border)] bg-[var(--success-bg)] text-[var(--success)]"
         }`}>
           <span className="break-all">{message.text}</span>
           <button onClick={() => setMessage(null)} className="opacity-60 hover:opacity-100 cursor-pointer" title="Скрыть"><X className="h-3.5 w-3.5" /></button>
@@ -513,14 +536,16 @@ export function WBSEditor({ projectId, projectName, currency = "RUB", canViewFin
           <div className="rounded-lg border border-dashed border-panel bg-panel p-16 flex flex-col items-center text-center">
             <LayoutList className="h-8 w-8 text-muted opacity-50 mb-3" />
             <p className="text-[12.5px] font-mono font-bold uppercase tracking-wider text-secondary mb-1">Нет фаз</p>
-            <p className="text-[12.5px] text-muted mb-4">Добавьте первую фазу проекта или перегенерируйте задачи</p>
-            <Button onClick={() => setPhaseDialogOpen(true)}>
-              <Plus className="h-3.5 w-3.5" /> Добавить фазу
-            </Button>
+            <p className="text-[12.5px] text-muted mb-4">{readOnly ? "Сгенерируйте WBS кнопкой «Сгенерировать WBS (Hermes)»" : "Добавьте первую фазу проекта или перегенерируйте задачи"}</p>
+            {!readOnly && (
+              <Button onClick={() => setPhaseDialogOpen(true)}>
+                <Plus className="h-3.5 w-3.5" /> Добавить фазу
+              </Button>
+            )}
           </div>
         ) : (
           <DndContext
-            sensors={sensors}
+            sensors={readOnly ? [] : sensors}
             collisionDetection={closestCenter}
             onDragStart={handleDragStart}
             onDragEnd={handleDragEnd}
@@ -564,5 +589,6 @@ export function WBSEditor({ projectId, projectName, currency = "RUB", canViewFin
     </div>
     </div>
     </EstimateModeContext.Provider>
+    </WBSReadOnlyContext.Provider>
   );
 }

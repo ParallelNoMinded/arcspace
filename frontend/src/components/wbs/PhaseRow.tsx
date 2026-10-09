@@ -15,6 +15,7 @@ import { CopyToProjectDialog } from "./CopyToProjectDialog";
 import type { WBSPhase } from "@/domain/wbs/types";
 import { wbsFetch } from "./wbs-api";
 import { useEstimateMode } from "./estimate-mode";
+import { useWBSReadOnly } from "./readonly";
 import { estimatePhase, formatHours } from "@/domain/wbs/estimate";
 
 interface PhaseRowProps {
@@ -27,6 +28,7 @@ interface PhaseRowProps {
 }
 
 export function PhaseRow({ phase, phaseIndex, currency, projectId, onRefresh, canViewFinancials }: PhaseRowProps) {
+  const readOnly = useWBSReadOnly();
   const [expanded, setExpanded] = useState(true);
   const [epicDialogOpen, setEpicDialogOpen] = useState(false);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
@@ -38,6 +40,7 @@ export function PhaseRow({ phase, phaseIndex, currency, projectId, onRefresh, ca
   const epics = [...(phase.epics ?? [])].sort((a, b) => a.orderIndex - b.orderIndex);
 
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    disabled: readOnly,
     id: `phase-${phase.id}`,
   });
 
@@ -77,14 +80,16 @@ export function PhaseRow({ phase, phaseIndex, currency, projectId, onRefresh, ca
         ref={setHeaderDropRef}
         className={`group flex items-center gap-2 pl-2 pr-3 py-2.5 bg-[color-mix(in_srgb,var(--accent)_9%,var(--bg-panel))] border-l-2 border-l-[color:var(--accent)] ${isHeaderOver ? "ring-2 ring-[color:var(--accent)] ring-inset" : ""}`}
       >
-        <button
-          className="text-[var(--text-muted)] opacity-50 hover:opacity-100 cursor-grab active:cursor-grabbing touch-none"
-          {...attributes}
-          {...listeners}
-          title="Перетащить"
-        >
-          <GripVertical className="h-4 w-4" />
-        </button>
+        {!readOnly && (
+          <button
+            className="text-[var(--text-muted)] opacity-50 hover:opacity-100 cursor-grab active:cursor-grabbing touch-none"
+            {...attributes}
+            {...listeners}
+            title="Перетащить"
+          >
+            <GripVertical className="h-4 w-4" />
+          </button>
+        )}
 
         <button onClick={() => setExpanded(!expanded)} className="flex items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer">
           {expanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
@@ -103,6 +108,7 @@ export function PhaseRow({ phase, phaseIndex, currency, projectId, onRefresh, ca
         </div>
 
         <div className="flex items-center justify-end gap-0.5 ml-2 shrink-0 w-[150px]">
+{!readOnly && (<>
           <Button size="icon" variant="ghost" onClick={() => setEpicDialogOpen(true)} title="Добавить эпик">
             <Plus className="h-3.5 w-3.5" />
           </Button>
@@ -119,7 +125,8 @@ export function PhaseRow({ phase, phaseIndex, currency, projectId, onRefresh, ca
             onClick={handleDelete} title="Удалить фазу">
             <Trash2 className="h-3.5 w-3.5" />
           </Button>
-        </div>
+        </>)}
+</div>
       </div>
 
       {/* Epics */}

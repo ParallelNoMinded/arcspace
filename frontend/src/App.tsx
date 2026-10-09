@@ -85,6 +85,8 @@ export default function App() {
   const [requirementsInput, setRequirementsInput] = useState("");
   // Имя файла PRD, загруженного на стартовой странице (уходит в анализ).
   const [prdFileName, setPrdFileName] = useState<string | null>(null);
+  // PRD выбран из Сирин: документ и ревизия фиксируются в проекте при анализе (ADR-035).
+  const [prdSirinSource, setPrdSirinSource] = useState<PrdSource | null>(null);
   const [projectName, setProjectName] = useState(() => localStorage.getItem("arcspace_project_name") ?? "");
   const [architectName, setArchitectName] = useState(() => localStorage.getItem("arcspace_architect_name") ?? "");
   const [openProjects, setOpenProjects] = useState<OpenProjectEntry[]>([]);
@@ -232,7 +234,7 @@ export default function App() {
     }, 180);
 
     try {
-      for await (const msg of apiStreamAnalyze(prompt, provider, { projectName, prdFileName: prdFileName ?? undefined })) {
+      for await (const msg of apiStreamAnalyze(prompt, provider, { projectName, prdFileName: prdFileName ?? undefined, prdSource: prdSirinSource ?? undefined })) {
         switch (msg.event) {
           case "c1": {
             const d = msg.data as C4Diagram | null;
@@ -309,7 +311,7 @@ setActiveC4Tab("c1");
       setAnalysisActive(false);
       clearInterval(progressInterval);
     }
-  }, [thoughts, updateFromAnalysis, renderPuml, extractNormId, setState, setLoadingError, setDiagram, navigate, projectName, prdFileName]);
+  }, [thoughts, updateFromAnalysis, renderPuml, extractNormId, setState, setLoadingError, setDiagram, navigate, projectName, prdFileName, prdSirinSource]);
 
   const saveCurrentProjectData = useCallback((overrides?: { apiDiagram?: C4Diagram }) => {
     if (!activeTabProjectId) return;
@@ -926,6 +928,7 @@ setActiveC4Tab("c1");
               onRequirementsChange={setRequirementsInput}
               onAnalyze={() => navigate("/provider-select")}
               onFileNameChange={setPrdFileName}
+              onPrdSourceChange={setPrdSirinSource}
               onOpenAgent={handleOpenAgent}
               projectName={projectName}
               onProjectNameChange={storeProjectName}

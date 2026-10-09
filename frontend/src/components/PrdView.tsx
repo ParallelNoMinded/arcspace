@@ -134,6 +134,12 @@ export function PrdView({ requirements, source, projectName }: PrdViewProps) {
           <FileText className="w-3.5 h-3.5 text-cyan-400" /> PRD
         </span>
         {source?.fileName && <span className="badge badge-neutral font-mono normal-case" title="Загруженный файл">{source.fileName}</span>}
+        {source?.system === "sirin" && (
+          <a href={source.url} target="_blank" rel="noreferrer" className="badge badge-info font-mono normal-case hover:underline" data-testid="prd-sirin"
+            title={`PRD из Сирин (SalesWiki): ${source.title ?? ""}${source.revisionId ? ` · ревизия ${source.revisionId}` : ""}`}>
+            Сирин{source.revision ? ` · ревизия ${source.revision}` : ""}
+          </a>
+        )}
         <span className="text-[11.25px] font-mono text-muted">
           {stats.chars.toLocaleString("ru-RU")} симв. · {stats.words.toLocaleString("ru-RU")} слов · {stats.lines.toLocaleString("ru-RU")} строк
           {uploaded && !Number.isNaN(uploaded.getTime()) && <> · загружен {uploaded.toLocaleString("ru-RU", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}</>}

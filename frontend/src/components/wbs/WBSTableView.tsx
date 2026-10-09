@@ -19,6 +19,7 @@ import { RefreshCw } from "lucide-react";
 import { wbsFetch } from "./wbs-api";
 import { EstimateHours } from "./EstimatePopover";
 import { useEstimateMode } from "./estimate-mode";
+import { useWBSReadOnly } from "./readonly";
 import { formatHours, isPendingNorm, type EstimateMode } from "@/domain/wbs/estimate";
 import { trackForMode } from "@/domain/wbs/tracks";
 import * as store from "./wbs-store";
@@ -386,6 +387,8 @@ interface WBSTableViewProps {
 export function WBSTableView({ projectId, canViewFinancials: _canViewFinancials, onWBSChanged }: WBSTableViewProps) {
   const gridRef = useRef<AgGridReact<WBSRow>>(null);
   const estimateMode = useEstimateMode();
+  // Режим просмотра (ADR-030): правки только в Доле.
+  const readOnly = useWBSReadOnly();
   const [rows, setRows] = useState<WBSRow[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
   const [loading, setLoading] = useState(true);
@@ -447,7 +450,7 @@ export function WBSTableView({ projectId, canViewFinancials: _canViewFinancials,
         // Колонка часов выбранной оценки подсвечена — она идёт в итоги.
         headerClass: hoursMode === estimateMode ? "wbs-col-active" : undefined,
         headerTooltip: hoursMode === estimateMode ? "Выбранная оценка — идёт в итоги" : undefined,
-        editable: (p) => !slot.readOnly && !!p.data && isApplicable(p.data),
+        editable: (p) => !readOnly && !slot.readOnly && !!p.data && isApplicable(p.data),
         cellRenderer: hoursMode || taskField === "normTitle"
           ? (p: ICellRendererParams<WBSRow>) => {
               if (!p.data || p.data.type !== "task") return p.value ?? "";
@@ -507,7 +510,7 @@ export function WBSTableView({ projectId, canViewFinancials: _canViewFinancials,
         },
       } as ColDef<WBSRow>;
     });
-  }, [roleOptions, getRoleId, estimateMode, aiTrackView]);
+  }, [roleOptions, getRoleId, estimateMode, aiTrackView, readOnly]);
 
   // ── Save on edit ───────────────────────────────────────────────────────────
   const onCellValueChanged = useCallback(async (e: CellValueChangedEvent<WBSRow>) => {
@@ -730,7 +733,7 @@ export function WBSTableView({ projectId, canViewFinancials: _canViewFinancials,
   const onCellKeyDown = useCallback(async (e: CellKeyDownEvent<WBSRow>) => {
     const event = e.event as KeyboardEvent;
     const row = e.data;
-    if (!row) return;
+    if (!row || readOnly) return;
 
     const isEditing = e.api.getEditingCells().length > 0;
 
@@ -766,7 +769,7 @@ export function WBSTableView({ projectId, canViewFinancials: _canViewFinancials,
         e.api.startEditingCell({ rowIndex: e.rowIndex ?? 0, colKey: colId });
       }
     }
-  }, [createSibling, createChild, refresh, onWBSChanged]);
+  }, [createSibling, createChild, refresh, onWBSChanged, readOnly]);
 
   const onGridReady = useCallback((_e: GridReadyEvent) => {
     // Не вызываем sizeColumnsToFit — с 11 колонками AG Grid начнёт сжимать их
@@ -784,9 +787,11 @@ export function WBSTableView({ projectId, canViewFinancials: _canViewFinancials,
 
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-[11.25px] font-mono text-muted">
-        Двойной клик — редактировать · Enter внутри ячейки — перенос строки · Alt+Enter — новая строка того же уровня · Tab — новая дочерняя строка · Delete — удалить строку
-      </p>
+      {!readOnly && (
+        <p className="text-[11.25px] font-mono text-muted">
+          Двойной клик — редактировать · Enter внутри ячейки — перенос строки · Alt+Enter — новая строка того же уровня · Tab — новая дочерняя строка · Delete — удалить строку
+        </p>
+      )}
       <div className="wbs-table" style={{ height: "calc(100vh - 240px)", width: "100%" }}>
         <AgGridReact<WBSRow>
           theme={wbsGridTheme}
@@ -813,7 +818,7 @@ export function WBSTableView({ projectId, canViewFinancials: _canViewFinancials,
             // обработчик. Editing-state оставляем AG'у — внутри редактора всё
             // должно работать как раньше.
             suppressKeyboardEvent: (params) => {
-              if (params.editing) return false;
+              if (params.editing || readOnly) return false;
               const e = params.event;
               if (e.altKey && e.key === "Enter") return true;
               if (e.key === "Tab") return true;

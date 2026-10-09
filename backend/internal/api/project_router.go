@@ -95,6 +95,10 @@ func (h *ProjectHandler) handleWBSFlat(w http.ResponseWriter, r *http.Request, p
 		case http.MethodGet:
 			GetWBSFlat(w, r, h.Pool, projectID)
 		case http.MethodPut:
+			if WBSReadOnlyFromEnv() {
+				JSONError(w, "WBS только для просмотра: правки вносятся в Доле", http.StatusForbidden)
+				return
+			}
 			PutWBSFlat(w, r, h.Pool, projectID)
 		default:
 			JSONError(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -117,6 +121,12 @@ func (h *ProjectHandler) handleWBSFlat(w http.ResponseWriter, r *http.Request, p
 			return
 		}
 		ExportToGitLab(w, r, h.Pool, projectID, h.GitLabURL, h.GitLabToken)
+	case "generate-hermes":
+		if r.Method != http.MethodPost {
+			JSONError(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		h.enqueueHermesWBS(w, r, projectID)
 	case "generate-tasks":
 		if r.Method != http.MethodPost {
 			JSONError(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -167,4 +177,38 @@ func (h *ProjectHandler) enqueueGenerateTasks(w http.ResponseWriter, r *http.Req
 		"position": job.Position,
 		"status":   job.Status,
 	})
+}
+
+// enqueueHermesWBS ставит генерацию WBS агентом Hermes в очередь (ADR-030).
+func (h *ProjectHandler) enqueueHermesWBS(w http.ResponseWriter, r *http.Request, projectID string) {
+	if h.JobManager == nil {
+		JSONError(w, "очередь задач недоступна", http.StatusServiceUnavailable)
+		return
+	}
+	if !HermesConfigFromEnv().Enabled() {
+		JSONError(w, "Hermes не настроен на сервере", http.StatusServiceUnavailable)
+		return
+	}
+	payload, _ := json.Marshal(map[string]string{"projectId": projectID})
+	job, err := h.JobManager.Enqueue(r.Context(), jobs.JobWBSHermes, auth.ContextEmail(r.Context()), "", payload)
+	if err != nil {
+		slog.Error("enqueue hermes wbs", "project", projectID, "error", err)
+		JSONError(w, "failed to create job", http.StatusServiceUnavailable)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusAccepted)
+	json.NewEncoder(w).Encode(map[string]interface{}{"jobId": job.ID, "position": job.Position, "status": job.Status})
+}
+
+// WBSConfigHandler — GET /api/wbs/config: режим WBS для интерфейса.
+func WBSConfigHandler() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{
+			"generator":        WBSGeneratorFromEnv(),
+			"readOnly":         WBSReadOnlyFromEnv(),
+			"hermesConfigured": HermesConfigFromEnv().Enabled(),
+		})
+	}
 }

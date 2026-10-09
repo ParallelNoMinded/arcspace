@@ -14,11 +14,15 @@ import (
 type JobType string
 
 const (
-	JobAnalyze   JobType = "analyze"
-	JobReanalyze JobType = "reanalyze"
-	JobDiagram   JobType = "diagram"
-	JobWBSTasks  JobType = "wbs_tasks"
+	JobAnalyze    JobType = "analyze"
+	JobReanalyze  JobType = "reanalyze"
+	JobDiagram    JobType = "diagram"
+	JobWBSTasks   JobType = "wbs_tasks"
 	JobDiagramAll JobType = "diagram_all"
+	// JobWBSHermes — генерация WBS агентом Hermes (ADR-030): долгая, свой лимит.
+	JobWBSHermes JobType = "wbs_hermes"
+	// JobHermesCalibrate — разбор экспертной оценки «Доли» агентом Hermes (ADR-031).
+	JobHermesCalibrate JobType = "hermes_calibrate"
 )
 
 type Status string
@@ -32,10 +36,10 @@ const (
 )
 
 var (
-	ErrNoJobs       = fmt.Errorf("no claimable jobs")
-	ErrJobNotFound  = fmt.Errorf("job not found")
-	createdAtField  = "created_at"
-	updatedAtField  = "updated_at"
+	ErrNoJobs      = fmt.Errorf("no claimable jobs")
+	ErrJobNotFound = fmt.Errorf("job not found")
+	createdAtField = "created_at"
+	updatedAtField = "updated_at"
 )
 
 // Job — задача в очереди AI-операций.
@@ -75,7 +79,8 @@ type Store interface {
 	// ListRecent возвращает последние limit job (для панели мониторинга).
 	ListRecent(ctx context.Context, limit int) ([]*Job, error)
 	RequeueStale(ctx context.Context, heartbeatTTLSeconds int) (int, error)
-	RequeueExpired(ctx context.Context, maxDurationSeconds int) (int, error)
+	// RequeueExpired: onlyTypes — только эти типы, иначе все, кроме excludeTypes.
+	RequeueExpired(ctx context.Context, maxDurationSeconds int, onlyTypes, excludeTypes []JobType) (int, error)
 }
 
 // PgStore — реализация Store на PostgreSQL.
@@ -225,7 +230,6 @@ func (s *PgStore) Finish(ctx context.Context, id string, status Status, result [
 	return err
 }
 
-
 // ListRecent возвращает последние limit job по времени создания.
 
 // SetTraceID сохраняет OTel trace последней попытки выполнения job.
@@ -276,11 +280,21 @@ func (s *PgStore) RequeueStale(ctx context.Context, ttlSeconds int) (int, error)
 // RequeueExpired помечает как failed running-задачи, висящие дольше
 // maxDurationSeconds (страховка на случай, если процессор игнорирует
 // отмену контекста — например, блокирующий вызов без таймаута).
-func (s *PgStore) RequeueExpired(ctx context.Context, maxDurationSeconds int) (int, error) {
+func (s *PgStore) RequeueExpired(ctx context.Context, maxDurationSeconds int, onlyTypes, excludeTypes []JobType) (int, error) {
+	only := make([]string, 0, len(onlyTypes))
+	for _, t := range onlyTypes {
+		only = append(only, string(t))
+	}
+	excl := make([]string, 0, len(excludeTypes))
+	for _, t := range excludeTypes {
+		excl = append(excl, string(t))
+	}
 	tag, err := s.pool.Exec(ctx,
 		`UPDATE analysis_jobs SET status=$2, error=$3, updated_at=now()
-		 WHERE status=$4 AND created_at < now() - make_interval(secs => $1)`,
-		maxDurationSeconds, StatusFailed, "job timeout: exceeded max duration", StatusRunning)
+		 WHERE status=$4 AND created_at < now() - make_interval(secs => $1)
+		   AND (cardinality($5::text[]) = 0 OR type = ANY($5::text[]))
+		   AND NOT (type = ANY($6::text[]))`,
+		maxDurationSeconds, StatusFailed, "job timeout: exceeded max duration", StatusRunning, only, excl)
 	if err != nil {
 		return 0, err
 	}

@@ -5,6 +5,7 @@ import * as store from "./wbs/wbs-store";
 import { ConfidenceBadge, RationaleDetails, hasRationaleDetails } from "./wbs/EstimateRationale";
 import { NormLinkDialog } from "./NormLinkDialog";
 import { hasAiTrack, isAiTask } from "../domain/wbs/tracks";
+import { getWBSConfig } from "../services/wbsConfig";
 
 /**
  * Раздел «Работы без норматива» вкладки «Риски» (ADR-027).
@@ -107,6 +108,13 @@ export function NormRiskPanel({ projectId, norms = [] }: NormRiskPanelProps) {
   const [busy, setBusy] = useState<Set<string>>(new Set());
   const [actionError, setActionError] = useState<string | null>(null);
   const [showConfirmed, setShowConfirmed] = useState(false);
+  // Режим просмотра (ADR-030): WBS генерирует Hermes, решения по рискам — в Доле.
+  const [readOnly, setReadOnly] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    getWBSConfig().then((c) => { if (alive) setReadOnly(c.readOnly); });
+    return () => { alive = false; };
+  }, []);
   const [linking, setLinking] = useState<{ task: WBSTask; story: string } | null>(null);
   const { flat, save } = useFlat(projectId);
 
@@ -193,7 +201,7 @@ export function NormRiskPanel({ projectId, norms = [] }: NormRiskPanelProps) {
         )}
         <span className="ml-auto flex items-center gap-2">
           <SaveStatus status={status} />
-          {pendingTasks.length > 1 && (
+          {pendingTasks.length > 1 && !readOnly && (
             <>
               <button type="button" className={btnConfirm} onClick={onConfirmAll} disabled={anyBusy}>
                 <Check className="w-3 h-3" /> Подтвердить все
@@ -229,15 +237,18 @@ export function NormRiskPanel({ projectId, norms = [] }: NormRiskPanelProps) {
             <p className="text-[12.5px] text-muted font-mono leading-relaxed">
               Для этих работ в каталоге нормирования не нашлось подходящего норматива — часы оценены ИИ экспертно.
               Пока решения нет, задачи видны в WBS, но <span className="text-warning">не входят в итоги</span>.{" "}
+              {readOnly ? <>Решения по ним принимаются в «Доле»: подтвердить работу, удалить её или привязать к нормативу.</> : <>
               <span className="text-success">Подтвердить</span> — задача остаётся в WBS и считается как обычная;{" "}
               <span className="text-danger">Отклонить</span> — задача удаляется из WBS;{" "}
               <span className="text-[var(--accent)]">К нормативу</span> — подобрать норматив из каталога: часы пересчитаются как норматив × коэффициент, риск снимется.
+              </>}
             </p>
             {pending.map((g) => (
               <div key={g.key} className="space-y-2">
                 <GroupPath group={g} />
                 {g.tasks.map((t) => (
                   <TaskCard key={t.id} task={t} kind="pending" busy={busy.has(t.id)}>
+                    {!readOnly && <>
                     {linkButton(t, g.story)}
                     <button type="button" className={btnConfirm} disabled={busy.has(t.id)} onClick={() => setRisk([t.id], "confirmed")}>
                       <Check className="w-3 h-3" /> Подтвердить
@@ -245,6 +256,7 @@ export function NormRiskPanel({ projectId, norms = [] }: NormRiskPanelProps) {
                     <button type="button" className={btnReject} disabled={busy.has(t.id)} onClick={() => onReject(t)}>
                       <X className="w-3 h-3" /> Отклонить
                     </button>
+                    </>}
                   </TaskCard>
                 ))}
               </div>
@@ -271,10 +283,12 @@ export function NormRiskPanel({ projectId, norms = [] }: NormRiskPanelProps) {
                     <GroupPath group={g} />
                     {g.tasks.map((t) => (
                       <TaskCard key={t.id} task={t} kind="confirmed" busy={busy.has(t.id)}>
+                        {!readOnly && <>
                         {linkButton(t, g.story)}
                         <button type="button" className={btnNeutral} disabled={busy.has(t.id)} onClick={() => setRisk([t.id], "pending")}>
                           <RotateCcw className="w-3 h-3" /> Вернуть в риски
                         </button>
+                        </>}
                       </TaskCard>
                     ))}
                   </div>
