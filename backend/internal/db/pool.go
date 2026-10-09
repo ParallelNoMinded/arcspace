@@ -162,6 +162,10 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		{"028_vault_shared_models", vaultSharedModelsSQL},
 		{"029_roles_two", rolesTwoSQL},
 		{"030_consistency_reports", consistencyReportsSQL},
+		{"031_calibration_runs", calibrationRunsSQL},
+		{"032_estimation_guide", estimationGuideSQL},
+		{"033_calibration_usage", calibrationUsageSQL},
+		{"034_sirin_documents", sirinDocumentsSQL},
 	}
 
 	for _, m := range migrations {
@@ -335,6 +339,88 @@ ALTER TABLE app_users DROP CONSTRAINT IF EXISTS app_users_role_check;
 UPDATE app_users SET role = 'developer' WHERE role NOT IN ('developer', 'admin');
 ALTER TABLE app_users ALTER COLUMN role SET DEFAULT 'developer';
 ALTER TABLE app_users ADD CONSTRAINT app_users_role_check CHECK (role IN ('developer', 'admin'));
+`
+
+// calibrationRunsSQL — прогоны калибровки Hermes (ADR-031): экспертная оценка
+// из «Доли» (CSV), сравнение с WBS проекта, отчёт и уроки Hermes.
+const calibrationRunsSQL = `
+CREATE TABLE IF NOT EXISTS calibration_runs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id TEXT NOT NULL,
+    author TEXT NOT NULL DEFAULT '',
+    file_name TEXT NOT NULL DEFAULT '',
+    expert_project_name TEXT NOT NULL DEFAULT '',
+    track TEXT NOT NULL DEFAULT 'full',
+    expert JSONB NOT NULL DEFAULT '[]',
+    comparison JSONB NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL DEFAULT 'compared',
+    job_id TEXT NOT NULL DEFAULT '',
+    report TEXT NOT NULL DEFAULT '',
+    lessons JSONB NOT NULL DEFAULT '[]',
+    skill_changes TEXT NOT NULL DEFAULT '',
+    error TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_calibration_runs_project
+    ON calibration_runs (project_id, created_at DESC);
+`
+
+// sirinDocumentsSQL — PRD, синхронизированные из Сирин (SalesWiki): текст и
+// ревизия; пользователь выбирает их на стартовом экране (ADR-035).
+const sirinDocumentsSQL = `
+CREATE TABLE IF NOT EXISTS sirin_documents (
+    document_id TEXT PRIMARY KEY,
+    title TEXT NOT NULL DEFAULT '',
+    url TEXT NOT NULL DEFAULT '',
+    text TEXT NOT NULL DEFAULT '',
+    revision INT NOT NULL DEFAULT 0,
+    revision_id TEXT NOT NULL DEFAULT '',
+    doc_updated_at TIMESTAMPTZ NOT NULL,
+    synced_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_sirin_documents_updated ON sirin_documents (doc_updated_at DESC);
+`
+
+// calibrationUsageSQL — токены, потраченные Hermes на анализ прогона калибровки.
+const calibrationUsageSQL = `
+ALTER TABLE calibration_runs ADD COLUMN IF NOT EXISTS usage JSONB NOT NULL DEFAULT '{}';
+`
+
+// estimationGuideSQL — руководство по оценке для Hermes (ADR-032): версии
+// (каждая — полный набор правил, откат = новая версия) и предложения
+// калибровки, которые принимает или отклоняет человек.
+const estimationGuideSQL = `
+CREATE TABLE IF NOT EXISTS estimation_guide_versions (
+    version INT PRIMARY KEY,
+    guide JSONB NOT NULL,
+    author TEXT NOT NULL DEFAULT '',
+    comment TEXT NOT NULL DEFAULT '',
+    run_id TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS calibration_proposals (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    run_id UUID NOT NULL REFERENCES calibration_runs(id) ON DELETE CASCADE,
+    seq INT NOT NULL DEFAULT 0,
+    action TEXT NOT NULL,
+    rule_id TEXT NOT NULL DEFAULT '',
+    section TEXT NOT NULL DEFAULT '',
+    text TEXT NOT NULL DEFAULT '',
+    evidence TEXT NOT NULL DEFAULT '',
+    confidence TEXT NOT NULL DEFAULT 'low',
+    base_text TEXT NOT NULL DEFAULT '',
+    base_version INT NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'pending',
+    decided_by TEXT NOT NULL DEFAULT '',
+    decided_at TIMESTAMPTZ,
+    decision_note TEXT NOT NULL DEFAULT '',
+    applied_version INT NOT NULL DEFAULT 0,
+    applied_text TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_calibration_proposals_run
+    ON calibration_proposals (run_id, seq);
 `
 
 // consistencyReportsSQL — история отчётов консистентности артефактов

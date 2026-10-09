@@ -10,7 +10,7 @@ import { NormRiskPanel, usePendingNormRiskCount } from "../components/NormRiskPa
 import { RegenerateModal } from "../components/RegenerateModal";
 import { EditableProjectTitle } from "../components/EditableProjectTitle";
 import { PrdView } from "../components/PrdView";
-import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, ExternalLink, Wrench, Link as LinkIcon, MessageSquare, RefreshCw, Activity, Gauge, KeyRound, ShieldCheck } from "lucide-react";
+import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, ExternalLink, Wrench, Link as LinkIcon, MessageSquare, RefreshCw, Activity, Gauge, KeyRound, ShieldCheck, GraduationCap } from "lucide-react";
 import { useUIState, useUIActions } from "../context/DashboardContext";
 import { useDiagramState, useDiagramActions } from "../context/DiagramContext";
 import { useNormsState, useNormsActions } from "../context/NormsContext";
@@ -18,6 +18,7 @@ import type { C4Tab } from "../types";
 import type { Slide } from "../types";
 import { WBSEditor } from "../components/wbs/WBSEditor";
 import { GpuCalcPage } from "./GpuCalcPage";
+import { CalibrationPage } from "./CalibrationPage";
 import { AgentPage } from "./AgentPage";
 import { AgentChatProvider } from "../context/AgentChatContext";
 import { NormsPage } from "./NormsPage";
@@ -178,7 +179,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
           <NavDropdown
             label="Проекты"
             icon={<FolderOpen className="w-3.5 h-3.5" />}
-            active={s.activeSection === "norms"}
+            active={s.activeSection === "norms" || s.activeSection === "calibration"}
             activeClass="border-amber-400 text-amber-300 bg-amber-950/20"
             items={[
               {
@@ -188,6 +189,19 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 onClick: a.onGoToProjects,
                 title: "Открыть список проектов",
               },
+              // Hermes — только для администраторов.
+              ...(isAdmin
+                ? [
+                    {
+                      id: "projects-calibration",
+                      label: "Калибровка Hermes",
+                      icon: <GraduationCap className="w-3.5 h-3.5 text-[var(--accent)]" />,
+                      onClick: () => a.onSetActiveSection("calibration"),
+                      active: s.activeSection === "calibration",
+                      title: "Сравнить WBS проекта с оценкой «Доли» и обучить Hermes",
+                    },
+                  ]
+                : []),
               {
                 id: "projects-norms",
                 label: "Нормативы",
@@ -468,6 +482,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
         {s.activeSection === "monitoring" && <MonitoringPage key={monitorTab ?? "default"} initialTab={monitorTab ?? undefined} />}
 
         {s.activeSection === "gpucalc" && <GpuCalcPage />}
+        {isAdmin && s.activeSection === "calibration" && <CalibrationPage />}
 
         {isAdmin && s.activeSection === "skills" && (
           <SkillsPage onBack={() => a.onSetActiveSection("agents")} />

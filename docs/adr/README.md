@@ -33,6 +33,12 @@ All architectural decisions for ArcSpace are recorded as ADR files in this direc
 | [027](027-norm-based-estimates.md) | Оценка задач по нормированию: две оценки, обоснование, риски без норматива | Accepted | 2026-10-07 |
 | [028](028-diagram-repair-consistency.md) | Repair-режим диаграмм и метрика дрейфа артефактов | Accepted | 2026-10-07 |
 | [029](029-wbs-task-tracks.md) | Отдельные наборы задач WBS для полной и AI-разработки | Accepted | 2026-10-08 |
+| [030](030-hermes-wbs-generation.md) | Генерация WBS агентом Hermes, ArcSpace — просмотр | Accepted | 2026-10-09 |
+| [031](031-hermes-calibration.md) | Калибровка Hermes по экспертным оценкам «Доли» | Accepted | 2026-10-09 |
+| [032](032-estimation-guide-approval.md) | Руководство по оценке с одобрением правок калибровки | Accepted | 2026-10-09 |
+| [033](033-hermes-consistency.md) | Оценка Hermes и проверка консистентности | Accepted | 2026-10-09 |
+| [034](034-hermes-llm-proxy.md) | Модель Hermes через ArcSpace с глобальным ключом OpenRouter | Accepted | 2026-10-09 |
+| [035](035-sirin-prd-sync.md) | PRD из Сирин (SalesWiki) на стартовом экране | Accepted | 2026-10-09 |
 
 ## ADR Lifecycle
 

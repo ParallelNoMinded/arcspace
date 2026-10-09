@@ -1,5 +1,5 @@
 import type { WBSFlatData } from "../types";
-import { waitForJobResult } from "./api";
+import { streamJob, waitForJobResult } from "./api";
 
 const BASE = "/api/projects";
 
@@ -87,4 +87,39 @@ export async function generateTasks(projectId: string, track: GenerateTrack = "f
     throw new Error("no jobId returned");
   }
   return waitForJobResult<WBSFlatData & { warnings?: string[] }>(created.jobId);
+}
+
+// ─── Генерация WBS агентом Hermes (ADR-030) ──────────────────────────────────
+
+/**
+ * Генерация WBS агентом Hermes: задача в очереди, ход работы — onProgress
+ * (сообщения Hermes и ArcSpace), результат — WBS проекта после приёмки.
+ */
+export async function generateWithHermes(projectId: string, onProgress?: (message: string) => void): Promise<WBSFlatData> {
+  const res = await fetch(`${BASE}/${projectId}/wbs-flat/generate-hermes`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error || `HTTP ${res.status}`);
+  }
+  const { jobId } = (await res.json()) as { jobId?: string };
+  if (!jobId) throw new Error("no jobId returned");
+  let failure: Error | null = null;
+  try {
+    for await (const msg of streamJob(jobId)) {
+      const data = (msg.data ?? {}) as { message?: string; error?: string; result?: WBSFlatData };
+      if (msg.event === "progress" && data.message) onProgress?.(data.message);
+      if (msg.event === "done" && data.result) return data.result;
+      if (msg.event === "failed" || msg.event === "canceled") {
+        failure = new Error(data.error || "генерация не удалась");
+        break;
+      }
+    }
+  } catch {
+    // Поток оборвался (прокси, сеть) — задача продолжается на сервере: дождёмся опросом.
+  }
+  if (failure) throw failure;
+  return waitForJobResult<WBSFlatData>(jobId);
 }

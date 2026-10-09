@@ -1,0 +1,45 @@
+# Hermes Agent для генерации WBS в ArcSpace (ADR-030).
+# Кладётся в HERMES_HOME (/opt/data) контейнером hermes-init при каждом запуске стека.
+# Секреты — только через окружение: API_SERVER_KEY, ARCSPACE_MCP_TOKEN.
+
+# Модель — через ArcSpace (ADR-034): OpenAI-совместимый прокси /hermes-llm/v1
+# подставляет глобальный ключ OpenRouter ArcSpace; своего ключа у Hermes нет.
+model:
+  provider: custom
+  base_url: "http://arcspace:8080/hermes-llm/v1"
+  api_key: "${ARCSPACE_MCP_TOKEN}"
+  default: "anthropic/claude-opus-5.5"
+
+agent:
+  # Генерация WBS большого PRD — сотни вызовов инструментов.
+  max_turns: 400
+  # Таймаут простоя (не общий): пока агент вызывает инструменты или модель, не срабатывает.
+  gateway_timeout: 1800
+  # Встроенные инструменты с доступом к системе и сети не нужны: только навыки
+  # (чтение), план и MCP-сервер ArcSpace.
+  disabled_toolsets: [terminal, file, browser, code_execution, delegation, cronjob, image_gen, computer_use, web]
+
+# API-сервер (Runs API, через который ArcSpace ставит задачи) — только навыки,
+# план, поиск по прошлым сессиям и MCP-сервер arcspace. Памяти нет: знания об
+# оценке живут в руководстве ArcSpace и меняются только с одобрения человека (ADR-032).
+platform_toolsets:
+  api_server: [skills, todo, session_search, arcspace]
+
+mcp_servers:
+  arcspace:
+    url: "http://arcspace:8080/mcp"
+    headers:
+      Authorization: "Bearer ${ARCSPACE_MCP_TOKEN}"
+    # submit_wbs большого проекта проверяется и сохраняется не мгновенно.
+    timeout: 300
+    connect_timeout: 30
+
+memory:
+  memory_enabled: false
+  user_profile_enabled: false
+
+skills:
+  # Навыки агент не меняет: любая запись (skill_manage, фоновое ревью) только
+  # откладывается на одобрение и не применяется; навыки arcspace hermes-init
+  # обновляет из репозитория при каждом запуске (ADR-032).
+  write_approval: true

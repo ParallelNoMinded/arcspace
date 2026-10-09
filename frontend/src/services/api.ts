@@ -1,4 +1,5 @@
 import { AnalysisData, TechMapping, C4Diagram, FrictionConfig, MonitoringStatus, RecentJob } from "../types";
+import type { PrdSource } from "../domain/prd";
 
 export interface FCCMessageResponse {
   id?: string;
@@ -255,13 +256,15 @@ export async function* streamJob(jobId: string): AsyncGenerator<SSEEvent> {
 export async function* streamAnalyze(
   requirements: string,
   provider?: string,
-  extra?: { projectName?: string; prdFileName?: string },
+  extra?: { projectName?: string; prdFileName?: string; prdSource?: PrdSource },
 ): AsyncGenerator<SSEEvent> {
   const body: Record<string, unknown> = { requirements };
   if (provider) body.provider = provider;
   // Название проекта и имя файла PRD — сервер сохраняет их в проект при анализе.
   if (extra?.projectName?.trim()) body.projectName = extra.projectName.trim();
   if (extra?.prdFileName?.trim()) body.prdFileName = extra.prdFileName.trim();
+  // PRD из Сирин — документ и зафиксированная ревизия (ADR-035).
+  if (extra?.prdSource?.system === "sirin") body.prdSource = extra.prdSource;
   const job = await createAnalysisJob("analyze", body);
   yield { event: "queued", data: { jobId: job.jobId, position: job.position } };
   for await (const msg of streamJob(job.jobId)) {

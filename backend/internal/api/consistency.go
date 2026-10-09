@@ -177,6 +177,7 @@ var (
 	cloudBanRe   = regexp.MustCompile(`(?i)\b(aws|amazon|eu-west-\d|us-east-\d|us-west-\d|gcp|google\s+cloud|azure)\b`)
 	pdfLibRe     = regexp.MustCompile(`(?i)\b(PyPDF2?|pdf2text|tika)\b`)
 	excelLibRe   = regexp.MustCompile(`(?i)\b(openpyxl|pandas)\b`)
+	uiHintRe     = regexp.MustCompile(`(?i)(web_ui|frontend|админка|admin_ui|интерфейс|interface)`)
 )
 
 // CheckInput — входные данные проверки. Diagrams: tab->pumlCode
@@ -190,6 +191,11 @@ type CheckInput struct {
 		Stories json.RawMessage `json:"stories"`
 		Tasks   json.RawMessage `json:"tasks"`
 	} `json:"wbs"`
+	// WBSSource — кто сгенерировал WBS ("hermes" — добавляются проверки
+	// формулировки и покрытия архитектуры, ADR-033); TaskDetails — задачи
+	// обоих треков с обоснованиями.
+	WBSSource   string    `json:"-"`
+	TaskDetails []WBSTask `json:"-"`
 }
 
 // CheckConsistency выполняет все детерминированные проверки и считает скор.
@@ -287,7 +293,6 @@ func CheckConsistency(in CheckInput) ConsistencyReport {
 
 	// UI без фронтенд-часов: в схемах есть интерфейс, а в смете нет часов
 	// фронтендера. WBS-данные подтянутся ниже; флаг запоминаем здесь.
-	uiHintRe := regexp.MustCompile(`(?i)(web_ui|frontend|админка|admin_ui|интерфейс|interface)`)
 	uiMentioned := uiHintRe.MatchString(allText)
 
 	// --- structure: C3 boundary ∈ C2 containers; C2 containers ∈ deploy ---
@@ -586,6 +591,16 @@ func CheckConsistency(in CheckInput) ConsistencyReport {
 	rollup(tasks, stories, "задач", "стори")
 	rollup(stories, epics, "стори", "эпика")
 	rollup(epics, phases, "эпиков", "фазы")
+
+	// WBS от Hermes: формулировка задач и покрытие архитектуры (ADR-033).
+	if in.WBSSource == "hermes" && len(in.TaskDetails) > 0 {
+		for _, f := range wbsFormulationFindings(in.TaskDetails) {
+			add(f)
+		}
+		for _, f := range wbsCoverageFindings(archContextFrom(in), in.TaskDetails) {
+			add(f)
+		}
+	}
 
 	return ScoreReport(out)
 }

@@ -89,6 +89,15 @@ services:
       # Auth: "oidc" (заголовок X-Auth-Request-Email от oauth2-proxy) или "dev" (X-Dev-Email)
       - AUTH_MODE=${AUTH_MODE:-oidc}
       - ADMIN_EMAILS=${ADMIN_EMAILS:-}
+      # Генерация WBS агентом Hermes (ADR-030): WBS_GENERATOR=hermes включает её,
+      # WBS в ArcSpace становится только для просмотра (правки — в Доле).
+      - WBS_GENERATOR=${WBS_GENERATOR:-builtin}
+      - HERMES_API_URL=${HERMES_API_URL:-http://hermes:8642}
+      - HERMES_API_KEY=${HERMES_API_KEY:-}
+      - HERMES_MODEL=${HERMES_MODEL:-anthropic/claude-opus-5.5}
+      # Провайдер модели задаёт config.yaml Hermes (прокси ArcSpace, ADR-034).
+      - HERMES_PROVIDER=${HERMES_PROVIDER:-}
+      - ARCSPACE_MCP_TOKEN=${ARCSPACE_MCP_TOKEN:-}
     secrets:
       - arcspace_vault_master_key
     depends_on:
@@ -140,9 +149,64 @@ services:
       - .env
     restart: unless-stopped
 
+  # Hermes Agent — генерация WBS (ADR-030). Включается профилем:
+  #   docker compose --profile hermes up -d
+  # Нужны в .env: HERMES_API_KEY, ARCSPACE_MCP_TOKEN. Ключа OpenRouter у Hermes
+  # нет: модель он вызывает через ArcSpace, который подставляет глобальный ключ
+  # OpenRouter (хранилище ключей / OPENROUTER_API_KEY), см. deploy/hermes/README.md. Наружу не публикуется: ArcSpace ходит к нему
+  # по внутренней сети, он к ArcSpace — на /mcp.
+  hermes-init:
+    image: alpine:3.20
+    profiles: ["hermes"]
+    volumes:
+      - hermesdata:/opt/data
+      - ./deploy/hermes:/seed:ro
+    # config.yaml и навыки arcspace — из репозитория при каждом запуске: навыки
+    # агент не меняет, знания об оценке — в руководстве ArcSpace (ADR-032).
+    command: >
+      sh -c "cp /seed/config.yaml /opt/data/config.yaml &&
+             mkdir -p /opt/data/skills/arcspace &&
+             for d in /seed/skills/arcspace/*/; do
+               n=$$(basename $$d);
+               rm -rf /opt/data/skills/arcspace/$$n && cp -r $$d /opt/data/skills/arcspace/$$n;
+             done &&
+             chown -R 10000:10000 /opt/data"
+
+  hermes:
+    image: nousresearch/hermes-agent:${HERMES_IMAGE_TAG:-latest}
+    profiles: ["hermes"]
+    command: ["gateway", "run"]
+    depends_on:
+      hermes-init:
+        condition: service_completed_successfully
+    environment:
+      - API_SERVER_ENABLED=true
+      - API_SERVER_HOST=0.0.0.0
+      - API_SERVER_PORT=8642
+      - API_SERVER_KEY=${HERMES_API_KEY:-}
+      - ARCSPACE_MCP_TOKEN=${ARCSPACE_MCP_TOKEN:-}
+      # Веб-панель Hermes (сессии, навыки, память, логи): HERMES_DASHBOARD=1 и
+      # авторизация — логин/пароль или OIDC GitLab (deploy/hermes/README.md).
+      - HERMES_DASHBOARD=${HERMES_DASHBOARD:-}
+      - HERMES_DASHBOARD_BASIC_AUTH_USERNAME=${HERMES_DASHBOARD_BASIC_AUTH_USERNAME:-}
+      - HERMES_DASHBOARD_BASIC_AUTH_PASSWORD=${HERMES_DASHBOARD_BASIC_AUTH_PASSWORD:-}
+      - HERMES_DASHBOARD_BASIC_AUTH_SECRET=${HERMES_DASHBOARD_BASIC_AUTH_SECRET:-}
+      - HERMES_DASHBOARD_OIDC_ISSUER=${HERMES_DASHBOARD_OIDC_ISSUER:-}
+      - HERMES_DASHBOARD_OIDC_CLIENT_ID=${HERMES_DASHBOARD_OIDC_CLIENT_ID:-}
+    expose:
+      - "8642"
+    ports:
+      # Только локальный хост; без авторизации Hermes панель не поднимет.
+      - "127.0.0.1:${HERMES_DASHBOARD_PORT:-9119}:9119"
+    volumes:
+      - hermesdata:/opt/data
+    restart: unless-stopped
+
 volumes:
   pgdata:
   skilldata:
+  # Навыки, память и сессии Hermes — то, чему он научился; не удалять при редеплое.
+  hermesdata:
 
 # Vault: мастер-ключ шифрования per-user API-ключей. Файл НЕ в git
 # (secrets/ в .gitignore), генерируется один раз:

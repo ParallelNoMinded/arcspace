@@ -9,6 +9,7 @@ import type { WBSTask } from "@/domain/wbs/types";
 import { wbsFetch } from "./wbs-api";
 import { EstimateHours } from "./EstimatePopover";
 import { useEstimateMode } from "./estimate-mode";
+import { useWBSReadOnly } from "./readonly";
 import { estimateTask, isPendingNorm, formatHours } from "@/domain/wbs/estimate";
 
 interface TaskRowProps {
@@ -31,6 +32,7 @@ const impactChipClass: Record<string, string> = {
 };
 
 export function TaskRow({ task, taskIndex, storyIndex, epicIndex, phaseIndex, currency, onRefresh, canViewFinancials }: TaskRowProps) {
+  const readOnly = useWBSReadOnly();
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const mode = useEstimateMode();
   // Часы и стоимость — по выбранной оценке (Полная / AI, ADR-027).
@@ -40,6 +42,7 @@ export function TaskRow({ task, taskIndex, storyIndex, epicIndex, phaseIndex, cu
   const risks = task.risks ?? [];
 
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    disabled: readOnly,
     id: `task-${task.id}`,
   });
 
@@ -66,14 +69,16 @@ export function TaskRow({ task, taskIndex, storyIndex, epicIndex, phaseIndex, cu
       style={style}
       className="group flex items-center gap-2 pl-2 pr-3 py-1.5 border-t border-subtle bg-[color-mix(in_srgb,var(--text-primary)_1.5%,var(--bg-panel))] hover:bg-[var(--hover-row)] transition-colors"
     >
-      <button
-        className="text-[var(--text-muted)] opacity-30 hover:opacity-100 cursor-grab active:cursor-grabbing touch-none"
-        {...attributes}
-        {...listeners}
-        title="Перетащить"
-      >
-        <GripVertical className="h-3.5 w-3.5" />
-      </button>
+      {!readOnly && (
+        <button
+          className="text-[var(--text-muted)] opacity-30 hover:opacity-100 cursor-grab active:cursor-grabbing touch-none"
+          {...attributes}
+          {...listeners}
+          title="Перетащить"
+        >
+          <GripVertical className="h-3.5 w-3.5" />
+        </button>
+      )}
 
       <div className="w-14 shrink-0 self-stretch border-r border-subtle" /> {/* extra indent vs story */}
 
@@ -146,6 +151,7 @@ export function TaskRow({ task, taskIndex, storyIndex, epicIndex, phaseIndex, cu
       </div>
 
       <div className="flex items-center gap-0.5 ml-2 shrink-0 w-[150px] justify-end opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+{!readOnly && (<>
         <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => setEditDialogOpen(true)} title="Редактировать">
           <Pencil className="h-3 w-3" />
         </Button>
@@ -155,7 +161,8 @@ export function TaskRow({ task, taskIndex, storyIndex, epicIndex, phaseIndex, cu
         <Button size="icon" variant="ghost" className="h-6 w-6 hover:text-[var(--danger)] hover:bg-[var(--danger-bg)]" onClick={handleDelete} title="Удалить задачу">
           <Trash2 className="h-3 w-3" />
         </Button>
-      </div>
+      </>)}
+</div>
 
       <TaskDialog
         open={editDialogOpen}

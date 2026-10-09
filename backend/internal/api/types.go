@@ -139,6 +139,8 @@ type AnalysisResponse struct {
 	RequirementsDigest *requirementsDigest `json:"requirementsDigest,omitempty"`
 	// Источник PRD: имя загруженного файла и время загрузки (текст — в requirements проекта).
 	PrdSource *PrdSource `json:"prdSource,omitempty"`
+	// Откуда WBS: генерация Hermes — модель, время, итоги, заметки агента (ADR-030).
+	WBSGeneration *WBSGeneration `json:"wbsGeneration,omitempty"`
 	PresentationSlides []Slide          `json:"presentationSlides"`
 	Risks              []RiskItem       `json:"risks"`
 	UnrecognizedTech   []string         `json:"unrecognizedTech"`
@@ -276,8 +278,16 @@ type TechMappingItem struct {
 	NewNorm *db.NormTask `json:"newNorm,omitempty"`
 }
 
-// PrdSource — откуда пришёл PRD проекта.
+// PrdSource — откуда пришёл PRD проекта: файл или документ Сирин (SalesWiki,
+// ADR-035) с зафиксированной ревизией.
 type PrdSource struct {
 	FileName   string    `json:"fileName,omitempty"`
 	UploadedAt time.Time `json:"uploadedAt"`
+	System     string    `json:"system,omitempty"` // "sirin"
+	DocumentID string    `json:"documentId,omitempty"`
+	Title      string    `json:"title,omitempty"`
+	URL        string    `json:"url,omitempty"`
+	Revision   int       `json:"revision,omitempty"`
+	RevisionID string    `json:"revisionId,omitempty"`
+	DocUpdated time.Time `json:"docUpdatedAt,omitempty"`
 }

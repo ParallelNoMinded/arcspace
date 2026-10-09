@@ -31,6 +31,8 @@ type EnqueueAnalysisReq struct {
 	ProjectName  string            `json:"projectName,omitempty"`
 	// PrdFileName — имя загруженного файла PRD (если PRD загружен файлом).
 	PrdFileName string `json:"prdFileName,omitempty"`
+	// PrdSource — PRD из Сирин: документ и зафиксированная ревизия (ADR-035).
+	PrdSource *PrdSource `json:"prdSource,omitempty"`
 	Type         string            `json:"type,omitempty"` // для diagram
 	Context      string            `json:"context,omitempty"`
 	TechMappings []TechMappingItem `json:"techMappings,omitempty"`

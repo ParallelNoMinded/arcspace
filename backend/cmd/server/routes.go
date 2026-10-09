@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"io/fs"
 	"net/http"
@@ -88,6 +89,8 @@ func registerRoutes(
 	// Публичные
 	mux.HandleFunc("/api/health", api.CORS(cfg.CORSOrigin, api.HealthHandler(dbConn)))
 	mux.HandleFunc("/api/version", api.CORS(cfg.CORSOrigin, api.VersionHandler()))
+	// Режим WBS: кто генерирует (встроенный конвейер / Hermes) и можно ли править.
+	mux.HandleFunc("/api/wbs/config", gate(auth.RoleDeveloper, api.WBSConfigHandler()))
 
 	// Профиль и управление пользователями
 	mux.HandleFunc("/api/me", gate(auth.RoleDeveloper, api.MeHandler()))
@@ -206,7 +209,25 @@ func registerRoutes(
 			GitLabToken:      cfg.GitLabToken,
 		}
 		mux.HandleFunc("/api/projects", gateRW(auth.RoleDeveloper, auth.RoleDeveloper, ph.ServeHTTP))
+		// MCP-сервер для агента Hermes (ADR-030): свой Bearer-токен, не пользовательская авторизация.
+		mux.Handle("/mcp", (&api.ArcspaceMCP{Pool: dbConn.Pool, Jobs: jobManager, Token: api.MCPTokenFromEnv()}).Handler())
+		// Модель для Hermes — через ArcSpace с глобальным ключом OpenRouter (ADR-034).
+		mux.Handle(api.HermesLLMPrefix+"/", (&api.HermesLLMProxy{Token: api.MCPTokenFromEnv(), Upstream: func(ctx context.Context) (string, string) {
+			return openRouterUpstream(ctx, providers, vlt)
+		}}).Handler())
+		// Калибровка Hermes по экспертным оценкам «Доли» (ADR-031) и руководство
+		// по оценке (ADR-032) — как и сам Hermes, только для администраторов.
+		calib := &api.CalibrationHandler{Pool: dbConn.Pool, Jobs: jobManager}
+		mux.HandleFunc("/api/calibration/runs", gate(auth.RoleAdmin, calib.ServeHTTP))
+		mux.HandleFunc("/api/calibration/runs/", gate(auth.RoleAdmin, calib.ServeHTTP))
+		mux.HandleFunc("/api/calibration/proposals/", gate(auth.RoleAdmin, calib.ServeHTTP))
+		guide := &api.EstimationGuideHandler{Pool: dbConn.Pool}
+		mux.HandleFunc("/api/estimation-guide", gate(auth.RoleAdmin, guide.ServeHTTP))
+		mux.HandleFunc("/api/estimation-guide/", gate(auth.RoleAdmin, guide.ServeHTTP))
 		mux.HandleFunc("/api/projects/", gateRW(auth.RoleDeveloper, auth.RoleDeveloper, ph.ServeHTTP))
+		// PRD из Сирин (SalesWiki): список, импорт для анализа, новая версия в проекте (ADR-035).
+		mux.HandleFunc("/api/sirin", gate(auth.RoleDeveloper, api.SirinHandler(dbConn.Pool)))
+		mux.HandleFunc("/api/sirin/", gate(auth.RoleDeveloper, api.SirinHandler(dbConn.Pool)))
 
 		mux.HandleFunc("/api/agent/sessions", gate(auth.RoleDeveloper, api.AgentSessionHandler(agentClient)))
 		mux.HandleFunc("/api/agent/sessions/", gate(auth.RoleDeveloper, api.AgentSessionHandler(agentClient)))
