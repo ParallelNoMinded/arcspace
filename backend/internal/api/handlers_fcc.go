@@ -535,8 +535,9 @@ func ProvidersItemHandler(ps *mcp.ProviderStore, router *ai.Router, vlt *vault.V
 }
 
 // POST /api/fcc/providers/{name}/test — живой пинг провайдера коротким
-// completion-запросом (MaxTokens=32: с 1 токеном некоторые модели возвращают
-// 200 с пустым текстом — «empty response»). Ключ: сначала personal vault
+// completion-запросом (MaxTokens=16: с 1 токеном некоторые модели возвращают
+// 200 с пустым текстом — «empty response»; больше — жалко ключей с мелким
+// лимитом, 402). Ключ: сначала personal vault вызывающего,
 // иначе глобальный ключ роутера. Всегда отвечает 200 + {ok, model?, latencyMs?, error?}.
 func ProviderTestHandler(ps *mcp.ProviderStore, router *ai.Router, vlt *vault.Vault) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -567,7 +568,7 @@ func ProviderTestHandler(ps *mcp.ProviderStore, router *ai.Router, vlt *vault.Va
 		start := time.Now()
 		resp, err := rt.Complete(ctx, name, ai.CompletionRequest{
 			Messages:  []ai.Message{{Role: "user", Content: "ping"}},
-			MaxTokens: 32,
+			MaxTokens: 16,
 			Purpose:   "provider.test",
 		})
 		out := map[string]any{"ok": err == nil, "latencyMs": time.Since(start).Milliseconds()}
