@@ -191,11 +191,40 @@ func TestCompleteAnthropic_OK(t *testing.T) {
 	if strings.Contains(gotBody, `"role":"system"`) {
 		t.Errorf("system role leaked into messages: %s", gotBody)
 	}
+	// temperature по умолчанию не задан — параметр слать нельзя:
+	// новые модели отвечают 400 "temperature is deprecated".
+	if strings.Contains(gotBody, "temperature") {
+		t.Errorf("temperature must be omitted when unset: %s", gotBody)
+	}
 	if resp.Content != "hi there" || resp.Model != "srv-m" {
 		t.Errorf("unexpected resp: %+v", resp)
 	}
 	if resp.Usage.PromptTokens != 3 || resp.Usage.CompletionTokens != 4 {
 		t.Errorf("unexpected usage: %+v", resp.Usage)
+	}
+}
+
+func TestCompleteAnthropic_TemperatureSentWhenSet(t *testing.T) {
+	var gotBody string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b := make([]byte, r.ContentLength)
+		_, _ = r.Body.Read(b)
+		gotBody = string(b)
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"type":"message","model":"m","content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":1,"output_tokens":1}}`))
+	}))
+	defer srv.Close()
+
+	p := newKindTestProvider(srv.URL, APIKindMessages)
+	_, err := p.Complete(WithSessionID(context.Background(), "s"), CompletionRequest{
+		Messages:    []Message{{Role: "user", Content: "hi"}},
+		Temperature: 0.7,
+	})
+	if err != nil {
+		t.Fatalf("complete: %v", err)
+	}
+	if !strings.Contains(gotBody, `"temperature":0.7`) {
+		t.Errorf("explicit temperature must be sent: %s", gotBody)
 	}
 }
 

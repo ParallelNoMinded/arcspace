@@ -498,7 +498,7 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
                         )}
                       </div>
                       {testResults[provider.name] && (
-                        <div className={`text-[10.5px] font-mono text-center truncate ${testResults[provider.name].ok ? "text-emerald-400" : "text-red-400"}`} title={testResults[provider.name].ok ? undefined : testResults[provider.name].error}>
+                        <div className={`text-[10.5px] font-mono text-center ${testResults[provider.name].ok ? "truncate text-emerald-400" : "text-red-400 break-all whitespace-normal text-left"}`} title={testResults[provider.name].ok ? undefined : testResults[provider.name].error}>
                           {testResults[provider.name].ok
                             ? `✓ отвечает${testResults[provider.name].model ? ` · ${testResults[provider.name].model}` : ""}${testResults[provider.name].latencyMs != null ? ` · ${testResults[provider.name].latencyMs}мс` : ""}`
                             : `✗ ${testResults[provider.name].error ?? "нет ответа"}`}
@@ -598,7 +598,7 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
                           )}
                         </div>
                         {testResults[provider.name] && (
-                          <div className={`text-[10.5px] font-mono truncate ${testResults[provider.name].ok ? "text-emerald-400" : "text-red-400"}`} title={testResults[provider.name].ok ? undefined : testResults[provider.name].error}>
+                          <div className={`text-[10.5px] font-mono ${testResults[provider.name].ok ? "truncate text-emerald-400" : "text-red-400 break-all whitespace-normal text-left"}`} title={testResults[provider.name].ok ? undefined : testResults[provider.name].error}>
                             {testResults[provider.name].ok ? "✓ отвечает" : `✗ ${testResults[provider.name].error ?? "нет ответа"}`}
                           </div>
                         )}
@@ -643,7 +643,7 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
                         </button>
                       </div>
                       {testResults[k.provider] && (
-                        <div className={`text-[10.5px] font-mono truncate ${testResults[k.provider].ok ? "text-emerald-400" : "text-red-400"}`} title={testResults[k.provider].ok ? undefined : testResults[k.provider].error}>
+                        <div className={`text-[10.5px] font-mono ${testResults[k.provider].ok ? "truncate text-emerald-400" : "text-red-400 break-all whitespace-normal text-left"}`} title={testResults[k.provider].ok ? undefined : testResults[k.provider].error}>
                           {testResults[k.provider].ok ? "✓ отвечает" : `✗ ${testResults[k.provider].error ?? "нет ответа"}`}
                         </div>
                       )}

@@ -217,3 +217,35 @@ func TestProvidersAPIKind_PostPatch(t *testing.T) {
 		t.Fatalf("patched apiKind not stored, got %+v", got)
 	}
 }
+
+// TestProvidersModel_Trimmed — модель и baseURL с пробелами по краям
+// (copy-paste) обязаны сохраняться подрезанными: иначе upstream отвечает
+// 400 "Model is unavailable", а в UI пробел не виден.
+func TestProvidersModel_Trimmed(t *testing.T) {
+	ps := mcp.LoadProviders(t.TempDir())
+	router := ai.NewRouter(ps)
+	vlt := vault.Load(nil)
+	post := ProvidersHandler(ps, router, vlt)
+	item := ProvidersItemHandler(ps, router, vlt)
+
+	body := `{"name":"trim-me","baseUrl":"https://api.example.com/v1  ","model":"  m-1 ","apiKey":"sk-test-key-123"}`
+	rec := httptest.NewRecorder()
+	post(rec, httptest.NewRequest(http.MethodPost, "/api/fcc/providers", strings.NewReader(body)))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("post status = %d, want 201: %s", rec.Code, rec.Body.String())
+	}
+	if got := ps.Get("trim-me"); got == nil || got.Model != "m-1" || got.BaseURL != "https://api.example.com/v1" {
+		t.Fatalf("post values not trimmed, got %+v", got)
+	}
+
+	patchRec := httptest.NewRecorder()
+	patchReq := httptest.NewRequest(http.MethodPatch, "/api/fcc/providers/trim-me",
+		strings.NewReader(`{"model":"\tm-2\n"}`))
+	item(patchRec, patchReq)
+	if patchRec.Code != http.StatusOK {
+		t.Fatalf("patch status = %d, want 200: %s", patchRec.Code, patchRec.Body.String())
+	}
+	if got := ps.Get("trim-me"); got == nil || got.Model != "m-2" {
+		t.Fatalf("patched model not trimmed, got %+v", got)
+	}
+}
