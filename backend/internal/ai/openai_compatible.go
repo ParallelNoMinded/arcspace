@@ -603,10 +603,14 @@ func (p *OpenAICompatibleProvider) completeAnthropic(ctx context.Context, req Co
 		mt = 1024
 	}
 	payload := map[string]any{
-		"model":       p.model,
-		"max_tokens":  mt,
-		"temperature": req.Temperature,
-		"messages":    out,
+		"model":      p.model,
+		"max_tokens": mt,
+		"messages":   out,
+	}
+	// temperature шлём только если задан: новые модели (напр. Haiku 5.5
+	// на zen) отвергают сам факт параметра — 400 "temperature is deprecated".
+	if req.Temperature > 0 {
+		payload["temperature"] = req.Temperature
 	}
 	if len(system) > 0 {
 		payload["system"] = strings.Join(system, "\n\n")
@@ -864,11 +868,14 @@ func (p *OpenAICompatibleProvider) streamAnthropic(ctx context.Context, req Comp
 		mt = 1024
 	}
 	payload := map[string]any{
-		"model":       p.model,
-		"max_tokens":  mt,
-		"temperature": req.Temperature,
-		"messages":    out,
-		"stream":      true,
+		"model":      p.model,
+		"max_tokens": mt,
+		"messages":   out,
+		"stream":     true,
+	}
+	// См. completeAnthropic: temperature только если задан.
+	if req.Temperature > 0 {
+		payload["temperature"] = req.Temperature
 	}
 	if len(system) > 0 {
 		payload["system"] = strings.Join(system, "\n\n")
