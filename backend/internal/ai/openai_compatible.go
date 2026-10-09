@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -584,6 +585,18 @@ func (p *OpenAICompatibleProvider) completeResponses(ctx context.Context, req Co
 // completeAnthropic — Anthropic Messages API: POST {base}/messages,
 // тело {model, max_tokens, system?, messages}. Системные сообщения
 // выносятся в поле system, остальные роли маппятся user/assistant.
+// temperatureUnsupported сообщает, отверг ли upstream параметр temperature
+// (новые модели: 400 "temperature is deprecated ..."). Такие модели молча
+// работают без него, поэтому вызывающий повторяет запрос без temperature.
+func temperatureUnsupported(status int, text string) bool {
+	if status != http.StatusBadRequest {
+		return false
+	}
+	lb := strings.ToLower(text)
+	return strings.Contains(lb, "temperature") &&
+		(strings.Contains(lb, "deprecat") || strings.Contains(lb, "not supported") || strings.Contains(lb, "unsupported"))
+}
+
 func (p *OpenAICompatibleProvider) completeAnthropic(ctx context.Context, req CompletionRequest) (*CompletionResponse, error) {
 	msgs := truncateCompletionMessages(req.Messages, MaxContextBytes)
 	var system []string
@@ -615,12 +628,22 @@ func (p *OpenAICompatibleProvider) completeAnthropic(ctx context.Context, req Co
 	if len(system) > 0 {
 		payload["system"] = strings.Join(system, "\n\n")
 	}
-	body, _, err := p.postUpstream(ctx, "/messages", payload, map[string]string{
+	body, status, err := p.postUpstream(ctx, "/messages", payload, map[string]string{
 		"x-api-key":         p.apiKey,
 		"anthropic-version": "2023-06-01",
 	})
 	if err != nil {
-		return nil, fmt.Errorf("complete: %w", err)
+		if _, hasTemp := payload["temperature"]; hasTemp && temperatureUnsupported(status, err.Error()) {
+			slog.Info("messages temperature rejected, retrying without", "provider", p.name)
+			delete(payload, "temperature")
+			body, _, err = p.postUpstream(ctx, "/messages", payload, map[string]string{
+				"x-api-key":         p.apiKey,
+				"anthropic-version": "2023-06-01",
+			})
+		}
+		if err != nil {
+			return nil, fmt.Errorf("complete: %w", err)
+		}
 	}
 	var resp struct {
 		ID      string `json:"id"`
@@ -886,39 +909,40 @@ func (p *OpenAICompatibleProvider) streamAnthropic(ctx context.Context, req Comp
 		close(ch)
 		return
 	}
-	url := strings.TrimRight(p.baseURL, "/") + "/messages"
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(raw))
-	if err != nil {
-		ch <- StreamChunk{Done: true, Error: fmt.Errorf("build request: %w", err)}
-		close(ch)
-		return
-	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("x-api-key", p.apiKey)
-	httpReq.Header.Set("anthropic-version", "2023-06-01")
-	httpReq.Header.Set("Accept", "text/event-stream")
-	httpResp, err := p.httpClient.Do(httpReq)
-	if err != nil {
+	httpResp, status, msg, transportErr := p.doAnthropicStreamRequest(ctx, raw)
+	if transportErr != nil {
 		if span != nil {
 			span.End()
 		}
-		p.recordAIMetrics(time.Since(start), Usage{}, err, req.Purpose)
-		ch <- StreamChunk{Done: true, Error: p.wrapUpstream("complete stream", err)}
+		p.recordAIMetrics(time.Since(start), Usage{}, transportErr, req.Purpose)
+		ch <- StreamChunk{Done: true, Error: p.wrapUpstream("complete stream", transportErr)}
 		close(ch)
 		return
 	}
-	if httpResp.StatusCode < 200 || httpResp.StatusCode >= 300 {
-		defer httpResp.Body.Close()
-		rawBody, _ := io.ReadAll(io.LimitReader(httpResp.Body, 8192))
-		msg := strings.TrimSpace(string(rawBody))
-		if msg == "" {
-			msg = httpResp.Status
+	if httpResp == nil {
+		if _, hasTemp := payload["temperature"]; hasTemp && temperatureUnsupported(status, msg) {
+			slog.Info("messages stream temperature rejected, retrying without", "provider", p.name)
+			delete(payload, "temperature")
+			if raw2, merr := json.Marshal(payload); merr == nil {
+				httpResp, status, msg, transportErr = p.doAnthropicStreamRequest(ctx, raw2)
+				if transportErr != nil {
+					if span != nil {
+						span.End()
+					}
+					p.recordAIMetrics(time.Since(start), Usage{}, transportErr, req.Purpose)
+					ch <- StreamChunk{Done: true, Error: p.wrapUpstream("complete stream", transportErr)}
+					close(ch)
+					return
+				}
+			}
 		}
+	}
+	if httpResp == nil {
 		if span != nil {
 			span.End()
 		}
-		p.recordAIMetrics(time.Since(start), Usage{}, fmt.Errorf("upstream %d", httpResp.StatusCode), req.Purpose)
-		ch <- StreamChunk{Done: true, Error: fmt.Errorf("complete stream %s: upstream %d: %s", p.name, httpResp.StatusCode, truncateForSpan(msg, 500))}
+		p.recordAIMetrics(time.Since(start), Usage{}, fmt.Errorf("upstream %d", status), req.Purpose)
+		ch <- StreamChunk{Done: true, Error: fmt.Errorf("complete stream %s: upstream %d: %s", p.name, status, truncateForSpan(msg, 500))}
 		close(ch)
 		return
 	}
@@ -947,6 +971,34 @@ func (p *OpenAICompatibleProvider) streamAnthropic(ctx context.Context, req Comp
 		}
 		return "", false, ""
 	}, ch)
+}
+
+// doAnthropicStreamRequest шлёт POST /messages для стрима. При не-2xx тело
+// уже закрыто; возвращаются статус и текст ошибки (transportErr — только
+// сетевые/построения запроса).
+func (p *OpenAICompatibleProvider) doAnthropicStreamRequest(ctx context.Context, raw []byte) (httpResp *http.Response, status int, msg string, transportErr error) {
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(p.baseURL, "/")+"/messages", bytes.NewReader(raw))
+	if err != nil {
+		return nil, 0, "", err
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("x-api-key", p.apiKey)
+	httpReq.Header.Set("anthropic-version", "2023-06-01")
+	httpReq.Header.Set("Accept", "text/event-stream")
+	httpResp, err = p.httpClient.Do(httpReq)
+	if err != nil {
+		return nil, 0, "", err
+	}
+	if httpResp.StatusCode < 200 || httpResp.StatusCode >= 300 {
+		rawBody, _ := io.ReadAll(io.LimitReader(httpResp.Body, 8192))
+		httpResp.Body.Close()
+		msg = strings.TrimSpace(string(rawBody))
+		if msg == "" {
+			msg = httpResp.Status
+		}
+		return nil, httpResp.StatusCode, msg, nil
+	}
+	return httpResp, httpResp.StatusCode, "", nil
 }
 
 func (p *OpenAICompatibleProvider) CompleteStream(ctx context.Context, req CompletionRequest) (<-chan StreamChunk, error) {

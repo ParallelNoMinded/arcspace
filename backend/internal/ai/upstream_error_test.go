@@ -228,6 +228,84 @@ func TestCompleteAnthropic_TemperatureSentWhenSet(t *testing.T) {
 	}
 }
 
+func TestCompleteAnthropic_TemperatureRetry(t *testing.T) {
+	var bodies []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b := make([]byte, r.ContentLength)
+		_, _ = r.Body.Read(b)
+		bodies = append(bodies, string(b))
+		if strings.Contains(string(b), "temperature") {
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write([]byte(`{"type":"error","error":{"type":"api_error","message":"temperature is deprecated for this model"}}`))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"type":"message","model":"m","content":[{"type":"text","text":"retry-ok"}],"usage":{"input_tokens":1,"output_tokens":1}}`))
+	}))
+	defer srv.Close()
+
+	p := newKindTestProvider(srv.URL, APIKindMessages)
+	resp, err := p.Complete(WithSessionID(context.Background(), "s"), CompletionRequest{
+		Messages:    []Message{{Role: "user", Content: "hi"}},
+		Temperature: 0.3,
+	})
+	if err != nil {
+		t.Fatalf("complete: %v", err)
+	}
+	if len(bodies) != 2 {
+		t.Fatalf("expected 2 upstream attempts, got %d", len(bodies))
+	}
+	if !strings.Contains(bodies[0], "temperature") || strings.Contains(bodies[1], "temperature") {
+		t.Errorf("first attempt must carry temperature, retry must not: %v", bodies)
+	}
+	if resp.Content != "retry-ok" {
+		t.Errorf("unexpected content: %q", resp.Content)
+	}
+}
+
+func TestStreamAnthropic_TemperatureRetry(t *testing.T) {
+	var n int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n++
+		b := make([]byte, r.ContentLength)
+		_, _ = r.Body.Read(b)
+		if strings.Contains(string(b), "temperature") {
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write([]byte(`{"type":"error","error":{"type":"api_error","message":"temperature is deprecated"}}`))
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fl, _ := w.(http.Flusher)
+		w.WriteHeader(http.StatusOK)
+		fl.Flush()
+		w.Write([]byte("event: content_block_delta\ndata: " + `{"type":"content_block_delta","delta":{"type":"text_delta","text":"s-ok"}}` + "\n\n"))
+		fl.Flush()
+		w.Write([]byte("event: message_stop\ndata: {}\n\n"))
+		fl.Flush()
+	}))
+	defer srv.Close()
+
+	p := newKindTestProvider(srv.URL, APIKindMessages)
+	ch, err := p.CompleteStream(WithSessionID(context.Background(), "s"),
+		CompletionRequest{Messages: []Message{{Role: "user", Content: "hi"}}, Temperature: 0.3})
+	if err != nil {
+		t.Fatalf("stream start: %v", err)
+	}
+	var sb strings.Builder
+	for c := range ch {
+		if c.Error != nil {
+			t.Fatalf("stream chunk error: %v", c.Error)
+		}
+		sb.WriteString(c.Content)
+	}
+	if n != 2 {
+		t.Errorf("expected 2 upstream attempts, got %d", n)
+	}
+	if sb.String() != "s-ok" {
+		t.Errorf("stream content = %q, want s-ok", sb.String())
+	}
+}
+
 func TestStreamResponses(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
