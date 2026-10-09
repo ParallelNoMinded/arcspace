@@ -165,6 +165,11 @@ func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router,
 	go func() {
 		defer wg.Done()
 
+		// WBS строит Hermes (ADR-030) — после сохранения проекта, отдельной задачей.
+		if WBSGeneratorFromEnv() == "hermes" {
+			pr.appendThought("WBS построит Hermes после сохранения проекта")
+			return
+		}
 		// WBS из PRD — как в Доле: один вызов, промпт Доли, вложенная схема
 		// phases → epics → stories (см. wbs_prd_dolya.go).
 		phases, epics, stories, mode, err := analyzePrdLikeDolya(ctx, queue, router, originalReq, providerName...)

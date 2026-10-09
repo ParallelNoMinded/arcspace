@@ -182,19 +182,22 @@ func NewServer() (*Server, error) {
 	var jobManager *jobs.Manager
 	if dbConn != nil {
 		jobStore := jobs.NewPgStore(dbConn.Pool)
-		processors := (&api.JobProcessorSet{
+		processorSet := &api.JobProcessorSet{
 			Router: router,
 			Queue:  queue,
 			DB:     dbConn,
 			Pool:   dbConn.Pool,
 			Vault:  vlt,
-		}).Processors()
+		}
+		processors := processorSet.Processors()
 		jobManager = jobs.NewManager(jobStore, processors,
 			jobs.WithMaxJobDuration(time.Duration(cfg.GetIntEnv("AI_JOB_MAX_DURATION", 600))*time.Second),
 			// Генерация WBS агентом Hermes идёт десятки минут (ADR-030).
 			jobs.WithJobTypeMaxDuration(jobs.JobWBSHermes, api.HermesJobMaxDuration()),
 			jobs.WithJobTypeMaxDuration(jobs.JobHermesCalibrate, api.HermesJobMaxDuration()),
 		)
+		// Анализ в режиме Hermes сам ставит генерацию WBS в очередь (ADR-030).
+		processorSet.Jobs = jobManager
 		jobManager.Start(context.Background(), cfg.GetIntEnv("AI_JOB_WORKERS", 4))
 		slog.Info("job queue started", "workers", cfg.GetIntEnv("AI_JOB_WORKERS", 4))
 	}

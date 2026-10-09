@@ -121,6 +121,13 @@ func (h *ProjectHandler) handleWBSFlat(w http.ResponseWriter, r *http.Request, p
 			return
 		}
 		ExportToGitLab(w, r, h.Pool, projectID, h.GitLabURL, h.GitLabToken)
+	case "hermes-job":
+		// Идущая генерация WBS Hermes — чтобы вкладка WBS подключилась к ней.
+		if r.Method != http.MethodGet {
+			JSONError(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"jobId": activeHermesWBSJob(r.Context(), h.Pool, projectID)})
 	case "generate-hermes":
 		if r.Method != http.MethodPost {
 			JSONError(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -189,8 +196,7 @@ func (h *ProjectHandler) enqueueHermesWBS(w http.ResponseWriter, r *http.Request
 		JSONError(w, "Hermes не настроен на сервере", http.StatusServiceUnavailable)
 		return
 	}
-	payload, _ := json.Marshal(map[string]string{"projectId": projectID})
-	job, err := h.JobManager.Enqueue(r.Context(), jobs.JobWBSHermes, auth.ContextEmail(r.Context()), "", payload)
+	job, _, err := enqueueHermesWBSJob(r.Context(), h.JobManager, h.Pool, projectID, auth.ContextEmail(r.Context()), "")
 	if err != nil {
 		slog.Error("enqueue hermes wbs", "project", projectID, "error", err)
 		JSONError(w, "failed to create job", http.StatusServiceUnavailable)

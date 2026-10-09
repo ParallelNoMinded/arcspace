@@ -191,6 +191,31 @@ export function WBSArcspaceActions({ projectId, projectName, estimateMode = "ful
   };
 
   // Генерация WBS агентом Hermes (ADR-030): обе оценки сразу, ход работы — в сообщении.
+  // После анализа генерация WBS Hermes ставится сама — подключаемся к идущей.
+  useEffect(() => {
+    if (generator !== "hermes" || !projectId || projectId === "saving...") return;
+    let alive = true;
+    (async () => {
+      let jobId: string | null = null;
+      try { jobId = await wbsFlatApi.getActiveHermesJob(projectId); } catch { /* нет идущей генерации */ }
+      if (!alive || !jobId) return;
+      setGenerating(true);
+      onMessage({ type: "info", text: "Hermes генерирует WBS…" });
+      try {
+        const d = await wbsFlatApi.followHermesJob(jobId, (m) => { if (alive) onMessage({ type: "info", text: `Hermes: ${m}` }); });
+        if (!alive) return;
+        store.replace(projectId, d);
+        onMessage({ type: "success", text: `Hermes сгенерировал WBS: ${d.stories.length} ${plural(d.stories.length, ["история", "истории", "историй"])}.` });
+      } catch (e) {
+        if (alive) onMessage({ type: "error", text: `Hermes: ${e instanceof Error ? e.message : String(e)}` });
+      } finally {
+        if (alive) setGenerating(false);
+      }
+    })();
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- подключаемся один раз на проект
+  }, [generator, projectId]);
+
   const generateHermes = async () => {
     const existing = store.getFlat(projectId).tasks.length;
     if (existing > 0 && !window.confirm(`WBS проекта (${existing} задач) будет заменена новой, которую сгенерирует Hermes. Продолжить?`)) return;
