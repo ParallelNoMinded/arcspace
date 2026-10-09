@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { X, Plus, Upload, ClipboardList, Trash2 } from "lucide-react";
 import { useAuth } from "../hooks/useAuth";
 import {
@@ -111,7 +112,10 @@ export function AccessModal({ onClose }: AccessModalProps) {
     }
   };
 
-  return (
+  // Портал в body: модалка монтируется из Header (sticky + backdrop-blur),
+  // без портала fixed-оверлей позиционируется относительно шапки, а не
+  // вьюпорта — окно «уезжает» и перекрывается навигацией.
+  return createPortal(
     <div
       className="fixed inset-0 z-50 overflow-y-auto bg-overlay backdrop-blur-sm"
       onClick={onClose}
@@ -322,6 +326,7 @@ export function AccessModal({ onClose }: AccessModalProps) {
         </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
