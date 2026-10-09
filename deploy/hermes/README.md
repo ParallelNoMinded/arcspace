@@ -48,6 +48,20 @@ ArcSpace подставляет глобальный ключ OpenRouter — т�
 docker compose --profile hermes up -d
 ```
 
+**Деплой из CI** (`.gitlab-ci.yml`, компонент docker-compose-deploy): compose запускается без
+флагов, поэтому профиль включается в `.env` — переменной `COMPOSE_PROFILES=hermes` (её учитывают
+и `docker compose pull`, и `up`). `.env` на сервере при каждом деплое перезаписывается из
+CI/CD-переменной `ENV_FILE`, поэтому `COMPOSE_PROFILES` и ключи Hermes добавляются туда.
+Каталог `deploy/hermes` CI копирует на сервер сам.
+
+Образ Hermes (~3,2 ГБ) с сервера с Docker Hub не скачивается (таймауты), поэтому он
+берётся из Harbor: ручной джоб **`mirror-hermes-image`** (main, стадия build) копирует
+`nousresearch/hermes-agent:${HERMES_IMAGE_TAG}` в `harbor.raftds.com/arcspace/hermes-agent`
+через skopeo с повторами, а в `ENV_FILE` задаётся
+`HERMES_IMAGE=harbor.raftds.com/arcspace/hermes-agent`. Запускать джоб — при первом
+включении Hermes и при обновлении версии. `hermes-init` работает на образе
+`postgres:18-alpine`, который на сервере уже есть.
+
 `hermes-init` при каждом запуске кладёт в том `hermesdata` `config.yaml` и навыки
 `arcspace` из репозитория (перезаписывая). Hermes навыки не меняет: `skills.write_approval: true`
 откладывает любую его запись на одобрение, и она не применяется.

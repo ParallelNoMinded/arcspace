@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"arcspace/backend/internal/jobs"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // Генерация WBS агентом Hermes (ADR-030). ArcSpace ставит задачу через Runs API
@@ -178,6 +180,31 @@ func hermesWBSPrompt(jobID, projectName string) (input, instructions string) {
 		"сдай результат через mcp_arcspace_submit_wbs. После успешной сдачи коротко подведи итог: что было неочевидно в этом PRD.",
 		strings.TrimSpace(projectName), jobID)
 	return input, instructions
+}
+
+// activeHermesWBSJob — id генерации WBS Hermes проекта в очереди или в работе.
+func activeHermesWBSJob(ctx context.Context, pool *pgxpool.Pool, projectID string) string {
+	if pool == nil {
+		return ""
+	}
+	var id string
+	_ = pool.QueryRow(ctx,
+		`SELECT id::text FROM analysis_jobs WHERE type=$1 AND status IN ('queued','running') AND payload->>'projectId'=$2
+		 ORDER BY created_at DESC LIMIT 1`, string(jobs.JobWBSHermes), projectID).Scan(&id)
+	return id
+}
+
+// enqueueHermesWBSJob ставит генерацию WBS Hermes; если для проекта она уже
+// идёт — возвращает идущую (existing=true), дублей не создаёт.
+func enqueueHermesWBSJob(ctx context.Context, mgr *jobs.Manager, pool *pgxpool.Pool, projectID, author, projectName string) (*jobs.Job, bool, error) {
+	if id := activeHermesWBSJob(ctx, pool, projectID); id != "" {
+		if j, err := mgr.Get(ctx, id); err == nil && j != nil {
+			return j, true, nil
+		}
+	}
+	payload, _ := json.Marshal(map[string]string{"projectId": projectID})
+	j, err := mgr.Enqueue(ctx, jobs.JobWBSHermes, author, projectName, payload)
+	return j, false, err
 }
 
 const hermesPollInterval = 5 * time.Second

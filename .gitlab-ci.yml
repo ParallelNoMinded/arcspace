@@ -52,6 +52,32 @@ test-frontend:
   script:
     - (find src -name '*.test.*' -quit 2>/dev/null | grep -q . && npx vitest run || echo "No tests, skipping vitest")
 
+# ==============================================================================
+# Mirror: образ Hermes в Harbor (с сервера Docker Hub нестабилен). Запускается
+# вручную при первом включении Hermes и при обновлении версии (HERMES_IMAGE_TAG);
+# на сервере в ENV_FILE: HERMES_IMAGE=harbor.raftds.com/arcspace/hermes-agent.
+# ==============================================================================
+mirror-hermes-image:
+  stage: build
+  image:
+    name: quay.io/skopeo/stable:latest
+    entrypoint: [""]
+  variables:
+    HERMES_SOURCE_IMAGE: docker.io/nousresearch/hermes-agent
+    HERMES_IMAGE_TAG: latest
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      when: manual
+      allow_failure: true
+    - when: never
+  retry:
+    max: 2
+    when: [script_failure, runner_system_failure, stuck_or_timeout_failure]
+  script:
+    - skopeo copy --retry-times 5 --dest-creds "$HARBOR_USERNAME:$HARBOR_PASSWORD"
+        "docker://$HERMES_SOURCE_IMAGE:$HERMES_IMAGE_TAG"
+        "docker://$HARBOR_HOST/arcspace/hermes-agent:$HERMES_IMAGE_TAG"
+
 include:
   # Собрать и запушить образ, тег = SHA коммита. Харбор-креды берутся из
   # GitLab Harbor Integration (HARBOR_HOST/HARBOR_USERNAME/HARBOR_PASSWORD) —
@@ -66,7 +92,12 @@ include:
   - component: $CI_SERVER_FQDN/sys-admins/cicd-components/deploy-docker/docker-compose-deploy@v0.0.1
     inputs:
       image_tag: $CI_COMMIT_SHORT_SHA
-      copy_local_files: "scripts/initdb"
+      # deploy/hermes — конфиг и навыки Hermes для hermes-init (ADR-030). scp кладёт
+      # каталог в корень DEPLOY_DIR как hermes/, перед запуском переносим его туда,
+      # где его ждёт docker-compose.yml (./deploy/hermes). Остальной deploy/ (k8s)
+      # на сервер не копируем.
+      copy_local_files: "scripts/initdb deploy/hermes"
+      pre_deploy_script: "mkdir -p deploy && rm -rf deploy/hermes && mv hermes deploy/hermes"
       rules:
         - if: '$CI_COMMIT_BRANCH == "main"'
           when: manual

@@ -106,6 +106,19 @@ export async function generateWithHermes(projectId: string, onProgress?: (messag
   }
   const { jobId } = (await res.json()) as { jobId?: string };
   if (!jobId) throw new Error("no jobId returned");
+  return followHermesJob(jobId, onProgress);
+}
+
+/** Идущая генерация WBS Hermes проекта (после анализа она ставится сама) или null. */
+export async function getActiveHermesJob(projectId: string): Promise<string | null> {
+  const res = await fetch(`${BASE}/${projectId}/wbs-flat/hermes-job`);
+  if (!res.ok) return null;
+  const { jobId } = (await res.json()) as { jobId?: string };
+  return jobId || null;
+}
+
+/** Ход генерации Hermes и её результат — WBS проекта. */
+export async function followHermesJob(jobId: string, onProgress?: (message: string) => void): Promise<WBSFlatData> {
   let failure: Error | null = null;
   try {
     for await (const msg of streamJob(jobId)) {
