@@ -362,8 +362,8 @@ func ProvidersHandler(ps *mcp.ProviderStore, router *ai.Router, vlt *vault.Vault
 			}
 			p := mcp.AIProvider{
 				Name:    input.Name,
-				BaseURL: input.BaseURL,
-				Model:   input.Model,
+				BaseURL: strings.TrimSpace(input.BaseURL),
+				Model:   strings.TrimSpace(input.Model),
 				APIKey:  input.APIKey,
 				Enabled: input.Enabled,
 				APIKind: ai.NormalizeAPIKind(input.APIKind),
@@ -483,10 +483,12 @@ func ProvidersItemHandler(ps *mcp.ProviderStore, router *ai.Router, vlt *vault.V
 				existing.APIKey = *update.APIKey
 			}
 			if update.Model != nil {
-				existing.Model = *update.Model
+				// Trim обязателен: невидимый пробел в model (из copy-paste)
+				// даёт upstream 400 "Model is unavailable", а в UI его не видно.
+				existing.Model = strings.TrimSpace(*update.Model)
 			}
 			if update.BaseURL != nil {
-				existing.BaseURL = *update.BaseURL
+				existing.BaseURL = strings.TrimSpace(*update.BaseURL)
 			}
 			if err := ps.Update(name, *existing); err != nil {
 				JSONError(w, err.Error(), http.StatusInternalServerError)
