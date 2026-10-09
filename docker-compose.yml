@@ -156,7 +156,10 @@ services:
   # OpenRouter (хранилище ключей / OPENROUTER_API_KEY), см. deploy/hermes/README.md. Наружу не публикуется: ArcSpace ходит к нему
   # по внутренней сети, он к ArcSpace — на /mcp.
   hermes-init:
-    image: alpine:3.20
+    # Образ Postgres уже есть на сервере (shell, cp, chown) — отдельный alpine с
+    # Docker Hub не нужен.
+    image: postgres:18-alpine
+    entrypoint: []
     profiles: ["hermes"]
     volumes:
       - hermesdata:/opt/data
@@ -173,7 +176,9 @@ services:
              chown -R 10000:10000 /opt/data"
 
   hermes:
-    image: nousresearch/hermes-agent:${HERMES_IMAGE_TAG:-latest}
+    # На сервере — зеркало в Harbor (HERMES_IMAGE=harbor.raftds.com/arcspace/hermes-agent,
+    # джоб mirror-hermes-image в CI): Docker Hub с сервера нестабилен.
+    image: ${HERMES_IMAGE:-nousresearch/hermes-agent}:${HERMES_IMAGE_TAG:-latest}
     profiles: ["hermes"]
     command: ["gateway", "run"]
     depends_on:
