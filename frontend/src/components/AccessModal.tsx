@@ -117,17 +117,18 @@ export function AccessModal({ onClose }: AccessModalProps) {
       onClick={onClose}
     >
       <div
-        className="bg-panel border border-panel rounded-xl w-full max-w-4xl max-h-[90vh] overflow-y-auto shadow-2xl"
+        className="bg-panel border border-panel rounded-xl w-full max-w-3xl max-h-[90vh] overflow-y-auto shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between p-4 border-b border-panel sticky top-0 bg-panel">
+        <div className="flex items-center justify-between p-4 border-b border-panel sticky top-0 bg-panel z-10">
           <h2 className="text-base font-bold text-primary">Управление доступами</h2>
           <button
             onClick={onClose}
-            className="w-8 h-8 flex items-center justify-center rounded-lg border border-panel text-muted hover:text-primary cursor-pointer"
+            className="w-9 h-9 flex items-center justify-center rounded-lg bg-elevated border border-panel text-primary hover:text-red-400 hover:border-red-500/50 transition-colors cursor-pointer"
             title="Закрыть"
+            aria-label="Закрыть"
           >
-            <X className="w-4 h-4" />
+            <X className="w-5 h-5" />
           </button>
         </div>
 
@@ -306,6 +307,15 @@ export function AccessModal({ onClose }: AccessModalProps) {
               </ul>
             )}
           </div>
+        </div>
+
+        <div className="flex justify-end p-4 border-t border-panel sticky bottom-0 bg-panel">
+          <button
+            onClick={onClose}
+            className="px-5 py-2 bg-elevated border border-panel text-primary text-xs font-mono rounded-lg hover:border-cyan-500/60 transition-colors cursor-pointer"
+          >
+            Закрыть
+          </button>
         </div>
       </div>
     </div>
