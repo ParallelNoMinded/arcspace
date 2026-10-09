@@ -161,11 +161,11 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		{"027_gpu_calc_v5", gpuCalcV5SQL},
 		{"028_vault_shared_models", vaultSharedModelsSQL},
 		{"029_roles_two", rolesTwoSQL},
-		{"030_consistency_reports", consistencyReportsSQL},
 		{"031_calibration_runs", calibrationRunsSQL},
 		{"032_estimation_guide", estimationGuideSQL},
 		{"033_calibration_usage", calibrationUsageSQL},
 		{"034_sirin_documents", sirinDocumentsSQL},
+		{"035_access_audit", accessAuditSQL},
 	}
 
 	for _, m := range migrations {
@@ -341,7 +341,23 @@ ALTER TABLE app_users ALTER COLUMN role SET DEFAULT 'developer';
 ALTER TABLE app_users ADD CONSTRAINT app_users_role_check CHECK (role IN ('developer', 'admin'));
 `
 
-// calibrationRunsSQL — прогоны калибровки Hermes (ADR-031): экспертная оценка
+// accessAuditSQL — управление доступами: отметка первого входа
+// (NULL = «ожидает регистрации», белый список добавляет записи заранее)
+// и журнал смены ролей. Идемпотентна.
+const accessAuditSQL = `
+ALTER TABLE app_users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ;
+CREATE TABLE IF NOT EXISTS role_audit (
+    id BIGSERIAL PRIMARY KEY,
+    actor TEXT NOT NULL DEFAULT '',
+    email TEXT NOT NULL DEFAULT '',
+    old_role TEXT NOT NULL DEFAULT '',
+    new_role TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_role_audit_created ON role_audit (created_at DESC);
+`
+
+/// calibrationRunsSQL — прогоны калибровки Hermes (ADR-031): экспертная оценка
 // из «Доли» (CSV), сравнение с WBS проекта, отчёт и уроки Hermes.
 const calibrationRunsSQL = `
 CREATE TABLE IF NOT EXISTS calibration_runs (
