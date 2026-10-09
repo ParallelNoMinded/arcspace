@@ -113,13 +113,16 @@ export function AccessModal({ onClose }: AccessModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-overlay backdrop-blur-sm p-4"
+      className="fixed inset-0 z-50 overflow-y-auto bg-overlay backdrop-blur-sm"
       onClick={onClose}
     >
-      <div
-        className="bg-panel border border-panel rounded-xl w-full max-w-3xl max-h-[90vh] overflow-y-auto shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
+      {/* m-auto вместо items-center: окно по центру, но при переполнении
+          верх не обрезается — оверлей скроллится, шапка доступна. */}
+      <div className="flex min-h-full justify-center p-4">
+        <div
+          className="m-auto w-full max-w-3xl max-h-[90vh] overflow-y-auto bg-panel border border-panel rounded-xl shadow-2xl"
+          onClick={(e) => e.stopPropagation()}
+        >
         <div className="flex items-center justify-between p-4 border-b border-panel sticky top-0 bg-panel z-10">
           <h2 className="text-base font-bold text-primary">Управление доступами</h2>
           <button
@@ -316,6 +319,7 @@ export function AccessModal({ onClose }: AccessModalProps) {
           >
             Закрыть
           </button>
+        </div>
         </div>
       </div>
     </div>
