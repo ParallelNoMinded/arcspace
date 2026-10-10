@@ -8,7 +8,6 @@ import { DotSwarm } from "./DotSwarm";
 import { LandingNav, type LandingNavTarget } from "./LandingNav";
 import { AccessModal } from "./AccessModal";
 import { PrdModalView } from "./PrdModal";
-import { ThemeDebug, useThemeDebug } from "./ThemeDebug";
 import type { SectionTab } from "../types";
 
 interface LandingProps {
@@ -60,7 +59,6 @@ export function Landing({
   // Сплит лендинга: сначала сплэш (анимация + логотип + «СТАРТ»),
   // затем этот блок загрузки PRD.
   const [started, setStarted] = useState(false);
-  const debug = useThemeDebug();
 
   useEffect(() => {
     if (!srcOpen) return;
@@ -128,12 +126,7 @@ export function Landing({
   };
 
   if (!started) {
-    return (
-      <>
-        <Splash onStart={() => setStarted(true)} />
-        {debug && <ThemeDebug />}
-      </>
-    );
+    return <Splash onStart={() => setStarted(true)} />;
   }
 
   return (
@@ -329,7 +322,6 @@ export function Landing({
           onClose={() => setPrdModalOpen(false)}
         />
       )}
-      {debug && <ThemeDebug />}
     </div>
   );
 }
