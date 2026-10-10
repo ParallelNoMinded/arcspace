@@ -46,6 +46,7 @@ describe("Из Сирин", () => {
       </ThemeProvider>,
     );
 
+    fireEvent.click(screen.getByRole("button", { name: "Поехали!" }));
     fireEvent.click(screen.getByRole("button", { name: /Из Сирин/ }));
     const picker = await screen.findByTestId("sirin-picker");
     await waitFor(() => expect(picker.textContent).toContain("нажмите «Обновить»"));
