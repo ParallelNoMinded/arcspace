@@ -334,6 +334,30 @@ html[data-theme="light"] {
 [data-theme="light"] .bg-cyan-950\/20 { background-color: rgba(207, 250, 254, 0.5); }
 [data-theme="light"] .bg-cyan-950\/50 { background-color: rgba(207, 250, 254, 0.8); }
 
+/* Light theme: bright accent text is unreadable on white — use dark shades only */
+[data-theme="light"] .text-purple-300 { color: #7e22ce; }
+[data-theme="light"] .text-purple-400 { color: #6b21a8; }
+[data-theme="light"] .text-emerald-300 { color: #047857; }
+[data-theme="light"] .text-emerald-400 { color: #065f46; }
+[data-theme="light"] .text-amber-300 { color: #b45309; }
+[data-theme="light"] .text-amber-400 { color: #92400e; }
+[data-theme="light"] .text-red-300 { color: #b91c1c; }
+[data-theme="light"] .text-red-400 { color: #991b1b; }
+[data-theme="light"] .text-orange-300 { color: #c2410c; }
+[data-theme="light"] .text-orange-400 { color: #9a3412; }
+[data-theme="light"] .text-teal-300 { color: #0f766e; }
+[data-theme="light"] .text-teal-400 { color: #115e59; }
+[data-theme="light"] .text-violet-300 { color: #6d28d9; }
+[data-theme="light"] .text-sky-300 { color: #0369a1; }
+[data-theme="light"] .border-purple-300 { border-color: #7e22ce; }
+[data-theme="light"] .border-purple-400 { border-color: #6b21a8; }
+[data-theme="light"] .border-emerald-300 { border-color: #047857; }
+[data-theme="light"] .border-emerald-400 { border-color: #065f46; }
+[data-theme="light"] .border-amber-300 { border-color: #b45309; }
+[data-theme="light"] .border-amber-400 { border-color: #92400e; }
+[data-theme="light"] .border-red-300 { border-color: #b91c1c; }
+[data-theme="light"] .border-red-400 { border-color: #991b1b; }
+
 /* ===== Custom Scrollbars ===== */
 * { scrollbar-width: thin; scrollbar-color: var(--border-color) transparent; }
 ::-webkit-scrollbar {
