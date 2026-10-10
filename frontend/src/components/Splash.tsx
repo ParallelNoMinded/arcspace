@@ -18,8 +18,8 @@ export function Splash({ onStart }: SplashProps) {
         {/* шар на весь экран */}
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(82vmin,100%)] h-[min(82vmin,100%)]">
           <DotSwarm variant="swarm" className="absolute inset-0 w-full h-full" />
-          {/* единственное кольцо — пульсирующее свечение по диаметру шара */}
-          <div className="absolute top-1/2 left-1/2 w-full h-full rounded-full border border-cyan-400/30 animate-sphere-pulse pointer-events-none" />
+          {/* только мягкое свечение — жёстких колец нет */}
+          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[70%] h-[70%] rounded-full pointer-events-none animate-glow-ring" />
         </div>
 
         {/* логотип в шаре */}
