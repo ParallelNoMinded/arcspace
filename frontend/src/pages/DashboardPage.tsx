@@ -6,10 +6,10 @@ import { SwaggerEditorPane } from "../components/SwaggerEditorPane";
 import { PresentationModal } from "../components/PresentationModal";
 import { Footer } from "../components/Footer";
 import { RiskPanel } from "../components/RiskPanel";
-import { NormRiskPanel, usePendingNormRiskCount } from "../components/NormRiskPanel";
+import { NormRiskPanel } from "../components/NormRiskPanel";
 import { RegenerateModal } from "../components/RegenerateModal";
 import { EditableProjectTitle } from "../components/EditableProjectTitle";
-import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, ExternalLink, Wrench, Link as LinkIcon, MessageSquare, RefreshCw, Activity, Gauge, ShieldCheck, GraduationCap, ListTree, AlertTriangle, Users, KeyRound, BookOpen, Sparkles } from "lucide-react";
+import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, Wrench, Link as LinkIcon, MessageSquare, RefreshCw, Activity, Gauge, ShieldCheck, GraduationCap, ListTree, AlertTriangle, Users, KeyRound, BookOpen, Sparkles } from "lucide-react";
 import { useUIState, useUIActions } from "../context/DashboardContext";
 import { useDiagramState, useDiagramActions } from "../context/DiagramContext";
 import { useNormsState, useNormsActions } from "../context/NormsContext";
@@ -64,7 +64,6 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
   const a = { ...useUIActions(), ...useDiagramActions(), ...useNormsActions() };
   const { theme } = useTheme();
   const { isAdmin, auth } = useAuth();
-  const pendingNormRisks = usePendingNormRiskCount(s.projectId);
   const canEditMd = auth?.role === "admin" || auth?.role === "developer";
   // Стабильные ссылки: эти значения уходят в useSlidesWithDiagrams, где эффект
   // пересобирает слайды по изменению зависимостей. Без мемоизации costSlide и
@@ -240,12 +239,6 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 onClick: () => { a.onSetCurrentSlideIdx(0); a.onSetIsSlidesOpen(true); },
                 title: "Открыть защиту проекта",
               },
-              {
-                id: "projects-landing",
-                label: "Изменить требования",
-                icon: <ExternalLink className="w-3.5 h-3.5 text-secondary" />,
-                onClick: a.onGoToLanding,
-              },
             ]}
           />
           <NavDropdown
@@ -345,30 +338,8 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
 
       {s.activeSection === "architecture" && (
         <div className="flex gap-0 border-b border-panel bg-panel/40 px-4">
-          {(["schema", "wbs", "risks"] as const).map((tab) => (
-            <button
-              key={tab}
-              onClick={() => a.onSetDashboardTab(tab)}
-              className={`px-5 py-2.5 text-xs font-mono uppercase tracking-wider transition-colors border-b-2 ${
-                s.dashboardTab === tab
-                  ? "border-cyan-400 text-cyan-300 bg-cyan-950/20"
-
-                  : "border-transparent text-secondary hover:text-primary"
-              }`}
-            >
-              {tab === "schema" ? "Схема" : tab === "wbs" ? "WBS" : "Риски"}
-              {tab === "risks" && pendingNormRisks > 0 && (
-                <span
-                  className="badge badge-warning ml-1.5 !px-1.5 !py-0 normal-case tracking-normal"
-                  title={`Работ без норматива ждут решения: ${pendingNormRisks}`}
-                >
-                  {pendingNormRisks}
-                </span>
-              )}
-            </button>
-          ))}
           {s.activeC4Tab && (
-            <div className="flex items-center px-2 text-[12.5px] font-mono text-muted">
+            <div className="flex items-center px-2 py-2 text-[12.5px] font-mono text-muted">
               <><Cpu className="w-2.5 h-2.5 mr-1" />{C4_DESC[s.activeC4Tab]}</>
             </div>
           )}
