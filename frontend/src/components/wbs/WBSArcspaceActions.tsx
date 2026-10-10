@@ -48,11 +48,11 @@ interface Props {
   /** Какая оценка уходит в Долю (ADR-027). */
   estimateMode?: EstimateMode;
   onMessage: (msg: { type: "error" | "success" | "info"; text: string } | null) => void;
-  /** Кто генерирует WBS (ADR-030): hermes — кнопка генерации агентом вместо перегенерации задач. */
-  generator?: "builtin" | "hermes";
+  /** Hermes настроен на сервере — рядом с обычными действиями кнопка генерации WBS агентом (экспериментально). */
+  hermesAvailable?: boolean;
 }
 
-export function WBSArcspaceActions({ projectId, projectName, estimateMode = "full", onMessage, generator = "builtin" }: Props) {
+export function WBSArcspaceActions({ projectId, projectName, estimateMode = "full", onMessage, hermesAvailable = false }: Props) {
   const [generating, setGenerating] = useState(false);
   const [pushing, setPushing] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
@@ -190,16 +190,17 @@ export function WBSArcspaceActions({ projectId, projectName, estimateMode = "ful
     }
   };
 
-  // Генерация WBS агентом Hermes (ADR-030): обе оценки сразу, ход работы — в сообщении.
-  // После анализа генерация WBS Hermes ставится сама — подключаемся к идущей.
+  // Генерация WBS агентом Hermes (ADR-030, экспериментально) — только по кнопке.
+  // Если генерация уже идёт (запущена раньше, вкладку переоткрыли) — подключаемся к ней.
+  const [hermesRunning, setHermesRunning] = useState(false);
   useEffect(() => {
-    if (generator !== "hermes" || !projectId || projectId === "saving...") return;
+    if (!hermesAvailable || !projectId || projectId === "saving...") return;
     let alive = true;
     (async () => {
       let jobId: string | null = null;
       try { jobId = await wbsFlatApi.getActiveHermesJob(projectId); } catch { /* нет идущей генерации */ }
       if (!alive || !jobId) return;
-      setGenerating(true);
+      setHermesRunning(true);
       onMessage({ type: "info", text: "Hermes генерирует WBS…" });
       try {
         const d = await wbsFlatApi.followHermesJob(jobId, (m) => { if (alive) onMessage({ type: "info", text: `Hermes: ${m}` }); });
@@ -209,17 +210,17 @@ export function WBSArcspaceActions({ projectId, projectName, estimateMode = "ful
       } catch (e) {
         if (alive) onMessage({ type: "error", text: `Hermes: ${e instanceof Error ? e.message : String(e)}` });
       } finally {
-        if (alive) setGenerating(false);
+        if (alive) setHermesRunning(false);
       }
     })();
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- подключаемся один раз на проект
-  }, [generator, projectId]);
+  }, [hermesAvailable, projectId]);
 
   const generateHermes = async () => {
     const existing = store.getFlat(projectId).tasks.length;
     if (existing > 0 && !window.confirm(`WBS проекта (${existing} задач) будет заменена новой, которую сгенерирует Hermes. Продолжить?`)) return;
-    setGenerating(true);
+    setHermesRunning(true);
     onMessage({ type: "info", text: "Hermes: задание поставлено в очередь…" });
     try {
       const d = await wbsFlatApi.generateWithHermes(projectId, (m) => onMessage({ type: "info", text: `Hermes: ${m}` }));
@@ -230,7 +231,7 @@ export function WBSArcspaceActions({ projectId, projectName, estimateMode = "ful
     } catch (e) {
       onMessage({ type: "error", text: `Hermes: ${e instanceof Error ? e.message : String(e)}` });
     } finally {
-      setGenerating(false);
+      setHermesRunning(false);
     }
   };
 
@@ -284,14 +285,8 @@ export function WBSArcspaceActions({ projectId, projectName, estimateMode = "ful
 
   return (
     <div className="flex items-center gap-2 shrink-0">
-      {generator === "hermes" ? (
-        <Button size="sm" variant="outline" onClick={generateHermes} disabled={generating} title="WBS целиком (обе оценки) генерирует агент Hermes">
-          <Sparkles className={`h-3.5 w-3.5 ${generating ? "animate-pulse" : ""}`} />
-          {generating ? "Hermes работает…" : "Сгенерировать WBS (Hermes)"}
-        </Button>
-      ) : (
       <div className="relative" ref={genRef}>
-        <Button size="sm" variant="outline" onClick={() => setGenOpen(!genOpen)} disabled={generating} aria-haspopup="menu" aria-expanded={genOpen}>
+        <Button size="sm" variant="outline" onClick={() => setGenOpen(!genOpen)} disabled={generating || hermesRunning} aria-haspopup="menu" aria-expanded={genOpen}>
           <ListChecks className={`h-3.5 w-3.5 ${generating ? "animate-pulse" : ""}`} />
           {generating ? "Генерация..." : "Перегенерировать задачи"} <ChevronDown className="h-3 w-3 opacity-70" />
         </Button>
@@ -312,6 +307,12 @@ export function WBSArcspaceActions({ projectId, projectName, estimateMode = "ful
           </div>
         )}
       </div>
+      {hermesAvailable && (
+        <Button size="sm" variant="outline" onClick={generateHermes} disabled={generating || hermesRunning}
+          title="Экспериментально: WBS целиком (обе оценки) генерирует агент Hermes — заменит текущую WBS">
+          <Sparkles className={`h-3.5 w-3.5 ${hermesRunning ? "animate-pulse" : ""}`} />
+          {hermesRunning ? "Hermes работает…" : "Сгенерировать через Hermes"}
+        </Button>
       )}
       <div className="relative" ref={exportRef}>
         <Button size="sm" variant="outline" onClick={() => setExportOpen(!exportOpen)}>

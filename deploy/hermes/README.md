@@ -4,7 +4,12 @@ Hermes Agent (Nous Research) генерирует WBS проекта по PRD: �
 и задачи двух наборов (полная и AI-разработка) с оценкой по нормативам. ArcSpace
 ставит задачу через Runs API Hermes, Hermes работает через MCP-сервер ArcSpace
 (`/mcp`) и сдаёт результат инструментом `submit_wbs`; ArcSpace проверяет и
-показывает его. WBS в ArcSpace — только для просмотра, правки вносятся в «Доле».
+показывает его.
+
+**Hermes — экспериментальная функция (ADR-038).** Основной флоу WBS — встроенный конвейер:
+анализ строит WBS как раньше, её можно править. Hermes запускается только кнопкой
+«Сгенерировать через Hermes» на вкладке WBS (кнопка есть, если Hermes настроен:
+`HERMES_API_URL` и `HERMES_API_KEY`) и заменяет WBS проекта своей.
 
 ## Что здесь
 
@@ -26,13 +31,12 @@ Hermes Agent (Nous Research) генерирует WBS проекта по PRD: �
 
 | Переменная | Где | Что |
 |---|---|---|
-| `WBS_GENERATOR=hermes` | arcspace | включить генерацию через Hermes (WBS становится только для просмотра) |
 | `HERMES_API_URL` | arcspace | адрес Hermes, по умолчанию в compose — `http://hermes:8642` |
 | `HERMES_API_KEY` | arcspace + hermes | общий ключ Runs API: `openssl rand -hex 32` |
 | `ARCSPACE_MCP_TOKEN` | arcspace + hermes | доступ Hermes к ArcSpace (MCP-сервер и прокси модели): `openssl rand -hex 32` |
 | `HERMES_MODEL` | arcspace | модель, по умолчанию `anthropic/claude-opus-5.5` |
 | `HERMES_JOB_MAX_DURATION` | arcspace | лимит задачи генерации, сек (по умолчанию 3600) |
-| `WBS_READONLY` | arcspace | явно включить/выключить режим просмотра (по умолчанию = генерация через Hermes) |
+| `WBS_READONLY` | arcspace | `true` — WBS только для просмотра (правки в «Доле»); по умолчанию выключено |
 
 ## Ключ модели
 

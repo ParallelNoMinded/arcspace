@@ -430,7 +430,7 @@ export function WBSEditor({ projectId, projectName, currency = "RUB", canViewFin
           </div>
 
           {/* arcspace: генерация задач, экспорт, В Долю, В GitLab (в Доле здесь AI-ревью и Jira) */}
-          <WBSArcspaceActions projectId={projectId} projectName={projectName} estimateMode={estimateMode} onMessage={setMessage} generator={wbsConfig?.generator ?? "builtin"} />
+          <WBSArcspaceActions projectId={projectId} projectName={projectName} estimateMode={estimateMode} onMessage={setMessage} hermesAvailable={!!wbsConfig?.hermesConfigured} />
 
           {summary && (
             <div className="flex items-center gap-5 pl-4 border-l border-panel shrink-0">
@@ -493,7 +493,8 @@ export function WBSEditor({ projectId, projectName, currency = "RUB", canViewFin
         </div>
       )}
 
-      {wbsConfig?.generator === "hermes" && <HermesGenerationNote projectId={projectId} refreshKey={revision} />}
+      {/* Пометка о генерации Hermes — если текущая WBS сделана им. */}
+      <HermesGenerationNote projectId={projectId} refreshKey={revision} />
 
       {readOnly && (
         <div className="mb-3 rounded-lg border border-[var(--border-color)] bg-[var(--bg-panel)] px-3 py-1.5 text-[12.5px] text-secondary inline-flex items-center gap-2" role="note" data-testid="wbs-readonly">
@@ -536,7 +537,7 @@ export function WBSEditor({ projectId, projectName, currency = "RUB", canViewFin
           <div className="rounded-lg border border-dashed border-panel bg-panel p-16 flex flex-col items-center text-center">
             <LayoutList className="h-8 w-8 text-muted opacity-50 mb-3" />
             <p className="text-[12.5px] font-mono font-bold uppercase tracking-wider text-secondary mb-1">Нет фаз</p>
-            <p className="text-[12.5px] text-muted mb-4">{readOnly ? "Сгенерируйте WBS кнопкой «Сгенерировать WBS (Hermes)»" : "Добавьте первую фазу проекта или перегенерируйте задачи"}</p>
+            <p className="text-[12.5px] text-muted mb-4">{readOnly ? "WBS только для просмотра — правки вносятся в «Доле»" : "Добавьте первую фазу проекта или перегенерируйте задачи"}</p>
             {!readOnly && (
               <Button onClick={() => setPhaseDialogOpen(true)}>
                 <Plus className="h-3.5 w-3.5" /> Добавить фазу

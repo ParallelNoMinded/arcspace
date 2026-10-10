@@ -89,9 +89,8 @@ services:
       # Auth: "oidc" (заголовок X-Auth-Request-Email от oauth2-proxy) или "dev" (X-Dev-Email)
       - AUTH_MODE=${AUTH_MODE:-oidc}
       - ADMIN_EMAILS=${ADMIN_EMAILS:-}
-      # Генерация WBS агентом Hermes (ADR-030): WBS_GENERATOR=hermes включает её,
-      # WBS в ArcSpace становится только для просмотра (правки — в Доле).
-      - WBS_GENERATOR=${WBS_GENERATOR:-builtin}
+      # Hermes (ADR-030, ADR-038) — экспериментальная генерация WBS по кнопке
+      # «Сгенерировать через Hermes»; основной флоу WBS — встроенный конвейер.
       - HERMES_API_URL=${HERMES_API_URL:-http://hermes:8642}
       - HERMES_API_KEY=${HERMES_API_KEY:-}
       - HERMES_MODEL=${HERMES_MODEL:-anthropic/claude-opus-5.5}

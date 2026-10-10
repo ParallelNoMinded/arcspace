@@ -43,22 +43,12 @@ func HermesConfigFromEnv() HermesConfig {
 
 func (c HermesConfig) Enabled() bool { return c.URL != "" && c.APIKey != "" }
 
-// WBSGeneratorFromEnv — кто генерирует WBS: "hermes" или встроенный конвейер.
-func WBSGeneratorFromEnv() string {
-	if strings.EqualFold(strings.TrimSpace(os.Getenv("WBS_GENERATOR")), "hermes") {
-		return "hermes"
-	}
-	return "builtin"
-}
-
-// WBSReadOnlyFromEnv — WBS только для просмотра (правки — в Доле). По
-// умолчанию включено вместе с генерацией через Hermes.
+// WBSReadOnlyFromEnv — WBS только для просмотра (правки — в Доле): только при
+// явном WBS_READONLY=true. Основной флоу WBS — встроенный конвейер с правкой;
+// Hermes — экспериментальная генерация по кнопке (ADR-038).
 func WBSReadOnlyFromEnv() bool {
-	if v := strings.TrimSpace(os.Getenv("WBS_READONLY")); v != "" {
-		b, err := strconv.ParseBool(v)
-		return err == nil && b
-	}
-	return WBSGeneratorFromEnv() == "hermes"
+	b, err := strconv.ParseBool(strings.TrimSpace(os.Getenv("WBS_READONLY")))
+	return err == nil && b
 }
 
 // HermesJobMaxDuration — лимит задачи wbs_hermes (HERMES_JOB_MAX_DURATION, сек).

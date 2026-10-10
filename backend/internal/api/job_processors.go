@@ -25,8 +25,6 @@ type JobProcessorSet struct {
 	DB     *db.Client
 	Pool   *pgxpool.Pool
 	Vault  *vault.Vault
-	// Jobs — очередь задач: анализ в режиме Hermes ставит генерацию WBS.
-	Jobs *jobs.Manager
 }
 
 // jobRouter возвращает роутер с персональными ключами автора job (если в vault
@@ -116,15 +114,6 @@ func (s *JobProcessorSet) analyzeProcessor(ctx context.Context, job *jobs.Job, e
 		if pid, saveErr := autoSaveProject(ctx, s.Pool, job.Author, projectName, req.Requirements, resultJSON); saveErr == nil {
 			projectID = pid
 			slog.Info("analyze job auto-saved", "job", job.ID, "project", pid)
-			// WBS проекта строит Hermes (ADR-030): встроенный разбор пропущен,
-			// генерация ставится в очередь сразу после сохранения проекта.
-			if WBSGeneratorFromEnv() == "hermes" && HermesConfigFromEnv().Enabled() && s.Jobs != nil {
-				if hj, _, err := enqueueHermesWBSJob(ctx, s.Jobs, s.Pool, pid, job.Author, projectName); err != nil {
-					slog.Warn("hermes wbs enqueue after analysis", "project", pid, "error", err)
-				} else {
-					emit("progress", map[string]any{"message": "WBS генерирует Hermes", "hermesJobId": hj.ID})
-				}
-			}
 		} else {
 			slog.Warn("auto-save failed", "job", job.ID, "error", saveErr)
 		}

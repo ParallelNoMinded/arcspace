@@ -8,8 +8,11 @@ const generateWithHermes = vi.fn();
 const getActiveHermesJob = vi.fn(async (_pid: string): Promise<string | null> => null);
 const followHermesJob = vi.fn();
 
+// Hermes — экспериментальная генерация по кнопке (ADR-038): WBS редактируется,
+// «только просмотр» — лишь при явном WBS_READONLY.
+let wbsConfig = { generator: "builtin", readOnly: false, hermesConfigured: true };
 vi.mock("../../services/wbsConfig", () => ({
-  getWBSConfig: vi.fn(async () => ({ generator: "hermes", readOnly: true, hermesConfigured: true })),
+  getWBSConfig: vi.fn(async () => wbsConfig),
 }));
 vi.mock("../../services/wbsFlatApi", () => ({
   getWBSFlat: vi.fn(async () => structuredClone(server)),
@@ -35,21 +38,19 @@ function seed(projectId: string): WBSFlatData {
   };
 }
 
-describe("WBS в режиме Hermes", () => {
-  it("только просмотр: нет правки, есть плашка и генерация через Hermes", async () => {
+describe("WBS и Hermes", () => {
+  it("основной флоу как раньше: правка и перегенерация, Hermes — отдельной кнопкой", async () => {
     const pid = "hermes-view";
     server = seed(pid);
+    wbsConfig = { generator: "builtin", readOnly: false, hermesConfigured: true };
     window.localStorage.setItem("wbs-view-mode", "tree");
     window.localStorage.setItem("wbs-estimate-mode", "full");
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     render(<WBSEditor projectId={pid} projectName="P" />);
     expect(await screen.findByText("REST API заявки", {}, { timeout: 5000 })).toBeTruthy();
-    expect(await screen.findByTestId("wbs-readonly")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Фаза/ })).toBeNull();
-    expect(screen.queryByTitle("Редактировать")).toBeNull();
-    expect(screen.queryByTitle("Удалить задачу")).toBeNull();
-    expect(screen.queryByTitle("Перетащить")).toBeNull();
-    expect(screen.queryByRole("button", { name: /Перегенерировать задачи/ })).toBeNull();
+    expect(screen.queryByTestId("wbs-readonly")).toBeNull();
+    expect(await screen.findByRole("button", { name: /Фаза/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Перегенерировать задачи/ })).toBeTruthy();
 
     generateWithHermes.mockImplementation(async (_pid: string, onProgress: (m: string) => void) => {
       onProgress("Разобрал PRD: 1 фаза, 1 эпик, 2 истории");
@@ -58,7 +59,7 @@ describe("WBS в режиме Hermes", () => {
       d.tasks.push({ id: "AIT-0001", storyId: "st1", name: "Сгенерировать CRUD заявки", estimatedHours: 3, aiHours: 3, track: "ai", roleName: "backend", orderIndex: 0 });
       return d;
     });
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Сгенерировать WBS \(Hermes\)/ })); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Сгенерировать через Hermes/ })); });
     expect(confirm).toHaveBeenCalled();
     expect(generateWithHermes).toHaveBeenCalledWith(pid, expect.any(Function));
     await waitFor(() => expect(screen.getByText(/Hermes сгенерировал WBS: 2 истории/)).toBeTruthy());
@@ -66,9 +67,22 @@ describe("WBS в режиме Hermes", () => {
     confirm.mockRestore();
   });
 
-  it("«Риски» без кнопок решений — решения в Доле", async () => {
+  it("Hermes не настроен — кнопки нет", async () => {
+    const pid = "no-hermes";
+    server = seed(pid);
+    wbsConfig = { generator: "builtin", readOnly: false, hermesConfigured: false };
+    window.localStorage.setItem("wbs-view-mode", "tree");
+    render(<WBSEditor projectId={pid} projectName="P" />);
+    expect(await screen.findByText("REST API заявки", {}, { timeout: 5000 })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Перегенерировать задачи/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Hermes/ })).toBeNull();
+    wbsConfig = { generator: "builtin", readOnly: false, hermesConfigured: true };
+  });
+
+  it("WBS_READONLY: «Риски» без кнопок решений — решения в Доле", async () => {
     const pid = "hermes-risks";
     server = seed(pid);
+    wbsConfig = { generator: "builtin", readOnly: true, hermesConfigured: true };
     render(<NormRiskPanel projectId={pid} />);
     expect(await screen.findByTestId("norm-risk-TSK-0002")).toBeTruthy();
     await waitFor(() => expect(screen.getByText(/Решения по ним принимаются в «Доле»/)).toBeTruthy());
@@ -77,8 +91,9 @@ describe("WBS в режиме Hermes", () => {
     expect(screen.queryByRole("button", { name: /К нормативу/ })).toBeNull();
   });
 
-  it("после анализа подключается к идущей генерации Hermes и показывает WBS", async () => {
+  it("подключается к уже идущей генерации Hermes и показывает WBS", async () => {
     const pid = "hermes-auto";
+    wbsConfig = { generator: "builtin", readOnly: false, hermesConfigured: true };
     server = { phases: [], epics: [], stories: [], tasks: [], risks: [] };
     window.localStorage.setItem("wbs-view-mode", "tree");
     getActiveHermesJob.mockImplementation(async (p: string) => (p === pid ? "job-h1" : null));
