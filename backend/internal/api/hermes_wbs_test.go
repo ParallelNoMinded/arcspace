@@ -245,3 +245,28 @@ func TestHermesClientRuns(t *testing.T) {
 		t.Errorf("start request: %s", seen[0])
 	}
 }
+
+// Пакетные search_norms и calc_norm_hours (ADR-037): один вызов вместо многих,
+// компактный вывод без DoD.
+func TestNormToolsBatch(t *testing.T) {
+	m := &ArcspaceMCP{Norms: func(context.Context) normIndex { return hermesNorms() }}
+	ctx := context.Background()
+	_, found, err := m.searchNorms(ctx, nil, searchNormsArg{Queries: []string{"форма заявки", "REST API"}})
+	if err != nil || len(found.Results) != 2 || len(found.Norms) != 0 {
+		t.Fatalf("batch search: %+v %v", found, err)
+	}
+	if found.Results[0].Query != "форма заявки" || len(found.Results[0].Norms) == 0 || found.Results[0].Norms[0].ID != "UI-01" {
+		t.Errorf("first query: %+v", found.Results[0])
+	}
+	for _, r := range found.Results {
+		for _, n := range r.Norms {
+			if n.DoD != "" {
+				t.Errorf("compact result has DoD: %+v", n)
+			}
+		}
+	}
+	_, calc, err := m.calcNormHours(ctx, nil, calcNormArg{Items: []calcNormItem{{NormID: "API-01", Scale: 1.4}, {NormID: "NOPE", Scale: 1}}})
+	if err != nil || len(calc.Items) != 2 || calc.Items[0].AppliedScale != 1.5 || calc.Items[0].FullHours != 24 || calc.Items[1].Error == "" {
+		t.Errorf("batch calc: %+v %v", calc, err)
+	}
+}
