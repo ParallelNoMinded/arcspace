@@ -41,43 +41,6 @@ export function LandingNav({ onNavigateSection, onOpenAccess, onOpenPrd, onOpenF
         }))}
       />
       <NavDropdown
-        label="Помощник"
-        large
-        icon={<Bot className="w-3.5 h-3.5" />}
-        active={false}
-        activeClass="border-purple-400 text-purple-300 bg-purple-950/20"
-        items={[
-          {
-            id: "nav-agents-chat",
-            label: "Чат",
-            icon: <MessageSquare className="w-3.5 h-3.5 text-purple-400" />,
-            onClick: go("agents"),
-          },
-          ...(isAdmin
-            ? [
-                {
-                  id: "nav-agents-skills",
-                  label: "Skills",
-                  icon: <Wrench className="w-3.5 h-3.5 text-amber-400" />,
-                  onClick: go("skills"),
-                },
-                {
-                  id: "nav-agents-mcp",
-                  label: "MCP",
-                  icon: <LinkIcon className="w-3.5 h-3.5 text-cyan-400" />,
-                  onClick: go("mcp"),
-                },
-                {
-                  id: "nav-agents-providers",
-                  label: "Providers",
-                  icon: <Cpu className="w-3.5 h-3.5 text-cyan-400" />,
-                  onClick: go("providers"),
-                },
-              ]
-            : []),
-        ]}
-      />
-      <NavDropdown
         label="Расчет"
         large
         icon={<Calculator className="w-3.5 h-3.5" />}
@@ -119,6 +82,43 @@ export function LandingNav({ onNavigateSection, onOpenAccess, onOpenPrd, onOpenF
             icon: <Calculator className="w-3.5 h-3.5 text-emerald-400" />,
             onClick: go("gpucalc"),
           },
+        ]}
+      />
+      <NavDropdown
+        label="Чат"
+        large
+        icon={<Bot className="w-3.5 h-3.5" />}
+        active={false}
+        activeClass="border-purple-400 text-purple-300 bg-purple-950/20"
+        items={[
+          {
+            id: "agents-chat",
+            label: "Чат",
+            icon: <MessageSquare className="w-3.5 h-3.5 text-purple-400" />,
+            onClick: go("agents"),
+          },
+          ...(isAdmin
+            ? [
+                {
+                  id: "agents-skills",
+                  label: "Skills",
+                  icon: <Wrench className="w-3.5 h-3.5 text-amber-400" />,
+                  onClick: go("skills"),
+                },
+                {
+                  id: "agents-mcp",
+                  label: "MCP",
+                  icon: <LinkIcon className="w-3.5 h-3.5 text-cyan-400" />,
+                  onClick: go("mcp"),
+                },
+                {
+                  id: "agents-providers",
+                  label: "Providers",
+                  icon: <Cpu className="w-3.5 h-3.5 text-cyan-400" />,
+                  onClick: go("providers"),
+                },
+              ]
+            : []),
         ]}
       />
       <NavDropdown

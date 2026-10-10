@@ -16,7 +16,7 @@ export function Splash({ onStart }: SplashProps) {
     >
       <div className="relative flex-1 min-h-0">
         {/* шар на весь экран */}
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(96vmin,100%)] h-[min(96vmin,100%)]">
+        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(90vmin,100%)] h-[min(90vmin,100%)]">
           <DotSwarm variant="swarm" className="absolute inset-0 w-full h-full" />
           {/* только мягкое свечение — жёстких колец нет */}
           <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[70%] h-[70%] rounded-full pointer-events-none animate-glow-ring" />
@@ -24,17 +24,17 @@ export function Splash({ onStart }: SplashProps) {
 
         {/* логотип в шаре */}
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-10 text-center flex flex-col items-center gap-4 animate-fade-in px-6">
-        <div className="w-16 h-16 rounded-2xl bg-transparent border border-cyan-400/50 shadow-[0_0_20px_rgba(6,182,212,0.3)] flex items-center justify-center">
-          <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-blue-600 font-black text-3xl tracking-tighter">
+        <div className="w-11 h-11 rounded-2xl bg-transparent border border-cyan-400/50 shadow-[0_0_20px_rgba(6,182,212,0.3)] flex items-center justify-center">
+          <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-blue-600 font-black text-xl tracking-tighter">
             AS
           </span>
         </div>
-          <h1 className="text-5xl md:text-6xl font-bold tracking-tight text-heading font-sans">
-            ARC<span className="text-cyan-400">SPACE</span>
-          </h1>
-          <p className="text-secondary text-sm md:text-base font-mono tracking-wide">
-            ПРОСТРАНСТВО СИСТЕМНОГО АРХИТЕКТОРА
-          </p>
+        <h1 className="text-4xl md:text-5xl font-bold tracking-tight text-heading font-sans">
+          ARC<span className="text-cyan-400">SPACE</span>
+        </h1>
+        <p className="text-secondary text-xs md:text-sm font-mono tracking-wide">
+          ПРОСТРАНСТВО СИСТЕМНОГО АРХИТЕКТОРА
+        </p>
           <div className="h-px w-24 bg-gradient-to-r from-transparent via-cyan-500/50 to-transparent"></div>
         </div>
       </div>
