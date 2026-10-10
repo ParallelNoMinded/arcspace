@@ -117,10 +117,6 @@ export default function App() {
     localStorage.setItem("arcspace_architect_name", name);
   }, []);
 
-  const handleOpenProjects = useCallback(() => {
-    navigate("/projects");
-  }, [navigate]);
-
   const { allNorms, isDbLoading } = useNorms();
 
   const {
@@ -838,8 +834,11 @@ setActiveC4Tab("c1");
     setTimeout(() => setCopiedRecipe(false), 2000);
   }, []);
 
-  const handleOpenAgent = useCallback(() => {
-    setActiveSection("agents");
+  // Переход из меню лендинга в дашборд: секция + опционально таб/подвкладка.
+  const handleLandingNavigate = useCallback((section: SectionTab, opts?: { dashboardTab?: "schema" | "wbs" | "risks"; c4Tab?: C4Tab }) => {
+    setActiveSection(section);
+    if (opts?.dashboardTab) setDashboardTab(opts.dashboardTab);
+    if (opts?.c4Tab) setActiveC4Tab(opts.c4Tab);
     navigate("/workspace");
   }, [navigate]);
 
@@ -929,12 +928,14 @@ setActiveC4Tab("c1");
               onAnalyze={() => navigate("/provider-select")}
               onFileNameChange={setPrdFileName}
               onPrdSourceChange={setPrdSirinSource}
-              onOpenAgent={handleOpenAgent}
+              prdSource={prdSirinSource}
               projectName={projectName}
               onProjectNameChange={storeProjectName}
-              onOpenProjects={handleOpenProjects}
               architectName={architectName}
               onArchitectNameChange={storeArchitectName}
+              onNavigateSection={handleLandingNavigate}
+              onOpenFriction={() => navigate("/friction")}
+              onGoToProjects={() => navigate("/projects")}
             />
           }
         />

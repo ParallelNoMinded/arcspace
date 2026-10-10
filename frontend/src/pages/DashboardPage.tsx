@@ -35,7 +35,7 @@ import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../hooks/useAuth";
 import { useSlidesWithDiagrams } from "../hooks/useSlidesWithDiagrams";
 
-const C4_TABS: { id: C4Tab; label: string; description: string }[] = [
+export const C4_TABS: { id: C4Tab; label: string; description: string }[] = [
   { id: "c1", label: "C1", description: "System Context" },
   { id: "c2", label: "C2", description: "Containers" },
   { id: "c3", label: "C3", description: "Components" },
