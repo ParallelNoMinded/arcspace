@@ -57,7 +57,7 @@ export function Landing({
   const isOverLimit = requirementsInput.length > MAX_REQ_LENGTH;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { theme, toggleTheme } = useTheme();
-  // Сплит лендинга: сначала сплэш (анимация + логотип + «Поехали!»),
+  // Сплит лендинга: сначала сплэш (анимация + логотип + «СТАРТ»),
   // затем этот блок загрузки PRD.
   const [started, setStarted] = useState(false);
   const debug = useThemeDebug();
@@ -161,12 +161,10 @@ export function Landing({
           title="Назад на стартовый экран"
           className="flex items-center gap-2.5 cursor-pointer shrink-0"
         >
-          <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-cyan-400 via-blue-600 to-indigo-800 p-[1px] shadow-[0_0_15px_rgba(6,182,212,0.3)]">
-            <div className="w-full h-full bg-page rounded-lg flex items-center justify-center">
-              <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-blue-600 font-black text-sm tracking-tighter">
-                AS
-              </span>
-            </div>
+          <div className="w-9 h-9 rounded-lg bg-transparent border border-cyan-400/50 shadow-[0_0_15px_rgba(6,182,212,0.3)] flex items-center justify-center">
+            <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-blue-600 font-black text-sm tracking-tighter">
+              AS
+            </span>
           </div>
           <div className="text-left hidden sm:block">
             <div className="text-sm font-semibold tracking-wider text-heading font-sans">
@@ -221,17 +219,17 @@ export function Landing({
                     <ChevronDown className={`w-4 h-4 text-secondary transition-transform ${srcOpen ? "rotate-180" : ""}`} />
                   </button>
                   {srcOpen && (
-                    <div className="absolute top-full left-0 mt-1 min-w-[220px] bg-elevated border-2 border-panel rounded-lg shadow-xl shadow-black/40 z-30 overflow-hidden">
+                    <div className="absolute top-full left-0 mt-1 min-w-[220px] bg-elevated border-2 border-panel rounded-lg shadow-xl shadow-black/40 z-30 overflow-hidden p-1.5 space-y-1.5">
                       <button
                         onClick={() => { setSrcOpen(false); fileInputRef.current?.click(); }}
-                        className="w-full flex items-center gap-2 px-4 py-2.5 text-[12.5px] font-mono text-primary hover:bg-cyan-950/20 transition-colors cursor-pointer"
+                        className="w-full flex items-center gap-2 px-3 py-2 text-[12.5px] font-mono rounded-md bg-elevated border border-panel hover:border-cyan-500/60 text-primary transition-colors cursor-pointer"
                       >
                         <Upload className="w-3.5 h-3.5 text-cyan-400" /> Выбрать .md файл
                       </button>
                       <button
                         onClick={() => { setSrcOpen(false); setSirinOpen(true); }}
                         title="Выбрать PRD из Сирин (SalesWiki)"
-                        className="w-full flex items-center gap-2 px-4 py-2.5 text-[12.5px] font-mono text-primary hover:bg-cyan-950/20 transition-colors cursor-pointer"
+                        className="w-full flex items-center gap-2 px-3 py-2 text-[12.5px] font-mono rounded-md bg-elevated border border-panel hover:border-cyan-500/60 text-primary transition-colors cursor-pointer"
                       >
                         <BookOpen className="w-3.5 h-3.5 text-cyan-400" /> Из Сирин
                       </button>
@@ -311,7 +309,7 @@ export function Landing({
                   isOverLimit
                     ? "bg-red-900/30 text-red-400 border-red-800/50 cursor-not-allowed"
                     : isEmpty
-                      ? "bg-elevated text-muted border-panel opacity-60 cursor-not-allowed"
+                      ? "bg-elevated text-white border-panel opacity-70 cursor-not-allowed"
                       : "bg-accent hover:opacity-80 dark:text-white text-heading border-accent/30 cursor-pointer"
                 }`}
               >

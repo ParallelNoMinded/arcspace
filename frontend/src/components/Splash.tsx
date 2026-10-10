@@ -16,7 +16,7 @@ export function Splash({ onStart }: SplashProps) {
     >
       <div className="relative flex-1 min-h-0">
         {/* шар на весь экран */}
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(82vmin,100%)] h-[min(82vmin,100%)]">
+        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(88vmin,100%)] h-[min(88vmin,100%)]">
           <DotSwarm variant="swarm" className="absolute inset-0 w-full h-full" />
           {/* только мягкое свечение — жёстких колец нет */}
           <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[70%] h-[70%] rounded-full pointer-events-none animate-glow-ring" />
@@ -45,7 +45,7 @@ export function Splash({ onStart }: SplashProps) {
           onClick={onStart}
           className="px-10 py-4 rounded-2xl border border-cyan-400/40 bg-cyan-950/30 text-white text-base font-semibold tracking-wide shadow-[0_0_30px_rgba(6,182,212,0.25)] hover:shadow-[0_0_40px_rgba(6,182,212,0.4)] hover:border-cyan-400/70 hover:bg-cyan-950/50 transition-all flex items-center gap-2 group cursor-pointer"
         >
-          Поехали!
+          СТАРТ
           <ArrowRight className="w-5 h-5 transition-transform group-hover:translate-x-1" />
         </button>
       </div>
