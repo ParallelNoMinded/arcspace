@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -142,6 +143,40 @@ func (s *JobProcessorSet) reanalyzeProcessor(ctx context.Context, job *jobs.Job,
 	ctx, cancel := context.WithTimeout(ctx, ReAnalyzeTimeout)
 	defer cancel()
 
+	// Проект с моделью архитектуры: фидбек и маппинги технологий правят модель,
+	// все её схемы перерисовываются (ADR-041).
+	modelFeedbackText := modelFeedback(req.Requirements)
+	if len(req.TechMappings) > 0 {
+		modelFeedbackText = strings.TrimSpace(modelFeedbackText + "\n" + strings.TrimSpace(feedback))
+	}
+	if _, tabs, err := s.refreshProjectModel(ctx, router, req.ProjectID, req.Requirements, modelFeedbackText, false); err == nil {
+		parsed := &AnalysisResponse{Thoughts: []string{"Re-analysis complete: модель архитектуры обновлена"},
+			C1Context: tabs["c1"], C2Containers: tabs["c2"], C3: tabs["c3"], Deploy: tabs["deploy"], ER: tabs["er"]}
+		parsed.PumlCode, parsed.AnalysisSummary = tabs["c2"].PumlCode, tabs["c2"].Summary
+		if s.DB != nil {
+			enrichWithMatchedTasks(ctx, s.DB.Pool, parsed)
+			parsed.PumlCode = injectNormativeAnnotations(parsed.PumlCode, parsed.MatchedTasks)
+		}
+		resultJSON, err := json.Marshal(parsed)
+		if err != nil {
+			return nil, "", err
+		}
+		// Схемы и модель уже сохранены (под ревизией модели) — дописываем остальное.
+		rest, _ := json.Marshal(map[string]any{
+			"thoughts": parsed.Thoughts, "matchedTasks": parsed.MatchedTasks,
+			"pumlCode": parsed.PumlCode, "analysisSummary": parsed.AnalysisSummary,
+		})
+		projectID := ""
+		if pid, saveErr := updateProjectResult(ctx, s.Pool, req.ProjectID, req.ProjectName, rest); saveErr == nil {
+			projectID = pid
+		} else {
+			slog.Warn("reanalyze (model) save failed", "job", job.ID, "error", saveErr)
+		}
+		return resultJSON, projectID, nil
+	} else if !errors.Is(err, errNoArchModel) {
+		return nil, "", err
+	}
+
 	var c1Diagram *C4Diagram
 	c1Prompt := BuildPrompt(PTC1Context, req.Requirements, "") + feedback
 	if resp, err := callAIWithChunkingPurpose(ctx, s.Queue, router, c1Prompt, "diagram.c1"); err == nil {
@@ -231,6 +266,7 @@ func (s *JobProcessorSet) diagramProcessor(ctx context.Context, job *jobs.Job, e
 	}
 
 	router := s.jobRouter(ctx, job.Author)
+	rawRequirements := req.Requirements
 	// Длинный PRD — сжатый, как у C1/C2 при анализе (diagram_requirements.go).
 	// Сжатие идёт до C4Timeout: у него свой бюджет.
 	if !(req.Mode == "repair" && req.Type == "api") {
@@ -248,6 +284,20 @@ func (s *JobProcessorSet) diagramProcessor(ctx context.Context, job *jobs.Job, e
 
 	ctx, cancel := context.WithTimeout(ctx, C4Timeout)
 	defer cancel()
+
+	// Схема из модели архитектуры (ADR-041): без LLM-кода PlantUML; фидбек
+	// правит модель, и сохраняются все её схемы. Нет модели — прежний путь.
+	if isModelTab(req.Type) && req.Mode != "repair" {
+		_, tabs, err := s.refreshProjectModel(ctx, router, req.ProjectID, req.Requirements, modelFeedback(rawRequirements), req.Type == "c3")
+		switch {
+		case err == nil && tabs[req.Type] != nil: // модель и все её схемы уже сохранены
+			resultJSON, err := json.Marshal(tabs[req.Type])
+			return resultJSON, "", err
+		case err != nil && !errors.Is(err, errNoArchModel):
+			return nil, "", err
+		}
+		// Модели нет или в ней нет данных для вкладки (ERD без таблиц) — LLM.
+	}
 
 	purpose := "diagram." + req.Type
 	var promptText string
@@ -422,6 +472,7 @@ func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job
 	}
 
 	router := s.jobRouter(ctx, job.Author)
+	rawRequirements := req.Requirements
 	req.Requirements = s.diagramRequirements(ctx, router, req.ProjectID, req.Requirements)
 
 	// Результаты всех диаграмм
@@ -431,6 +482,7 @@ func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job
 	if arch.Diagrams == nil {
 		arch.Diagrams = map[string]string{}
 	}
+	fromModel := s.batchModelTabs(ctx, router, req, arch, rawRequirements, diagramTypes, results)
 
 	for i, diagType := range diagramTypes {
 		pt, ok := validTypes[diagType]
@@ -445,6 +497,12 @@ func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job
 			"type":    diagType,
 			"status":  "generating",
 		})
+
+		if d := fromModel[diagType]; d != nil {
+			results["_"+diagType] = d
+			arch.Diagrams[diagType] = d.PumlCode
+			continue
+		}
 
 		ctx2, cancel := context.WithTimeout(ctx, C4Timeout)
 
@@ -506,7 +564,15 @@ func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job
 		projectID = job.ProjectName
 	}
 	if projectID != "" && s.Pool != nil {
-		if err := updateProjectDiagrams(ctx, s.Pool, projectID, results); err != nil {
+		// Схемы из модели уже сохранены вместе с моделью (под её ревизией);
+		// повторная запись снимка из начала пакета затёрла бы параллельную правку.
+		toSave := make(map[string]interface{}, len(results))
+		for k, v := range results {
+			if fromModel[strings.TrimPrefix(k, "_")] == nil {
+				toSave[k] = v
+			}
+		}
+		if err := updateProjectDiagrams(ctx, s.Pool, projectID, toSave); err != nil {
 			slog.Warn("auto-save diagrams failed", "project", projectID, "error", err)
 		} else {
 			slog.Info("diagram_all job saved", "project", projectID, "diagrams", len(results))
@@ -551,6 +617,10 @@ func (s *JobProcessorSet) consistencyAutofix(ctx context.Context, router *ai.Rou
 	}
 	fixed := 0
 	for _, tab := range tabs {
+		// Схемы из модели не чинятся LLM: правка разошлась бы с моделью.
+		if d, ok := results["_"+tab].(*C4Diagram); ok && d != nil && d.Source == diagramSourceModel {
+			continue
+		}
 		cur, isSpec := currentTabContent(results, tab)
 		if cur == "" {
 			continue

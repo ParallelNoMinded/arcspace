@@ -36,6 +36,9 @@ const DIAGRAM_RESULT_KEYS: Record<C4Tab, string> = {
   sequence: "_sequence", er: "_er", api: "_api",
 };
 
+// Вкладки, которые сервер рисует из модели архитектуры (ADR-041).
+const MODEL_TABS: C4Tab[] = ["c1", "c2", "c3", "deploy", "er"];
+
 // Заглушки OpenAPI: если в сохранённом проекте поле _api не похоже на OpenAPI (пустое,
 // содержит дефолтную заглушку вида «юридический переводчик» и т.п.) — трактуем его
 // как отсутствующее, чтобы вкладка генерировалась заново.
@@ -369,6 +372,23 @@ setActiveC4Tab("c1");
     return true;
   }, [persistDiagram, setDiagram]);
 
+  // Схема из модели архитектуры (ADR-041): сервер перерисовал и сохранил все
+  // схемы модели — подтягиваем их в состояние, иначе автосохранение проекта
+  // записало бы обратно устаревшие вкладки.
+  const syncModelTabs = useCallback(async (projectId: string | null, except: C4Tab) => {
+    if (!projectId || projectId === "saving...") return;
+    const fresh = await getProject(projectId).catch(() => null);
+    const res = fresh?.result as Record<string, unknown> | null | undefined;
+    if (!res) return;
+    for (const tab of MODEL_TABS) {
+      if (tab === except) continue;
+      const stored = res[DIAGRAM_RESULT_KEYS[tab]] as C4Diagram | null | undefined;
+      if (stored?.pumlCode) applyGeneratedDiagram(projectId, tab, stored, false);
+      // C3 сервер очищает, когда у нового целевого контейнера ещё нет компонентов.
+      else if (tab === "c3") applyGeneratedDiagram(projectId, tab, { pumlCode: "", summary: "" }, false);
+    }
+  }, [applyGeneratedDiagram]);
+
   // Автосохранение правок OpenAPI-спеки из Swagger-редактора (аналогично PUML):
   // дебаунс 800 мс → обновляем diagrams.api.openapiSpec и пишем проект в БД.
   const swaggerSaveTimerRef = useRef<number | null>(null);
@@ -546,6 +566,7 @@ setActiveC4Tab("c1");
     const finish = (done: { diagram: C4Diagram; svg: string }) => {
       const prev = diagramsRef.current[tab];
       if (!applyGeneratedDiagram(projectId, tab, done.diagram)) return;
+      if (done.diagram.source === "model") void syncModelTabs(projectId, tab);
       setPrevDiagrams(p => ({ ...p, [tab]: prev }));
       delete failedResults.current[tab];
       setRenderErrors(s => ({ ...s, [tab]: null }));
@@ -625,7 +646,7 @@ setActiveC4Tab("c1");
     } finally {
       setIsRegenerating(false);
     }
-  }, [diagrams, activeRequirements, activeTabProjectId, setBackendSvg, setLoadingError, setSwaggerErrors, loadingError, swaggerErrors, buildRegenPrompt, renderOrRepair, applyGeneratedDiagram, renderErrors]);
+  }, [diagrams, activeRequirements, activeTabProjectId, setBackendSvg, setLoadingError, setSwaggerErrors, loadingError, swaggerErrors, buildRegenPrompt, renderOrRepair, applyGeneratedDiagram, renderErrors, syncModelTabs]);
 
   const handleC4TabChange = useCallback(async (tab: C4Tab) => {
     setActiveC4Tab(tab);
@@ -661,6 +682,7 @@ setActiveC4Tab("c1");
       try {
         const done = await renderOrRepair(tab, result, reqs);
         if (applyGeneratedDiagram(projectId, tab, done.diagram)) {
+          if (done.diagram.source === "model") void syncModelTabs(projectId, tab);
           delete failedResults.current[tab];
           setRenderErrors(s => ({ ...s, [tab]: null }));
           if (tab === "api") setSwaggerErrors(null);
@@ -680,7 +702,7 @@ setActiveC4Tab("c1");
     } finally {
       setGeneratingTabs(prev => { const n = new Set(prev); n.delete(tab); return n; });
     }
-  }, [diagrams, activeRequirements, activeTabProjectId, setBackendSvg, setLoadingError, generatingTabs, renderOrRepair, applyGeneratedDiagram]);
+  }, [diagrams, activeRequirements, activeTabProjectId, setBackendSvg, setLoadingError, generatingTabs, renderOrRepair, applyGeneratedDiagram, syncModelTabs]);
 
   const handleOpenProject = useCallback(async (id: string) => {
     try {

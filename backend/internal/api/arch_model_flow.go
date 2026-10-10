@@ -1,0 +1,202 @@
+package api
+
+// Сценарий схем из ArchModel (ADR-041): загрузить модель проекта → втянуть
+// ручные правки PlantUML → применить фидбек → дорисовать компоненты C3 →
+// отрисовать все схемы и сохранить вместе с моделью.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+
+	"arcspace/backend/internal/ai"
+)
+
+var errNoArchModel = errors.New("в проекте нет модели архитектуры")
+
+// feedbackMarker — так фронт помечает фидбек в промпте перегенерации (App.tsx, buildRegenPrompt).
+const feedbackMarker = "Фидбек пользователя для исправления схемы:"
+
+// modelFeedback — текст фидбека из промпта перегенерации; пусто — фидбека нет
+// (ошибки рендера к модели не относятся: схема из модели рендерится всегда).
+func modelFeedback(text string) string {
+	i := strings.Index(text, feedbackMarker)
+	if i < 0 {
+		return ""
+	}
+	fb := text[i+len(feedbackMarker):]
+	if j := strings.Index(fb, "\n\n=== "); j >= 0 {
+		fb = fb[:j]
+	}
+	return strings.TrimSpace(fb)
+}
+
+// modelResultPatch — ключи result проекта для модели и её схем. C3, которую
+// модель нарисовать не может (у нового целевого контейнера нет компонентов),
+// очищается: иначе устаревшая схема осталась бы на вкладке и втянулась бы
+// обратно как «ручная правка». ERD без таблиц не трогается — это LLM-путь.
+func modelResultPatch(m *ArchModel, tabs map[string]*C4Diagram) map[string]any {
+	patch := map[string]any{"archModel": m, "archModelError": ""}
+	for _, tab := range modelTabs {
+		key := resultDiagramKeys[tab]
+		if d := tabs[tab]; d != nil {
+			patch[key] = d
+		} else if tab == "c3" {
+			patch[key] = nil
+		}
+	}
+	if c2 := tabs["c2"]; c2 != nil {
+		patch["pumlCode"] = c2.PumlCode
+	}
+	return patch
+}
+
+var errModelConflict = errors.New("модель архитектуры изменилась параллельно")
+
+// saveModelPatch — сохранение модели и схем, только если в проекте всё ещё
+// ревизия baseRev (0 — модели нет). Две задачи одного проекта (фидбек к C2
+// и открытие C3, бэкенд в нескольких репликах) не затирают друг друга.
+func saveModelPatch(ctx context.Context, s *JobProcessorSet, projectID string, baseRev int, m *ArchModel, tabs map[string]*C4Diagram) error {
+	m.Rev = baseRev + 1
+	b, err := json.Marshal(modelResultPatch(m, tabs))
+	if err != nil {
+		return err
+	}
+	tag, err := s.Pool.Exec(ctx,
+		`UPDATE saved_projects SET result = COALESCE(result, '{}'::jsonb) || $1::jsonb, updated_at = NOW()
+		 WHERE id = $2 AND COALESCE((result->'archModel'->>'rev')::int, 0) = $3`,
+		string(b), projectID, baseRev)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return errModelConflict
+	}
+	return nil
+}
+
+// loadProjectModel — модель проекта и его сохранённые схемы.
+func (s *JobProcessorSet) loadProjectModel(ctx context.Context, projectID string) (*ArchModel, CheckInput, error) {
+	if projectID == "" || s.Pool == nil {
+		return nil, CheckInput{}, errNoArchModel
+	}
+	var resultJSON []byte
+	if err := s.Pool.QueryRow(ctx,
+		`SELECT COALESCE(result, '{}'::jsonb) FROM saved_projects WHERE id=$1`, projectID).Scan(&resultJSON); err != nil {
+		return nil, CheckInput{}, errNoArchModel
+	}
+	var stored struct {
+		ArchModel *ArchModel `json:"archModel"`
+	}
+	if json.Unmarshal(resultJSON, &stored) != nil || stored.ArchModel == nil || stored.ArchModel.Valid() != nil {
+		return nil, CheckInput{}, errNoArchModel
+	}
+	return stored.ArchModel, consistencyInputFromResult(resultJSON), nil
+}
+
+const modelSaveAttempts = 3
+
+// refreshProjectModel — модель проекта после ручных правок и фидбека, все
+// схемы из неё; модель и схемы сохраняются в проект (с оптимистичной
+// блокировкой: при параллельном изменении — повтор поверх свежей модели).
+// needC3 — дорисовать компоненты. errNoArchModel — у проекта нет модели.
+func (s *JobProcessorSet) refreshProjectModel(ctx context.Context, router *ai.Router, projectID, requirements, feedback string, needC3 bool) (*ArchModel, map[string]*C4Diagram, error) {
+	for attempt := 0; ; attempt++ {
+		stored, in, err := s.loadProjectModel(ctx, projectID)
+		if err != nil {
+			return nil, nil, err
+		}
+		baseRev := stored.Rev
+		m := stored.clone()
+		m.Normalize()
+		absorbDiagramEdits(m, in.Diagrams)
+		m, tabs, _, err := s.applyModelChanges(ctx, router, m, requirements, feedback, needC3)
+		if err != nil {
+			return nil, nil, err
+		}
+		err = saveModelPatch(ctx, s, projectID, baseRev, m, tabs)
+		if err == nil {
+			return m, tabs, nil
+		}
+		if !errors.Is(err, errModelConflict) || attempt+1 >= modelSaveAttempts {
+			return nil, nil, fmt.Errorf("сохранение модели архитектуры: %w", err)
+		}
+		slog.Info("arch model changed concurrently, retrying", "project", projectID, "attempt", attempt+1)
+	}
+}
+
+// applyModelChanges — фидбек и компоненты C3 к модели, все схемы из неё.
+// changed — модель изменилась (её нужно сохранить вместе со схемами).
+func (s *JobProcessorSet) applyModelChanges(ctx context.Context, router *ai.Router, m *ArchModel, requirements, feedback string, needC3 bool) (*ArchModel, map[string]*C4Diagram, bool, error) {
+	changed := false
+	if feedback != "" {
+		upd, err := updateArchModel(ctx, s.Queue, router, m, feedback, requirements)
+		if err != nil {
+			return nil, nil, false, fmt.Errorf("правка модели архитектуры по фидбеку: %w", err)
+		}
+		m, changed = upd, true
+	}
+	if needC3 {
+		added, err := ensureComponents(ctx, s.Queue, router, m, requirements)
+		if err != nil {
+			return nil, nil, false, fmt.Errorf("компоненты C3: %w", err)
+		}
+		changed = changed || added
+	}
+	return m, renderAllModelTabs(m), changed, nil
+}
+
+// batchModelTabs — схемы модели для пакетной генерации: модель проекта (после
+// ручных правок и фидбека) или новая — поверх сохранённых C1/C2. Модель
+// кладётся в results (сохранится вместе со схемами). nil — модель не
+// построена, все вкладки идут через LLM (причина — в results.archModelError).
+func (s *JobProcessorSet) batchModelTabs(ctx context.Context, router *ai.Router, req DiagramAllReq, arch CheckInput, rawRequirements string, types []string, results map[string]interface{}) map[string]*C4Diagram {
+	need, needC3 := false, false
+	for _, t := range types {
+		need = need || isModelTab(t)
+		needC3 = needC3 || t == "c3"
+	}
+	if !need {
+		return nil
+	}
+	feedback := modelFeedback(rawRequirements)
+	m, tabs, err := s.refreshProjectModel(ctx, router, req.ProjectID, req.Requirements, feedback, needC3)
+	if errors.Is(err, errNoArchModel) {
+		m, err = generateArchModel(ctx, s.Queue, router, req.Requirements, existingRegistry(arch))
+		if err == nil {
+			m, tabs, _, err = s.applyModelChanges(ctx, router, m, req.Requirements, feedback, needC3)
+		}
+		// Модель и схемы — под каноническими ключами (c1Context, c2Containers…)
+		// и сразу: итоговое сохранение пакета модельные вкладки не пишет.
+		if err == nil && req.ProjectID != "" && s.Pool != nil {
+			if serr := saveModelPatch(ctx, s, req.ProjectID, 0, m, tabs); errors.Is(serr, errModelConflict) {
+				// Модель успела появиться (параллельная задача) — берём её.
+				m, tabs, err = s.refreshProjectModel(ctx, router, req.ProjectID, req.Requirements, feedback, needC3)
+			} else if serr != nil {
+				slog.Warn("arch model save failed", "project", req.ProjectID, "error", serr)
+			}
+		}
+	}
+	if err != nil {
+		slog.Warn("diagram_all: arch model unavailable, LLM diagrams", "project", req.ProjectID, "error", err)
+		results["archModelError"] = err.Error()
+		return nil
+	}
+	return tabs
+}
+
+// existingRegistry — элементы уже сохранённых C1/C2 проекта (для модели,
+// которая строится поверх старых схем: id сохраняются).
+func existingRegistry(in CheckInput) string {
+	f := extractArchFacts(in)
+	all := append(append([]archElem{}, f.C1.Elems...), f.C2.Elems...)
+	var b strings.Builder
+	b.WriteString(registrySection("Акторы", elemsOfKind(all, kindActor)))
+	b.WriteString(registrySection("Система", elemsOfKind(all, kindSystem)))
+	b.WriteString(registrySection("Внешние системы", elemsOfKind(all, kindExternal)))
+	b.WriteString(registrySection("Контейнеры", elemsOfKind(all, kindContainer)))
+	return strings.TrimSpace(b.String())
+}
