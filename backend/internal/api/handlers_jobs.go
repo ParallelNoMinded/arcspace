@@ -42,6 +42,8 @@ type EnqueueAnalysisReq struct {
 	RenderError      string `json:"renderError,omitempty"`
 	CurrentSpec      string `json:"currentSpec,omitempty"`
 	ValidationErrors string `json:"validationErrors,omitempty"`
+	// Fresh — «Сгенерировать с нуля»: вызовы модели в обход кэша генерации (ADR-042).
+	Fresh bool `json:"fresh,omitempty"`
 }
 
 // enqueue — общий конвейер: Create → 202 + позиция в очереди.

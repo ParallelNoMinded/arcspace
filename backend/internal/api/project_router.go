@@ -167,9 +167,10 @@ func (h *ProjectHandler) handleProjectCRUD(w http.ResponseWriter, r *http.Reques
 func (h *ProjectHandler) enqueueGenerateTasks(w http.ResponseWriter, r *http.Request, projectID string) {
 	var body struct {
 		Track string `json:"track"`
+		Fresh bool   `json:"fresh,omitempty"`
 	}
 	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&body)
-	payload, _ := json.Marshal(map[string]string{"projectId": projectID, "track": normalizeTrack(body.Track)})
+	payload, _ := json.Marshal(map[string]any{"projectId": projectID, "track": normalizeTrack(body.Track), "fresh": body.Fresh})
 	author := auth.ContextEmail(r.Context())
 	job, err := h.JobManager.Enqueue(r.Context(), jobs.JobWBSTasks, author, "", payload)
 	if err != nil {

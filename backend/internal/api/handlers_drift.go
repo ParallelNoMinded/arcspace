@@ -42,8 +42,11 @@ func loadQualityInput(ctx context.Context, pool *pgxpool.Pool, projectID string,
 }
 
 type DriftReq struct {
-	ProjectA string `json:"projectA"`
-	ProjectB string `json:"projectB"`
+	ProjectA string `json:"projectA,omitempty"`
+	ProjectB string `json:"projectB,omitempty"`
+	// RunA, RunB — прогоны из истории генераций (generation_runs) вместо проектов.
+	RunA string `json:"runA,omitempty"`
+	RunB string `json:"runB,omitempty"`
 }
 
 // DriftHandler — POST /api/drift {projectA, projectB}: дрейф между двумя
@@ -58,6 +61,10 @@ func DriftHandler(pool *pgxpool.Pool) http.HandlerFunc {
 		var req DriftReq
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
 			JSONError(w, "invalid request", http.StatusBadRequest)
+			return
+		}
+		if req.RunA != "" || req.RunB != "" {
+			driftBetweenRuns(w, r, pool, strings.TrimSpace(req.RunA), strings.TrimSpace(req.RunB))
 			return
 		}
 		req.ProjectA, req.ProjectB = strings.TrimSpace(req.ProjectA), strings.TrimSpace(req.ProjectB)
@@ -89,5 +96,96 @@ func DriftHandler(pool *pgxpool.Pool) http.HandlerFunc {
 			"qualityA": CheckConsistency(inputs[0]).Quality,
 			"qualityB": CheckConsistency(inputs[1]).Quality,
 		})
+	}
+}
+
+type generationRun struct {
+	ID          string                `json:"id"`
+	Kind        string                `json:"kind"`
+	Fresh       bool                  `json:"fresh"`
+	Fingerprint GenerationFingerprint `json:"fingerprint"`
+	Quality     *QualityReport        `json:"quality,omitempty"`
+	DriftPrev   *RunDriftSummary      `json:"driftPrev,omitempty"`
+	CreatedAt   string                `json:"createdAt"`
+	artifacts   []byte
+}
+
+const generationRunCols = `id, kind, fresh, fingerprint, COALESCE(quality, 'null'::jsonb), COALESCE(drift_prev, 'null'::jsonb), created_at::text`
+
+func (run *generationRun) decode(fp, q, d []byte) {
+	_ = json.Unmarshal(fp, &run.Fingerprint)
+	_ = json.Unmarshal(q, &run.Quality)
+	_ = json.Unmarshal(d, &run.DriftPrev)
+}
+
+// driftBetweenRuns — дрейф между двумя прогонами истории и различия их вводных.
+func driftBetweenRuns(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, a, b string) {
+	if !isUUID(a) || !isUUID(b) {
+		JSONError(w, "runA and runB must be run ids (UUID)", http.StatusBadRequest)
+		return
+	}
+	if pool == nil {
+		JSONError(w, "database unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	runs := make([]generationRun, 2)
+	for i, id := range []string{a, b} {
+		var fp, q, d []byte
+		run := &runs[i]
+		err := pool.QueryRow(r.Context(), `SELECT `+generationRunCols+`, artifacts FROM generation_runs WHERE id=$1`, id).
+			Scan(&run.ID, &run.Kind, &run.Fresh, &fp, &q, &d, &run.CreatedAt, &run.artifacts)
+		if errors.Is(err, pgx.ErrNoRows) {
+			JSONError(w, "run not found: "+id, http.StatusNotFound)
+			return
+		}
+		if err != nil {
+			JSONError(w, "database error", http.StatusInternalServerError)
+			return
+		}
+		run.decode(fp, q, d)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{
+		"drift":         ComputeDrift(consistencyInputFromResult(runs[0].artifacts), consistencyInputFromResult(runs[1].artifacts)),
+		"qualityA":      runs[0].Quality,
+		"qualityB":      runs[1].Quality,
+		"inputsChanged": runs[0].Fingerprint.diff(runs[1].Fingerprint),
+	})
+}
+
+// GenerationRunsHandler — GET /api/generation-runs?projectId=…: история
+// генераций проекта (новые сверху, до 100), без снимков артефактов.
+func GenerationRunsHandler(pool *pgxpool.Pool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			JSONError(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		projectID := r.URL.Query().Get("projectId")
+		if !isUUID(projectID) {
+			JSONError(w, "projectId required", http.StatusBadRequest)
+			return
+		}
+		runs := []generationRun{}
+		if pool != nil {
+			rows, err := pool.Query(r.Context(),
+				`SELECT `+generationRunCols+` FROM generation_runs WHERE project_id=$1 ORDER BY created_at DESC LIMIT 100`, projectID)
+			if err != nil {
+				JSONError(w, "database error", http.StatusInternalServerError)
+				return
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var run generationRun
+				var fp, q, d []byte
+				if rows.Scan(&run.ID, &run.Kind, &run.Fresh, &fp, &q, &d, &run.CreatedAt) != nil {
+					continue
+				}
+				run.decode(fp, q, d)
+				runs = append(runs, run)
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{"runs": runs})
 	}
 }

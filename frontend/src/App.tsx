@@ -445,11 +445,11 @@ setActiveC4Tab("c1");
     return parts.join("\n\n");
   }, []);
 
-  const handleRegenerateWithFeedback = useCallback(async (feedback: string) => {
+  const handleRegenerateWithFeedback = useCallback(async (feedback: string, fresh = false) => {
     setIsRegenerating(true);
     try {
       const augmentedReq = buildRegenPrompt(activeRequirements, feedback, loadingError, null, false);
-      const resData = await apiReAnalyze(augmentedReq, [], activeTabProjectId ?? undefined);
+      const resData = await apiReAnalyze(augmentedReq, [], activeTabProjectId ?? undefined, fresh);
       if (!resData) {
         setLoadingError("Пустой ответ от сервера");
         setIsRegenerating(false);
@@ -555,7 +555,7 @@ setActiveC4Tab("c1");
       .catch(() => setIsRendering(false));
   }, [prevDiagrams, applyGeneratedDiagram, activeTabProjectId, renderPuml, theme]);
 
-  const handleRegenerateTab = useCallback(async (tab: C4Tab, feedback?: string) => {
+  const handleRegenerateTab = useCallback(async (tab: C4Tab, feedback?: string, fresh = false) => {
     const projectId = activeTabProjectId;
     const reqs = activeRequirements;
     if (!reqs) {
@@ -582,7 +582,8 @@ setActiveC4Tab("c1");
       // чиним его (плюс фидбек), а не генерируем с нуля.
       const failed = failedResults.current[tab];
       const tabError = renderErrors[tab];
-      if ((failed?.pumlCode || tabError) && tab !== "api") {
+      // «С нуля» не чинит, а генерирует заново.
+      if ((failed?.pumlCode || tabError) && tab !== "api" && !fresh) {
         const base = failed?.pumlCode ?? diagrams[tab]?.pumlCode ?? "";
         const parts = [reqs];
         if (feedback && feedback.trim()) parts.push(`Фидбек пользователя:\n${feedback}`);
@@ -595,7 +596,7 @@ setActiveC4Tab("c1");
         finish(await renderOrRepair(tab, rep, reqs));
         return;
       }
-      if (tab === "api" && (tabError || failed || swaggerErrors)) {
+      if (tab === "api" && (tabError || failed || swaggerErrors) && !fresh) {
         const curSpec = failed?.openapiSpec
           ?? diagramsRef.current.api?.openapiSpec
           ?? "";
@@ -615,7 +616,7 @@ setActiveC4Tab("c1");
         tab === "api",
         tab === "api" ? diagramsRef.current.api?.openapiSpec : undefined
       );
-      const result = await fetchDiagram(tab, prompt, context, projectId ?? undefined);
+      const result = await fetchDiagram(tab, prompt, { context, projectId: projectId ?? undefined, fresh });
       if (tab === "api") {
         // Для API-вкладки контент — это OpenAPI YAML (openapiSpec), а не PlantUML.
         // Защитно извлекаем YAML из pumlCode — модели иногда кладут его туда.

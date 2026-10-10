@@ -124,6 +124,7 @@ func registerRoutes(
 	mux.HandleFunc("/api/consistency/check", gate(auth.RoleDeveloper, api.ConsistencyCheckHandler(pool)))
 	mux.HandleFunc("/api/consistency/history", gate(auth.RoleDeveloper, api.ConsistencyHistoryHandler(pool)))
 	mux.HandleFunc("/api/drift", gate(auth.RoleDeveloper, api.DriftHandler(pool)))
+	mux.HandleFunc("/api/generation-runs", gate(auth.RoleDeveloper, api.GenerationRunsHandler(pool)))
 
 	// Каталог нормативов: чтение — developer, изменение — developer
 	mux.HandleFunc("/api/normative-tasks", gateRW(auth.RoleDeveloper, auth.RoleDeveloper, api.NormativeTasksHandler()))

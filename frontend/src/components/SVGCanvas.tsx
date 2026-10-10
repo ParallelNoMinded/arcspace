@@ -9,8 +9,8 @@ import { sanitizeSvg } from "../utils/sanitize";
 interface SVGCanvasProps {
   backendSvg: string;
   renderError?: string | null;
-  onRegenerateFeedback?: (feedback: string) => void;
-  onRegenerateTab?: (tab: C4Tab, feedback?: string) => void;
+  onRegenerateFeedback?: (feedback: string, fresh?: boolean) => void;
+  onRegenerateTab?: (tab: C4Tab, feedback?: string, fresh?: boolean) => void;
   onRollbackTab?: (tab: C4Tab) => void;
   canRollback?: boolean;
   onResetDefault?: () => void;
@@ -546,12 +546,12 @@ export function SVGCanvas({
       <RegenerateModal
         open={showRegenerate}
         onClose={() => setShowRegenerate(false)}
-        onRegenerate={(feedback) => {
+        onRegenerate={(feedback, fresh) => {
           setShowRegenerate(false);
           if (activeC4Tab && activeC4Tab !== "c1" && activeC4Tab !== "c2" && onRegenerateTab) {
-            onRegenerateTab(activeC4Tab, feedback);
+            onRegenerateTab(activeC4Tab, feedback, fresh);
           } else {
-            onRegenerateFeedback?.(feedback);
+            onRegenerateFeedback?.(feedback, fresh);
           }
         }}
         isRegenerating={isRegenerating ?? false}

@@ -179,6 +179,8 @@ func NewServer() (*Server, error) {
 	// Ключи и модели по группам задач — из администрирования (ADR-036).
 	if dbConn != nil {
 		router.SetTaskRouting(ai.NewTaskRouting(dbConn.Pool, providers, vlt))
+		// Кэш ответов LLM для генерации артефактов (ADR-042).
+		api.SetGenerationCache(dbConn.Pool)
 	}
 
 	// Очередь AI-заданий (jobs): воркеры фоново выполняют analyze/reanalyze/

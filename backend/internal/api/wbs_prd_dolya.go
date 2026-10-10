@@ -230,13 +230,13 @@ func analyzePrdLikeDolya(ctx context.Context, queue *ai.RequestQueue, router *ai
 		Purpose:        "wbs.prd",
 		ResponseFormat: &ai.ResponseFormat{Type: ai.ResponseFormatJSONObject},
 	}
-	resp, err := router.CompleteWithQueuePreferred(ctx, queue, provider, req)
+	resp, err := completeGeneration(ctx, queue, router, provider, req)
 	if err != nil && ctx.Err() == nil {
 		// Не все OpenAI-совместимые провайдеры принимают response_format —
 		// повторяем без JSON-режима (промпт и так требует чистый JSON).
 		slog.Warn("WBS PRD analysis with json_object failed, retrying without response_format", "error", err)
 		req.ResponseFormat = nil
-		resp, err = router.CompleteWithQueuePreferred(ctx, queue, provider, req)
+		resp, err = completeGeneration(ctx, queue, router, provider, req)
 	}
 	if err != nil {
 		return nil, nil, nil, "", err
@@ -246,8 +246,14 @@ func analyzePrdLikeDolya(ctx context.Context, queue *ai.RequestQueue, router *ai
 	}
 	scope, err := parseDolyaScope(resp.Content)
 	if err != nil {
-		slog.Warn("WBS PRD analysis: bad model response", "error", err, "raw_preview", truncate(resp.Content, 300))
-		return nil, nil, nil, "", err
+		// Один повтор в обход кэша генерации: там тот же неразборчивый ответ.
+		slog.Warn("WBS PRD analysis: bad model response, retrying fresh", "error", err, "raw_preview", truncate(resp.Content, 300))
+		if resp, err = completeGeneration(WithFreshGeneration(ctx), queue, router, provider, req); err != nil {
+			return nil, nil, nil, "", err
+		}
+		if scope, err = parseDolyaScope(resp.Content); err != nil {
+			return nil, nil, nil, "", err
+		}
 	}
 	phases, epics, stories := flattenDolyaScope(scope)
 	return phases, epics, stories, scope.Mode, nil

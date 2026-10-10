@@ -34,6 +34,16 @@ func modelFeedback(text string) string {
 	return strings.TrimSpace(fb)
 }
 
+// withoutFeedback — промпт перегенерации без блока фидбека и ошибок (только PRD).
+func withoutFeedback(text string) string {
+	for _, marker := range []string{feedbackMarker, "=== ОШИБКИ ТЕКУЩЕЙ СХЕМЫ"} {
+		if i := strings.Index(text, marker); i >= 0 {
+			text = text[:i]
+		}
+	}
+	return strings.TrimSpace(text)
+}
+
 // modelResultPatch — ключи result проекта для модели и её схем. C3, которую
 // модель нарисовать не может (у нового целевого контейнера нет компонентов),
 // очищается: иначе устаревшая схема осталась бы на вкладке и втянулась бы
@@ -104,18 +114,37 @@ const modelSaveAttempts = 3
 // блокировкой: при параллельном изменении — повтор поверх свежей модели).
 // needC3 — дорисовать компоненты. errNoArchModel — у проекта нет модели.
 func (s *JobProcessorSet) refreshProjectModel(ctx context.Context, router *ai.Router, projectID, requirements, feedback string, needC3 bool) (*ArchModel, map[string]*C4Diagram, error) {
+	// «Сгенерировать с нуля»: новая модель по PRD (без блока фидбека — он
+	// применяется следом правкой), без опоры на прежнюю. Строится один раз:
+	// повтор сохранения при конфликте её не перестраивает.
+	var freshModel *ArchModel
+	var freshTabs map[string]*C4Diagram
+	if isFreshGeneration(ctx) {
+		if _, _, err := s.loadProjectModel(ctx, projectID); err != nil {
+			return nil, nil, err
+		}
+		gm, err := generateArchModel(ctx, s.Queue, router, withoutFeedback(requirements), "")
+		if err != nil {
+			return nil, nil, fmt.Errorf("модель архитектуры с нуля: %w", err)
+		}
+		if freshModel, freshTabs, _, err = s.applyModelChanges(ctx, router, gm, requirements, feedback, needC3); err != nil {
+			return nil, nil, err
+		}
+	}
 	for attempt := 0; ; attempt++ {
 		stored, in, err := s.loadProjectModel(ctx, projectID)
 		if err != nil {
 			return nil, nil, err
 		}
 		baseRev := stored.Rev
-		m := stored.clone()
-		m.Normalize()
-		absorbDiagramEdits(m, in.Diagrams)
-		m, tabs, _, err := s.applyModelChanges(ctx, router, m, requirements, feedback, needC3)
-		if err != nil {
-			return nil, nil, err
+		m, tabs := freshModel, freshTabs
+		if m == nil {
+			m = stored.clone()
+			m.Normalize()
+			absorbDiagramEdits(m, in.Diagrams)
+			if m, tabs, _, err = s.applyModelChanges(ctx, router, m, requirements, feedback, needC3); err != nil {
+				return nil, nil, err
+			}
 		}
 		err = saveModelPatch(ctx, s, projectID, baseRev, m, tabs)
 		if err == nil {
@@ -165,7 +194,7 @@ func (s *JobProcessorSet) batchModelTabs(ctx context.Context, router *ai.Router,
 	feedback := modelFeedback(rawRequirements)
 	m, tabs, err := s.refreshProjectModel(ctx, router, req.ProjectID, req.Requirements, feedback, needC3)
 	if errors.Is(err, errNoArchModel) {
-		m, err = generateArchModel(ctx, s.Queue, router, req.Requirements, existingRegistry(arch))
+		m, err = generateArchModel(ctx, s.Queue, router, withoutFeedback(req.Requirements), existingRegistry(arch))
 		if err == nil {
 			m, tabs, _, err = s.applyModelChanges(ctx, router, m, req.Requirements, feedback, needC3)
 		}

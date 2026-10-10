@@ -485,7 +485,11 @@ func generateArchModel(ctx context.Context, queue *ai.RequestQueue, router *ai.R
 	prompt := buildArchModelPrompt(requirements, registry)
 	var lastErr error
 	for attempt := 0; attempt < 2; attempt++ {
-		raw, err := callArchModelAI(ctx, queue, router, prompt, "arch.model", providerName...)
+		actx := ctx
+		if attempt > 0 {
+			actx = WithFreshGeneration(ctx) // повтор в обход кэша: там тот же битый ответ
+		}
+		raw, err := callArchModelAI(actx, queue, router, prompt, "arch.model", providerName...)
 		if err != nil {
 			return nil, err
 		}
@@ -502,13 +506,20 @@ func generateArchModel(ctx context.Context, queue *ai.RequestQueue, router *ai.R
 // updateArchModel — модель с учётом фидбека; компоненты, о которых модель
 // забыла, сохраняются из текущей.
 func updateArchModel(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, cur *ArchModel, feedback, requirements string) (*ArchModel, error) {
-	raw, err := callArchModelAI(ctx, queue, router, buildArchModelUpdatePrompt(cur, feedback, requirements), "arch.model.update")
+	prompt := buildArchModelUpdatePrompt(cur, feedback, requirements)
+	raw, err := callArchModelAI(ctx, queue, router, prompt, "arch.model.update")
 	if err != nil {
 		return nil, err
 	}
 	m, err := parseArchModel(raw)
 	if err != nil {
-		return nil, err
+		// Повтор в обход кэша: валидный JSON без модели закэширован.
+		if raw, err = callArchModelAI(WithFreshGeneration(ctx), queue, router, prompt, "arch.model.update"); err != nil {
+			return nil, err
+		}
+		if m, err = parseArchModel(raw); err != nil {
+			return nil, err
+		}
 	}
 	if len(m.Components) == 0 && len(cur.Components) > 0 {
 		m.Components, m.ComponentRelations = cur.Components, cur.ComponentRelations
@@ -526,16 +537,31 @@ func ensureComponents(ctx context.Context, queue *ai.RequestQueue, router *ai.Ro
 	if len(m.componentsOf(target.ID)) > 0 {
 		return false, nil
 	}
-	raw, err := callArchModelAI(ctx, queue, router, buildComponentsPrompt(m, target, requirements), "arch.components")
-	if err != nil {
-		return false, err
-	}
+	prompt := buildComponentsPrompt(m, target, requirements)
 	var out struct {
 		Components []ArchComponent `json:"components"`
 		Relations  []ArchRel       `json:"relations"`
 	}
-	if err := json.Unmarshal([]byte(cleanAIJSON(raw)), &out); err != nil {
-		return false, fmt.Errorf("разбор компонентов: %w", err)
+	for attempt := 0; ; attempt++ {
+		actx := ctx
+		if attempt > 0 {
+			actx = WithFreshGeneration(ctx)
+		}
+		raw, err := callArchModelAI(actx, queue, router, prompt, "arch.components")
+		if err != nil {
+			return false, err
+		}
+		out.Components, out.Relations = nil, nil
+		err = json.Unmarshal([]byte(cleanAIJSON(raw)), &out)
+		if err == nil && len(out.Components) > 0 {
+			break
+		}
+		if attempt > 0 {
+			if err != nil {
+				return false, fmt.Errorf("разбор компонентов: %w", err)
+			}
+			return false, fmt.Errorf("модель не вернула компонентов")
+		}
 	}
 	for i := range out.Components {
 		out.Components[i].ContainerID = target.ID

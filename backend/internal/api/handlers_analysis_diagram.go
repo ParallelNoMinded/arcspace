@@ -326,7 +326,7 @@ func ConsistencyHistoryHandler(pool *pgxpool.Pool) http.HandlerFunc {
 				return
 			}
 			rs, err := pool.Query(r.Context(),
-				`SELECT id, score, verdict, findings, COALESCE(quality, 'null'::jsonb), created_at FROM consistency_reports
+				`SELECT id, score, verdict, findings, COALESCE(quality, 'null'::jsonb), created_at::text FROM consistency_reports
 				 WHERE project_id=$1 ORDER BY created_at DESC LIMIT 50`, projectID)
 			if err == nil {
 				defer rs.Close()
@@ -353,4 +353,3 @@ func ConsistencyHistoryHandler(pool *pgxpool.Pool) http.HandlerFunc {
 		json.NewEncoder(w).Encode(map[string]any{"reports": rows})
 	}
 }
-
