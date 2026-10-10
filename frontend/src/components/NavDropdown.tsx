@@ -36,7 +36,7 @@ export function NavDropdown({ label, icon, items, active, activeClass, large }: 
   }, [open]);
 
   return (
-    <div className="relative" ref={ref}>
+    <div className="relative shrink-0" ref={ref}>
       <button
         onClick={() => setOpen(!open)}
         className={`${large ? "px-6 py-3.5 text-sm" : "px-5 py-3 text-xs"} font-mono uppercase tracking-wider transition-colors border-b-2 flex items-center gap-1.5 ${

@@ -175,7 +175,7 @@ export function Landing({
             </div>
           </div>
         </button>
-        <div className="flex-1 flex justify-center">
+        <div className="flex-1 flex justify-center min-w-0">
           <LandingNav
             onNavigateSection={onNavigateSection}
             onOpenAccess={() => setAccessOpen(true)}
@@ -210,7 +210,7 @@ export function Landing({
                   <button
                     onClick={() => setSrcOpen((o) => !o)}
                     title="Откуда взять PRD"
-                    className="flex items-center gap-2 cursor-pointer rounded-lg px-1 py-0.5 hover:bg-elevated/60 transition-colors"
+                    className="flex items-center gap-2 cursor-pointer rounded-lg px-1 py-0.5 hover:bg-elevated/60 transition-colors whitespace-nowrap"
                   >
                     <FileCode className="text-cyan-400 w-5 h-5 animate-pulse" />
                     <h3 className="text-heading text-base font-semibold">
@@ -236,7 +236,7 @@ export function Landing({
                     </div>
                   )}
                 </div>
-                <span className="text-[12.5px] font-mono text-primary">или вставьте текст ниже</span>
+                <span className="hidden sm:inline text-[12.5px] font-mono text-primary">или вставьте текст ниже</span>
               </div>
             </div>
 
@@ -275,7 +275,7 @@ export function Landing({
               </span>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               {onProjectNameChange && (
                 <input
                   type="text"

@@ -26,7 +26,7 @@ export function LandingNav({ onNavigateSection, onOpenAccess, onOpenPrd, onOpenF
   const go = (section: SectionTab, opts?: LandingNavTarget) => () => onNavigateSection(section, opts);
 
   return (
-    <div className="flex gap-1 justify-center flex-wrap">
+    <div className="flex gap-1 justify-start sm:justify-center flex-nowrap overflow-x-auto max-w-full py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       <NavDropdown
         label="Архитектура"
         large
