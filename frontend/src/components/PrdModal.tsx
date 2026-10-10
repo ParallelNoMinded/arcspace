@@ -2,18 +2,40 @@ import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { X, FileText } from "lucide-react";
 import { useUIState } from "../context/DashboardContext";
+import type { PrdSource } from "../domain/prd";
 import { PrdView } from "./PrdView";
+
+export interface PrdModalData {
+  requirements: string;
+  source: PrdSource | null;
+  projectName?: string;
+}
 
 interface PrdModalProps {
   onClose: () => void;
+  /** Явные данные (вне дашборда, напр. лендинг). Если нет — берутся из UI-стейта. */
+  data?: PrdModalData;
 }
 
-// PrdModal — PRD открытого проекта в отдельном окне (портал в body).
-// Зависимости те же, что у встроенного просмотра: requirementsInput,
-// prdSource, projectName — берутся из UI-стейта напрямую.
-export function PrdModal({ onClose }: PrdModalProps) {
-  const s = useUIState();
+// PrdModal — PRD в отдельном окне (портал в body).
+export function PrdModal({ onClose, data }: PrdModalProps) {
+  if (data) {
+    return <PrdModalView data={data} onClose={onClose} />;
+  }
+  return <PrdModalFromContext onClose={onClose} />;
+}
 
+function PrdModalFromContext({ onClose }: { onClose: () => void }) {
+  const s = useUIState();
+  return (
+    <PrdModalView
+      data={{ requirements: s.requirementsInput, source: s.prdSource, projectName: s.projectName }}
+      onClose={onClose}
+    />
+  );
+}
+
+export function PrdModalView({ data, onClose }: { data: PrdModalData; onClose: () => void }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
@@ -48,7 +70,7 @@ export function PrdModal({ onClose }: PrdModalProps) {
           </div>
 
           <div className="p-4">
-            <PrdView requirements={s.requirementsInput} source={s.prdSource} projectName={s.projectName} />
+            <PrdView requirements={data.requirements} source={data.source} projectName={data.projectName} />
           </div>
 
           <div className="flex justify-end p-4 border-t border-panel sticky bottom-0 bg-panel">

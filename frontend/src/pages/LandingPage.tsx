@@ -1,5 +1,7 @@
 import { Landing } from "../components/Landing";
+import type { LandingNavTarget } from "../components/LandingNav";
 import type { PrdSource } from "../domain/prd";
+import type { SectionTab } from "../types";
 
 interface Props {
   requirementsInput: string;
@@ -7,15 +9,17 @@ interface Props {
   onAnalyze: (text: string) => void;
   onFileNameChange?: (name: string | null) => void;
   onPrdSourceChange?: (source: PrdSource | null) => void;
-  onOpenAgent: () => void;
+  prdSource?: PrdSource | null;
   projectName?: string;
   onProjectNameChange?: (v: string) => void;
-  onOpenProjects?: () => void;
   architectName?: string;
   onArchitectNameChange?: (v: string) => void;
+  onNavigateSection: (section: SectionTab, opts?: LandingNavTarget) => void;
+  onOpenFriction: () => void;
+  onGoToProjects: () => void;
 }
 
-export function LandingPage({ requirementsInput, onRequirementsChange, onAnalyze, onFileNameChange, onPrdSourceChange, onOpenAgent, projectName, onProjectNameChange, onOpenProjects, architectName, onArchitectNameChange }: Props) {
+export function LandingPage({ requirementsInput, onRequirementsChange, onAnalyze, onFileNameChange, onPrdSourceChange, prdSource, projectName, onProjectNameChange, architectName, onArchitectNameChange, onNavigateSection, onOpenFriction, onGoToProjects }: Props) {
   return (
     <Landing
       requirementsInput={requirementsInput}
@@ -23,12 +27,14 @@ export function LandingPage({ requirementsInput, onRequirementsChange, onAnalyze
       onAnalyze={onAnalyze}
       onFileNameChange={onFileNameChange}
       onPrdSourceChange={onPrdSourceChange}
-      onOpenAgent={onOpenAgent}
+      prdSource={prdSource}
       projectName={projectName}
       onProjectNameChange={onProjectNameChange}
-      onOpenProjects={onOpenProjects}
       architectName={architectName}
       onArchitectNameChange={onArchitectNameChange}
+      onNavigateSection={onNavigateSection}
+      onOpenFriction={onOpenFriction}
+      onGoToProjects={onGoToProjects}
     />
   );
 }
