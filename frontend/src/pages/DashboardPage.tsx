@@ -27,6 +27,7 @@ import { MCPPage } from "./MCPPage";
 import { ClaudeMdPage } from "./ClaudeMdPage";
 import { ProviderSelectPage } from "./ProviderSelectPage";
 import { AdminVaultPage } from "./AdminVaultPage";
+import { AdminModelRoutingPage } from "./AdminModelRoutingPage";
 import { AccessModal } from "../components/AccessModal";
 import { PrdModal } from "../components/PrdModal";
 import { NavDropdown } from "../components/NavDropdown";
@@ -280,7 +281,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
           <NavDropdown
             label="Администрирование"
             icon={<ShieldCheck className="w-3.5 h-3.5" />}
-            active={s.activeSection === "admin-vault"}
+            active={s.activeSection === "admin-vault" || s.activeSection === "admin-models"}
             activeClass="border-red-400 text-red-300 bg-red-950/20"
             items={[
               {
@@ -296,6 +297,14 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 icon: <KeyRound className="w-3.5 h-3.5 text-amber-400" />,
                 onClick: () => a.onSetActiveSection("admin-vault"),
                 active: s.activeSection === "admin-vault",
+              },
+              {
+                id: "admin-models",
+                label: "Модели для задач",
+                icon: <Cpu className="w-3.5 h-3.5 text-cyan-400" />,
+                onClick: () => a.onSetActiveSection("admin-models"),
+                active: s.activeSection === "admin-models",
+                title: "Ключ и модель для генерации схем, анализа, WBS, Hermes и чата",
               },
             ]}
           />
@@ -518,6 +527,9 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
 
         {isAdmin && s.activeSection === "admin-vault" && (
           <AdminVaultPage onBack={() => a.onSetActiveSection("architecture")} />
+        )}
+        {isAdmin && s.activeSection === "admin-models" && (
+          <AdminModelRoutingPage onBack={() => a.onSetActiveSection("architecture")} />
         )}
 
         {s.activeSection === "agents" && (

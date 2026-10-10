@@ -176,6 +176,10 @@ func NewServer() (*Server, error) {
 		defaultProvider = parts[0]
 	}
 	router.Configure(cfg.ProviderStrict, defaultProvider)
+	// Ключи и модели по группам задач — из администрирования (ADR-036).
+	if dbConn != nil {
+		router.SetTaskRouting(ai.NewTaskRouting(dbConn.Pool, providers, vlt))
+	}
 
 	// Очередь AI-заданий (jobs): воркеры фоново выполняют analyze/reanalyze/
 	// diagram/WBS, авто-сохраняют результат в saved_projects.

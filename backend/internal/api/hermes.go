@@ -249,7 +249,7 @@ func runHermes(ctx context.Context, cfg HermesConfig, jobID, sessionPrefix, inpu
 		Input:        input,
 		Instructions: instructions,
 		SessionID:    sessionPrefix + jobID,
-		Model:        cfg.Model,
+		Model:        hermesModel(ctx),
 		Provider:     cfg.Provider,
 	}, jobID)
 	if err != nil {

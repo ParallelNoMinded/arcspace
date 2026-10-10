@@ -94,6 +94,11 @@ func (q *RequestQueue) IsFull() bool {
 
 // CompleteWithQueue wraps CompleteWithFallback with queue acquire/release.
 func (r *Router) CompleteWithQueue(ctx context.Context, q *RequestQueue, req CompletionRequest) (*CompletionResponse, error) {
+	// Ключ и модель, назначенные группе задач в администрировании, важнее
+	// провайдера по умолчанию.
+	if resp, handled, err := r.completeRouted(ctx, q, req); handled {
+		return resp, err
+	}
 	if err := q.Acquire(ctx); err != nil {
 		return nil, err
 	}
@@ -106,6 +111,11 @@ func (r *Router) CompleteWithQueue(ctx context.Context, q *RequestQueue, req Com
 // returns ErrProviderRequestFailed instead of falling through to other providers.
 // Queue (q) is used only in strict mode to limit concurrent calls to the same provider.
 func (r *Router) CompleteWithQueuePreferred(ctx context.Context, q *RequestQueue, preferredProvider string, req CompletionRequest) (*CompletionResponse, error) {
+	// Ключ и модель, назначенные группе задач в администрировании, важнее
+	// провайдера запроса и провайдера по умолчанию.
+	if resp, handled, err := r.completeRouted(ctx, q, req); handled {
+		return resp, err
+	}
 	r.mu.RLock()
 	strict := r.strict
 	defaultProvider := r.defaultProvider

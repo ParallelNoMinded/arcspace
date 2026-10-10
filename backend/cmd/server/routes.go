@@ -157,6 +157,7 @@ func registerRoutes(
 		ClaudeDir:  claudeDir,
 		Pool:       pool,
 		Vault:      vlt,
+		Routing:    router.TaskRouting(),
 	})))
 	mux.HandleFunc("/api/fcc/v1/messages/count_tokens", gate(auth.RoleDeveloper, ai.AnthropicTokenCountHandler()))
 	mux.HandleFunc("/api/fcc/v1/models", gate(auth.RoleDeveloper, ai.AnthropicModelsHandler(providers, vlt)))
@@ -171,6 +172,10 @@ func registerRoutes(
 	mux.HandleFunc("/api/vault/keys", gate(auth.RoleDeveloper, api.VaultKeysHandler(vlt)))
 	mux.HandleFunc("/api/vault/keys/", gate(auth.RoleDeveloper, api.VaultKeyItemHandler(vlt)))
 	mux.HandleFunc("/api/admin/vault", gate(auth.RoleAdmin, api.AdminVaultListHandler(vlt)))
+	// Администрирование → «Модели для задач»: ключ и модель по группам задач (ADR-036).
+	modelRouting := api.ModelRoutingHandler(router.TaskRouting(), providers, vlt)
+	mux.HandleFunc("/api/admin/model-routing", gate(auth.RoleAdmin, modelRouting))
+	mux.HandleFunc("/api/admin/model-routing/", gate(auth.RoleAdmin, modelRouting))
 	mux.HandleFunc("/api/admin/vault/", gate(auth.RoleAdmin, api.AdminVaultItemHandler(vlt, providers, router)))
 	mux.HandleFunc("/api/vault/share", gateRW(auth.RoleDeveloper, auth.RoleAdmin, api.VaultShareHandler(vlt)))
 	mux.HandleFunc("/api/vault/unshare", gateRW(auth.RoleDeveloper, auth.RoleAdmin, api.VaultUnshareHandler(vlt)))
@@ -213,9 +218,12 @@ func registerRoutes(
 		// MCP-сервер для агента Hermes (ADR-030): свой Bearer-токен, не пользовательская авторизация.
 		mux.Handle("/mcp", (&api.ArcspaceMCP{Pool: dbConn.Pool, Jobs: jobManager, Token: api.MCPTokenFromEnv()}).Handler())
 		// Модель для Hermes — через ArcSpace с глобальным ключом OpenRouter (ADR-034).
-		mux.Handle(api.HermesLLMPrefix+"/", (&api.HermesLLMProxy{Token: api.MCPTokenFromEnv(), Upstream: func(ctx context.Context) (string, string) {
-			return openRouterUpstream(ctx, providers, vlt)
-		}}).Handler())
+		hermesLLM := func(ctx context.Context) api.HermesUpstream {
+			return hermesUpstream(ctx, router.TaskRouting(), providers, vlt)
+		}
+		mux.Handle(api.HermesLLMPrefix+"/", (&api.HermesLLMProxy{Token: api.MCPTokenFromEnv(), Upstream: hermesLLM}).Handler())
+		// Модель группы «Hermes» (администрирование) — в задачах Hermes и в сведениях о WBS.
+		api.SetHermesModelResolver(func(ctx context.Context) string { return hermesLLM(ctx).Model })
 		// Калибровка Hermes по экспертным оценкам «Доли» (ADR-031) и руководство
 		// по оценке (ADR-032) — как и сам Hermes, только для администраторов.
 		calib := &api.CalibrationHandler{Pool: dbConn.Pool, Jobs: jobManager}

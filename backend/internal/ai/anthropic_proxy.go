@@ -106,6 +106,9 @@ type AnthropicDeps struct {
 	ClaudeDir  string          // folder with claude.md files
 	Pool       *pgxpool.Pool   // nil — no project context
 	Vault      *vault.Vault    // nil/disabled — ключи только из глобального стора
+	// Routing — ключ и модель группы «Чат помощника» (администрирование,
+	// ADR-036) для тредов без явно выбранной модели; nil — не применяется.
+	Routing *TaskRouting
 }
 
 func AnthropicHandler(deps AnthropicDeps) http.HandlerFunc {
@@ -170,6 +173,23 @@ func AnthropicHandler(deps AnthropicDeps) http.HandlerFunc {
 		if deps.Vault != nil {
 			apiKey, keySource, revoked = resolveChatKey(r.Context(), deps, auth.ContextEmail(r.Context()), sess, providerID, modelName)
 		}
+		model2 := prov.Model2
+		// Треды без явно выбранной модели — ключ и модель группы «Чат помощника».
+		if sess == nil || sess.Model == "" {
+			if rr, ok, err := deps.Routing.Resolve(r.Context(), GroupChat); ok {
+				if err != nil {
+					slog.Warn("chat task route", "error", err)
+					http.Error(w, fmt.Sprintf(`{"type":"error","error":{"type":"error","message":%q}}`, "модель чата: "+err.Error()), http.StatusServiceUnavailable)
+					return
+				}
+				providerID, modelName, apiKey, model2, revoked = rr.Provider, rr.Model, rr.Key, "", false
+				keySource = rr.KeySource + " " + KeyHint(rr.Key)
+				baseURL = rr.BaseURL
+				if !strings.HasSuffix(baseURL, "/chat/completions") {
+					baseURL = strings.TrimRight(baseURL, "/") + "/chat/completions"
+				}
+			}
+		}
 		if revoked {
 			slog.Warn("model key revoked", "provider", providerID, "model", modelName, "session", areq.SessionID)
 			http.Error(w, `{"type":"error","error":{"type":"error","message":"MODEL_KEY_REVOKED"}}`, http.StatusUnprocessableEntity)
@@ -205,7 +225,7 @@ func AnthropicHandler(deps AnthropicDeps) http.HandlerFunc {
 			baseURL:   baseURL,
 			apiKey:    apiKey,
 			model:     modelName,
-			model2:    prov.Model2,
+			model2:    model2,
 			provider:  providerID,
 			keySource: keySource,
 			msgs:      msgs,
