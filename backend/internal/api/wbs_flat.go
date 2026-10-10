@@ -956,6 +956,9 @@ func generateTasksCore(ctx context.Context, pool *pgxpool.Pool, projectID string
 	// сопоставленные при анализе), см. wbs_estimates.go.
 	normIdx := newNormIndex(loadNormCatalogForGeneration(ctx, resp.MatchedTasks))
 	projectContext := taskProjectContext(resp.AnalysisSummary, requirements)
+	if arch := tasksArchContext(consistencyInputFromResult(resultJSON)); arch != "" {
+		projectContext += "\n\n" + arch
+	}
 
 	tracks := []string{track}
 	if track == TrackBoth {
@@ -1051,14 +1054,15 @@ func generateTrackTasks(ctx context.Context, queue *ai.RequestQueue, router *ai.
 	}
 	normTitles := normIdx.titles()
 
-	var mu sync.Mutex
-	var allTasks []AIGeneratedTask
+	// Результаты групп — по слотам в порядке групп, а не в порядке завершения
+	// горутин: иначе id задач (T-0001…) менялись бы от прогона к прогону.
+	groupTasks := make([][]AIGeneratedTask, len(taskGroups))
 	var grp sync.WaitGroup
 	errs := make(chan error, len(taskGroups))
 
-	for _, group := range taskGroups {
+	for gi, group := range taskGroups {
 		grp.Add(1)
-		g := group
+		g, gi := group, gi
 		go func() {
 			defer grp.Done()
 			prompt := buildTasksPromptForTrack(track, projectContext, g.storiesJSON, normsContext)
@@ -1105,14 +1109,16 @@ func generateTrackTasks(ctx context.Context, queue *ai.RequestQueue, router *ai.
 					return
 				}
 			}
-			mu.Lock()
-			allTasks = append(allTasks, parsed...)
-			mu.Unlock()
+			groupTasks[gi] = parsed
 			slog.Info("task group complete", "track", track, "epic", g.epicNames, "count", len(parsed))
 		}()
 	}
 	grp.Wait()
 	close(errs)
+	var allTasks []AIGeneratedTask
+	for _, gt := range groupTasks {
+		allTasks = append(allTasks, gt...)
+	}
 
 	var groupErrs []string
 	for e := range errs {
@@ -1125,11 +1131,10 @@ func generateTrackTasks(ctx context.Context, queue *ai.RequestQueue, router *ai.
 		return nil, fmt.Errorf("модель не вернула задач")
 	}
 
-	storiesByEpicMap := make(map[string][]string)
+	storiesByEpicMap := make(map[string][]WBSStory)
 	for _, s := range stories {
-		storiesByEpicMap[s.EpicID] = append(storiesByEpicMap[s.EpicID], s.ID)
+		storiesByEpicMap[s.EpicID] = append(storiesByEpicMap[s.EpicID], s)
 	}
-	orphanIdx := make(map[string]int)
 	prefix := taskIDPrefix(track)
 
 	var wbsTasks []WBSTask
@@ -1138,9 +1143,7 @@ func generateTrackTasks(ctx context.Context, queue *ai.RequestQueue, router *ai.
 		storyID := t.StoryID
 		if storyID == "" || !storyIDExists(stories, storyID) {
 			if epicsStories, ok := storiesByEpicMap[t.EpicID]; ok && len(epicsStories) > 0 {
-				idx := orphanIdx[t.EpicID] % len(epicsStories)
-				orphanIdx[t.EpicID]++
-				storyID = epicsStories[idx]
+				storyID = closestStory(t, epicsStories)
 			} else {
 				slog.Warn("generated task has no matching story, skipping", "track", track, "name", t.Name)
 				continue
@@ -1175,6 +1178,7 @@ func generateTrackTasks(ctx context.Context, queue *ai.RequestQueue, router *ai.
 			NormScale:          float64(t.NormScale),
 			EstimateRationale:  string(t.EstimateRationale),
 			EstimateDetails:    t.estimateDetails(),
+			ArchRefs:           []string(t.ArchRefs),
 		})
 	}
 
@@ -1307,6 +1311,7 @@ func ensureTasksPerStoryTrack(ctx context.Context, queue *ai.RequestQueue, route
 				NormScale:          float64(t.NormScale),
 				EstimateRationale:  string(t.EstimateRationale),
 				EstimateDetails:    t.estimateDetails(),
+				ArchRefs:           []string(t.ArchRefs),
 			})
 		}
 	}
@@ -1339,4 +1344,18 @@ func ensureTasksPerStoryTrack(ctx context.Context, queue *ai.RequestQueue, route
 	}
 	// ТЗ п.1: placeholder-задачи тоже получают роль (эвристика по названию).
 	return ensureTaskRoles(tasks)
+}
+
+// closestStory — история эпика, ближайшая к задаче без валидного storyId
+// (основы слов названия и описания; при равенстве — первая по порядку).
+// Раньше такие задачи раскладывались по историям по кругу.
+func closestStory(t AIGeneratedTask, stories []WBSStory) string {
+	ts := calibStems(t.Name + " " + t.Description)
+	best, bestSim := stories[0].ID, -1.0
+	for _, s := range stories {
+		if sim := similarity(ts, calibStems(s.Name+" "+s.Description)); sim > bestSim {
+			best, bestSim = s.ID, sim
+		}
+	}
+	return best
 }

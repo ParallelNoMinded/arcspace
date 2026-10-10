@@ -104,10 +104,11 @@ func glmSystemHeader(typeName string) string {
 
 ## Язык: Все текстовые значения в ответе — ТОЛЬКО на русском. JSON-ключи на английском.
 
-## Consistency
-- All names MUST be identical across diagrams.
-- Technologies MUST be real and specific (e.g. "PostgreSQL 16", "FastAPI", "Redis 7").
-- Data flow direction MUST match between related diagrams.
+## Связность со схемами проекта
+- Все схемы проекта описывают ОДНУ архитектуру. Если ниже дан реестр архитектуры — id, названия и технологии элементов из него переносятся 1-в-1.
+- id элементов: lowercase snake_case латиницей (api_gateway, document_db); label — по-русски в кавычках.
+- Технологии реальные и конкретные ("PostgreSQL 16", "FastAPI", "Redis 7").
+- Направление потоков данных совпадает со связанными схемами.
 `
 }
 
@@ -129,9 +130,10 @@ func c1Instructions() string {
 func c2Instructions() string {
 	return `
 ## C2 — что включить
-- **System_Boundary()** (пунктир): всё, что внутри системы.
+- **System_Boundary()** (пунктир): всё, что внутри системы; id границы = id системы C1 из реестра.
 - **Контейнеры** внутри: Container(), ContainerDb(), ContainerQueue().
-- **Акторы и внешние системы** — СНАРУЖИ boundary.
+- **Акторы и внешние системы** — СНАРУЖИ boundary; все внешние системы C1 из реестра обязательны, с теми же id.
+- Каждый контейнер связан Rel() хотя бы с одним элементом; UI ходит в БД только через API-сервис.
 - LAYOUT_TOP_DOWN().
 `
 }
@@ -141,9 +143,9 @@ func c2Instructions() string {
 func c3Instructions() string {
 	return `
 ## C3 — что включить
-- **Container_Boundary()** (пунктир): один конкретный контейнер из C2.
-- **Компоненты** внутри: Component() для контроллеров, сервисов, репозиториев.
-- **Внешние зависимости** снаружи: ContainerDb(), Container().
+- **Container_Boundary()** (пунктир): контейнер C2, указанный в реестре; id границы = id этого контейнера. Без реестра — главный сервис из PRD.
+- **Компоненты** внутри: Component() для контроллеров, сервисов, репозиториев (новые id допустимы только для компонентов).
+- **Внешние зависимости** снаружи: элементы C2 из реестра с теми же id и макросами (ContainerDb(), Container(), System_Ext()).
 - LAYOUT_TOP_DOWN().
 `
 }
@@ -156,7 +158,7 @@ func deployInstructions() string {
 - Вложенные Deployment_Node(): Region → AZ → Cluster → Node Pool → Pod.
 - **Инфраструктура ТОЛЬКО российского рынка: Yandex Cloud (зоны ru-central1-a/b/c) или Cloud.ru.**
 - **СТРОГО ЗАПРЕЩЕНЫ AWS / GCP / Azure и их регионы** (никаких Deployment_Node с AWS, eu-west-1, us-east-1 и т.п. — такая диаграмма будет отклонена).
-- Container() / ContainerDb() на самом глубоком уровне.
+- Container() / ContainerDb() / ContainerQueue() на самом глубоком уровне: КАЖДЫЙ контейнер C2 из реестра ровно один раз, с тем же id; новые — только инфраструктурные (балансировщик, ingress).
 - **Rel_D / Rel_R / Rel_L для связей** (направленные — сверху вниз, вправо для внешних систем).
 - **Спецификация ресурсов в метках**: CPU, RAM, GPU (например "8vCPU, 32GB, 1xT4").
 - **Security**: протоколы соединений (HTTPS, mTLS, gRPC, SQL over TLS, Redis AUTH).
@@ -170,7 +172,9 @@ func deployInstructions() string {
 func sequenceInstructions() string {
 	return `
 ## Sequence — правила (НАТИВНЫЙ PlantUML, НЕ C4_Sequence)
-- **Полная системная последовательность** для ключевого user story из требований.
+- **Полная системная последовательность** для сценария из реестра (без реестра — для первой user story PRD).
+- Участники — элементы реестра с теми же id: actor "Название" as id, participant "Название" as id, database "Название" as id.
+- Вызовы API пиши как "METHOD /path" — только эндпоинты из реестра OpenAPI.
 - Используй нативные PlantUML элементы: actor, participant, database, collections, boundary.
 - НЕ используй C4-макросы (Person, Boundary, Container, System).
 - Сообщения: sender -> receiver: "действие (протокол/код)"
@@ -191,7 +195,9 @@ func sequenceInstructions() string {
 func erInstructions() string {
 	return `
 ## ER — правила (НАТИВНЫЙ PlantUML class diagram, НЕ C4_ER)
-- Используй class <<Table>> для каждой таблицы.
+- Используй class "Название" as id <<Table>> для каждой таблицы; id — snake_case в единственном числе (campaign, call).
+- Таблицы — для сущностей историй из реестра; FK-поле называется <id таблицы>_id и ссылается на существующую таблицу.
+- Каждая таблица связана хотя бы с одной другой (кроме единственной).
 - Поля: ` + "`+имя: ТИП [PK] [FK] [NOT NULL] [UNIQUE] [DEFAULT val]`" + `
 - Связи: Table1 "cardinality1" -- "cardinality2" Table2
 - Кардинальность: "1", "N", "0..1", "0..N", "1..N"
@@ -213,13 +219,14 @@ ONLY: OpenAPI 3.0 YAML in the openapiSpec field.
 - openapi: 3.0.3
 - info.title - name from the requirements
 - info.version - 1.0.0
-- servers: one URL (http://localhost:8080)
-- ONLY 2-3 key endpoints covering the MAIN scenario from the requirements.
-- Each endpoint: summary, operationId, tags, responses (200, 400, 500).
+- servers: one entry, url "{baseUrl}" with variables.baseUrl.default "https://api.example.ru/v1" (no localhost).
+- One resource per ERD table from the registry that the stories use (path /<table in plural>, /<table in plural>/{id}); without a registry — resources of the main scenario. At most 10 resources.
+- Per resource only the methods the stories need (usually 2-4).
+- Each endpoint: summary, operationId, tags, responses (200/201, 400, 500).
 - NO pagination, filters, sorting, or optional query params.
-- requestBody / parameters - ONLY if truly required for the main scenario.
-- components/schemas: at most 2-3 simple models, no nesting or recursion.
-- Keep the whole spec under ~300-400 YAML lines so it fits token limits.
+- File upload: multipart/form-data, never binary in application/json.
+- components/schemas: one model per resource, fields taken from the ERD table, enum values identical to the ERD.
+- Keep the whole spec under ~600 YAML lines so it fits token limits.
 - openapiSpec must be PURE YAML: no markdown fences, no PlantUML tags.
 
 ## Response format
@@ -266,9 +273,13 @@ func C4PromptForType(pt PromptType, requirements, context string) string {
 	}
 	ctxBlock := ""
 	if context != "" {
-		ctxBlock = "\n## Context from previous diagrams (summary only, do NOT copy code)\n" + context + "\n"
+		if !strings.HasPrefix(context, registryHeader) {
+			// Сырой контекст (код или summary предыдущей схемы): только источник id.
+			context = "Ниже — предыдущая схема проекта. Не копируй её целиком, но id, названия и технологии её элементов используй 1-в-1.\n" + context
+		}
+		ctxBlock = "\n" + context + "\n"
 	}
-	noCopyBlock := "\n## IMPORTANT: Generate ONLY " + typeName + " diagram.\nDo NOT produce a System Context diagram (C1). The previous diagram was C1 — this is a different level.\n"
+	noCopyBlock := "\n## IMPORTANT: Generate ONLY the " + typeName + " diagram (not C1 and not any other level).\n"
 
 	jsonFields := []string{
 		`"summary": "Краткое описание на русском (1-2 предложения)"`,
@@ -288,7 +299,7 @@ func C4PromptForType(pt PromptType, requirements, context string) string {
 		antiCopy = noCopyBlock
 	}
 
-	startumlRule := "\n## ФОРМАТ ОТВЕТА\nОтвет должен начинаться с @startuml и заканчиваться @enduml.\nНикаких markdown-код-блоков (тройные кавычки) вокруг PlantUML кода.\nТолько чистый код между @startuml и @enduml.\n"
+	startumlRule := "\n## ФОРМАТ КОДА\nЗначение pumlCode начинается с @startuml и заканчивается @enduml.\nНикаких markdown-код-блоков (тройные кавычки) вокруг PlantUML кода.\n"
 
 	fmtRule := startumlRule
 	if pt == PTAPIMap {
@@ -436,19 +447,25 @@ func c4FewShot(diagramType PromptType) string {
 	}
 }
 
+// Few-shot примеры — один связный проект: одни и те же id на всех уровнях,
+// Deploy в Yandex Cloud, эндпоинты Sequence есть в OpenAPI, ресурсы API —
+// таблицы ERD (тест TestFewShotExamplesConnected).
+
 func c1Example() string {
 	return `@startuml
 !include <C4/C4_Context>
 LAYOUT_TOP_DOWN()
 
-Person(manager, "Campaign Manager", "Creates and manages campaigns")
-Person(operator, "Operator", "Handles live calls")
-System(platform, "AI Voice Platform", "call orchestration, AI scoring, reporting")
-System_Ext(crm, "External CRM", "Customer management")
+Person(manager, "Менеджер кампаний", "Создаёт и запускает кампании обзвона")
+Person(customer, "Клиент", "Получает звонки")
+System(platform, "Платформа голосовых кампаний", "Обзвон, AI-оценка звонков, отчёты")
+System_Ext(crm, "Внешняя CRM", "Контакты клиентов")
+System_Ext(telephony, "SIP-телефония", "Исходящие звонки")
 
-Rel(manager, platform, "Configures campaigns", "HTTPS")
-Rel(operator, platform, "Reviews call quality", "HTTPS")
-Rel(platform, crm, "Syncs contacts", "REST/JSON")
+Rel(manager, platform, "Настраивает кампании", "HTTPS")
+Rel(platform, customer, "Звонит", "PSTN")
+Rel(platform, crm, "Синхронизирует контакты", "REST/JSON")
+Rel(platform, telephony, "Совершает звонки", "SIP")
 SHOW_LEGEND()
 @enduml`
 }
@@ -458,22 +475,29 @@ func c2Example() string {
 !include <C4/C4_Container>
 LAYOUT_TOP_DOWN()
 
-Person(customer, "Customer", "Receives outbound calls")
+Person(manager, "Менеджер кампаний", "Создаёт и запускает кампании обзвона")
+Person(customer, "Клиент", "Получает звонки")
+System_Ext(crm, "Внешняя CRM", "Контакты клиентов")
+System_Ext(telephony, "SIP-телефония", "Исходящие звонки")
 
-System_Boundary(platform, "AI Voice Platform") {
-    Container(api_gw, "API Gateway", "FastAPI / Python", "Routes requests, auth, rate limiting")
-    Container(voice_engine, "Voice Engine", "Python / Twilio", "Call orchestration, DTMF, TTS")
-    Container(scoring_svc, "Scoring Service", "Python / LLM", "Evaluates call quality via AI")
-    ContainerDb(pg_db, "PostgreSQL", "PostgreSQL 15", "Campaigns, calls, scores, users")
-    ContainerQueue(redis, "Redis", "Redis 7", "Session cache, real-time state")
+System_Boundary(platform, "Платформа голосовых кампаний") {
+    Container(api_gw, "API-шлюз", "FastAPI / Python", "Маршрутизация, аутентификация, лимиты")
+    Container(voice_engine, "Голосовой движок", "Python", "Оркестрация звонков, TTS")
+    Container(scoring_svc, "Сервис оценки", "Python / LLM", "AI-оценка качества звонков")
+    ContainerDb(pg_db, "БД кампаний", "PostgreSQL 16", "Кампании, звонки, оценки")
+    ContainerQueue(redis, "Кэш сессий", "Redis 7", "Состояние активных звонков")
 }
 
-Rel(customer, voice_engine, "Receives calls", "PSTN/SIP")
-Rel(api_gw, voice_engine, "Routes call requests", "gRPC")
-Rel(api_gw, scoring_svc, "Submits scoring jobs", "HTTPS")
-Rel(voice_engine, pg_db, "Persists call records", "JDBC")
-Rel(scoring_svc, pg_db, "Reads/writes scores", "JDBC")
-Rel(scoring_svc, redis, "Caches models", "Redis")
+Rel(manager, api_gw, "Управляет кампаниями", "HTTPS")
+Rel(api_gw, voice_engine, "Запускает обзвон", "gRPC")
+Rel(api_gw, pg_db, "Читает и пишет кампании", "SQL")
+Rel(api_gw, crm, "Синхронизирует контакты", "REST/JSON")
+Rel(voice_engine, telephony, "Совершает звонки", "SIP")
+Rel(telephony, customer, "Звонок", "PSTN")
+Rel(voice_engine, scoring_svc, "Передаёт запись на оценку", "HTTPS")
+Rel(voice_engine, pg_db, "Сохраняет звонки", "SQL")
+Rel(voice_engine, redis, "Хранит состояние звонка", "Redis")
+Rel(scoring_svc, pg_db, "Сохраняет оценки", "SQL")
 SHOW_LEGEND()
 @enduml`
 }
@@ -483,19 +507,28 @@ func c3Example() string {
 !include <C4/C4_Component>
 LAYOUT_TOP_DOWN()
 
-Container_Boundary(engine, "Voice Engine") {
-    Component(call_router, "Call Router", "Python / Twilio SDK", "Routes inbound/outbound calls")
-    Component(tts_engine, "TTS Engine", "Python / gTTS", "Text-to-speech synthesis")
-    Component(dtmf_handler, "DTMF Handler", "Python", "Processes keypad input")
-    Component(scoring_client, "Scoring Client", "Python / HTTPX", "Sends call audio for scoring")
+Container(api_gw, "API-шлюз", "FastAPI / Python", "Маршрутизация, аутентификация, лимиты")
+System_Ext(telephony, "SIP-телефония", "Исходящие звонки")
+
+Container_Boundary(voice_engine, "Голосовой движок") {
+    Component(call_router, "Маршрутизатор звонков", "Python", "Запускает и ведёт звонки кампании")
+    Component(tts_engine, "Синтез речи", "Python", "Озвучивает сценарий")
+    Component(scoring_client, "Клиент оценки", "Python / HTTPX", "Отправляет запись на оценку")
+    Component(call_repo, "Репозиторий звонков", "SQLAlchemy", "Чтение и запись звонков")
 }
 
-ContainerDb(pg_db, "PostgreSQL", "PostgreSQL 15", "Call records")
+Container(scoring_svc, "Сервис оценки", "Python / LLM", "AI-оценка качества звонков")
+ContainerDb(pg_db, "БД кампаний", "PostgreSQL 16", "Кампании, звонки, оценки")
+ContainerQueue(redis, "Кэш сессий", "Redis 7", "Состояние активных звонков")
 
-Rel(call_router, tts_engine, "Requests TTS", "in-process")
-Rel(call_router, dtmf_handler, "Forwards DTMF", "in-process")
-Rel(call_router, scoring_client, "Submits recording", "HTTPS")
-Rel(scoring_client, pg_db, "Stores results", "JDBC")
+Rel(api_gw, call_router, "Запускает обзвон", "gRPC")
+Rel(call_router, tts_engine, "Запрашивает синтез", "in-process")
+Rel(call_router, telephony, "Совершает звонки", "SIP")
+Rel(call_router, redis, "Хранит состояние звонка", "Redis")
+Rel(call_router, scoring_client, "Передаёт запись", "in-process")
+Rel(scoring_client, scoring_svc, "Отправляет на оценку", "HTTPS")
+Rel(call_router, call_repo, "Сохраняет звонок", "in-process")
+Rel(call_repo, pg_db, "SQL", "SQL/TLS")
 SHOW_LEGEND()
 @enduml`
 }
@@ -505,74 +538,83 @@ func deployExample() string {
 !include <C4/C4_Deployment>
 LAYOUT_TOP_DOWN()
 
-Deployment_Node(region, "AWS eu-west-1", "Region") {
-    Deployment_Node(az, "AZ-1a", "Availability Zone") {
-        Deployment_Node(k8s, "EKS Cluster", "Kubernetes 1.30") {
-            Deployment_Node(engine_pool, "Engine Pool", "m6i.xlarge") {
-                Container(api, "API Gateway", "Kong")
-                Container(voice, "Voice Engine", "Python")
+Deployment_Node(region, "Yandex Cloud ru-central1", "Регион") {
+    Deployment_Node(zone_a, "ru-central1-a", "Зона доступности") {
+        Deployment_Node(k8s, "Managed Kubernetes", "Kubernetes 1.30") {
+            Deployment_Node(app_pool, "Пул приложений", "4vCPU, 16GB") {
+                Container(api_gw, "API-шлюз", "FastAPI / Python")
+                Container(voice_engine, "Голосовой движок", "Python")
             }
-            Deployment_Node(data_pool, "Data Pool", "r6i.xlarge") {
-                ContainerDb(pg, "PostgreSQL", "PostgreSQL 16")
-                ContainerQueue(redis, "Redis", "Redis 7")
+            Deployment_Node(gpu_pool, "GPU-пул", "8vCPU, 32GB, 1xT4") {
+                Container(scoring_svc, "Сервис оценки", "Python / LLM")
             }
+        }
+        Deployment_Node(managed_db, "Managed PostgreSQL", "s3-c4-m16") {
+            ContainerDb(pg_db, "БД кампаний", "PostgreSQL 16")
+        }
+        Deployment_Node(managed_redis, "Managed Redis", "hm3-c2-m8") {
+            ContainerQueue(redis, "Кэш сессий", "Redis 7")
         }
     }
 }
+System_Ext(telephony, "SIP-телефония", "Исходящие звонки")
+
+Rel_D(api_gw, voice_engine, "gRPC:50051", "mTLS")
+Rel_D(voice_engine, scoring_svc, "HTTPS:443", "mTLS")
+Rel_D(voice_engine, pg_db, "SQL:5432", "TLS")
+Rel_D(voice_engine, redis, "Redis:6379", "Redis AUTH")
+Rel_R(voice_engine, telephony, "SIP:5061", "TLS")
 SHOW_LEGEND()
 @enduml`
 }
 
 func sequenceExample() string {
 	return `@startuml
-title Outbound Campaign Flow
+title Запуск кампании обзвона (US-001)
 
-actor "Campaign Manager" as manager
-participant "API Gateway" as api_gw
-participant "Voice Engine" as voice_engine
-participant "LLM Service" as vllm
-actor "Customer" as customer
+actor "Менеджер кампаний" as manager
+participant "API-шлюз" as api_gw
+participant "Голосовой движок" as voice_engine
+participant "Сервис оценки" as scoring_svc
+database "БД кампаний" as pg_db
 
-manager -> api_gw++: Triggers outbound campaign
-api_gw -> voice_engine++: Instructs call initiation
-voice_engine -> customer++: Places outbound call
-customer --> voice_engine--: Answers call
-voice_engine -> vllm++: Streams audio for ASR
-vllm --> voice_engine--: Returns transcription
-voice_engine --> api_gw--: Call completed
-api_gw --> manager--: Campaign result
+manager -> api_gw++: POST /campaigns (HTTPS)
+api_gw -> pg_db++: INSERT campaign
+pg_db --> api_gw--: id кампании
+api_gw -> voice_engine++: Запуск обзвона (gRPC)
+voice_engine -> scoring_svc++: Запись звонка на оценку (HTTPS)
+scoring_svc --> voice_engine--: Оценка
+voice_engine --> api_gw--: Обзвон запущен
+api_gw --> manager--: 201 Created
+manager -> api_gw++: GET /calls/{id}/scores (HTTPS)
+api_gw --> manager--: 200 OK, оценки звонка
 @enduml`
 }
 
 func erExample() string {
 	return `@startuml
-!include <C4/C4>
+title Схема данных — платформа голосовых кампаний
 
-title Database Schema — Voice Campaign Platform
-
-class "Campaign" as campaign <<Table>> {
+class "Кампания" as campaign <<Table>> {
   +id: UUID [PK]
   +name: VARCHAR(255) [UNIQUE, NOT NULL]
-  +type: VARCHAR(50) [NOT NULL]
-  +status: VARCHAR(50) [DEFAULT 'draft']
+  +status: ENUM('draft', 'active', 'archived') [DEFAULT 'draft']
   +created_at: TIMESTAMP [DEFAULT NOW()]
 }
 
-class "Call" as call <<Table>> {
+class "Звонок" as call <<Table>> {
   +id: UUID [PK]
   +campaign_id: UUID [FK]
   +phone: VARCHAR(20) [NOT NULL]
-  +status: VARCHAR(50) [NOT NULL]
   +duration: INTEGER
   +created_at: TIMESTAMP [DEFAULT NOW()]
 }
 
-class "Score" as score <<Table>> {
+class "Оценка" as score <<Table>> {
   +id: UUID [PK]
   +call_id: UUID [FK]
   +score: DECIMAL(5,2) [NOT NULL]
   +comment: TEXT
-  +created_at: TIMESTAMP [DEFAULT NOW()]
 }
 
 campaign "1" -- "N" call
@@ -583,38 +625,35 @@ call "1" -- "N" score
 func apiMapExample() string {
 	return `openapi: 3.0.3
 info:
-  title: Voice Campaign API
+  title: API платформы голосовых кампаний
   version: 1.0.0
-  description: API for managing voice campaigns
 servers:
-  - url: https://api.voiceplatform.ai/v1
-    description: Production
+  - url: "{baseUrl}"
+    variables:
+      baseUrl:
+        default: https://api.example.ru/v1
 paths:
   /campaigns:
     get:
       tags: [Campaigns]
-      summary: List all campaigns
+      summary: Список кампаний
       operationId: listCampaigns
       security:
         - bearerAuth: []
-      parameters:
-        - name: limit
-          in: query
-          schema:
-            type: integer
-            default: 20
       responses:
         '200':
-          description: List of campaigns
+          description: Кампании
           content:
             application/json:
               schema:
                 type: array
                 items:
                   $ref: '#/components/schemas/Campaign'
+        '500':
+          description: Ошибка сервера
     post:
       tags: [Campaigns]
-      summary: Create a campaign
+      summary: Создать кампанию
       operationId: createCampaign
       security:
         - bearerAuth: []
@@ -623,14 +662,64 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/CreateCampaignRequest'
+              $ref: '#/components/schemas/Campaign'
       responses:
         '201':
-          description: Campaign created
+          description: Кампания создана
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Campaign'
+        '400':
+          description: Некорректный запрос
+  /calls/{id}:
+    get:
+      tags: [Calls]
+      summary: Звонок кампании
+      operationId: getCall
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Звонок
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Call'
+        '400':
+          description: Некорректный id
+  /calls/{id}/scores:
+    get:
+      tags: [Scores]
+      summary: Оценки звонка
+      operationId: listCallScores
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Оценки
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Score'
+        '400':
+          description: Некорректный id
 components:
   securitySchemes:
     bearerAuth:
@@ -640,6 +729,7 @@ components:
   schemas:
     Campaign:
       type: object
+      required: [name]
       properties:
         id:
           type: string
@@ -649,13 +739,31 @@ components:
         status:
           type: string
           enum: [draft, active, archived]
-    CreateCampaignRequest:
+    Call:
       type: object
-      required: [name]
       properties:
-        name:
+        id:
           type: string
-        description:
+          format: uuid
+        campaign_id:
+          type: string
+          format: uuid
+        phone:
+          type: string
+        duration:
+          type: integer
+    Score:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        call_id:
+          type: string
+          format: uuid
+        score:
+          type: number
+        comment:
           type: string`
 }
 

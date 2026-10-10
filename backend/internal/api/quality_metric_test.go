@@ -71,17 +71,20 @@ func TestParseC4Nesting(t *testing.T) {
 			t.Errorf("%s parent = %q, want platform", c.ID, c.Parent)
 		}
 	}
-	if len(d.Rels) != 6 {
-		t.Errorf("rels = %d, want 6", len(d.Rels))
+	if len(d.Rels) != 10 {
+		t.Errorf("rels = %d, want 10", len(d.Rels))
 	}
-	if p := elemsOfKind(d.Elems, kindActor); len(p) != 1 || p[0].Parent != "" {
-		t.Errorf("actor outside boundary expected, got %+v", p)
+	for _, p := range elemsOfKind(d.Elems, kindActor, kindExternal) {
+		if p.Parent != "" {
+			t.Errorf("%s must be outside boundary", p.ID)
+		}
 	}
 }
 
 func TestParseOpenAPIAndER(t *testing.T) {
 	a := parseOpenAPI(apiMapExample())
-	if len(a.Endpoints) != 2 || a.Endpoints[0] != (apiEndpoint{"GET", "/campaigns"}) || a.Endpoints[1] != (apiEndpoint{"POST", "/campaigns"}) {
+	want := []apiEndpoint{{"GET", "/campaigns"}, {"POST", "/campaigns"}, {"GET", "/calls/{}"}, {"GET", "/calls/{}/scores"}}
+	if !reflect.DeepEqual(a.Endpoints, want) {
 		t.Fatalf("endpoints = %+v", a.Endpoints)
 	}
 	er := parseER(erExample())
@@ -100,32 +103,23 @@ func fewShotInput() CheckInput {
 	}, Spec: apiMapExample()}
 }
 
-// Few-shot примеры промптов сами между собой несвязны: метрика это видит.
-func TestQualityFewShotExamples(t *testing.T) {
-	r := CheckConsistency(fewShotInput()).Quality
-	if r == nil {
-		t.Fatal("quality missing")
+// Few-shot примеры промптов — образец связности: модель копирует их стиль,
+// поэтому сами они обязаны проходить меру Q без замечаний (ADR-040).
+func TestFewShotExamplesConnected(t *testing.T) {
+	rep := CheckConsistency(fewShotInput())
+	if len(rep.Findings) != 0 {
+		t.Errorf("consistency findings: %+v", rep.Findings)
 	}
-	// Пример Deploy — AWS: blocker консистентности → жёсткий гейт.
-	if r.Verdict != "blocked" || r.Q != 0 {
-		t.Errorf("verdict=%s q=%v, want blocked/0", r.Verdict, r.Q)
+	r := rep.Quality
+	if r.Verdict != "pass" || r.Q != 100 || len(r.Violations) != 0 {
+		t.Errorf("verdict=%s q=%v violations=%v", r.Verdict, r.Q, r.Violations)
 	}
-	k := findDim(t, *r, "k_arch")
-	dep := findComp(t, k, "c2_deploy")
-	if dep.Num != 4 || dep.Den != 5 || !reflect.DeepEqual(dep.Misses, []string{"scoring_svc «Scoring Service»"}) {
-		t.Errorf("c2_deploy = %+v", dep)
-	}
-	if c := findComp(t, k, "c1_ext"); c.Num != 0 || c.Den != 1 {
-		t.Errorf("c1_ext = %+v (crm нет в C2/Deploy)", c)
-	}
-	if c := findComp(t, k, "c3_c2"); c.Num != 2 || c.Den != 2 {
-		t.Errorf("c3_c2 = %+v", c)
-	}
-	if c := findComp(t, k, "seq_c4"); c.Num != 4 || c.Den != 5 {
-		t.Errorf("seq_c4 = %+v (vllm нет на C4)", c)
-	}
-	if c := findComp(t, k, "completeness"); c.Num != 7 {
-		t.Errorf("completeness = %+v", c)
+	for _, key := range []string{"k_arch", "c_graph"} {
+		for _, c := range findDim(t, *r, key).Components {
+			if c.Applicable && c.Value != 1 {
+				t.Errorf("%s.%s = %v, misses %v", key, c.Key, c.Value, c.Misses)
+			}
+		}
 	}
 }
 
@@ -235,8 +229,8 @@ func TestQualityWBSAndNorms(t *testing.T) {
 		t.Errorf("tree = %+v", c)
 	}
 	a := findDim(t, *r, "t_arch")
-	// Таблицы call/score не упомянуты в задачах; campaign и /campaigns — да.
-	if c := findComp(t, a, "arch_coverage"); c.Num != 2 || c.Den != 4 {
+	// Таблицы call/score и ресурс /calls не упомянуты в задачах; campaign и /campaigns — да.
+	if c := findComp(t, a, "arch_coverage"); c.Num != 2 || c.Den != 5 {
 		t.Errorf("arch_coverage = %+v", c)
 	}
 	if c := findComp(t, a, "task_precision"); c.Num != 3 {

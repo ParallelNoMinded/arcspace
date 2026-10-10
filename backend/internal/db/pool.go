@@ -168,6 +168,7 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		{"034_sirin_documents", sirinDocumentsSQL},
 		{"035_access_audit", accessAuditSQL},
 		{"036_consistency_quality", consistencyQualitySQL},
+		{"037_prd_digest_hash_idx", prdDigestHashIdxSQL},
 	}
 
 	for _, m := range migrations {
@@ -460,6 +461,13 @@ CREATE INDEX IF NOT EXISTS idx_consistency_reports_project
 // рядом со скором консистентности. Идемпотентна.
 const consistencyQualitySQL = `
 ALTER TABLE consistency_reports ADD COLUMN IF NOT EXISTS quality JSONB;
+`
+
+// prdDigestHashIdxSQL — поиск сохранённого сжатия PRD по хэшу (ADR-040)
+// без полного прохода по saved_projects.result. Идемпотентна.
+const prdDigestHashIdxSQL = `
+CREATE INDEX IF NOT EXISTS idx_saved_projects_prd_digest_hash
+    ON saved_projects ((result->'requirementsDigest'->>'hash'));
 `
 
 const gpuCalcDefaultsSQL = `

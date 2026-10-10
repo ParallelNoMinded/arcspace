@@ -68,6 +68,28 @@ func loadProjectPRD(ctx context.Context, pool *pgxpool.Pool, projectID string) (
 	return strings.TrimSpace(prd), d, nil
 }
 
+// findDigestByHash — сохранённое сжатие того же PRD из любого проекта
+// (самое свежее); nil — нет.
+func findDigestByHash(ctx context.Context, pool *pgxpool.Pool, prd string) *requirementsDigest {
+	if pool == nil || CountTokens(prd) <= maxSummaryTokens {
+		return nil
+	}
+	qctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var raw []byte
+	if err := pool.QueryRow(qctx,
+		`SELECT result->'requirementsDigest' FROM saved_projects
+		 WHERE result->'requirementsDigest'->>'hash' = $1 ORDER BY updated_at DESC LIMIT 1`,
+		requirementsHash(prd)).Scan(&raw); err != nil {
+		return nil
+	}
+	d := &requirementsDigest{}
+	if json.Unmarshal(raw, d) != nil || digestFor(d, prd) == "" {
+		return nil
+	}
+	return d
+}
+
 // saveProjectResultKeys атомарно дописывает ключи в result проекта (JSONB ||),
 // без чтения: параллельные задачи схем не затирают друг друга.
 func saveProjectResultKeys(ctx context.Context, pool *pgxpool.Pool, projectID string, patch map[string]any) error {

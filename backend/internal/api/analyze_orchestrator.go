@@ -73,8 +73,14 @@ func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router,
 	originalReq := req
 
 	// Summarization pre-step for long requirements
+	// Сжатие того же PRD из прошлых проектов (вызывающий кладёт его в
+	// result.RequirementsDigest): один PRD — один пересказ, иначе C1/C2
+	// перегенерации строились бы по другому тексту.
 	reqTokens := CountTokens(req)
-	if reqTokens > maxSummaryTokens {
+	if text := digestFor(pr.result.RequirementsDigest, req); reqTokens > maxSummaryTokens && text != "" {
+		slog.Info("requirements digest reused", "original_tokens", reqTokens)
+		req = text
+	} else if reqTokens > maxSummaryTokens {
 		pr.appendThought("Сжатие требований (превышен лимит контекста)...")
 		eventSink("thought", map[string]interface{}{
 			"text":          "Сжатие требований до ключевой информации...",
@@ -127,17 +133,10 @@ func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router,
 			return
 		}
 
-		contextForC2 := "C1 System Context summary: " + d.Summary
-		if d.Summary == "" {
-			contextForC2 = ""
-		}
-		// C2 получает обрезанные требования + summary C1
-		condensedReqs := req
-		const maxC2ReqChars = 5000
-		if len([]rune(req)) > maxC2ReqChars {
-			condensedReqs = string([]rune(req)[:maxC2ReqChars]) + "\n\n[--- ОСТАЛЬНЫЕ ТРЕБОВАНИЯ СОКРАЩЕНЫ ---]"
-		}
-		c2Prompt := BuildPrompt(PTC2Containers, condensedReqs, contextForC2)
+		// C2 получает те же требования, что C1 (длинные уже сжаты), и реестр
+		// элементов C1: акторы, система, внешние системы с их id.
+		contextForC2 := diagramContextFor("c2", CheckInput{Diagrams: map[string]string{"c1": d.PumlCode}}, nil)
+		c2Prompt := BuildPrompt(PTC2Containers, req, contextForC2)
 		c2Resp, err := callAIWithChunkingPurpose(ctx, queue, router, c2Prompt, "diagram.c2", providerName...)
 		if err != nil || c2Resp == nil {
 			slog.Warn("C2 generation failed", "error", err)
