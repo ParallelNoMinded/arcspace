@@ -130,7 +130,10 @@ export function Landing({
   }
 
   return (
-    <div className="h-dvh flex flex-col px-6 relative overflow-hidden bg-page">
+    <div
+      className="h-dvh flex flex-col px-6 relative overflow-hidden bg-page"
+      style={{ backgroundColor: "var(--bg-page)" }}
+    >
       {/* вихри точек на фоне страницы */}
       <DotSwarm variant="vortex" className="absolute inset-0 pointer-events-none" />
 
@@ -184,6 +187,7 @@ export function Landing({
 
         <div
           id="requirements_dropzone"
+          style={{ backgroundColor: "var(--bg-card)", borderColor: "var(--border-color)" }}
           className={`w-full bg-card border-2 rounded-xl p-6 transition-all duration-300 ${
             dragActive
               ? "border-cyan-400 bg-cyan-950/20 shadow-[0_0_30px_rgba(6,182,212,0.15)] scale-[1.01]"
@@ -254,7 +258,7 @@ export function Landing({
               value={requirementsInput}
               onChange={(e) => onRequirementsChange(e.target.value)}
               placeholder={fileName ? "PRD загружен, можно отредактировать..." : "Вставьте PRD (markdown) или опишите требования... Например: '# Presale: CRM для риелторов'"}
-              className={`w-full h-28 bg-input border-2 rounded-xl p-3 text-sm text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500/20 resize-none transition-all font-mono ${
+              style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-color)" }}              className={`w-full h-28 bg-input border-2 rounded-xl p-3 text-sm text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500/20 resize-none transition-all font-mono ${
                 isOverLimit ? "border-red-500" : "border-panel"
               }`}
             />
@@ -274,6 +278,7 @@ export function Landing({
                   onChange={(e) => onProjectNameChange(e.target.value)}
                   placeholder="Название проекта"
                   maxLength={60}
+                  style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-color)" }}
                   className="w-44 bg-input border-2 border-panel rounded-lg px-3 py-2.5 text-xs text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500 font-mono"
                   title="Название проекта для сохранения"
                 />
@@ -285,6 +290,7 @@ export function Landing({
                   onChange={(e) => onArchitectNameChange(e.target.value)}
                   placeholder="Имя архитектора"
                   maxLength={60}
+                  style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-color)" }}
                   className="w-44 bg-input border-2 border-panel rounded-lg px-3 py-2.5 text-xs text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500 font-mono"
                   title="Имя архитектора"
                 />

@@ -10,7 +10,10 @@ interface SplashProps {
 // Вращения точек по орбитам нет — точки живут роем с отражением от границы.
 export function Splash({ onStart }: SplashProps) {
   return (
-    <div className="h-dvh flex flex-col relative overflow-hidden bg-page">
+    <div
+      className="h-dvh flex flex-col relative overflow-hidden bg-page"
+      style={{ backgroundColor: "var(--bg-page)" }}
+    >
       <div className="relative flex-1 min-h-0">
         {/* шар на весь экран */}
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(82vmin,100%)] h-[min(82vmin,100%)]">
