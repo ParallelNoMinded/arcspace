@@ -215,11 +215,11 @@ func TestAnalyzePrdLikeDolyaRetriesWithoutJSONMode(t *testing.T) {
 	}
 }
 
-// В режиме Hermes (ADR-030) анализ не запускает встроенный разбор PRD для WBS:
-// WBS строит Hermes отдельной задачей после сохранения проекта.
-func TestRunPipelineSkipsBuiltinWBSInHermesMode(t *testing.T) {
-	for _, gen := range []string{"hermes", "builtin"} {
-		t.Run(gen, func(t *testing.T) {
+// Hermes — экспериментальная генерация по кнопке (ADR-038): анализ всегда
+// строит WBS встроенным конвейером, даже при старом WBS_GENERATOR=hermes.
+func TestRunPipelineAlwaysBuildsBuiltinWBS(t *testing.T) {
+	for _, gen := range []string{"hermes", "builtin", ""} {
+		t.Run("WBS_GENERATOR="+gen, func(t *testing.T) {
 			t.Setenv("WBS_GENERATOR", gen)
 			srv, reqs := fakeDolyaProvider(t, false)
 			router := newFakeRouter(t, srv.URL)
@@ -234,13 +234,8 @@ func TestRunPipelineSkipsBuiltinWBSInHermesMode(t *testing.T) {
 					prdCalls++
 				}
 			}
-			thoughts := strings.Join(res.Thoughts, "\n")
-			if gen == "hermes" {
-				if prdCalls != 0 || len(res.WBSPhases) != 0 || !strings.Contains(thoughts, "WBS построит Hermes") {
-					t.Errorf("hermes: prd calls=%d phases=%d thoughts=%q", prdCalls, len(res.WBSPhases), thoughts)
-				}
-			} else if prdCalls != 1 || len(res.WBSPhases) == 0 {
-				t.Errorf("builtin: prd calls=%d phases=%d", prdCalls, len(res.WBSPhases))
+			if prdCalls != 1 || len(res.WBSPhases) == 0 || strings.Contains(strings.Join(res.Thoughts, "\n"), "Hermes") {
+				t.Errorf("prd calls=%d phases=%d thoughts=%v", prdCalls, len(res.WBSPhases), res.Thoughts)
 			}
 		})
 	}

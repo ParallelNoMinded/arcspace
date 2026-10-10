@@ -200,8 +200,6 @@ func NewServer() (*Server, error) {
 			jobs.WithJobTypeMaxDuration(jobs.JobWBSHermes, api.HermesJobMaxDuration()),
 			jobs.WithJobTypeMaxDuration(jobs.JobHermesCalibrate, api.HermesJobMaxDuration()),
 		)
-		// Анализ в режиме Hermes сам ставит генерацию WBS в очередь (ADR-030).
-		processorSet.Jobs = jobManager
 		jobManager.Start(context.Background(), cfg.GetIntEnv("AI_JOB_WORKERS", 4))
 		slog.Info("job queue started", "workers", cfg.GetIntEnv("AI_JOB_WORKERS", 4))
 	}
