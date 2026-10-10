@@ -243,9 +243,12 @@ func (m *ArcspaceMCP) listNormCategories(ctx context.Context, _ *mcp.CallToolReq
 }
 
 type searchNormsArg struct {
-	Query    string `json:"query" jsonschema:"слова задачи (что делается), например «REST API заявки» или «интеграция 1С справочники»"`
-	Category string `json:"category,omitempty" jsonschema:"необязательно: категория из list_norm_categories"`
-	Limit    int    `json:"limit,omitempty" jsonschema:"сколько вернуть (по умолчанию 15, максимум 50)"`
+	Query string `json:"query,omitempty" jsonschema:"слова задачи (что делается), например «REST API заявки» или «интеграция 1С справочники»"`
+	// Queries — несколько поисков одним вызовом (экономит ходы агента, ADR-037).
+	Queries  []string `json:"queries,omitempty" jsonschema:"несколько запросов сразу (до 20) — предпочтительно: один вызов вместо многих"`
+	Category string   `json:"category,omitempty" jsonschema:"необязательно: категория из list_norm_categories"`
+	Limit    int      `json:"limit,omitempty" jsonschema:"сколько вернуть на запрос (по умолчанию 8, максимум 30)"`
+	Details  bool     `json:"details,omitempty" jsonschema:"true — добавить DoD и полные описания масштаба (длиннее; нужно редко)"`
 }
 
 type normInfo struct {
@@ -268,6 +271,26 @@ type normScale struct {
 type normsFound struct {
 	Norms []normInfo `json:"norms"`
 	Total int        `json:"total" jsonschema:"всего нормативов в каталоге"`
+	// Results — по запросу из queries.
+	Results []normQueryResult `json:"results,omitempty"`
+}
+
+type normQueryResult struct {
+	Query string     `json:"query"`
+	Norms []normInfo `json:"norms"`
+}
+
+// compactNorm — без DoD и с короткими описаниями масштаба: результаты поиска
+// остаются в контексте агента до конца задачи и оплачиваются на каждом ходе.
+func compactNorm(n normInfo) normInfo {
+	n.DoD = ""
+	n.Scale = truncate(n.Scale, 160)
+	scales := make([]normScale, len(n.Scales))
+	for i, sc := range n.Scales {
+		scales[i] = normScale{K: sc.K, Description: truncate(sc.Description, 80)}
+	}
+	n.Scales = scales
+	return n
 }
 
 func toNormInfo(n db.NormTask) normInfo {
@@ -283,12 +306,31 @@ func (m *ArcspaceMCP) searchNorms(ctx context.Context, _ *mcp.CallToolRequest, i
 	idx := m.norms(ctx)
 	limit := in.Limit
 	if limit <= 0 {
-		limit = 15
+		limit = 8
 	}
-	if limit > 50 {
-		limit = 50
+	if limit > 30 {
+		limit = 30
 	}
-	return nil, normsFound{Norms: searchNormIndex(idx, in.Query, in.Category, limit), Total: len(idx)}, nil
+	search := func(q string) []normInfo {
+		found := searchNormIndex(idx, q, in.Category, limit)
+		if !in.Details {
+			for i := range found {
+				found[i] = compactNorm(found[i])
+			}
+		}
+		return found
+	}
+	out := normsFound{Norms: []normInfo{}, Total: len(idx)}
+	queries := capList(in.Queries, 20)
+	if len(queries) == 0 || strings.TrimSpace(in.Query) != "" {
+		out.Norms = search(in.Query)
+	}
+	for _, q := range queries {
+		if q = strings.TrimSpace(q); q != "" {
+			out.Results = append(out.Results, normQueryResult{Query: q, Norms: search(q)})
+		}
+	}
+	return nil, out, nil
 }
 
 // searchNormIndex — простой поиск: совпадение основ слов запроса с названием
@@ -359,8 +401,15 @@ func normStems(s string) []string {
 }
 
 type calcNormArg struct {
+	NormID string  `json:"norm_id,omitempty"`
+	Scale  float64 `json:"scale,omitempty" jsonschema:"желаемый коэффициент масштаба (1 — базовый объём)"`
+	// Items — часы для многих задач одним вызовом (ADR-037).
+	Items []calcNormItem `json:"items,omitempty" jsonschema:"несколько расчётов сразу (до 100) — предпочтительно"`
+}
+
+type calcNormItem struct {
 	NormID string  `json:"norm_id"`
-	Scale  float64 `json:"scale" jsonschema:"желаемый коэффициент масштаба (1 — базовый объём)"`
+	Scale  float64 `json:"scale"`
 }
 
 type calcNormResult struct {
@@ -370,14 +419,42 @@ type calcNormResult struct {
 	AllowedScales []float64 `json:"allowedScales,omitempty"`
 	FullHours     float64   `json:"fullHours" jsonschema:"часы задачи полной разработки"`
 	AIHours       float64   `json:"aiHours" jsonschema:"часы задачи AI-разработки"`
+	Error         string    `json:"error,omitempty"`
 }
 
-func (m *ArcspaceMCP) calcNormHours(ctx context.Context, _ *mcp.CallToolRequest, in calcNormArg) (*mcp.CallToolResult, calcNormResult, error) {
-	n, ok := m.norms(ctx)[strings.TrimSpace(in.NormID)]
-	if !ok {
-		return nil, calcNormResult{}, fmt.Errorf("норматив %q не найден — используй search_norms", in.NormID)
+// calcNormResponse — ответ calc_norm_hours: один расчёт или Items по items.
+type calcNormResponse struct {
+	calcNormResult
+	Items []calcNormResult `json:"items,omitempty"`
+}
+
+func (m *ArcspaceMCP) calcNormHours(ctx context.Context, _ *mcp.CallToolRequest, in calcNormArg) (*mcp.CallToolResult, calcNormResponse, error) {
+	idx := m.norms(ctx)
+	if len(in.Items) > 0 {
+		out := calcNormResponse{}
+		for _, it := range capList(in.Items, 100) {
+			r, err := calcNorm(idx, it.NormID, it.Scale)
+			if err != nil {
+				r = calcNormResult{NormID: it.NormID, Error: err.Error()}
+			}
+			out.Items = append(out.Items, r)
+		}
+		return nil, out, nil
 	}
-	k := snapNormScale(in.Scale, n)
+	res, err := calcNorm(idx, in.NormID, in.Scale)
+	if err != nil {
+		return nil, calcNormResponse{}, err
+	}
+	return nil, calcNormResponse{calcNormResult: res}, nil
+}
+
+// calcNorm — часы задачи по нормативу и коэффициенту (как при сдаче WBS).
+func calcNorm(idx normIndex, normID string, scale float64) (calcNormResult, error) {
+	n, ok := idx[strings.TrimSpace(normID)]
+	if !ok {
+		return calcNormResult{}, fmt.Errorf("норматив %q не найден — используй search_norms", normID)
+	}
+	k := snapNormScale(scale, n)
 	res := calcNormResult{NormID: n.ID, Title: n.Title, AppliedScale: k,
 		FullHours: roundHours(n.BaseHours * k), AIHours: roundHours(normAIHours(n.VibecodingHours, n.BaseHours) * k)}
 	if len(n.ScalingCoefficients) > 0 {
@@ -387,7 +464,7 @@ func (m *ArcspaceMCP) calcNormHours(ctx context.Context, _ *mcp.CallToolRequest,
 		}
 		sort.Float64s(res.AllowedScales)
 	}
-	return nil, res, nil
+	return res, nil
 }
 
 type progressArg struct {

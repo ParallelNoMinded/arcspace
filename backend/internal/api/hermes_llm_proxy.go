@@ -139,13 +139,17 @@ func (p *HermesLLMProxy) Handler() http.Handler {
 			JSONError(w, "ключ модели для Hermes не настроен в ArcSpace (Администрирование → Модели для задач, хранилище ключей или OPENROUTER_API_KEY)", http.StatusServiceUnavailable)
 			return
 		}
-		if up.Model != "" && r.Body != nil && r.Method == http.MethodPost {
+		if r.Body != nil && r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/chat/completions") {
 			body, err := io.ReadAll(io.LimitReader(r.Body, 32<<20))
 			if err != nil {
 				JSONError(w, "bad request body", http.StatusBadRequest)
 				return
 			}
 			body = withModel(body, up.Model)
+			// Кеш промпта Claude: Hermes через прокси метки не ставит (ADR-037).
+			if promptCacheApplies(up.BaseURL, requestModel(body)) {
+				body = withPromptCache(body)
+			}
 			r.Body = io.NopCloser(bytes.NewReader(body))
 			r.ContentLength = int64(len(body))
 			r.Header.Set("Content-Length", strconv.Itoa(len(body)))
