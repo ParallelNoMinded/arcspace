@@ -117,8 +117,11 @@ export function Landing({
     }
   };
 
+  const isEmpty = requirementsInput.trim() === "";
+
   const handleAnalyze = () => {
-    if (isOverLimit) return;
+    // Пустой ввод — никуда не переходим вообще.
+    if (isOverLimit || isEmpty) return;
     onAnalyze(requirementsInput);
   };
 
@@ -127,7 +130,7 @@ export function Landing({
   }
 
   return (
-    <div className="h-dvh flex flex-col px-6 relative overflow-hidden">
+    <div className="h-dvh flex flex-col px-6 relative overflow-hidden bg-page">
       {/* вихри точек на фоне страницы */}
       <DotSwarm variant="vortex" className="absolute inset-0 pointer-events-none" />
 
@@ -140,8 +143,9 @@ export function Landing({
         {theme === "dark" ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-accent" />}
       </button>
 
-      {/* верхняя панель: лого | меню | отступ */}
-      <div className="relative z-10 w-full flex items-start gap-4 pt-4">
+      {/* верхняя панель: лого | меню | отступ — выше карточки, чтобы
+          дропдауны меню открывались поверх неё */}
+      <div className="relative z-20 w-full flex items-start gap-4 pt-4">
         <button
           onClick={() => setStarted(false)}
           title="Назад на стартовый экран"
@@ -180,7 +184,7 @@ export function Landing({
 
         <div
           id="requirements_dropzone"
-          className={`w-full bg-card/80 border-2 rounded-xl p-6 transition-all duration-300 ${
+          className={`w-full bg-card border-2 rounded-xl p-6 transition-all duration-300 ${
             dragActive
               ? "border-cyan-400 bg-cyan-950/20 shadow-[0_0_30px_rgba(6,182,212,0.15)] scale-[1.01]"
               : "border-panel hover:border-cyan-500/60 hover:shadow-[0_0_20px_rgba(6,182,212,0.1)]"
@@ -251,7 +255,7 @@ export function Landing({
               onChange={(e) => onRequirementsChange(e.target.value)}
               placeholder={fileName ? "PRD загружен, можно отредактировать..." : "Вставьте PRD (markdown) или опишите требования... Например: '# Presale: CRM для риелторов'"}
               className={`w-full h-28 bg-input border-2 rounded-xl p-3 text-sm text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500/20 resize-none transition-all font-mono ${
-                isOverLimit ? "border-red-500" : "border-panel/80"
+                isOverLimit ? "border-red-500" : "border-panel"
               }`}
             />
 
@@ -270,7 +274,7 @@ export function Landing({
                   onChange={(e) => onProjectNameChange(e.target.value)}
                   placeholder="Название проекта"
                   maxLength={60}
-                  className="w-44 bg-input border-2 border-panel/80 rounded-lg px-3 py-2.5 text-xs text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500 font-mono"
+                  className="w-44 bg-input border-2 border-panel rounded-lg px-3 py-2.5 text-xs text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500 font-mono"
                   title="Название проекта для сохранения"
                 />
               )}
@@ -281,18 +285,21 @@ export function Landing({
                   onChange={(e) => onArchitectNameChange(e.target.value)}
                   placeholder="Имя архитектора"
                   maxLength={60}
-                  className="w-44 bg-input border-2 border-panel/80 rounded-lg px-3 py-2.5 text-xs text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500 font-mono"
+                  className="w-44 bg-input border-2 border-panel rounded-lg px-3 py-2.5 text-xs text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500 font-mono"
                   title="Имя архитектора"
                 />
               )}
               <button
                 id="submit_requirements_btn"
                 onClick={handleAnalyze}
-                disabled={isOverLimit}
+                disabled={isOverLimit || isEmpty}
+                title={isEmpty ? "Введите требования или загрузите PRD" : undefined}
                 className={`ml-auto px-5 py-2.5 rounded-lg text-xs font-bold tracking-wider uppercase shadow-lg transition-all flex items-center justify-center gap-1.5 group border whitespace-nowrap ${
                   isOverLimit
                     ? "bg-red-900/30 text-red-400 border-red-800/50 cursor-not-allowed"
-                    : "bg-accent hover:opacity-80 dark:text-white text-heading border-accent/30 cursor-pointer"
+                    : isEmpty
+                      ? "bg-elevated text-muted border-panel opacity-60 cursor-not-allowed"
+                      : "bg-accent hover:opacity-80 dark:text-white text-heading border-accent/30 cursor-pointer"
                 }`}
               >
                 Анализировать PRD
