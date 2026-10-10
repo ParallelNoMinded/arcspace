@@ -9,7 +9,7 @@ import { RiskPanel } from "../components/RiskPanel";
 import { NormRiskPanel, usePendingNormRiskCount } from "../components/NormRiskPanel";
 import { RegenerateModal } from "../components/RegenerateModal";
 import { EditableProjectTitle } from "../components/EditableProjectTitle";
-import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, ExternalLink, Wrench, Link as LinkIcon, MessageSquare, RefreshCw, Activity, Gauge, ShieldCheck, GraduationCap, ListTree, AlertTriangle, Users, KeyRound, BookOpen } from "lucide-react";
+import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, ExternalLink, Wrench, Link as LinkIcon, MessageSquare, RefreshCw, Activity, Gauge, ShieldCheck, GraduationCap, ListTree, AlertTriangle, Users, KeyRound, BookOpen, Sparkles } from "lucide-react";
 import { useUIState, useUIActions } from "../context/DashboardContext";
 import { useDiagramState, useDiagramActions } from "../context/DiagramContext";
 import { useNormsState, useNormsActions } from "../context/NormsContext";
@@ -93,30 +93,27 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
   return (
     <div className="flex-1 flex flex-col min-h-0">
       <Header
-        recognizedNorms={s.recognizedNorms}
         projectId={s.projectId}
-        onOpenSlides={() => {
-          a.onSetCurrentSlideIdx(0);
-          a.onSetIsSlidesOpen(true);
-        }}
         onGoToLanding={a.onGoToLanding}
       />
 
       <div className="flex flex-col border-b border-panel bg-panel/80">
         <div className="flex gap-1 px-4">
-          <button
-            onClick={() => a.onSetActiveSection("architecture")}
-            className={`px-5 py-3 text-xs font-mono uppercase tracking-wider transition-colors border-b-2 flex items-center gap-1.5 ${
-              s.activeSection === "architecture"
-                ? "border-cyan-400 text-cyan-300 bg-cyan-950/20"
-                : "border-transparent text-secondary hover:text-primary"
-            }`}
-          >
-            <Layers className="w-3.5 h-3.5" />
-            Архитектура
-          </button>
           <NavDropdown
-            label="Агенты"
+            label="Архитектура"
+            icon={<Layers className="w-3.5 h-3.5" />}
+            active={s.activeSection === "architecture"}
+            activeClass="border-cyan-400 text-cyan-300 bg-cyan-950/20"
+            items={C4_TABS.map((tab) => ({
+              id: `schema-${tab.id}`,
+              label: tab.label,
+              title: `${tab.label} — ${tab.description}`,
+              onClick: () => { a.onSetActiveSection("architecture"); a.onSetActiveC4Tab(tab.id); a.onSetDashboardTab("schema"); },
+              active: s.activeSection === "architecture" && s.activeC4Tab === tab.id,
+            }))}
+          />
+          <NavDropdown
+            label="Помощник"
             icon={<Bot className="w-3.5 h-3.5" />}
             active={["agents", "skills", "mcp", "providers"].includes(s.activeSection)}
             activeClass="border-purple-400 text-purple-300 bg-purple-950/20"
@@ -236,6 +233,13 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 title: "Требования проекта в отдельном окне",
               },
               {
+                id: "projects-slides",
+                label: "Защита (Слайды)",
+                icon: <Sparkles className="w-3.5 h-3.5 text-amber-400" />,
+                onClick: () => { a.onSetCurrentSlideIdx(0); a.onSetIsSlidesOpen(true); },
+                title: "Открыть защиту проекта",
+              },
+              {
                 id: "projects-landing",
                 label: "Изменить требования",
                 icon: <ExternalLink className="w-3.5 h-3.5 text-secondary" />,
@@ -311,28 +315,6 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 />
               </div>
             )}
-            <div className="flex flex-wrap items-center gap-1">
-            {C4_TABS.map((tab) => {
-              const isLoaded = tab.id === "c1" || tab.id === "c2" || !!s.diagrams[tab.id];
-              const isActive = s.activeC4Tab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  onClick={() => a.onSetActiveC4Tab(tab.id)}
-                  title={tab.description}
-                  className={`px-3 py-1.5 text-[12.5px] font-mono rounded transition-colors ${
-                    isActive
-                      ? "accent-bg text-accent border border-accent/30"
-                      : isLoaded
-                        ? "text-secondary hover:text-accent border border-transparent hover:border-border-color"
-                        : "text-muted border border-dashed border-panel hover:border-border-color hover:text-secondary"
-                  }`}
-                >
-                  {s.generatingTabs.has(tab.id) ? `◌ ${tab.label}` : tab.label}
-                </button>
-              );
-            })}
-            </div>
             <div className="text-[12.5px] font-mono text-muted">
               {s.activeC4Tab === "c1" && "C1 — System Context: система и её внешние зависимости."}
               {s.activeC4Tab === "c2" && "C2 — Container: высокоуровневые модули/сервисы."}

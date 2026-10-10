@@ -1,12 +1,9 @@
 import { useState } from "react";
-import { Sparkles, Sun, Moon, User, Share2, Check } from "lucide-react";
-import { NormItem } from "../types";
+import { Sun, Moon, User, Share2, Check } from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../hooks/useAuth";
 
 interface HeaderProps {
-  recognizedNorms: NormItem[];
-  onOpenSlides: () => void;
   onGoToLanding: () => void;
   projectId?: string;
 }
@@ -27,8 +24,6 @@ async function copyText(text: string) {
 }
 
 export function Header({
-  recognizedNorms,
-  onOpenSlides,
   onGoToLanding,
   projectId,
 }: HeaderProps) {
@@ -65,15 +60,6 @@ export function Header({
         </div>
       </div>
 
-        <div className="hidden lg:flex items-center gap-8 text-[13.75px] font-mono">
-        <div className="flex items-center gap-2">
-          <span className="text-muted">Оценка контура:</span>
-          <span className="text-primary font-semibold">
-            {recognizedNorms.length} нормативов
-          </span>
-        </div>
-      </div>
-
       <div className="flex items-center gap-2.5">
         {auth && (
           <div
@@ -102,15 +88,6 @@ export function Header({
             <span>{shared ? "Скопировано" : "Поделиться"}</span>
           </button>
         )}
-
-        <button
-          id="open_presentation_btn"
-          onClick={onOpenSlides}
-          className="h-8 px-3 text-xs bg-accent dark:text-white text-heading font-medium rounded-lg shadow-lg hover:opacity-80 transition-all border border-accent/30 cursor-pointer flex items-center gap-1"
-        >
-          <Sparkles className="w-3.5 h-3.5" />
-          <span>Защита (Слайды)</span>
-        </button>
 
         <button
           id="toggle_theme_btn"
