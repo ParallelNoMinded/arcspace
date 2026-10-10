@@ -128,6 +128,9 @@ export interface C4Diagram {
 
   summary: string;
 
+  // "model" — схема нарисована сервером из модели архитектуры (ADR-041).
+  source?: string;
+
 }
 
 

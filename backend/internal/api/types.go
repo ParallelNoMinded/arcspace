@@ -63,6 +63,8 @@ type C4Diagram struct {
 	PumlCode      string `json:"pumlCode"`
 	OpenAPISpec string `json:"openapiSpec,omitempty"`
 	Summary     string `json:"summary"`
+	// Source — "model": схема нарисована из ArchModel (ADR-041), иначе пусто.
+	Source string `json:"source,omitempty"`
 }
 
 type RiskItem struct {
@@ -148,6 +150,11 @@ type AnalysisResponse struct {
 	MatchedTasks       []db.NormTask `json:"matchedTasks,omitempty"`
 	RecipeSteps        []string         `json:"recipeSteps,omitempty"`
 	BDDScenario        string           `json:"bddScenario,omitempty"`
+
+	// ArchModel — единая модель архитектуры, из неё рисуются C1/C2/C3/Deploy/ER
+	// (ADR-041); ArchModelError — почему модель не построена (схемы — LLM).
+	ArchModel      *ArchModel `json:"archModel,omitempty"`
+	ArchModelError string     `json:"archModelError,omitempty"`
 
 	C1Context    *C4Diagram `json:"c1Context,omitempty"`
 	C2Containers *C4Diagram `json:"c2Containers,omitempty"`
