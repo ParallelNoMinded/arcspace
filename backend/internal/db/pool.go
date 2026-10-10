@@ -161,11 +161,13 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		{"027_gpu_calc_v5", gpuCalcV5SQL},
 		{"028_vault_shared_models", vaultSharedModelsSQL},
 		{"029_roles_two", rolesTwoSQL},
+		{"030_consistency_reports", consistencyReportsSQL},
 		{"031_calibration_runs", calibrationRunsSQL},
 		{"032_estimation_guide", estimationGuideSQL},
 		{"033_calibration_usage", calibrationUsageSQL},
 		{"034_sirin_documents", sirinDocumentsSQL},
 		{"035_access_audit", accessAuditSQL},
+		{"036_consistency_quality", consistencyQualitySQL},
 	}
 
 	for _, m := range migrations {
@@ -452,6 +454,12 @@ CREATE TABLE IF NOT EXISTS consistency_reports (
 );
 CREATE INDEX IF NOT EXISTS idx_consistency_reports_project
     ON consistency_reports (project_id, created_at DESC);
+`
+
+// consistencyQualitySQL — аддитивная миграция: мера качества Q (ADR-039)
+// рядом со скором консистентности. Идемпотентна.
+const consistencyQualitySQL = `
+ALTER TABLE consistency_reports ADD COLUMN IF NOT EXISTS quality JSONB;
 `
 
 const gpuCalcDefaultsSQL = `
