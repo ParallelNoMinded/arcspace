@@ -106,6 +106,7 @@ func generateTasksFromStories(ctx context.Context, queue *ai.RequestQueue, route
 			NormScale:          float64(t.NormScale),
 			EstimateRationale:  string(t.EstimateRationale),
 			EstimateDetails:    t.estimateDetails(),
+			ArchRefs:           []string(t.ArchRefs),
 		})
 	}
 	if len(tasks) > 0 {

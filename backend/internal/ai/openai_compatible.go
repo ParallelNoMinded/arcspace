@@ -446,7 +446,7 @@ func (p *OpenAICompatibleProvider) completeChat(ctx context.Context, req Complet
 	resp, err := p.client.CreateChatCompletion(ctx, openai.ChatCompletionRequest{
 		Model:          p.model,
 		Messages:       openaiMsgs,
-		Temperature:    req.Temperature,
+		Temperature:    chatTemperature(req),
 		MaxTokens:      effectiveMaxTokens(req.MaxTokens, messagesByteSize(msgs)),
 		ResponseFormat: responseFormatToOpenAI(req.ResponseFormat),
 	})
@@ -582,6 +582,19 @@ func (p *OpenAICompatibleProvider) completeResponses(ctx context.Context, req Co
 	}, nil
 }
 
+// chatTemperature — temperature для Chat Completions. go-openai опускает 0
+// (omitempty), и upstream берёт свою по умолчанию (часто 1.0); для
+// детерминированной генерации шлём малое положительное значение (практически
+// greedy; не денормал — его шлюзы на float32 могут обнулить и отвергнуть).
+const deterministicChatTemperature float32 = 0.001
+
+func chatTemperature(req CompletionRequest) float32 {
+	if req.Deterministic && req.Temperature == 0 {
+		return deterministicChatTemperature
+	}
+	return req.Temperature
+}
+
 // completeAnthropic — Anthropic Messages API: POST {base}/messages,
 // тело {model, max_tokens, system?, messages}. Системные сообщения
 // выносятся в поле system, остальные роли маппятся user/assistant.
@@ -622,7 +635,8 @@ func (p *OpenAICompatibleProvider) completeAnthropic(ctx context.Context, req Co
 	}
 	// temperature шлём только если задан: новые модели (напр. Haiku 5.5
 	// на zen) отвергают сам факт параметра — 400 "temperature is deprecated".
-	if req.Temperature > 0 {
+	// Deterministic с нулём — тоже шлём (ниже есть повтор без параметра).
+	if req.Temperature > 0 || req.Deterministic {
 		payload["temperature"] = req.Temperature
 	}
 	if len(system) > 0 {

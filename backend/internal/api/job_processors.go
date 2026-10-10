@@ -82,6 +82,7 @@ func (s *JobProcessorSet) analyzeProcessor(ctx context.Context, job *jobs.Job, e
 		UnrecognizedTech:   []string{},
 		RecipeSteps:        []string{},
 	}
+	result.RequirementsDigest = findDigestByHash(ctx, s.Pool, req.Requirements)
 	pr := newPhaseResult(&result)
 
 	sink := func(event string, data interface{}) bool {
@@ -236,6 +237,15 @@ func (s *JobProcessorSet) diagramProcessor(ctx context.Context, job *jobs.Job, e
 		req.Requirements = s.diagramRequirements(ctx, router, req.ProjectID, req.Requirements)
 	}
 
+	// Реестр архитектуры из уже сохранённых схем проекта вместо кода C1 с фронта.
+	if req.Mode != "repair" {
+		if in, stories, ok := s.projectArtifacts(ctx, req.ProjectID); ok {
+			if reg := diagramContextFor(req.Type, in, stories); reg != "" {
+				req.Context = reg
+			}
+		}
+	}
+
 	ctx, cancel := context.WithTimeout(ctx, C4Timeout)
 	defer cancel()
 
@@ -297,6 +307,23 @@ func (s *JobProcessorSet) diagramProcessor(ctx context.Context, job *jobs.Job, e
 		return nil, "", err
 	}
 	return resultJSON, "", nil
+}
+
+// projectArtifacts — сохранённые схемы, спека и истории WBS проекта
+// (для реестра архитектуры в промптах). ok=false — проекта нет.
+func (s *JobProcessorSet) projectArtifacts(ctx context.Context, projectID string) (CheckInput, []WBSStory, bool) {
+	if projectID == "" || s.Pool == nil {
+		return CheckInput{}, nil, false
+	}
+	var resultJSON []byte
+	if err := s.Pool.QueryRow(ctx,
+		`SELECT COALESCE(result, '{}'::jsonb) FROM saved_projects WHERE id=$1`, projectID).Scan(&resultJSON); err != nil {
+		return CheckInput{}, nil, false
+	}
+	in := consistencyInputFromResult(resultJSON)
+	var stories []WBSStory
+	_ = json.Unmarshal(in.WBS.Stories, &stories)
+	return in, stories, true
 }
 
 // callDiagramAI — вызов модели для диаграммы. OpenAPI-спека объёмная: для API
@@ -378,9 +405,10 @@ func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job
 	}
 
 	// Определяем типы диаграмм для генерации
-	diagramTypes := req.Types
+	// Порядок — цепочкой (diagramOrder): каждая схема получает реестр готовых.
+	diagramTypes := orderDiagramTypes(req.Types)
 	if len(diagramTypes) == 0 {
-		diagramTypes = []string{"c1", "c2", "c3", "deploy", "sequence", "er", "api"}
+		diagramTypes = append([]string{}, diagramOrder...)
 	}
 
 	validTypes := map[string]PromptType{
@@ -399,6 +427,10 @@ func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job
 	// Результаты всех диаграмм
 	results := make(map[string]interface{})
 	total := len(diagramTypes)
+	arch, stories, _ := s.projectArtifacts(ctx, req.ProjectID)
+	if arch.Diagrams == nil {
+		arch.Diagrams = map[string]string{}
+	}
 
 	for i, diagType := range diagramTypes {
 		pt, ok := validTypes[diagType]
@@ -417,7 +449,11 @@ func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job
 		ctx2, cancel := context.WithTimeout(ctx, C4Timeout)
 
 		purpose := "diagram." + diagType
-		promptText := BuildPrompt(pt, req.Requirements, req.Context)
+		diagCtx := diagramContextFor(diagType, arch, stories)
+		if diagCtx == "" {
+			diagCtx = req.Context
+		}
+		promptText := BuildPrompt(pt, req.Requirements, diagCtx)
 		resp, err := callDiagramAI(ctx2, s.Queue, router, pt, promptText, purpose)
 		if err != nil {
 			slog.Warn("diagram generation failed, retrying", "type", diagType, "error", err)
@@ -445,6 +481,11 @@ func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job
 
 		if d != nil {
 			results["_"+diagType] = d
+			if diagType == "api" {
+				arch.Spec = d.OpenAPISpec
+			} else {
+				arch.Diagrams[diagType] = d.PumlCode
+			}
 		} else {
 			results["_"+diagType+"_error"] = fmt.Sprintf("parse failed: %s", truncate(resp.Content, 200))
 		}

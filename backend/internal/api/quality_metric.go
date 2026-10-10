@@ -216,10 +216,13 @@ func qualityKArch(f archFacts) QualityDimension {
 	}
 	// 6. Ресурсы OpenAPI ↔ таблицы ERD (среднее двух направлений).
 	if f.API.Present && len(f.ER.Tables) > 0 {
+		// Ресурс — каждый статический сегмент пути: /calls/{id}/scores → calls, scores.
 		res := map[string]bool{}
 		for _, p := range f.API.Paths {
-			if r := apiResource(p); r != "" {
-				res[identStem(canonID(r))] = true
+			for _, seg := range strings.Split(p, "/") {
+				if seg != "" && seg != "{}" {
+					res[identStem(canonID(seg))] = true
+				}
 			}
 		}
 		tableStems := map[string]bool{}
@@ -727,6 +730,24 @@ func implElems(f archFacts) []implElem {
 	return out
 }
 
+// referencedByRefs — явная ссылка задачи (archRefs): id элемента или путь API.
+func (a implElem) referencedByRefs(refs []string) bool {
+	id := strings.ReplaceAll(a.idText, " ", "_")
+	for _, r := range refs {
+		if c := canonID(r); c != "" && (c == id || (a.stem != "" && identStem(c) == a.stem)) {
+			return true
+		}
+		if a.stem != "" && strings.HasPrefix(strings.TrimSpace(r), "/") {
+			for _, seg := range strings.Split(normEndpointPath(r), "/") {
+				if seg != "" && seg != "{}" && identStem(canonID(seg)) == a.stem {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 func (a implElem) referencedBy(low string, stems map[string]bool) bool {
 	if len(a.idText) >= 3 && strings.Contains(low, a.idText) {
 		return true
@@ -755,7 +776,7 @@ func qualityTArch(f archFacts, w qualityWBS) QualityDimension {
 		stems := calibStems(taskText(t))
 		refs := false
 		for i, a := range elems {
-			if a.referencedBy(low, stems) {
+			if a.referencedByRefs(t.ArchRefs) || a.referencedBy(low, stems) {
 				covered[i] = true
 				refs = true
 			}

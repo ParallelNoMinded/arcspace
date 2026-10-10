@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -78,7 +79,7 @@ func TestApplyNormEstimates(t *testing.T) {
 	before := append([]WBSTask(nil), got...)
 	again := applyNormEstimates(got, idx)
 	for i := range again {
-		if again[i] != before[i] {
+		if !reflect.DeepEqual(again[i], before[i]) {
 			t.Errorf("not idempotent at %d: %+v vs %+v", i, again[i], before[i])
 		}
 	}

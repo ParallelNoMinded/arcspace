@@ -186,7 +186,8 @@ func TestAnalyzePrdLikeDolyaSendsDolyaPrompt(t *testing.T) {
 	if usr["role"] != "user" || usr["content"] != dolyaPrdUserPrompt("PRD: Фаза 1 — MVP") {
 		t.Errorf("user message: %v", usr["content"])
 	}
-	if temp, _ := body["temperature"].(float64); temp < 0.29 || temp > 0.31 {
+	// Детерминированная генерация: temperature ≈ 0 уходит явно (ADR-040).
+	if temp, ok := body["temperature"].(float64); !ok || temp <= 0 || temp > 0.01 {
 		t.Errorf("temperature = %v", body["temperature"])
 	}
 	rf, _ := body["response_format"].(map[string]any)

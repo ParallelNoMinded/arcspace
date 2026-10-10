@@ -122,6 +122,7 @@ type AIGeneratedTask struct {
 	OrderIndex         int      `json:"orderIndex"`
 	NormID             string   `json:"normId,omitempty"`
 	NormScale          aiNumber `json:"normScale,omitempty"`
+	ArchRefs           aiStringList `json:"archRefs,omitempty"`
 	EstimateRationale  aiText   `json:"estimateRationale,omitempty"`
 	// Структурированное обоснование (см. EstimateDetails).
 	EstimateBreakdown   []aiEstimateItem `json:"estimateBreakdown,omitempty"`
@@ -270,6 +271,9 @@ type WBSTask struct {
 	// Track — трек задачи (wbs_tracks.go): "" — полная разработка, "ai" —
 	// AI-разработка; у треков свои наборы задач под общими историями.
 	Track string `json:"track,omitempty"`
+	// ArchRefs — id элементов архитектуры (контейнеры, таблицы, пути API,
+	// внешние системы), которые задача создаёт или меняет (ADR-040).
+	ArchRefs []string `json:"archRefs,omitempty" jsonschema:"id элементов архитектуры из задания (контейнеры, таблицы, пути API, внешние системы), которые задача создаёт или меняет"`
 }
 
 type TechMappingItem struct {
