@@ -234,6 +234,9 @@ func registerRoutes(
 		mux.HandleFunc("/api/estimation-guide", gate(auth.RoleAdmin, guide.ServeHTTP))
 		mux.HandleFunc("/api/estimation-guide/", gate(auth.RoleAdmin, guide.ServeHTTP))
 		mux.HandleFunc("/api/projects/", gateRW(auth.RoleDeveloper, auth.RoleDeveloper, ph.ServeHTTP))
+		// Личный кабинет → «Рантайм Hermes»: своя подписка Claude/Codex (ADR-039).
+		mux.HandleFunc("/api/me/hermes-runtime", gate(auth.RoleDeveloper, api.HermesRuntimeHandler(dbConn.Pool)))
+		mux.HandleFunc("/api/me/hermes-runtime/", gate(auth.RoleDeveloper, api.HermesRuntimeHandler(dbConn.Pool)))
 		// PRD из Сирин (SalesWiki): список, импорт для анализа, новая версия в проекте (ADR-035).
 		mux.HandleFunc("/api/sirin", gate(auth.RoleDeveloper, api.SirinHandler(dbConn.Pool)))
 		mux.HandleFunc("/api/sirin/", gate(auth.RoleDeveloper, api.SirinHandler(dbConn.Pool)))

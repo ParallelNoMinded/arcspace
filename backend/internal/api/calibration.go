@@ -144,8 +144,8 @@ func (h *CalibrationHandler) create(w http.ResponseWriter, r *http.Request) {
 		JSONError(w, "database error", http.StatusInternalServerError)
 		return
 	}
-	// Hermes анализирует сразу, если он настроен; иначе — только сравнение.
-	if HermesConfigFromEnv().Enabled() && h.Jobs != nil {
+	// Hermes анализирует сразу, если у автора подключён рантайм; иначе — только сравнение.
+	if rt, _ := loadRuntime(r.Context(), h.Pool, auth.ContextEmail(r.Context())); rt != nil && HermesRuntimesEnabled() && h.Jobs != nil {
 		if err := h.enqueueAnalysis(r, id, projectID); err != nil {
 			slog.Warn("calibration enqueue", "run", id, "error", err)
 		}
@@ -168,6 +168,10 @@ func (h *CalibrationHandler) enqueueAnalysis(r *http.Request, runID, projectID s
 func (h *CalibrationHandler) analyze(w http.ResponseWriter, r *http.Request, id string) {
 	if !HermesConfigFromEnv().Enabled() || h.Jobs == nil {
 		JSONError(w, "Hermes не настроен на сервере", http.StatusServiceUnavailable)
+		return
+	}
+	if _, _, err := runtimeTarget(r.Context(), h.Pool, auth.ContextEmail(r.Context())); err != nil {
+		writeRuntimeRequired(w, err)
 		return
 	}
 	run, err := loadCalibrationRun(r.Context(), h.Pool, id, false)
@@ -316,9 +320,9 @@ func (s *JobProcessorSet) hermesCalibrateProcessor(ctx context.Context, job *job
 			calibStatusFailed, truncate(err.Error(), 1000), payload.RunID, job.ID)
 		return nil, "", err
 	}
-	cfg := HermesConfigFromEnv()
-	if !cfg.Enabled() {
-		return fail(fmt.Errorf("Hermes не настроен: задайте HERMES_API_URL и HERMES_API_KEY"))
+	cfg, _, err := runtimeTarget(ctx, s.Pool, job.Author)
+	if err != nil {
+		return fail(err)
 	}
 	run, err := loadCalibrationRun(ctx, s.Pool, payload.RunID, false)
 	if err != nil {

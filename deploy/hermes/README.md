@@ -38,7 +38,22 @@ Hermes Agent (Nous Research) генерирует WBS проекта по PRD: �
 | `HERMES_JOB_MAX_DURATION` | arcspace | лимит задачи генерации, сек (по умолчанию 3600) |
 | `WBS_READONLY` | arcspace | `true` — WBS только для просмотра (правки в «Доле»); по умолчанию выключено |
 
-## Ключ модели
+## Личный рантайм (ADR-039)
+
+Общего рантайма нет: каждый пользователь подключает свою подписку в личном кабинете (клик по
+своему email в шапке ArcSpace) — **Claude Pro/Max** (вход на claude.ai и вставка кода) или
+**ChatGPT Plus/Pro / Codex** (код устройства на auth.openai.com). ArcSpace пишет личный профиль
+Hermes `profiles/u-…/` на том Hermes (смонтирован в ArcSpace как `/hermes-data`), Hermes
+обслуживает его по `/p/<профиль>/` и сам продлевает токены. Модели по умолчанию:
+`claude-sonnet-4-6` и `gpt-5.6-terra`. Без подключённого рантайма кнопка «Сгенерировать через
+Hermes» открывает личный кабинет.
+
+Дополнительных переменных не нужно: `HERMES_DATA_DIR` по умолчанию `/hermes-data`, ключи профилей
+выводятся из `HERMES_API_KEY`. `hermes-init` при каждом запуске пишет `API_SERVER_KEY` и
+`ARCSPACE_MCP_TOKEN` в `/opt/data/.env`: с включёнными профилями Hermes берёт их оттуда.
+Для стенда без подписки: `HERMES_RUNTIME_DEV_PROXY=true` — тестовый рантайм через прокси ArcSpace.
+
+## Ключ модели (тестовый рантайм стенда)
 
 Своего ключа OpenRouter у Hermes нет (ADR-034). Модель он вызывает через ArcSpace:
 `http://arcspace:8080/hermes-llm/v1` (OpenAI-совместимый прокси, Bearer `ARCSPACE_MCP_TOKEN`).

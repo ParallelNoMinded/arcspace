@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { AccountModal } from "./AccountModal";
 import { Sun, Moon, User, Share2, Check } from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../hooks/useAuth";
@@ -30,6 +31,13 @@ export function Header({
   const { theme, toggleTheme } = useTheme();
   const { auth } = useAuth();
   const [shared, setShared] = useState(false);
+  // Личный кабинет: клик по email или событие openAccount() (например, с кнопки Hermes).
+  const [accountOpen, setAccountOpen] = useState(false);
+  useEffect(() => {
+    const open = () => setAccountOpen(true);
+    window.addEventListener("arcspace:open-account", open);
+    return () => window.removeEventListener("arcspace:open-account", open);
+  }, []);
 
   const shareProject = async () => {
     if (!projectId) return;
@@ -62,9 +70,12 @@ export function Header({
 
       <div className="flex items-center gap-2.5">
         {auth && (
-          <div
-            className="hidden md:flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-panel bg-elevated"
-            title={auth.email}
+          <button
+            type="button"
+            onClick={() => setAccountOpen(true)}
+            className="hidden md:flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-panel bg-elevated hover:border-cyan-500/60 cursor-pointer"
+            title={`${auth.email} — личный кабинет`}
+            aria-label="Личный кабинет"
           >
             <User className="w-3 h-3 text-cyan-400" />
             <span className="text-[11.25px] font-mono text-secondary max-w-[160px] truncate">{auth.email}</span>
@@ -75,8 +86,9 @@ export function Header({
             }`}>
               {auth.role}
             </span>
-          </div>
+          </button>
         )}
+        {accountOpen && <AccountModal email={auth?.email} onClose={() => setAccountOpen(false)} />}
         {projectId && (
           <button
             id="share_project_btn"
