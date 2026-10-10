@@ -29,6 +29,7 @@ export function LandingNav({ onNavigateSection, onOpenAccess, onOpenPrd, onOpenF
     <div className="flex gap-1 justify-center flex-wrap">
       <NavDropdown
         label="Архитектура"
+        large
         icon={<Layers className="w-3.5 h-3.5" />}
         active={false}
         activeClass="border-cyan-400 text-cyan-300 bg-cyan-950/20"
@@ -41,6 +42,7 @@ export function LandingNav({ onNavigateSection, onOpenAccess, onOpenPrd, onOpenF
       />
       <NavDropdown
         label="Помощник"
+        large
         icon={<Bot className="w-3.5 h-3.5" />}
         active={false}
         activeClass="border-purple-400 text-purple-300 bg-purple-950/20"
@@ -77,6 +79,7 @@ export function LandingNav({ onNavigateSection, onOpenAccess, onOpenPrd, onOpenF
       />
       <NavDropdown
         label="Расчет"
+        large
         icon={<Calculator className="w-3.5 h-3.5" />}
         active={false}
         activeClass="border-emerald-400 text-emerald-300 bg-emerald-950/20"
@@ -120,6 +123,7 @@ export function LandingNav({ onNavigateSection, onOpenAccess, onOpenPrd, onOpenF
       />
       <NavDropdown
         label="Проекты"
+        large
         icon={<FolderOpen className="w-3.5 h-3.5" />}
         active={false}
         activeClass="border-amber-400 text-amber-300 bg-amber-950/20"
@@ -153,6 +157,7 @@ export function LandingNav({ onNavigateSection, onOpenAccess, onOpenPrd, onOpenF
       />
       <NavDropdown
         label="Мониторинг"
+        large
         icon={<Activity className="w-3.5 h-3.5" />}
         active={false}
         activeClass="border-cyan-400 text-cyan-300 bg-cyan-950/20"
@@ -180,6 +185,7 @@ export function LandingNav({ onNavigateSection, onOpenAccess, onOpenPrd, onOpenF
       {isAdmin && (
         <NavDropdown
           label="Администрирование"
+        large
           icon={<ShieldCheck className="w-3.5 h-3.5" />}
           active={false}
           activeClass="border-red-400 text-red-300 bg-red-950/20"

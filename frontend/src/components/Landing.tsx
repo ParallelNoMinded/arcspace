@@ -161,16 +161,16 @@ export function Landing({
           title="Назад на стартовый экран"
           className="flex items-center gap-2.5 cursor-pointer shrink-0"
         >
-          <div className="w-9 h-9 rounded-lg bg-transparent border border-cyan-400/50 shadow-[0_0_15px_rgba(6,182,212,0.3)] flex items-center justify-center">
-            <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-blue-600 font-black text-sm tracking-tighter">
+          <div className="w-11 h-11 rounded-lg bg-transparent border border-cyan-400/50 shadow-[0_0_15px_rgba(6,182,212,0.3)] flex items-center justify-center">
+            <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-blue-600 font-black text-base tracking-tighter">
               AS
             </span>
           </div>
           <div className="text-left hidden sm:block">
-            <div className="text-sm font-semibold tracking-wider text-heading font-sans">
+            <div className="text-base font-semibold tracking-wider text-heading font-sans">
               ARC<span className="text-cyan-400">SPACE</span>
             </div>
-            <div className="text-[9px] text-muted font-mono uppercase tracking-wider">
+            <div className="text-[10px] text-muted font-mono uppercase tracking-wider">
               Пространство Архитектора
             </div>
           </div>
@@ -192,7 +192,7 @@ export function Landing({
 
         <div
           id="requirements_dropzone"
-          style={{ backgroundColor: "var(--bg-card)", borderColor: "var(--border-color)" }}
+          style={{ backgroundColor: "var(--bg-card)" }}
           className={`w-full bg-card border-2 rounded-xl p-6 transition-all duration-300 ${
             dragActive
               ? "border-cyan-400 bg-cyan-950/20 shadow-[0_0_30px_rgba(6,182,212,0.15)] scale-[1.01]"
@@ -263,7 +263,7 @@ export function Landing({
               value={requirementsInput}
               onChange={(e) => onRequirementsChange(e.target.value)}
               placeholder={fileName ? "PRD загружен, можно отредактировать..." : "Вставьте PRD (markdown) или опишите требования... Например: '# Presale: CRM для риелторов'"}
-              style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-color)" }}              className={`w-full h-28 bg-input border-2 rounded-xl p-3 text-sm text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500/20 resize-none transition-all font-mono ${
+              style={{ backgroundColor: "var(--bg-input)" }}              className={`w-full h-28 bg-input border-2 rounded-xl p-3 text-sm text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500/20 resize-none transition-all font-mono ${
                 isOverLimit ? "border-red-500" : "border-panel"
               }`}
             />
@@ -283,7 +283,7 @@ export function Landing({
                   onChange={(e) => onProjectNameChange(e.target.value)}
                   placeholder="Название проекта"
                   maxLength={60}
-                  style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-color)" }}
+                  style={{ backgroundColor: "var(--bg-input)" }}
                   className="w-44 bg-input border-2 border-panel rounded-lg px-3 py-2.5 text-xs text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500 font-mono"
                   title="Название проекта для сохранения"
                 />
@@ -295,7 +295,7 @@ export function Landing({
                   onChange={(e) => onArchitectNameChange(e.target.value)}
                   placeholder="Имя архитектора"
                   maxLength={60}
-                  style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-color)" }}
+                  style={{ backgroundColor: "var(--bg-input)" }}
                   className="w-44 bg-input border-2 border-panel rounded-lg px-3 py-2.5 text-xs text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500 font-mono"
                   title="Имя архитектора"
                 />
@@ -309,7 +309,7 @@ export function Landing({
                   isOverLimit
                     ? "bg-red-900/30 text-red-400 border-red-800/50 cursor-not-allowed"
                     : isEmpty
-                      ? "bg-elevated text-white border-panel opacity-70 cursor-not-allowed"
+                      ? "bg-elevated text-white border-panel cursor-not-allowed"
                       : "bg-accent hover:opacity-80 dark:text-white text-heading border-accent/30 cursor-pointer"
                 }`}
               >

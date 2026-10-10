@@ -93,6 +93,9 @@ html { font-size: 18.75px; }
 }
 
 /* ===== Theme Utility Classes ===== */
+/* ВАЖНО: лежат в components-слое (до utilities), иначе глушат Tailwind
+   hover:/focus:-состояния — unlayered-правила бьют любые слоированные. */
+@layer components {
 .bg-page { background-color: var(--bg-page); }
 .bg-panel { background-color: var(--bg-panel); }
 .bg-elevated { background-color: var(--bg-elevated); }
@@ -139,6 +142,7 @@ html { font-size: 18.75px; }
   transition: background-color 120ms ease;
 }
 .btn-accent:hover { background: var(--accent-bg); }
+} /* /@layer components */
 
 /* ===== SVG Canvas Colors ===== */
 :root, [data-theme="dark"] {
