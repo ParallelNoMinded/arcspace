@@ -92,12 +92,18 @@ export function DotSwarm({ variant, className }: DotSwarmProps) {
         swarm.cy = cy;
         swarm.R = R;
       } else {
+        // Вихри на весь экран: центры по всей площади, радиусы от размера.
+        const bigR = Math.min(w, h);
+        const spanR = Math.max(120, bigR * 0.32);
         centers = [
-          { x: w * 0.22, y: h * 0.32, amp: 26, f1: 0.00021, f2: 0.00017 },
-          { x: w * 0.78, y: h * 0.62, amp: 34, f1: 0.00016, f2: 0.00023 },
-          { x: w * 0.55, y: h * 0.2, amp: 20, f1: 0.00026, f2: 0.00019 },
+          { x: w * 0.16, y: h * 0.28, amp: 26, f1: 0.00021, f2: 0.00017 },
+          { x: w * 0.5, y: h * 0.62, amp: 34, f1: 0.00016, f2: 0.00023 },
+          { x: w * 0.84, y: h * 0.3, amp: 20, f1: 0.00026, f2: 0.00019 },
+          { x: w * 0.32, y: h * 0.82, amp: 24, f1: 0.00019, f2: 0.00025 },
+          { x: w * 0.7, y: h * 0.85, amp: 22, f1: 0.00024, f2: 0.00018 },
         ];
-        const per = 34;
+        const total = Math.max(120, Math.min(320, Math.floor((w * h) / 9000)));
+        const per = Math.max(24, Math.floor(total / centers.length));
         centers.forEach((_c, ci) => {
           for (let i = 0; i < per; i++) {
             dots.push({
@@ -106,7 +112,7 @@ export function DotSwarm({ variant, className }: DotSwarmProps) {
               phase: Math.random() * Math.PI * 2,
               speed: rand(0.004, 0.012) * (ci % 2 === 0 ? 1 : -1),
               ci, angle: Math.random() * Math.PI * 2,
-              orbitR: rand(14, 110), spin: rand(0.5, 1),
+              orbitR: rand(14, spanR), spin: rand(0.5, 1),
             });
           }
         });
