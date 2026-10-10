@@ -10,7 +10,7 @@ import { NormRiskPanel, usePendingNormRiskCount } from "../components/NormRiskPa
 import { RegenerateModal } from "../components/RegenerateModal";
 import { EditableProjectTitle } from "../components/EditableProjectTitle";
 import { PrdView } from "../components/PrdView";
-import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, ExternalLink, Wrench, Link as LinkIcon, MessageSquare, RefreshCw, Activity, Gauge, KeyRound, ShieldCheck, GraduationCap } from "lucide-react";
+import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, ExternalLink, Wrench, Link as LinkIcon, MessageSquare, RefreshCw, Activity, Gauge, ShieldCheck, GraduationCap, ListTree, AlertTriangle } from "lucide-react";
 import { useUIState, useUIActions } from "../context/DashboardContext";
 import { useDiagramState, useDiagramActions } from "../context/DiagramContext";
 import { useNormsState, useNormsActions } from "../context/NormsContext";
@@ -99,6 +99,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
           a.onSetIsSlidesOpen(true);
         }}
         onGoToLanding={a.onGoToLanding}
+        onOpenKeys={() => a.onSetActiveSection("admin-vault")}
       />
 
       <div className="flex flex-col border-b border-panel bg-panel/80">
@@ -117,7 +118,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
           <NavDropdown
             label="Агенты"
             icon={<Bot className="w-3.5 h-3.5" />}
-            active={["agents", "skills", "mcp", "providers", "admin-vault"].includes(s.activeSection)}
+            active={["agents", "skills", "mcp", "providers"].includes(s.activeSection)}
             activeClass="border-purple-400 text-purple-300 bg-purple-950/20"
             items={[
               {
@@ -150,25 +151,50 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                       onClick: () => a.onSetActiveSection("providers"),
                       active: s.activeSection === "providers",
                     },
-                    {
-                      id: "agents-vault",
-                      label: "Ключи пользователей",
-                      icon: <KeyRound className="w-3.5 h-3.5 text-amber-400" />,
-                      onClick: () => a.onSetActiveSection("admin-vault"),
-                      active: s.activeSection === "admin-vault",
-                    },
                   ]
                 : []),
             ]}
           />
           <NavDropdown
-            label="Инструменты"
+            label="Расчет"
             icon={<Calculator className="w-3.5 h-3.5" />}
-            active={s.activeSection === "gpucalc"}
+            active={s.activeSection === "gpucalc" || s.activeSection === "norms" || ((s.activeSection === "architecture") && (s.dashboardTab === "wbs" || s.dashboardTab === "risks"))}
             activeClass="border-emerald-400 text-emerald-300 bg-emerald-950/20"
             items={[
               {
-                id: "tools-gpucalc",
+                id: "calc-wbs",
+                label: "WBS",
+                icon: <ListTree className="w-3.5 h-3.5 text-emerald-400" />,
+                onClick: () => { a.onSetActiveSection("architecture"); a.onSetDashboardTab("wbs"); },
+                active: s.activeSection === "architecture" && s.dashboardTab === "wbs",
+              },
+              {
+                id: "calc-risks",
+                label: "Риски",
+                icon: <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />,
+                onClick: () => { a.onSetActiveSection("architecture"); a.onSetDashboardTab("risks"); },
+                active: s.activeSection === "architecture" && s.dashboardTab === "risks",
+              },
+              ...(isAdmin
+                ? [
+                    {
+                      id: "calc-friction",
+                      label: "Friction",
+                      icon: <SettingsIcon className="w-3.5 h-3.5 text-cyan-400" />,
+                      onClick: a.onOpenFriction,
+                      title: "Enterprise Friction Matrix",
+                    },
+                  ]
+                : []),
+              {
+                id: "calc-norms",
+                label: "Нормативы",
+                icon: <FileText className="w-3.5 h-3.5 text-amber-400" />,
+                onClick: () => a.onSetActiveSection("norms"),
+                active: s.activeSection === "norms",
+              },
+              {
+                id: "calc-gpucalc",
                 label: "GPU калькулятор",
                 icon: <Calculator className="w-3.5 h-3.5 text-emerald-400" />,
                 onClick: () => a.onSetActiveSection("gpucalc"),
@@ -199,24 +225,6 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                       onClick: () => a.onSetActiveSection("calibration"),
                       active: s.activeSection === "calibration",
                       title: "Сравнить WBS проекта с оценкой «Доли» и обучить Hermes",
-                    },
-                  ]
-                : []),
-              {
-                id: "projects-norms",
-                label: "Нормативы",
-                icon: <FileText className="w-3.5 h-3.5 text-amber-400" />,
-                onClick: () => a.onSetActiveSection("norms"),
-                active: s.activeSection === "norms",
-              },
-              ...(isAdmin
-                ? [
-                    {
-                      id: "projects-friction",
-                      label: "Friction",
-                      icon: <SettingsIcon className="w-3.5 h-3.5 text-cyan-400" />,
-                      onClick: a.onOpenFriction,
-                      title: "Enterprise Friction Matrix",
                     },
                   ]
                 : []),
@@ -493,7 +501,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
         )}
 
         {isAdmin && s.activeSection === "admin-vault" && (
-          <AdminVaultPage onBack={() => a.onSetActiveSection("agents")} />
+          <AdminVaultPage onBack={() => a.onSetActiveSection("architecture")} />
         )}
 
         {s.activeSection === "agents" && (
