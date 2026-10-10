@@ -4,35 +4,88 @@ import (
 	"bytes"
 	"context"
 	"crypto/subtle"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
 // Прокси модели для Hermes (ADR-034): Hermes обращается к LLM не напрямую в
 // OpenRouter, а через ArcSpace — POST /hermes-llm/v1/chat/completions и т.п.
-// с Bearer ARCSPACE_MCP_TOKEN. ArcSpace подставляет глобальный ключ OpenRouter
-// (тот же, что для генерации схем: хранилище ключей → настройки провайдера →
-// OPENROUTER_API_KEY) и проксирует запрос как есть, включая стриминг. Ключ
-// OpenRouter в Hermes не попадает, смена ключа в ArcSpace действует сразу.
+// с Bearer ARCSPACE_MCP_TOKEN. ArcSpace подставляет ключ и модель группы
+// «Hermes» из администрирования (ADR-036), без назначения — глобальный
+// openrouter (хранилище ключей → настройки провайдера → OPENROUTER_API_KEY) и
+// модель, выбранную Hermes, и проксирует запрос, включая стриминг.
+// Ключ в Hermes не попадает, смена ключа в ArcSpace действует сразу.
 
 const HermesLLMPrefix = "/hermes-llm/v1"
 
 type hermesUpstreamKey struct{}
 
+// HermesUpstream — куда и с каким ключом проксировать запросы модели Hermes.
+type HermesUpstream struct {
+	BaseURL string
+	Key     string
+	Source  string // откуда ключ — для логов
+	Model   string // модель провайдера; пусто — модель из запроса Hermes
+}
+
+var hermesModelResolver func(ctx context.Context) string
+
+// SetHermesModelResolver — модель, назначенная группе «Hermes» (ADR-036),
+// для задач Runs API и сведений о генерации.
+func SetHermesModelResolver(f func(ctx context.Context) string) { hermesModelResolver = f }
+
+// hermesModel — модель Hermes: назначенная в администрировании или HERMES_MODEL.
+func hermesModel(ctx context.Context) string {
+	if hermesModelResolver != nil {
+		if m := strings.TrimSpace(hermesModelResolver(ctx)); m != "" {
+			return m
+		}
+	}
+	return HermesConfigFromEnv().Model
+}
+
+// keyHint — последние символы ключа для логов (сам ключ не пишем).
+func keyHint(key string) string {
+	if len(key) <= 4 {
+		return "…"
+	}
+	return "…" + key[len(key)-4:]
+}
+
+// withModel — тело запроса с моделью провайдера вместо модели Hermes.
+func withModel(body []byte, model string) []byte {
+	var m map[string]json.RawMessage
+	if model == "" || json.Unmarshal(body, &m) != nil {
+		return body
+	}
+	if _, ok := m["model"]; !ok {
+		return body
+	}
+	m["model"], _ = json.Marshal(model)
+	out, err := json.Marshal(m)
+	if err != nil {
+		return body
+	}
+	return out
+}
+
 type hermesUpstream struct {
-	base *url.URL
-	key  string
+	base   *url.URL
+	key    string
+	source string
 }
 
 // HermesLLMProxy — зависимости прокси.
 type HermesLLMProxy struct {
 	Token string
-	// Upstream — базовый URL OpenRouter (…/api/v1) и ключ на момент запроса.
-	Upstream func(ctx context.Context) (baseURL, apiKey string)
+	// Upstream — адрес, ключ, его источник и модель на момент запроса.
+	Upstream func(ctx context.Context) HermesUpstream
 }
 
 // Handler — HTTP-обработчик; без токена прокси выключен (404).
@@ -59,7 +112,9 @@ func (p *HermesLLMProxy) Handler() http.Handler {
 					io.Reader
 					io.Closer
 				}{io.MultiReader(bytes.NewReader(head), resp.Body), resp.Body}
-				slog.Warn("hermes llm upstream error", "path", resp.Request.URL.Path, "status", resp.StatusCode, "body", strings.TrimSpace(string(head)))
+				up, _ := resp.Request.Context().Value(hermesUpstreamKey{}).(hermesUpstream)
+				slog.Warn("hermes llm upstream error", "path", resp.Request.URL.Path, "status", resp.StatusCode,
+					"key_source", up.source, "key", keyHint(up.key), "body", strings.TrimSpace(string(head)))
 			}
 			return nil
 		},
@@ -78,13 +133,24 @@ func (p *HermesLLMProxy) Handler() http.Handler {
 			JSONError(w, "not found", http.StatusNotFound)
 			return
 		}
-		baseURL, key := p.Upstream(r.Context())
-		base, err := url.Parse(baseURL)
-		if err != nil || base.Host == "" || key == "" {
-			JSONError(w, "ключ OpenRouter не настроен в ArcSpace (хранилище ключей или OPENROUTER_API_KEY)", http.StatusServiceUnavailable)
+		up := p.Upstream(r.Context())
+		base, err := url.Parse(up.BaseURL)
+		if err != nil || base.Host == "" || up.Key == "" {
+			JSONError(w, "ключ модели для Hermes не настроен в ArcSpace (Администрирование → Модели для задач, хранилище ключей или OPENROUTER_API_KEY)", http.StatusServiceUnavailable)
 			return
 		}
-		ctx := context.WithValue(r.Context(), hermesUpstreamKey{}, hermesUpstream{base: base, key: key})
+		if up.Model != "" && r.Body != nil && r.Method == http.MethodPost {
+			body, err := io.ReadAll(io.LimitReader(r.Body, 32<<20))
+			if err != nil {
+				JSONError(w, "bad request body", http.StatusBadRequest)
+				return
+			}
+			body = withModel(body, up.Model)
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			r.ContentLength = int64(len(body))
+			r.Header.Set("Content-Length", strconv.Itoa(len(body)))
+		}
+		ctx := context.WithValue(r.Context(), hermesUpstreamKey{}, hermesUpstream{base: base, key: up.Key, source: up.Source})
 		rp.ServeHTTP(w, r.WithContext(ctx))
 	})
 }

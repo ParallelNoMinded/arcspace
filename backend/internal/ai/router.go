@@ -35,6 +35,8 @@ type Router struct {
 	// defaultProvider — имя провайдера по умолчанию для fallback chat-запросов.
 	strict          bool
 	defaultProvider string
+	// routing — ключи и модели по группам задач (администрирование, ADR-036).
+	routing *TaskRouting
 }
 
 func NewRouter(store *mcp.ProviderStore) *Router {
@@ -177,6 +179,7 @@ func (r *Router) CloneWithUserKeys(userKeys map[string]string) (*Router, bool) {
 		skipProvider:    make(map[string]bool),
 		strict:          r.strict,
 		defaultProvider: r.defaultProvider,
+		routing:         r.routing,
 	}
 	matched := false
 	for _, e := range r.providers {

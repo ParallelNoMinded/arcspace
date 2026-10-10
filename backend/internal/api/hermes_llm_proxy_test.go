@@ -24,8 +24,10 @@ func TestHermesLLMProxy(t *testing.T) {
 	}))
 	t.Cleanup(upstream.Close)
 
-	key := "sk-or-global"
-	p := &HermesLLMProxy{Token: "tok", Upstream: func(context.Context) (string, string) { return upstream.URL + "/api/v1", key }}
+	key, model := "sk-or-global", ""
+	p := &HermesLLMProxy{Token: "tok", Upstream: func(context.Context) HermesUpstream {
+		return HermesUpstream{BaseURL: upstream.URL + "/api/v1", Key: key, Source: "test", Model: model}
+	}}
 	srv := httptest.NewServer(p.Handler())
 	t.Cleanup(srv.Close)
 
@@ -54,6 +56,14 @@ func TestHermesLLMProxy(t *testing.T) {
 		t.Errorf("upstream got auth=%q path=%q body=%q", gotAuth, gotPath, gotBody)
 	}
 
+	// Провайдер задан явно — в запросе его модель вместо модели Hermes.
+	model = "claude-haiku-5-5"
+	if resp, _ := post("tok", "/hermes-llm/v1/chat/completions"); resp.StatusCode != http.StatusOK ||
+		!strings.Contains(gotBody, `"model":"claude-haiku-5-5"`) || strings.Contains(gotBody, "sonnet") || !strings.Contains(gotBody, `"stream":true`) {
+		t.Errorf("model override: %d %s", resp.StatusCode, gotBody)
+	}
+	model = ""
+
 	// Отказ OpenRouter доходит до клиента без изменений.
 	upstream.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
@@ -64,7 +74,7 @@ func TestHermesLLMProxy(t *testing.T) {
 	}
 
 	key = ""
-	if resp, body := post("tok", "/hermes-llm/v1/chat/completions"); resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(body, "OpenRouter") {
+	if resp, body := post("tok", "/hermes-llm/v1/chat/completions"); resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(body, "ключ модели") {
 		t.Errorf("no key: %d %s", resp.StatusCode, body)
 	}
 	if h := (&HermesLLMProxy{Upstream: p.Upstream}).Handler(); h == nil {
