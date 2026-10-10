@@ -171,12 +171,6 @@ export function DotSwarm({ variant, className }: DotSwarmProps) {
           ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
           ctx.fill();
         }
-        // граница роя
-        ctx.beginPath();
-        ctx.strokeStyle = "rgba(6,182,212,0.18)";
-        ctx.lineWidth = 1;
-        ctx.arc(s.cx, s.cy, s.R, 0, Math.PI * 2);
-        ctx.stroke();
       } else {
         for (const d of dots) {
           const c = centers[d.ci ?? 0];

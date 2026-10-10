@@ -18,20 +18,17 @@ export function Splash({ onStart }: SplashProps) {
         {/* шар на весь экран */}
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(82vmin,100%)] h-[min(82vmin,100%)]">
           <DotSwarm variant="swarm" className="absolute inset-0 w-full h-full" />
-          {/* пульсирующее свечение по диаметру шара */}
+          {/* единственное кольцо — пульсирующее свечение по диаметру шара */}
           <div className="absolute top-1/2 left-1/2 w-full h-full rounded-full border border-cyan-400/30 animate-sphere-pulse pointer-events-none" />
-          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[70%] h-[70%] rounded-full pointer-events-none animate-glow-ring" />
         </div>
 
         {/* логотип в шаре */}
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-10 text-center flex flex-col items-center gap-4 animate-fade-in px-6">
-          <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-cyan-400 via-blue-600 to-indigo-800 p-[1px] shadow-[0_0_20px_rgba(6,182,212,0.3)]">
-            <div className="w-full h-full bg-page rounded-2xl flex items-center justify-center">
-              <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-blue-600 font-black text-3xl tracking-tighter">
-                AS
-              </span>
-            </div>
-          </div>
+        <div className="w-16 h-16 rounded-2xl bg-transparent border border-cyan-400/50 shadow-[0_0_20px_rgba(6,182,212,0.3)] flex items-center justify-center">
+          <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-blue-600 font-black text-3xl tracking-tighter">
+            AS
+          </span>
+        </div>
           <h1 className="text-5xl md:text-6xl font-bold tracking-tight text-heading font-sans">
             ARC<span className="text-cyan-400">SPACE</span>
           </h1>
