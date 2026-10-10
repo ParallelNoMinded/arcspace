@@ -114,13 +114,26 @@ export function DotSwarm({ variant, className }: DotSwarmProps) {
     };
 
     const resize = () => {
-      const rect = canvas.getBoundingClientRect();
+      // ВАЖНО: размер берём у РОДИТЕЛЯ, а не у канваса. Канвас — replaced
+      // element: без явного CSS-размера его box равен bitmap-атрибутам, и запись
+      // canvas.width = rect*dpr при dpr>1 давала положительную обратную связь
+      // (×1.25 за тик → 26М px, белый слой на весь вьюпорт). Наблюдаем родителя,
+      // атрибуты пишем только при реальном изменении, store клампим.
+      const host = canvas.parentElement ?? canvas;
+      const rect = host.getBoundingClientRect();
+      if (!Number.isFinite(rect.width) || !Number.isFinite(rect.height)) return;
+      if (rect.width <= 0 || rect.height <= 0 || rect.width > 8192 || rect.height > 8192) return;
       w = Math.max(1, Math.floor(rect.width));
       h = Math.max(1, Math.floor(rect.height));
-      canvas.width = Math.floor(w * dpr);
-      canvas.height = Math.floor(h * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const bw = Math.min(Math.floor(w * dpr), 2048);
+      const bh = Math.min(Math.floor(h * dpr), 2048);
+      // Seed при КАЖДОМ валидном ресайзе безусловно: условный seed ломается
+      // при повторном монте без смены размера (StrictMode dev: второй эффект
+      // видит уже выставленные атрибуты и пропускает seed → пустой рой).
+      canvas.width = bw;
+      canvas.height = bh;
       seed();
+      ctx.setTransform(canvas.width / w, 0, 0, canvas.height / h, 0, 0);
     };
 
     let t = 0;
@@ -185,7 +198,7 @@ export function DotSwarm({ variant, className }: DotSwarmProps) {
     };
 
     const ro = new ResizeObserver(resize);
-    ro.observe(canvas);
+    ro.observe(canvas.parentElement ?? canvas);
     resize();
     raf = requestAnimationFrame(tick);
     return () => {
@@ -194,5 +207,14 @@ export function DotSwarm({ variant, className }: DotSwarmProps) {
     };
   }, [variant]);
 
-  return <canvas ref={canvasRef} className={className} aria-hidden />;
+  // Явный размер через style: без него box канваса (replaced element)
+  // следует за bitmap-атрибутами — см. комментарий в resize.
+  return (
+    <canvas
+      ref={canvasRef}
+      className={className}
+      style={{ width: "100%", height: "100%", display: "block" }}
+      aria-hidden
+    />
+  );
 }
