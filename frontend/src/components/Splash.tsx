@@ -16,7 +16,7 @@ export function Splash({ onStart }: SplashProps) {
     >
       <div className="relative flex-1 min-h-0">
         {/* шар на весь экран */}
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(90vmin,100%)] h-[min(90vmin,100%)]">
+        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(96vmin,100%)] h-[min(96vmin,100%)]">
           <DotSwarm variant="swarm" className="absolute inset-0 w-full h-full" />
           {/* только мягкое свечение — жёстких колец нет */}
           <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[70%] h-[70%] rounded-full pointer-events-none animate-glow-ring" />
