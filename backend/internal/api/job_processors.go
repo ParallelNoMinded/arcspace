@@ -471,7 +471,9 @@ func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job
 			slog.Info("diagram_all job saved", "project", projectID, "diagrams", len(results))
 		}
 		// Финальный отчёт консистентности — в историю дрейфа проекта.
-		finalRep := CheckConsistency(checkInputFromResults(results))
+		finalIn := checkInputFromResults(results)
+		finalIn.PRD, finalIn.Norms = req.Requirements, qualityNorms(ctx)
+		finalRep := CheckConsistency(finalIn)
 		if err := saveConsistencyReport(ctx, s.Pool, projectID, finalRep); err != nil {
 			slog.Warn("consistency history save failed", "project", projectID, "error", err)
 		} else {

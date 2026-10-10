@@ -550,10 +550,13 @@ func (m *ArcspaceMCP) submitWBS(ctx context.Context, _ *mcp.CallToolRequest, in 
 // consistencyOf — проверка консистентности проекта с этой WBS (без сохранения).
 func (m *ArcspaceMCP) consistencyOf(ctx context.Context, projectID string, wbs WBSFlatPayload) (ConsistencyReport, error) {
 	var result []byte
-	if err := m.Pool.QueryRow(ctx, `SELECT COALESCE(result, '{}'::jsonb) FROM saved_projects WHERE id=$1`, projectID).Scan(&result); err != nil {
+	var prd string
+	if err := m.Pool.QueryRow(ctx, `SELECT COALESCE(result, '{}'::jsonb), COALESCE(requirements, '') FROM saved_projects WHERE id=$1`, projectID).Scan(&result, &prd); err != nil {
 		return ConsistencyReport{}, err
 	}
-	return CheckConsistency(consistencyWithWBS(result, wbs)), nil
+	in := consistencyWithWBS(result, wbs)
+	in.PRD, in.Norms = prd, qualityNorms(ctx)
+	return CheckConsistency(in), nil
 }
 
 type checkWBSResult struct {
