@@ -36,7 +36,7 @@ afterEach(() => {
 });
 
 describe("раздел PRD", () => {
-  it("рядом с C1…API показывает загруженный PRD проекта", async () => {
+  it("из Проектов открывает PRD проекта в отдельном окне", async () => {
     render(
       <MemoryRouter initialEntries={["/p/p1"]}>
         <ThemeProvider>
@@ -44,16 +44,16 @@ describe("раздел PRD", () => {
         </ThemeProvider>
       </MemoryRouter>
     );
-    const tab = await screen.findByRole("button", { name: "PRD" }, { timeout: 8000 });
     await waitFor(() => expect(screen.getByTestId("project-title").textContent).toContain("Марс"), { timeout: 8000 });
-    fireEvent.click(tab);
+    fireEvent.click(screen.getByRole("button", { name: "Проекты" }));
+    fireEvent.click(await screen.findByRole("button", { name: "PRD" }));
 
     const view = await screen.findByTestId("prd-view");
     expect(within(view).getByRole("heading", { level: 1, name: "Марс — PRD" })).toBeTruthy();
     expect(within(view).getByText("mars-prd.md")).toBeTruthy();
 
-    // Назад к схемам.
-    fireEvent.click(screen.getByRole("button", { name: /^C1/ }));
+    // Закрыть окно (Escape).
+    fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByTestId("prd-view")).toBeNull();
   });
 });

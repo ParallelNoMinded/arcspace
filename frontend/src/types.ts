@@ -209,7 +209,7 @@ export interface AnalysisData {
 
 // --- Navigation ---
 
-export type SectionTab = "architecture" | "agents" | "gpucalc" | "norms" | "skills" | "mcp" | "providers" | "claude-md" | "monitoring" | "admin-vault" | "calibration";
+export type SectionTab = "architecture" | "agents" | "gpucalc" | "norms" | "skills" | "mcp" | "providers" | "claude-md" | "monitoring" | "admin-vault" | "calibration" | "wbs" | "risks";
 
 export type C4Tab = "c1" | "c2" | "c3" | "deploy" | "sequence" | "er" | "api";
 

@@ -1,15 +1,13 @@
 import { useState } from "react";
-import { Sparkles, Sun, Moon, User, Users, KeyRound, Share2, Check } from "lucide-react";
+import { Sparkles, Sun, Moon, User, Share2, Check } from "lucide-react";
 import { NormItem } from "../types";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../hooks/useAuth";
-import { AccessModal } from "./AccessModal";
 
 interface HeaderProps {
   recognizedNorms: NormItem[];
   onOpenSlides: () => void;
   onGoToLanding: () => void;
-  onOpenKeys: () => void;
   projectId?: string;
 }
 
@@ -32,13 +30,11 @@ export function Header({
   recognizedNorms,
   onOpenSlides,
   onGoToLanding,
-  onOpenKeys,
   projectId,
 }: HeaderProps) {
   const { theme, toggleTheme } = useTheme();
-  const { auth, isAdmin } = useAuth();
+  const { auth } = useAuth();
   const [shared, setShared] = useState(false);
-  const [accessOpen, setAccessOpen] = useState(false);
 
   const shareProject = async () => {
     if (!projectId) return;
@@ -95,29 +91,6 @@ export function Header({
             </span>
           </div>
         )}
-        {isAdmin && (
-          <button
-            id="open_access_btn"
-            onClick={() => setAccessOpen(true)}
-            title="Управление доступами"
-            className="hidden md:flex h-8 px-2.5 items-center gap-1.5 rounded-lg border border-panel bg-elevated text-secondary hover:text-primary hover:border-cyan-500/60 transition-all cursor-pointer"
-          >
-            <Users className="w-3.5 h-3.5 text-cyan-400" />
-            <span className="text-[11.25px] font-mono">Доступы</span>
-          </button>
-        )}
-        {isAdmin && (
-          <button
-            id="open_keys_btn"
-            onClick={onOpenKeys}
-            title="Ключи пользователей"
-            className="hidden md:flex h-8 px-2.5 items-center gap-1.5 rounded-lg border border-panel bg-elevated text-secondary hover:text-primary hover:border-cyan-500/60 transition-all cursor-pointer"
-          >
-            <KeyRound className="w-3.5 h-3.5 text-amber-400" />
-            <span className="text-[11.25px] font-mono">Ключи</span>
-          </button>
-        )}
-
         {projectId && (
           <button
             id="share_project_btn"
@@ -148,7 +121,6 @@ export function Header({
           {theme === "dark" ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-accent" />}
         </button>
       </div>
-      {accessOpen && <AccessModal onClose={() => setAccessOpen(false)} />}
     </header>
   );
 }
