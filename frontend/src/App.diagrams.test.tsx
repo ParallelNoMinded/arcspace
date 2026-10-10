@@ -68,7 +68,7 @@ describe("генерация вкладок схем в открытом про�
     );
     await waitFor(() => expect(calls.some((c) => c.method === "GET" && c.url.includes("/api/projects/p1"))).toBe(true), { timeout: 8000 });
     fireEvent.click(screen.getByRole("button", { name: "Архитектура" }));
-    fireEvent.click(await screen.findByRole("button", { name: "C3" }, { timeout: 8000 }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "C3" }, { timeout: 8000 }));
 
     await waitFor(() => {
       const req = calls.find((c) => c.url.includes("/api/diagram/c3"));
@@ -95,7 +95,7 @@ describe("генерация вкладок схем в открытом про�
     );
     await waitFor(() => expect(projectGets).toBeGreaterThan(0), { timeout: 8000 });
     fireEvent.click(screen.getByRole("button", { name: "Архитектура" }));
-    fireEvent.click(await screen.findByRole("button", { name: "C3" }, { timeout: 8000 }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "C3" }, { timeout: 8000 }));
     await waitFor(() => expect(projectGets).toBeGreaterThan(1), { timeout: 8000 });
     await waitFor(() => expect(calls.some((c) => c.url.includes("/api/render-puml") && String(c.body?.code ?? "").includes("Component(api"))).toBe(true), { timeout: 8000 });
     expect(calls.some((c) => c.url.includes("/api/diagram/"))).toBe(false);

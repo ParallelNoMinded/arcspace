@@ -15,11 +15,13 @@ export function Splash({ onStart }: SplashProps) {
       style={{ backgroundColor: "var(--bg-page)" }}
     >
       <div className="relative flex-1 min-h-0">
-        {/* шар на весь экран */}
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(96vmin,100%)] h-[min(96vmin,100%)]">
-          <DotSwarm variant="swarm" className="absolute inset-0 w-full h-full" />
-          {/* только мягкое свечение — жёстких колец нет */}
-          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[70%] h-[70%] rounded-full pointer-events-none animate-glow-ring" />
+        {/* шар: вписан в зону без обрезки сверху/снизу */}
+        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+          <div className="relative h-[min(96vmin,100%)] aspect-square max-w-full">
+            <DotSwarm variant="swarm" className="absolute inset-0 w-full h-full" />
+            {/* только мягкое свечение — жёстких колец нет */}
+            <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[70%] h-[70%] rounded-full pointer-events-none animate-glow-ring" />
+          </div>
         </div>
 
         {/* логотип в шаре */}

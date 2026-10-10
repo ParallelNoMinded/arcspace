@@ -29,10 +29,10 @@ export function NavDropdown({ label, icon, items, active, activeClass, large }: 
   const toggle = () => {
     if (!open && btnRef.current) {
       const r = btnRef.current.getBoundingClientRect();
-      const estH = Math.min(320, items.length * 44 + 8);
-      const below = r.bottom + 4 + estH <= window.innerHeight;
+      const needH = Math.min(420, items.length * 44 + 8);
+      const below = r.bottom + 4 + needH <= window.innerHeight;
       setPos({
-        top: below ? r.bottom + 4 : Math.max(8, r.top - 4 - estH),
+        top: below ? r.bottom + 4 : Math.max(8, r.top - 4 - needH),
         left: Math.max(8, Math.min(r.left, window.innerWidth - 228)),
         minWidth: Math.max(200, Math.floor(r.width)),
       });
@@ -83,12 +83,14 @@ export function NavDropdown({ label, icon, items, active, activeClass, large }: 
         createPortal(
           <div
             id="nav-dropdown-menu"
-            className="fixed min-w-[200px] bg-panel border border-panel shadow-xl shadow-black/40 z-50 rounded-b-md overflow-hidden"
+            role="menu"
+            className="fixed min-w-[200px] max-h-[60dvh] overflow-y-auto bg-panel border border-panel shadow-xl shadow-black/40 z-50 rounded-b-md"
             style={{ top: pos.top, left: pos.left, minWidth: pos.minWidth }}
           >
             {items.map((item) => (
               <button
                 key={item.id}
+                role="menuitem"
                 onClick={() => {
                   item.onClick();
                   setOpen(false);
