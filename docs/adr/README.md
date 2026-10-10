@@ -41,6 +41,7 @@ All architectural decisions for ArcSpace are recorded as ADR files in this direc
 | [035](035-sirin-prd-sync.md) | PRD из Сирин (SalesWiki) на стартовом экране | Accepted | 2026-10-09 |
 | [036](036-task-model-routing.md) | Ключи и модели по типам задач | Accepted | 2026-10-10 |
 | [038](038-hermes-on-demand.md) | Hermes — экспериментальная генерация WBS по кнопке | Accepted | 2026-10-10 |
+| [039](039-quality-drift-metrics.md) | Мера качества Q и метрика дрейфа D | Accepted | 2026-10-10 |
 
 ## ADR Lifecycle
 
