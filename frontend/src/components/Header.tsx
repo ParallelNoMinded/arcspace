@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Sparkles, Sun, Moon, User, Users, Share2, Check } from "lucide-react";
+import { Sparkles, Sun, Moon, User, Users, KeyRound, Share2, Check } from "lucide-react";
 import { NormItem } from "../types";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../hooks/useAuth";
@@ -9,6 +9,7 @@ interface HeaderProps {
   recognizedNorms: NormItem[];
   onOpenSlides: () => void;
   onGoToLanding: () => void;
+  onOpenKeys: () => void;
   projectId?: string;
 }
 
@@ -31,6 +32,7 @@ export function Header({
   recognizedNorms,
   onOpenSlides,
   onGoToLanding,
+  onOpenKeys,
   projectId,
 }: HeaderProps) {
   const { theme, toggleTheme } = useTheme();
@@ -102,6 +104,17 @@ export function Header({
           >
             <Users className="w-3.5 h-3.5 text-cyan-400" />
             <span className="text-[11.25px] font-mono">Доступы</span>
+          </button>
+        )}
+        {isAdmin && (
+          <button
+            id="open_keys_btn"
+            onClick={onOpenKeys}
+            title="Ключи пользователей"
+            className="hidden md:flex h-8 px-2.5 items-center gap-1.5 rounded-lg border border-panel bg-elevated text-secondary hover:text-primary hover:border-cyan-500/60 transition-all cursor-pointer"
+          >
+            <KeyRound className="w-3.5 h-3.5 text-amber-400" />
+            <span className="text-[11.25px] font-mono">Ключи</span>
           </button>
         )}
 
