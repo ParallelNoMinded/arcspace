@@ -21,7 +21,27 @@ interface Dot {
   spin?: number;
 }
 
-const COLORS = ["6,182,212", "59,130,246", "34,211,238", "96,165,250"];
+const FALLBACK_COLORS = ["6,182,212", "59,130,246", "34,211,238", "96,165,250"];
+
+// Цвет точек из акцента текущей темы (getComputedStyle): чтобы рой и вихрь
+// были видны и на тёмном, и на белом фоне.
+function themeColors(): string[] {
+  try {
+    const v = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
+    const m = v.match(/#([0-9a-fA-F]{6})/);
+    if (m) {
+      const n = parseInt(m[1], 16);
+      const r = (n >> 16) & 255;
+      const g = (n >> 8) & 255;
+      const b = n & 255;
+      const dim = (f: number) => `${Math.round(r * f)},${Math.round(g * f)},${Math.round(b * f)}`;
+      return [`${r},${g},${b}`, dim(0.75), dim(1.15), dim(0.55)];
+    }
+  } catch {
+    // ignore — fallback ниже
+  }
+  return FALLBACK_COLORS;
+}
 
 // DotSwarm — канвас-анимация без вращающихся по орбитам точек:
 // рой с отражением от границы круга (swarm) или дрейфующие вихри (vortex).
@@ -41,6 +61,7 @@ export function DotSwarm({ variant, className }: DotSwarmProps) {
 
     const rand = (a: number, b: number) => a + Math.random() * (b - a);
     let dots: Dot[] = [];
+    const COLORS = themeColors();
     const swarm = { cx: 0, cy: 0, R: 0 };
     let centers: { x: number; y: number; amp: number; f1: number; f2: number }[] = [];
 
@@ -153,7 +174,7 @@ export function DotSwarm({ variant, className }: DotSwarmProps) {
           const rr = (d.orbitR ?? 40) * (1 + 0.18 * Math.sin(now * 0.004 + d.phase));
           d.x = ccx + Math.cos(d.angle) * rr;
           d.y = ccy + Math.sin(d.angle) * rr * 0.8;
-          const tw = 0.12 + 0.2 * (0.5 + 0.5 * Math.sin(now * 0.01 + d.phase));
+          const tw = 0.22 + 0.3 * (0.5 + 0.5 * Math.sin(now * 0.01 + d.phase));
           ctx.beginPath();
           ctx.fillStyle = `rgba(${COLORS[Math.floor(d.phase * 7) % COLORS.length]},${tw.toFixed(3)})`;
           ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
