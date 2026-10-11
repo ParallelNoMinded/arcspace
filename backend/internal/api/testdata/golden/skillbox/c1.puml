@@ -1,0 +1,27 @@
+@startuml
+' В экспертном наборе C1 нет: схема сведена из C2 (люди, система, внешние системы
+' и их связи), чтобы набор был полным из 7 артефактов, как у генератора.
+!include <C4/C4_Context>
+LAYOUT_TOP_DOWN()
+
+Person(anon, "Анонимный", "Страница входа")
+Person(student, "Студент", "Вопросы, отправка работ")
+Person(teacher, "Преподаватель / куратор", "Проверка, утверждение оценок, выгрузка")
+Person(methodist, "Методист", "Материалы, рубрики, эталоны, тесты")
+Person(admin, "Администратор", "Учётные записи, журнал")
+Person_Ext(client_dev, "Разработчик клиента", "REST API по OpenAPI")
+System(platform, "ИИ-агенты образовательной платформы", "Оркестратор, ассистент по материалам, автопроверка заданий в контуре Cloud.ru")
+System_Ext(lms, "LMS Skillbox", "Этап развития")
+System_Ext(llm, "Cloud.ru Foundation Models", "LLM и эмбеддинги")
+
+Rel(anon, platform, "Страница входа", "HTTPS")
+Rel(student, platform, "Вопросы и работы", "HTTPS")
+Rel(teacher, platform, "Проверка, утверждение, выгрузка", "HTTPS")
+Rel(methodist, platform, "Материалы, рубрики, тесты", "HTTPS")
+Rel(admin, platform, "Роли, журнал", "HTTPS")
+Rel(client_dev, platform, "Вызовы API", "HTTPS, сервисный ключ")
+Rel_U(lms, platform, "Будущее: REST API и webhook", "HTTPS")
+Rel(platform, llm, "Классификация, ответы, эмбеддинги, оценка", "HTTPS")
+
+SHOW_LEGEND()
+@enduml

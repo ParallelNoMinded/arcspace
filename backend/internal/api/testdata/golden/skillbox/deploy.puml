@@ -1,0 +1,59 @@
+@startuml
+!include <C4/C4_Deployment>
+LAYOUT_TOP_DOWN()
+
+Deployment_Node(cloud, "cloud") {
+  Deployment_Node(k8s_dev, "Kubernetes: dev-среда", "Та же топология, меньший размер, ночью тушится")
+  Deployment_Node(k8s_demo, "Kubernetes: demo-стенд", "Одна зона, без SLA, RTO до 1 рабочего дня, ночью тушится") {
+    Deployment_Node(ingress_node, "Ingress", "TLS-терминация") {
+      Container(ingress, "Ingress Controller", "NGINX", "Единый HTTPS-адрес")
+    }
+    Deployment_Node(app_pool, "App Node Pool", "2 узла, ориентир 4 vCPU / 16 ГБ") {
+      Container(web, "Веб-интерфейс", "React + Nginx")
+      Container(api_gateway, "API Gateway", "FastAPI")
+      Container(orchestrator, "Оркестратор", "Python / FastAPI")
+      Container(autocheck, "Автопроверка", "Python / FastAPI")
+      Container(assistant, "Ассистент по материалам", "Python / FastAPI")
+    }
+    Deployment_Node(sandbox_pool, "Sandbox Node Pool", "taint, 1-2 узла, NetworkPolicy: запрет всего исходящего трафика") {
+      Container(sandbox, "Песочница", "gVisor/Kata, 60 с и 2 ГБ на запуск")
+      ContainerDb(sql_testdb, "Тестовая БД для SQL", "PostgreSQL 16, чистая копия на запуск")
+    }
+  }
+  Deployment_Node(managed, "Управляемые сервисы Cloud.ru", "Вне кластера, тот же проект") {
+    Container(llm, "Foundation Models", "Каталог моделей Cloud.ru")
+    ContainerDb(postgres, "PostgreSQL 16 + pgvector", "Проверить pgvector в managed, иначе PG в кластере")
+    Container(object_storage, "Object Storage", "S3-compatible")
+    ContainerDb(redis, "Redis 7", "Managed или pod")
+    Container(secret_manager, "Secret Manager", "Cloud.ru")
+  }
+}
+Deployment_Node(lms_node, "lms") {
+  Container(lms, "LMS API", "REST")
+}
+
+Rel(ingress, web, "HTTPS")
+Rel(ingress, api_gateway, "HTTPS, SSE")
+Rel(api_gateway, orchestrator, "HTTP/JSON")
+Rel(api_gateway, assistant, "HTTP/JSON")
+Rel(api_gateway, autocheck, "HTTP/JSON")
+Rel(orchestrator, assistant, "HTTP/JSON")
+Rel(orchestrator, autocheck, "HTTP/JSON")
+Rel(autocheck, sandbox, "HTTP/JSON, внутренняя сеть")
+Rel(autocheck, sql_testdb, "SQL/TLS")
+Rel(autocheck, llm, "HTTPS, TLS")
+Rel(autocheck, postgres, "SQL/TLS")
+Rel(autocheck, object_storage, "S3 API")
+Rel(assistant, postgres, "SQL/TLS, векторы")
+Rel(assistant, object_storage, "S3 API")
+Rel(assistant, llm, "HTTPS, TLS")
+Rel(orchestrator, llm, "HTTPS, TLS")
+Rel(orchestrator, redis, "Redis, TLS + AUTH")
+Rel(api_gateway, postgres, "SQL/TLS")
+Rel(api_gateway, object_storage, "S3 API")
+Rel(api_gateway, redis, "Redis, TLS + AUTH")
+Rel(secret_manager, api_gateway, "Секреты в переменные окружения подов")
+Rel(lms, api_gateway, "Будущая интеграция", "HTTPS")
+
+SHOW_LEGEND()
+@enduml

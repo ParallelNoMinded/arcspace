@@ -85,10 +85,19 @@ func renderC1(m *ArchModel) (string, string) {
 		}
 		return id
 	}
+	// На C1 — связи между элементами контекста, включая «внешняя система →
+	// актор» (иначе актор без связи с системой висит на схеме).
+	c1IDs := map[string]bool{m.System.ID: true}
+	for _, a := range m.Actors {
+		c1IDs[a.ID] = true
+	}
+	for _, e := range m.Externals {
+		c1IDs[e.ID] = true
+	}
 	seen := map[string]bool{}
 	for _, r := range m.Relations {
 		from, to := lift(r.From), lift(r.To)
-		if from == to || (from != m.System.ID && to != m.System.ID) || seen[from+"->"+to] {
+		if from == to || !c1IDs[from] || !c1IDs[to] || seen[from+"->"+to] {
 			continue
 		}
 		seen[from+"->"+to] = true

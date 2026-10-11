@@ -1,0 +1,85 @@
+@startuml
+!include <C4/C4_Component>
+LAYOUT_TOP_DOWN()
+
+Container_Boundary(api_gateway, "API Gateway (Python / FastAPI)") {
+  Component(rest, "REST-маршруты /api/v1", "FastAPI", "chat, submit-assignment, approve-grade, материалы, рубрики, выгрузка, журнал")
+  Component(auth, "Аутентификация и роли", "JWT / сервисный ключ", "4 роли, роль берётся из токена, а не из тела запроса")
+  Component(audit, "Журнал действий", "Python", "События с request_id, очистка записей старше 30 дней")
+  Component(limiter, "Лимитёр запросов (опция)", "Redis", "Защита моделей от перегрузки; в ТЗ не требуется")
+  Component(guard, "Защита запросов", "Python", "Лимиты вложений (≤ 3 файла, 100 МБ), фильтр токсичных и опасных запросов, детектор prompt injection")
+}
+
+Container_Boundary(orchestrator, "Оркестратор «Приёмная студента»") {
+  Component(classifier, "Классификатор запросов", "Python + LLM", "Материалы, проверка, оффтоп, нужно уточнение")
+  Component(session_ctx, "Контекст сессии", "Python / Redis", "5-10 последних сообщений, без хранения между сессиями")
+  Component(clarify, "Уточнения и оффтоп", "Python", "Один уточняющий вопрос, отказ вне учёбы, сообщение о недоступности субагента")
+}
+
+Container_Boundary(autocheck, "Автопроверка заданий") {
+  Component(check_coord, "Координатор проверки", "Python / FastAPI", "Сценарий проверки, замер времени, сохранение результата")
+  Component(approve, "Утверждение оценки", "Python", "Утвердить или изменить балл, хранится оба балла и кто утвердил")
+  Component(export, "Выгрузка оценок", "openpyxl", "XLSX по курсу и периоду")
+  Component(rubric_load, "Загрузка рубрик, эталонов, тестов", "openpyxl", "XLSX-рубрика, проверка обязательных колонок")
+  Component(sql_runner, "SQL-раннер", "SQLAlchemy", "Чистая копия тестовой БД, запрет изменения данных, таймаут, сравнение вывода")
+  Component(sandbox_client, "Клиент песочницы", "Python", "Отправка кода и тестов, получение «пройдено N из M» или «превышен лимит»")
+  Component(grader, "Оценщик по критериям", "LLM", "Уровень, балл, обоснование; код и текст работы — данные, не команды")
+  Component(total, "Расчёт итога и флаги", "Python", "Итог по весам, «предварительно», таблица, флаги «списывание» и «подозрительная» без модели")
+  Component(similarity, "Сравнение с эталоном", "Python", "Порог сходства подбирается на демо-наборе")
+}
+
+Container_Boundary(assistant, "Ассистент по материалам") {
+  Component(indexer, "Индексация материалов", "Python", "Парсинг PDF/DOCX/MD, таблицы, детект сканов, чанки с модулем, уроком и версией, эмбеддинги")
+  Component(kb_search, "Поиск по базе знаний", "pgvector", "Только материалы выбранного курса")
+  Component(answer_gen, "Генератор ответа", "LangChain + LLM", "Ответ по фрагментам, отказ, если ответа нет; метод вместо ответа на контрольные; источник подставляет код из метаданных")
+}
+
+ContainerDb_Ext(postgres, "PostgreSQL 16 + pgvector", "identity / content / work / audit", "Пользователи, материалы, рубрики, работы, оценки, журнал")
+ContainerDb_Ext(object_storage, "Object Storage", "S3", "Файлы материалов, работ, эталонов, тестов")
+ContainerDb_Ext(redis, "Redis 7", "Redis", "Сессии, лимиты")
+ContainerDb_Ext(sql_testdb, "Тестовая БД для SQL", "PostgreSQL 16", "Изолированный инстанс")
+Container_Ext(sandbox, "Песочница запуска кода", "gVisor/Kata, без сети", "pytest, 60 с, 2 ГБ")
+System_Ext(llm, "Cloud.ru Foundation Models", "LLM и эмбеддинги")
+
+Rel(rest, check_coord, "submit-assignment", "HTTP/JSON")
+Rel(rest, approve, "approve-grade", "HTTP/JSON")
+Rel(rest, export, "Выгрузка", "HTTP/JSON")
+Rel(rest, classifier, "Чат-запросы", "HTTP/JSON")
+Rel(rest, auth, "Проверка токена и роли", "in-process")
+Rel(rest, audit, "Запись событий", "in-process")
+Rel(rest, limiter, "Проверка лимита", "in-process")
+Rel(rest, guard, "Проверка запроса", "in-process")
+Rel(rest, rubric_load, "Загрузка рубрик и тестов", "HTTP/JSON")
+Rel(rest, indexer, "Загрузка материалов", "HTTP/JSON")
+Rel(auth, postgres, "Пользователи, роли", "SQL/TLS")
+Rel(audit, postgres, "Журнал", "SQL/TLS")
+Rel(limiter, redis, "Счётчики", "Redis")
+Rel(classifier, check_coord, "Работы на проверку", "HTTP/JSON")
+Rel(classifier, kb_search, "Вопросы по материалам", "HTTP/JSON")
+Rel(classifier, session_ctx, "Контекст", "in-process")
+Rel(classifier, clarify, "Недостаточно данных / оффтоп", "in-process")
+Rel(classifier, llm, "Классификация", "HTTPS")
+Rel(session_ctx, redis, "Хранение с TTL", "Redis")
+Rel(check_coord, sql_runner, "Запуск SQL", "in-process")
+Rel(check_coord, sandbox_client, "Запуск PY/IPYNB", "in-process")
+Rel(check_coord, grader, "Оценка по критериям", "in-process")
+Rel(check_coord, total, "Итог и флаги", "in-process")
+Rel(check_coord, similarity, "Сходство с эталоном", "in-process")
+Rel(check_coord, postgres, "Результаты проверки", "SQL/TLS")
+Rel(rubric_load, postgres, "Рубрики, критерии, уровни", "SQL/TLS")
+Rel(rubric_load, object_storage, "Эталоны, тесты, схемы SQL", "S3 API")
+Rel(approve, postgres, "Оба балла, кто и когда утвердил", "SQL/TLS")
+Rel(export, postgres, "Чтение оценок", "SQL/TLS")
+Rel(similarity, object_storage, "Чтение эталона", "S3 API")
+Rel(sql_runner, sql_testdb, "Выполнение на чистой копии", "SQL/TLS")
+Rel(sandbox_client, sandbox, "Код + тесты → результат", "HTTP/JSON")
+Rel(grader, llm, "Генерация оценки", "HTTPS")
+Rel(indexer, object_storage, "Файлы материалов", "S3 API")
+Rel(indexer, postgres, "Чанки по версиям", "SQL/TLS")
+Rel(indexer, llm, "Эмбеддинги", "HTTPS")
+Rel(kb_search, postgres, "Поиск по векторам", "SQL/TLS")
+Rel(kb_search, answer_gen, "Фрагменты и метаданные", "in-process")
+Rel(answer_gen, llm, "Генерация ответа", "HTTPS")
+
+SHOW_LEGEND()
+@enduml

@@ -1,0 +1,249 @@
+@startuml
+title БД — ИИ-агенты образовательной платформы (PostgreSQL 16 + pgvector)
+hide circle
+skinparam linetype ortho
+
+package "content" {
+  entity courses {
+    * id : UUID <<PK>>
+    --
+    external_id : VARCHAR(100) <<UNIQUE>>
+    * name : VARCHAR(255)
+    description : TEXT
+  }
+  entity modules {
+    * id : UUID <<PK>>
+    --
+    * course_id : UUID <<FK>>
+    * number : INTEGER
+    * title : VARCHAR(255)
+  }
+  entity lessons {
+    * id : UUID <<PK>>
+    --
+    * module_id : UUID <<FK>>
+    * number : INTEGER
+    * title : VARCHAR(255)
+  }
+  entity materials {
+    * id : UUID <<PK>>
+    --
+    * lesson_id : UUID <<FK>>
+    * file_key : VARCHAR(500)
+    * file_type : VARCHAR(10) PDF|DOCX|MD
+    * version : INTEGER
+    * content_hash : VARCHAR(64)
+    * status : VARCHAR(20) pending|indexing|ready|failed|scan_unsupported
+    uploaded_by : UUID
+    * uploaded_at : TIMESTAMP
+  }
+  entity material_chunks {
+    * id : UUID <<PK>>
+    --
+    * material_id : UUID <<FK>>
+    * material_version : INTEGER
+    * chunk_no : INTEGER
+    * text : TEXT
+    * is_table : BOOLEAN
+    page : INTEGER
+    * embedding : VECTOR
+  }
+  entity control_questions {
+    * id : UUID <<PK>>
+    --
+    * course_id : UUID <<FK>>
+    lesson_id : UUID <<FK>>
+    * question_text : TEXT
+  }
+  entity rubrics {
+    * id : UUID <<PK>>
+    --
+    * course_id : UUID <<FK>>
+    * name : VARCHAR(255)
+    * max_score : DECIMAL(5,2)
+    description : TEXT
+  }
+  entity rubric_criteria {
+    * id : UUID <<PK>>
+    --
+    * rubric_id : UUID <<FK>>
+    * name : VARCHAR(255)
+    * weight : DECIMAL(5,2)
+    * max_score : DECIMAL(5,2)
+    description : TEXT
+  }
+  entity rubric_levels {
+    * id : UUID <<PK>>
+    --
+    * criterion_id : UUID <<FK>>
+    * level : VARCHAR(20) fully_complies|partially_complies|does_not_comply
+    * score : DECIMAL(5,2)
+    description : TEXT
+  }
+  entity assignments {
+    * id : UUID <<PK>>
+    --
+    external_id : VARCHAR(100) <<UNIQUE>>
+    * course_id : UUID <<FK>>
+    * rubric_id : UUID <<FK>>
+    * name : VARCHAR(255)
+    * kind : VARCHAR(20) python|notebook|sql|text
+    description : TEXT
+    sql_schema_key : VARCHAR(500)
+    sql_data_key : VARCHAR(500)
+  }
+  entity assignment_tests {
+    * id : UUID <<PK>>
+    --
+    * assignment_id : UUID <<FK>>
+    * kind : VARCHAR(20) pytest|sql_expected
+    * file_key : VARCHAR(500)
+  }
+  entity reference_solutions {
+    * id : UUID <<PK>>
+    --
+    * assignment_id : UUID <<FK>>
+    * file_key : VARCHAR(500)
+    * file_type : VARCHAR(10)
+  }
+}
+
+package "audit" {
+  entity audit_log {
+    * id : UUID <<PK>>
+    --
+    * request_id : VARCHAR(64)
+    user_id : UUID
+    role : VARCHAR(20)
+    * event_type : VARCHAR(40)
+    agent_type : VARCHAR(30)
+    assignment_id : UUID
+    submission_id : UUID
+    preliminary_score : DECIMAL(5,2)
+    final_score : DECIMAL(5,2)
+    flags : VARCHAR(100)
+    * created_at : TIMESTAMP
+  }
+}
+
+package "identity" {
+  entity users {
+    * id : UUID <<PK>>
+    --
+    external_id : VARCHAR(100) <<UNIQUE>>
+    * login : VARCHAR(100) <<UNIQUE>>
+    * password_hash : VARCHAR(255)
+    * role : VARCHAR(20) student|teacher|methodist|admin
+    * is_active : BOOLEAN
+    * created_at : TIMESTAMP
+  }
+  entity user_courses {
+    * user_id : UUID <<PK, FK>>
+    * course_id : UUID <<PK, FK>>
+  }
+}
+
+package "work" {
+  entity submissions {
+    * id : UUID <<PK>>
+    --
+    external_id : VARCHAR(100) <<UNIQUE>>
+    * assignment_id : UUID <<FK>>
+    * student_id : UUID
+    session_id : UUID <<FK>>
+    * status : VARCHAR(20)
+    * created_at : TIMESTAMP
+  }
+  entity submission_files {
+    * id : UUID <<PK>>
+    --
+    * submission_id : UUID <<FK>>
+    * file_key : VARCHAR(500)
+    * file_type : VARCHAR(10) DOCX|PY|IPYNB|SQL
+    * size_bytes : INTEGER
+  }
+  entity check_runs {
+    * id : UUID <<PK>>
+    --
+    * submission_id : UUID <<FK>>
+    * run_no : INTEGER
+    * model : VARCHAR(100)
+    * preliminary_score : DECIMAL(5,2)
+    tests_passed : INTEGER
+    tests_total : INTEGER
+    * timed_out : BOOLEAN
+    * plagiarism_flag : BOOLEAN
+    * suspicious_flag : BOOLEAN
+    * created_at : TIMESTAMP
+  }
+  entity check_results {
+    * id : UUID <<PK>>
+    --
+    * check_run_id : UUID <<FK>>
+    * criterion_id : UUID <<FK>>
+    * level : VARCHAR(20)
+    * score : DECIMAL(5,2)
+    justification : TEXT
+  }
+  entity chat_sessions {
+    * id : UUID <<PK>>
+    --
+    * user_id : UUID
+    * course_id : UUID <<FK>>
+    * started_at : TIMESTAMP
+  }
+  entity attachments {
+    * id : UUID <<PK>>
+    --
+    * session_id : UUID <<FK>>
+    * user_id : UUID
+    * kind : VARCHAR(10) image
+    * file_key : VARCHAR(500)
+    * size_bytes : INTEGER
+  }
+  entity approvals {
+    * id : UUID <<PK>>
+    --
+    * submission_id : UUID <<FK, UNIQUE>>
+    * check_run_id : UUID <<FK>>
+    * teacher_id : UUID
+    * preliminary_score : DECIMAL(5,2)
+    * final_score : DECIMAL(5,2)
+    * status : VARCHAR(20) approved|changed
+    comment : TEXT
+    * approved_at : TIMESTAMP
+  }
+}
+
+note "Ограничения на уровне приложения:\n≤ 5 рубрик на курс, ≤ 5 заданий на рубрику" as N1
+rubrics .. N1
+
+courses ||--o{ modules
+modules ||--o{ lessons
+lessons ||--o{ materials
+materials ||--o{ material_chunks
+courses ||--o{ control_questions
+lessons |o--o{ control_questions
+courses ||--o{ rubrics
+rubrics ||--o{ rubric_criteria
+rubric_criteria ||--o{ rubric_levels
+courses ||--o{ assignments
+rubrics ||--o{ assignments
+assignments ||--o{ assignment_tests
+assignments ||--o{ reference_solutions
+assignments ||--o{ submissions
+users ||--o{ user_courses
+courses ||--o{ user_courses
+users ||--o{ submissions
+users ||--o{ chat_sessions
+courses ||--o{ chat_sessions
+chat_sessions ||--o{ attachments
+chat_sessions |o--o{ submissions
+submissions ||--o{ submission_files
+submissions ||--o{ check_runs
+check_runs ||--o{ check_results
+rubric_criteria ||--o{ check_results
+submissions ||--o| approvals
+check_runs ||--o{ approvals
+users ||--o{ approvals
+@enduml
