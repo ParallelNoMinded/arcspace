@@ -14,6 +14,9 @@ import (
 type phaseResult struct {
 	mu     sync.Mutex
 	result *AnalysisResponse
+	// baseline — базовый проект прошлой версии PRD, diff — разница требований (ADR-043).
+	baseline *prdBaseline
+	diff     reqDiff
 }
 
 func newPhaseResult(r *AnalysisResponse) *phaseResult {
@@ -109,7 +112,18 @@ func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router,
 		defer wg.Done()
 
 		// Модель архитектуры (ADR-041): C1/C2/Deploy/ER рисуются из неё кодом.
-		if m, err := generateArchModel(ctx, queue, router, req, "", providerName...); err == nil {
+		// Новая версия PRD базового проекта — патч его модели (ADR-043).
+		var m *ArchModel
+		var err error
+		if pr.baseline != nil && pr.baseline.Model != nil {
+			if m, err = patchArchModel(ctx, queue, router, pr.baseline.Model, pr.diff, req); err != nil {
+				slog.Warn("prd patch: arch model patch failed, generating", "error", err)
+			}
+		}
+		if m == nil {
+			m, err = generateArchModel(ctx, queue, router, req, "", providerName...)
+		}
+		if err == nil {
 			tabs := renderAllModelTabs(m)
 			pr.mu.Lock()
 			pr.result.ArchModel = m
@@ -189,7 +203,26 @@ func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router,
 
 		// WBS из PRD — как в Доле: один вызов, промпт Доли, вложенная схема
 		// phases → epics → stories (см. wbs_prd_dolya.go).
-		phases, epics, stories, mode, err := analyzePrdLikeDolya(ctx, queue, router, originalReq, providerName...)
+		var phases []WBSPhase
+		var epics []WBSEpic
+		var stories []WBSStory
+		var mode string
+		var err error
+		if b := pr.baseline; b != nil && len(b.Stories) > 0 {
+			// Патч структуры базового проекта по разнице требований (ADR-043).
+			provider := ""
+			if len(providerName) > 0 {
+				provider = providerName[0]
+			}
+			if phases, epics, stories, err = patchWBS(ctx, queue, router, b, pr.diff, originalReq, provider); err == nil {
+				mode = "extracted"
+			} else {
+				slog.Warn("prd patch: WBS patch failed, analysing PRD", "error", err)
+			}
+		}
+		if len(phases) == 0 {
+			phases, epics, stories, mode, err = analyzePrdLikeDolya(ctx, queue, router, originalReq, providerName...)
+		}
 		if err != nil {
 			slog.Warn("WBS PRD analysis failed", "error", err)
 			pr.appendThought(phaseErrMsg("WBS: разбор PRD", err))

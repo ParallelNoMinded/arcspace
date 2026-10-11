@@ -50,11 +50,12 @@ func (s *JobProcessorSet) jobRouter(ctx context.Context, author string) *ai.Rout
 // Processors возвращает map процессоров для jobs.Manager.
 func (s *JobProcessorSet) Processors() map[jobs.JobType]jobs.Processor {
 	return map[jobs.JobType]jobs.Processor{
-		jobs.JobAnalyze:         s.analyzeProcessor,
-		jobs.JobReanalyze:       s.reanalyzeProcessor,
-		jobs.JobDiagram:         s.diagramProcessor,
-		jobs.JobDiagramAll:      s.diagramAllProcessor,
-		jobs.JobWBSTasks:        s.wbsProcessor,
+		// Генерации артефактов пишут прогон в историю (generation_runs, ADR-042).
+		jobs.JobAnalyze:         s.withGenerationRun(jobs.JobAnalyze, s.analyzeProcessor),
+		jobs.JobReanalyze:       s.withGenerationRun(jobs.JobReanalyze, s.reanalyzeProcessor),
+		jobs.JobDiagram:         s.withGenerationRun(jobs.JobDiagram, s.diagramProcessor),
+		jobs.JobDiagramAll:      s.withGenerationRun(jobs.JobDiagramAll, s.diagramAllProcessor),
+		jobs.JobWBSTasks:        s.withGenerationRun(jobs.JobWBSTasks, s.wbsProcessor),
 		jobs.JobWBSHermes:       s.wbsHermesProcessor,
 		jobs.JobHermesCalibrate: s.hermesCalibrateProcessor,
 	}
@@ -67,6 +68,9 @@ func (s *JobProcessorSet) analyzeProcessor(ctx context.Context, job *jobs.Job, e
 	var req EnqueueAnalysisReq
 	if err := json.Unmarshal(job.Payload, &req); err != nil {
 		return nil, "", fmt.Errorf("invalid analyze payload: %w", err)
+	}
+	if req.Fresh {
+		ctx = WithFreshGeneration(ctx) // «Сгенерировать с нуля» (ADR-042)
 	}
 	req.Requirements = strings.TrimSpace(req.Requirements)
 	if req.Requirements == "" {
@@ -85,6 +89,20 @@ func (s *JobProcessorSet) analyzeProcessor(ctx context.Context, job *jobs.Job, e
 	}
 	result.RequirementsDigest = findDigestByHash(ctx, s.Pool, req.Requirements)
 	pr := newPhaseResult(&result)
+	// Новая версия PRD базового проекта — патч его архитектуры и WBS (ADR-043).
+	// «С нуля» (fresh) — без опоры на базовый проект.
+	var baseline *prdBaseline
+	if !req.Fresh {
+		baseline = findPrdBaseline(ctx, s.Pool, req)
+	}
+	if b := baseline; b != nil {
+		pr.baseline, pr.diff = b, diffRequirements(b.PRD, req.Requirements)
+		result.PrdPatch = &PrdPatch{BaseProjectID: b.ProjectID, Added: capList(pr.diff.Added, 100),
+			Removed: capList(pr.diff.Removed, 100), Unchanged: pr.diff.empty(),
+			AddedCount: len(pr.diff.Added), RemovedCount: len(pr.diff.Removed)}
+		pr.appendThought(fmt.Sprintf("Новая версия PRD проекта-основы: добавлено строк %d, удалено %d — архитектура и WBS обновляются от неё",
+			len(pr.diff.Added), len(pr.diff.Removed)))
+	}
 
 	sink := func(event string, data interface{}) bool {
 		emit(event, data)
@@ -93,7 +111,20 @@ func (s *JobProcessorSet) analyzeProcessor(ctx context.Context, job *jobs.Job, e
 
 	router := s.jobRouter(ctx, job.Author)
 	runPipeline(ctx, s.Queue, router, req.Requirements, pr, sink, req.Provider)
+	if b := pr.baseline; b != nil {
+		// Задачи неизменённых историй — из базового проекта (до постобработки:
+		// иначе она сгенерировала бы все задачи заново).
+		result.WBSTasks, result.PrdPatch.KeptStories = carryTasks(b.Stories, b.Tasks, result.WBSStories)
+		result.PrdPatch.KeptTasks = len(result.WBSTasks)
+		if pr.diff.empty() && b.Model != nil { // модель — копия базы, её Sequence и API актуальны
+			result.Sequence, result.API = b.Sequence, b.API
+		}
+	}
 	runPostProcessing(ctx, s.DB, s.Queue, router, pr, req.Provider)
+	if pr.baseline != nil && len(result.WBSTasks) > 0 {
+		result.WBSTasks = completeCarriedTasks(ctx, s.Queue, router, result.WBSStories, result.WBSTasks,
+			newNormIndex(loadNormCatalogForGeneration(ctx, result.MatchedTasks)))
+	}
 	result.PrdSource = &PrdSource{FileName: strings.TrimSpace(req.PrdFileName), UploadedAt: time.Now().UTC()}
 	if src := req.PrdSource; src != nil && src.System == "sirin" && src.DocumentID != "" {
 		sirin := *src
@@ -130,6 +161,9 @@ func (s *JobProcessorSet) reanalyzeProcessor(ctx context.Context, job *jobs.Job,
 	var req EnqueueAnalysisReq
 	if err := json.Unmarshal(job.Payload, &req); err != nil {
 		return nil, "", err
+	}
+	if req.Fresh {
+		ctx = WithFreshGeneration(ctx) // «Сгенерировать с нуля» (ADR-042)
 	}
 	req.Requirements = strings.TrimSpace(req.Requirements)
 	if req.Requirements == "" {
@@ -249,6 +283,9 @@ func (s *JobProcessorSet) diagramProcessor(ctx context.Context, job *jobs.Job, e
 	if err := json.Unmarshal(job.Payload, &req); err != nil {
 		return nil, "", err
 	}
+	if req.Fresh {
+		ctx = WithFreshGeneration(ctx) // «Сгенерировать с нуля» (ADR-042)
+	}
 	req.Requirements = strings.TrimSpace(req.Requirements)
 
 	validTypes := map[string]PromptType{
@@ -325,7 +362,7 @@ func (s *JobProcessorSet) diagramProcessor(ctx context.Context, job *jobs.Job, e
 	d := parseC4Response(ctx, resp.Content)
 	if d == nil {
 		// Один retry: модели иногда ломают JSON-обёртку ответа.
-		if resp2, err2 := callDiagramAI(ctx, s.Queue, router, pt, promptText, purpose); err2 == nil {
+		if resp2, err2 := callDiagramAI(WithFreshGeneration(ctx), s.Queue, router, pt, promptText, purpose); err2 == nil { // повтор в обход кэша
 			d = parseC4Response(ctx, resp2.Content)
 		}
 	}
@@ -437,6 +474,7 @@ type DiagramAllReq struct {
 	Context      string   `json:"context,omitempty"`
 	ProjectID    string   `json:"projectId,omitempty"`
 	Types        []string `json:"types,omitempty"` // Если пусто — генерируются все 7
+	Fresh        bool     `json:"fresh,omitempty"` // в обход кэша генерации (ADR-042)
 }
 
 // diagramAllProcessor — batch-генерация всех 7 архитектурных диаграмм.
@@ -448,6 +486,9 @@ func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job
 	var req DiagramAllReq
 	if err := json.Unmarshal(job.Payload, &req); err != nil {
 		return nil, "", err
+	}
+	if req.Fresh {
+		ctx = WithFreshGeneration(ctx) // «Сгенерировать с нуля» (ADR-042)
 	}
 	req.Requirements = strings.TrimSpace(req.Requirements)
 	if req.Requirements == "" {
@@ -531,7 +572,7 @@ func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job
 		if d == nil {
 			// Retry once
 			ctx3, cancel3 := context.WithTimeout(ctx, C4Timeout)
-			if resp2, err2 := callDiagramAI(ctx3, s.Queue, router, pt, promptText, purpose); err2 == nil {
+			if resp2, err2 := callDiagramAI(WithFreshGeneration(ctx3), s.Queue, router, pt, promptText, purpose); err2 == nil { // повтор в обход кэша
 				d = parseC4Response(ctx3, resp2.Content)
 			}
 			cancel3()
@@ -781,9 +822,13 @@ func (s *JobProcessorSet) wbsProcessor(ctx context.Context, job *jobs.Job, emit 
 	var payload struct {
 		ProjectID string `json:"projectId"`
 		Track     string `json:"track"`
+		Fresh     bool   `json:"fresh"`
 	}
 	if err := json.Unmarshal(job.Payload, &payload); err != nil {
 		return nil, "", err
+	}
+	if payload.Fresh {
+		ctx = WithFreshGeneration(ctx)
 	}
 	if payload.ProjectID == "" {
 		return nil, "", fmt.Errorf("projectId required")

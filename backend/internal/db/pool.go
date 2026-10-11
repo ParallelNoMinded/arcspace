@@ -169,6 +169,8 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		{"035_access_audit", accessAuditSQL},
 		{"036_consistency_quality", consistencyQualitySQL},
 		{"037_prd_digest_hash_idx", prdDigestHashIdxSQL},
+		{"038_llm_cache", llmCacheSQL},
+		{"039_generation_runs", generationRunsSQL},
 	}
 
 	for _, m := range migrations {
@@ -461,6 +463,40 @@ CREATE INDEX IF NOT EXISTS idx_consistency_reports_project
 // рядом со скором консистентности. Идемпотентна.
 const consistencyQualitySQL = `
 ALTER TABLE consistency_reports ADD COLUMN IF NOT EXISTS quality JSONB;
+`
+
+// llmCacheSQL — кэш ответов LLM генерации артефактов (ADR-042): ключ —
+// sha256 маршрута, промпта и параметров. Идемпотентна.
+const llmCacheSQL = `
+CREATE TABLE IF NOT EXISTS llm_cache (
+    key TEXT PRIMARY KEY,
+    purpose TEXT NOT NULL DEFAULT '',
+    model TEXT NOT NULL DEFAULT '',
+    response TEXT NOT NULL,
+    prompt_tokens INT NOT NULL DEFAULT 0,
+    completion_tokens INT NOT NULL DEFAULT 0,
+    hits INT NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    last_hit_at TIMESTAMPTZ
+);
+`
+
+// generationRunsSQL — история генераций проекта (ADR-042): отпечаток вводных,
+// снимок артефактов и мера качества — для дрейфа между прогонами. Идемпотентна.
+const generationRunsSQL = `
+CREATE TABLE IF NOT EXISTS generation_runs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    fresh BOOLEAN NOT NULL DEFAULT FALSE,
+    fingerprint JSONB NOT NULL DEFAULT '{}',
+    artifacts JSONB NOT NULL DEFAULT '{}',
+    quality JSONB,
+    drift_prev JSONB,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_generation_runs_project
+    ON generation_runs (project_id, created_at DESC);
 `
 
 // prdDigestHashIdxSQL — поиск сохранённого сжатия PRD по хэшу (ADR-040)

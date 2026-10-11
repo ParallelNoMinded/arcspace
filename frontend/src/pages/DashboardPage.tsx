@@ -410,9 +410,9 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 <RegenerateModal
                   open={showRegenerateApi}
                   onClose={() => setShowRegenerateApi(false)}
-                  onRegenerate={(feedback) => {
+                  onRegenerate={(feedback, fresh) => {
                     setShowRegenerateApi(false);
-                    a.onRegenerateTab?.("api", feedback);
+                    a.onRegenerateTab?.("api", feedback, fresh);
                   }}
                   isRegenerating={s.isRegenerating}
                   initialError={s.swaggerErrors}

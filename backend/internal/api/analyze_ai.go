@@ -23,7 +23,7 @@ func callAIPurpose(ctx context.Context, queue *ai.RequestQueue, router *ai.Route
 	if len(providerName) > 0 {
 		provider = providerName[0]
 	}
-	return router.CompleteWithQueuePreferred(ctx, queue, provider, ai.CompletionRequest{
+	return completeGeneration(ctx, queue, router, provider, ai.CompletionRequest{
 		Messages: []ai.Message{
 			{Role: "system", Content: systemMessage},
 			{Role: "user", Content: promptText},
@@ -42,15 +42,15 @@ func callAIWithChunkingPurposeWithResponseFormat(ctx context.Context, queue *ai.
 	if len(providerName) > 0 {
 		provider = providerName[0]
 	}
-	return router.CompleteWithQueuePreferred(ctx, queue, provider, ai.CompletionRequest{
+	return completeGeneration(ctx, queue, router, provider, ai.CompletionRequest{
 		Messages: []ai.Message{
 			{Role: "system", Content: systemMessage},
 			{Role: "user", Content: promptText},
 		},
 		Temperature:    GenerationTemperature,
 		Deterministic:  true,
-		MaxTokens:    maxTokens,
-		Purpose:      purpose,
+		MaxTokens:      maxTokens,
+		Purpose:        purpose,
 		ResponseFormat: rf,
 	})
 }

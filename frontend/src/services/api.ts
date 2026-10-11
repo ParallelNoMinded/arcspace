@@ -272,8 +272,8 @@ export async function* streamAnalyze(
   }
 }
 
-export async function reAnalyze(requirements: string, techMappings: TechMapping[], projectId?: string): Promise<AnalysisData> {
-  const job = await createAnalysisJob("reanalyze", { requirements, techMappings, projectId });
+export async function reAnalyze(requirements: string, techMappings: TechMapping[], projectId?: string, fresh?: boolean): Promise<AnalysisData> {
+  const job = await createAnalysisJob("reanalyze", { requirements, techMappings, projectId, fresh });
   const raw = await waitForJobResult<AnalysisData>(job.jobId);
   return normalizeAnalysisData(raw);
 }
@@ -287,6 +287,8 @@ export interface FetchDiagramOptions {
   renderError?: string;
   currentSpec?: string;
   validationErrors?: string;
+  // «С нуля»: в обход кэша генерации и прежней модели архитектуры (ADR-042).
+  fresh?: boolean;
 }
 
 export async function fetchDiagram(type: string, requirements: string, opts?: FetchDiagramOptions | string, projectId?: string): Promise<C4Diagram> {
@@ -300,10 +302,11 @@ export async function fetchDiagram(type: string, requirements: string, opts?: Fe
     renderError: o.renderError,
     currentSpec: o.currentSpec,
     validationErrors: o.validationErrors,
+    fresh: o.fresh,
   });
   const raw = await waitForJobResult<C4Diagram>(job.jobId);
   return raw
-    ? { pumlCode: raw.pumlCode || "", openapiSpec: raw.openapiSpec || "", summary: raw.summary || "" }
+    ? { pumlCode: raw.pumlCode || "", openapiSpec: raw.openapiSpec || "", summary: raw.summary || "", source: raw.source }
     : { pumlCode: "", openapiSpec: "", summary: "" };
 }
 
