@@ -46,7 +46,7 @@ describe("раздел PRD", () => {
     );
     await waitFor(() => expect(screen.getByTestId("project-title").textContent).toContain("Марс"), { timeout: 8000 });
     fireEvent.click(screen.getByRole("button", { name: "Проекты" }));
-    fireEvent.click(await screen.findByRole("button", { name: "PRD" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "PRD" }));
 
     const view = await screen.findByTestId("prd-view");
     expect(within(view).getByRole("heading", { level: 1, name: "Марс — PRD" })).toBeTruthy();

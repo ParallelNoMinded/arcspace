@@ -12,7 +12,7 @@ beforeEach(() => {
 });
 
 describe("сплэш лендинга", () => {
-  it("сначала сплэш, после «Поехали!» — форма PRD", () => {
+  it("сначала сплэш, после «СТАРТ» — форма PRD", () => {
     render(
       <ThemeProvider>
         <Landing
@@ -27,7 +27,7 @@ describe("сплэш лендинга", () => {
     );
     // Формы ещё нет — только сплэш.
     expect(screen.queryByPlaceholderText(/Вставьте PRD/)).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Поехали!" }));
+    fireEvent.click(screen.getByRole("button", { name: "СТАРТ" }));
     expect(screen.getByPlaceholderText(/Вставьте PRD/)).toBeTruthy();
   });
 });

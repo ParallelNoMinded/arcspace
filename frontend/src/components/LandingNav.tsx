@@ -26,9 +26,10 @@ export function LandingNav({ onNavigateSection, onOpenAccess, onOpenPrd, onOpenF
   const go = (section: SectionTab, opts?: LandingNavTarget) => () => onNavigateSection(section, opts);
 
   return (
-    <div className="flex gap-1 justify-center flex-wrap">
+    <div className="flex gap-1 justify-start sm:justify-center flex-nowrap overflow-x-auto max-w-full py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       <NavDropdown
         label="Архитектура"
+        large
         icon={<Layers className="w-3.5 h-3.5" />}
         active={false}
         activeClass="border-cyan-400 text-cyan-300 bg-cyan-950/20"
@@ -40,43 +41,8 @@ export function LandingNav({ onNavigateSection, onOpenAccess, onOpenPrd, onOpenF
         }))}
       />
       <NavDropdown
-        label="Помощник"
-        icon={<Bot className="w-3.5 h-3.5" />}
-        active={false}
-        activeClass="border-purple-400 text-purple-300 bg-purple-950/20"
-        items={[
-          {
-            id: "nav-agents-chat",
-            label: "Чат",
-            icon: <MessageSquare className="w-3.5 h-3.5 text-purple-400" />,
-            onClick: go("agents"),
-          },
-          ...(isAdmin
-            ? [
-                {
-                  id: "nav-agents-skills",
-                  label: "Skills",
-                  icon: <Wrench className="w-3.5 h-3.5 text-amber-400" />,
-                  onClick: go("skills"),
-                },
-                {
-                  id: "nav-agents-mcp",
-                  label: "MCP",
-                  icon: <LinkIcon className="w-3.5 h-3.5 text-cyan-400" />,
-                  onClick: go("mcp"),
-                },
-                {
-                  id: "nav-agents-providers",
-                  label: "Providers",
-                  icon: <Cpu className="w-3.5 h-3.5 text-cyan-400" />,
-                  onClick: go("providers"),
-                },
-              ]
-            : []),
-        ]}
-      />
-      <NavDropdown
         label="Расчет"
+        large
         icon={<Calculator className="w-3.5 h-3.5" />}
         active={false}
         activeClass="border-emerald-400 text-emerald-300 bg-emerald-950/20"
@@ -119,7 +85,45 @@ export function LandingNav({ onNavigateSection, onOpenAccess, onOpenPrd, onOpenF
         ]}
       />
       <NavDropdown
+        label="Чат"
+        large
+        icon={<Bot className="w-3.5 h-3.5" />}
+        active={false}
+        activeClass="border-purple-400 text-purple-300 bg-purple-950/20"
+        items={[
+          {
+            id: "agents-chat",
+            label: "Чат",
+            icon: <MessageSquare className="w-3.5 h-3.5 text-purple-400" />,
+            onClick: go("agents"),
+          },
+          ...(isAdmin
+            ? [
+                {
+                  id: "agents-skills",
+                  label: "Skills",
+                  icon: <Wrench className="w-3.5 h-3.5 text-amber-400" />,
+                  onClick: go("skills"),
+                },
+                {
+                  id: "agents-mcp",
+                  label: "MCP",
+                  icon: <LinkIcon className="w-3.5 h-3.5 text-cyan-400" />,
+                  onClick: go("mcp"),
+                },
+                {
+                  id: "agents-providers",
+                  label: "Providers",
+                  icon: <Cpu className="w-3.5 h-3.5 text-cyan-400" />,
+                  onClick: go("providers"),
+                },
+              ]
+            : []),
+        ]}
+      />
+      <NavDropdown
         label="Проекты"
+        large
         icon={<FolderOpen className="w-3.5 h-3.5" />}
         active={false}
         activeClass="border-amber-400 text-amber-300 bg-amber-950/20"
@@ -153,6 +157,7 @@ export function LandingNav({ onNavigateSection, onOpenAccess, onOpenPrd, onOpenF
       />
       <NavDropdown
         label="Мониторинг"
+        large
         icon={<Activity className="w-3.5 h-3.5" />}
         active={false}
         activeClass="border-cyan-400 text-cyan-300 bg-cyan-950/20"
@@ -180,6 +185,7 @@ export function LandingNav({ onNavigateSection, onOpenAccess, onOpenPrd, onOpenF
       {isAdmin && (
         <NavDropdown
           label="Администрирование"
+        large
           icon={<ShieldCheck className="w-3.5 h-3.5" />}
           active={false}
           activeClass="border-red-400 text-red-300 bg-red-950/20"

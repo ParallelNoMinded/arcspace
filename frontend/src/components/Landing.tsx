@@ -56,7 +56,7 @@ export function Landing({
   const isOverLimit = requirementsInput.length > MAX_REQ_LENGTH;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { theme, toggleTheme } = useTheme();
-  // Сплит лендинга: сначала сплэш (анимация + логотип + «Поехали!»),
+  // Сплит лендинга: сначала сплэш (анимация + логотип + «СТАРТ»),
   // затем этот блок загрузки PRD.
   const [started, setStarted] = useState(false);
 
@@ -154,23 +154,21 @@ export function Landing({
           title="Назад на стартовый экран"
           className="flex items-center gap-2.5 cursor-pointer shrink-0"
         >
-          <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-cyan-400 via-blue-600 to-indigo-800 p-[1px] shadow-[0_0_15px_rgba(6,182,212,0.3)]">
-            <div className="w-full h-full bg-page rounded-lg flex items-center justify-center">
-              <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-blue-600 font-black text-sm tracking-tighter">
-                AS
-              </span>
-            </div>
+          <div className="w-11 h-11 rounded-lg bg-transparent border border-cyan-400/50 shadow-[0_0_15px_rgba(6,182,212,0.3)] flex items-center justify-center">
+            <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-blue-600 font-black text-base tracking-tighter">
+              AS
+            </span>
           </div>
           <div className="text-left hidden sm:block">
-            <div className="text-sm font-semibold tracking-wider text-heading font-sans">
+            <div className="text-base font-semibold tracking-wider text-heading font-sans">
               ARC<span className="text-cyan-400">SPACE</span>
             </div>
-            <div className="text-[9px] text-muted font-mono uppercase tracking-wider">
+            <div className="text-[10px] text-muted font-mono uppercase tracking-wider">
               Пространство Архитектора
             </div>
           </div>
         </button>
-        <div className="flex-1 flex justify-center">
+        <div className="flex-1 flex justify-center min-w-0">
           <LandingNav
             onNavigateSection={onNavigateSection}
             onOpenAccess={() => setAccessOpen(true)}
@@ -187,8 +185,8 @@ export function Landing({
 
         <div
           id="requirements_dropzone"
-          style={{ backgroundColor: "var(--bg-card)", borderColor: "var(--border-color)" }}
-          className={`w-full bg-card border-2 rounded-xl p-6 transition-all duration-300 ${
+          style={{ backgroundColor: "transparent", borderColor: "var(--border-color)" }}
+          className={`w-full bg-transparent backdrop-blur-md border-2 rounded-xl p-6 transition-all duration-300 ${
             dragActive
               ? "border-cyan-400 bg-cyan-950/20 shadow-[0_0_30px_rgba(6,182,212,0.15)] scale-[1.01]"
               : "border-panel hover:border-cyan-500/60 hover:shadow-[0_0_20px_rgba(6,182,212,0.1)]"
@@ -205,7 +203,7 @@ export function Landing({
                   <button
                     onClick={() => setSrcOpen((o) => !o)}
                     title="Откуда взять PRD"
-                    className="flex items-center gap-2 cursor-pointer rounded-lg px-1 py-0.5 hover:bg-elevated/60 transition-colors"
+                    className="flex items-center gap-2 cursor-pointer rounded-lg px-1 py-0.5 hover:bg-elevated/60 transition-colors whitespace-nowrap"
                   >
                     <FileCode className="text-cyan-400 w-5 h-5 animate-pulse" />
                     <h3 className="text-heading text-base font-semibold">
@@ -214,24 +212,24 @@ export function Landing({
                     <ChevronDown className={`w-4 h-4 text-secondary transition-transform ${srcOpen ? "rotate-180" : ""}`} />
                   </button>
                   {srcOpen && (
-                    <div className="absolute top-full left-0 mt-1 min-w-[220px] bg-elevated border-2 border-panel rounded-lg shadow-xl shadow-black/40 z-30 overflow-hidden">
+                    <div className="absolute top-full left-0 mt-1 min-w-[220px] bg-elevated border-2 border-panel rounded-lg shadow-xl shadow-black/40 z-30 overflow-hidden p-1.5 space-y-1.5">
                       <button
                         onClick={() => { setSrcOpen(false); fileInputRef.current?.click(); }}
-                        className="w-full flex items-center gap-2 px-4 py-2.5 text-[12.5px] font-mono text-primary hover:bg-cyan-950/20 transition-colors cursor-pointer"
+                        className="w-full flex items-center gap-2 px-3 py-2 text-[12.5px] font-mono rounded-md bg-elevated border border-panel hover:border-cyan-500/60 text-primary transition-colors cursor-pointer"
                       >
                         <Upload className="w-3.5 h-3.5 text-cyan-400" /> Выбрать .md файл
                       </button>
                       <button
                         onClick={() => { setSrcOpen(false); setSirinOpen(true); }}
                         title="Выбрать PRD из Сирин (SalesWiki)"
-                        className="w-full flex items-center gap-2 px-4 py-2.5 text-[12.5px] font-mono text-primary hover:bg-cyan-950/20 transition-colors cursor-pointer"
+                        className="w-full flex items-center gap-2 px-3 py-2 text-[12.5px] font-mono rounded-md bg-elevated border border-panel hover:border-cyan-500/60 text-primary transition-colors cursor-pointer"
                       >
                         <BookOpen className="w-3.5 h-3.5 text-cyan-400" /> Из Сирин
                       </button>
                     </div>
                   )}
                 </div>
-                <span className="text-[12.5px] font-mono text-primary">или вставьте текст ниже</span>
+                <span className="hidden sm:inline text-[12.5px] font-mono text-primary">или вставьте текст ниже</span>
               </div>
             </div>
 
@@ -258,7 +256,7 @@ export function Landing({
               value={requirementsInput}
               onChange={(e) => onRequirementsChange(e.target.value)}
               placeholder={fileName ? "PRD загружен, можно отредактировать..." : "Вставьте PRD (markdown) или опишите требования... Например: '# Presale: CRM для риелторов'"}
-              style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-color)" }}              className={`w-full h-28 bg-input border-2 rounded-xl p-3 text-sm text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500/20 resize-none transition-all font-mono ${
+              style={{ backgroundColor: "var(--bg-input)" }}              className={`w-full h-28 bg-input border-2 rounded-xl p-3 text-sm text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500/20 resize-none transition-all font-mono ${
                 isOverLimit ? "border-red-500" : "border-panel"
               }`}
             />
@@ -270,7 +268,7 @@ export function Landing({
               </span>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               {onProjectNameChange && (
                 <input
                   type="text"
@@ -278,7 +276,7 @@ export function Landing({
                   onChange={(e) => onProjectNameChange(e.target.value)}
                   placeholder="Название проекта"
                   maxLength={60}
-                  style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-color)" }}
+                  style={{ backgroundColor: "var(--bg-input)" }}
                   className="w-44 bg-input border-2 border-panel rounded-lg px-3 py-2.5 text-xs text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500 font-mono"
                   title="Название проекта для сохранения"
                 />
@@ -290,7 +288,7 @@ export function Landing({
                   onChange={(e) => onArchitectNameChange(e.target.value)}
                   placeholder="Имя архитектора"
                   maxLength={60}
-                  style={{ backgroundColor: "var(--bg-input)", borderColor: "var(--border-color)" }}
+                  style={{ backgroundColor: "var(--bg-input)" }}
                   className="w-44 bg-input border-2 border-panel rounded-lg px-3 py-2.5 text-xs text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500 font-mono"
                   title="Имя архитектора"
                 />
@@ -304,7 +302,7 @@ export function Landing({
                   isOverLimit
                     ? "bg-red-900/30 text-red-400 border-red-800/50 cursor-not-allowed"
                     : isEmpty
-                      ? "bg-elevated text-muted border-panel opacity-60 cursor-not-allowed"
+                      ? "bg-elevated text-white border-panel cursor-not-allowed"
                       : "bg-accent hover:opacity-80 dark:text-white text-heading border-accent/30 cursor-pointer"
                 }`}
               >
