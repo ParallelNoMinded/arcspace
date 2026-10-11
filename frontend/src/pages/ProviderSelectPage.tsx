@@ -381,6 +381,12 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
           </div>
         )}
 
+        {!loading && !error && providers.length === 0 && (
+          <div className="px-4 py-3 bg-amber-950/20 border border-amber-800/40 rounded-lg text-[11px] font-mono text-amber-300 text-center">
+            Бэкенд не отдал ни одного провайдера — анализ не запустить. Проверьте, что сервер поднят и отвечает /api/fcc/providers, затем обновите страницу.
+          </div>
+        )}
+
         <div className="flex-1 overflow-y-auto min-h-0 scroll-smooth">
           {loading ? (
             <div className="flex items-center justify-center py-20">
@@ -766,18 +772,25 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
             <ArrowLeft className="w-3.5 h-3.5" /> Назад
           </button>
           <div className="flex items-center gap-2">
-            <button
-              onClick={handleProceed}
-              disabled={!selected || saving || loading || !selectedUsable}
-              title={!selected ? undefined : !selectedUsable ? "У выбранной модели нет ключа — добавьте ключ или выберите другую" : undefined}
-              className="px-5 py-2.5 bg-accent hover:opacity-80 disabled:opacity-40 dark:text-white text-heading rounded-lg text-xs font-bold tracking-wider uppercase shadow-lg transition-all flex items-center gap-1.5 group cursor-pointer border border-accent/30 whitespace-nowrap"
-            >
-              {saving ? "Сохранение..." : "Далее"}
-              <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
-            </button>
+            <div className="flex flex-col items-end gap-1">
+              {selected && !selectedUsable && (
+                <span className="text-[10.5px] font-mono text-amber-300/90">
+                  У «{selected}» нет ключа — анализ может не запуститься; добавьте ключ выше или выберите другую модель
+                </span>
+              )}
+              <button
+                onClick={handleProceed}
+                disabled={!selected || saving || loading}
+                title={!selected ? "Выберите провайдера" : !selectedUsable ? "Ключ не найден — пробуем всё равно, ошибку покажет экран анализа" : undefined}
+                className="px-5 py-2.5 bg-accent hover:opacity-80 disabled:opacity-40 dark:text-white text-heading rounded-lg text-xs font-bold tracking-wider uppercase shadow-lg transition-all flex items-center gap-1.5 group cursor-pointer border border-accent/30 whitespace-nowrap"
+              >
+                {saving ? "Сохранение..." : "Далее"}
+                <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
+              </button>
           </div>
         </div>
       </div>
+    </div>
     </div>
   );
 }

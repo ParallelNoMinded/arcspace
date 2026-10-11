@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from "react";
-import { FileCode, ArrowRight, Upload, FileText, BookOpen, ChevronDown } from "lucide-react";
+import { FileCode, ArrowRight, Upload, FileText, BookOpen, ChevronDown, Sun, Moon } from "lucide-react";
+import { useTheme } from "../context/ThemeContext";
 import { SirinPicker, type SirinPick } from "./SirinPicker";
 import type { PrdSource } from "../domain/prd";
 import { Splash } from "./Splash";
@@ -44,6 +45,7 @@ export function Landing({
   onOpenFriction,
   onGoToProjects,
 }: LandingProps) {
+  const { theme, toggleTheme } = useTheme();
   const [dragActive, setDragActive] = useState(false);
   const [fileName, setFileName] = useState<string | null>(null);
   const [sirinOpen, setSirinOpen] = useState(false);
@@ -54,7 +56,8 @@ export function Landing({
   const MAX_REQ_LENGTH = 100000;
   const isOverLimit = requirementsInput.length > MAX_REQ_LENGTH;
   const fileInputRef = useRef<HTMLInputElement>(null);
-  // Лендинг живёт только в тёмной теме (data-theme ниже), переключатель не нужен.
+  // Тема наследуется со страницы (переключатель в верхней панели),
+  // светлая поддерживается токенами темы.
   // Сплит лендинга: сначала сплэш (анимация + логотип + «СТАРТ»),
   // затем этот блок загрузки PRD.
   const [started, setStarted] = useState(false);
@@ -132,7 +135,6 @@ export function Landing({
     <div
       className="h-dvh flex flex-col px-6 relative overflow-hidden bg-page"
       style={{ backgroundColor: "var(--bg-page)" }}
-      data-theme="dark"
     >
       {/* вихри точек на фоне страницы */}
       <DotSwarm variant="vortex" className="absolute inset-0 pointer-events-none" />
@@ -168,7 +170,16 @@ export function Landing({
             onGoToProjects={onGoToProjects}
           />
         </div>
-        <div className="w-9 shrink-0" aria-hidden />
+        <div className="w-9 shrink-0 flex justify-end" aria-hidden={false}>
+          <button
+            id="toggle_theme_btn"
+            onClick={toggleTheme}
+            className="w-9 h-9 flex items-center justify-center rounded-lg border transition-all cursor-pointer bg-elevated border-panel text-primary hover:bg-elevated/80"
+            title={theme === "dark" ? "Светлая тема" : "Тёмная тема"}
+          >
+            {theme === "dark" ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-accent" />}
+          </button>
+        </div>
       </div>
 
       <div className="flex-1 flex flex-col items-center justify-center w-full relative z-10 min-h-0 overflow-y-auto py-4">
