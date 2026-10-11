@@ -8,6 +8,7 @@ import { DashboardPage } from "./pages/DashboardPage";
 import { FrictionPage } from "./pages/FrictionPage";
 import { ProviderSelectPage } from "./pages/ProviderSelectPage";
 import { ModelTilesPage } from "./pages/ModelTilesPage";
+import type { ModelPick } from "./domain/modelPick";
 import { useAIStatus } from "./hooks/useAIStatus";
 import { useNorms } from "./hooks/useNorms";
 import { useAnalyze } from "./hooks/useAnalyze";
@@ -93,6 +94,8 @@ export default function App() {
   const [prdSirinSource, setPrdSirinSource] = useState<PrdSource | null>(null);
   // Базовый проект для новой версии PRD: анализ патчит его, а не строит с нуля (ADR-043).
   const [prdBaseProjectId, setPrdBaseProjectId] = useState<string | null>(null);
+  // Модель для анализа — общий выбор «Подбора модели» и «Моих моделей».
+  const [modelPick, setModelPick] = useState<ModelPick | null>(null);
   const [projectName, setProjectName] = useState(() => localStorage.getItem("arcspace_project_name") ?? "");
   const [architectName, setArchitectName] = useState(() => localStorage.getItem("arcspace_architect_name") ?? "");
   const [openProjects, setOpenProjects] = useState<OpenProjectEntry[]>([]);
@@ -915,6 +918,13 @@ setActiveC4Tab("c1");
   }, []);
 
   // Переход из меню лендинга в дашборд: секция + опционально таб/подвкладка.
+  // «Назад» — на предыдущую страницу; при прямом заходе — на старт.
+  const goBack = useCallback(() => {
+    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
+    if (idx > 0) navigate(-1);
+    else navigate("/");
+  }, [navigate]);
+
   const handleLandingNavigate = useCallback((section: SectionTab, opts?: { dashboardTab?: "schema" | "wbs" | "risks"; c4Tab?: C4Tab }) => {
     setActiveSection(section);
     if (opts?.dashboardTab) setDashboardTab(opts.dashboardTab);
@@ -1018,6 +1028,7 @@ setActiveC4Tab("c1");
               onNavigateSection={handleLandingNavigate}
               onOpenFriction={() => navigate("/friction")}
               onGoToProjects={() => navigate("/projects")}
+              onOpenModelPresets={() => navigate("/model-presets")}
             />
           }
         />
@@ -1025,30 +1036,27 @@ setActiveC4Tab("c1");
         <Route
           path="/model-presets"
           element={
-            requirementsInput.trim() ? (
-              <ModelTilesPage
-                onSelect={(providerName, model) => triggerAnalysis(requirementsInput, providerName, model)}
-                onCustom={() => navigate("/provider-select")}
-                onBack={() => navigate("/")}
-              />
-            ) : (
-              <Navigate to="/" replace />
-            )
+            <ModelTilesPage
+              pick={modelPick}
+              onPick={setModelPick}
+              canAnalyze={!!requirementsInput.trim()}
+              onAnalyze={() => modelPick && triggerAnalysis(requirementsInput, modelPick.provider, modelPick.model)}
+              onMyModels={() => navigate("/provider-select")}
+              onBack={goBack}
+            />
           }
         />
 
         <Route
           path="/provider-select"
           element={
-            requirementsInput.trim() ? (
-              <ProviderSelectPage
-                requirementsInput={requirementsInput}
-                onStartAnalysis={(providerName) => triggerAnalysis(requirementsInput, providerName)}
-                onBack={() => navigate("/")}
-              />
-            ) : (
-              <Navigate to="/" replace />
-            )
+            <ProviderSelectPage
+              pick={modelPick}
+              onPick={setModelPick}
+              canAnalyze={!!requirementsInput.trim()}
+              onStartAnalysis={(providerName, model) => triggerAnalysis(requirementsInput, providerName, model)}
+              onBack={goBack}
+            />
           }
         />
 

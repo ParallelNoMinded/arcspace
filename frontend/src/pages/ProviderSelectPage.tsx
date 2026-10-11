@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { ArrowRight, ArrowLeft, Plus, Check, Key, Cpu, Trash2 } from "lucide-react";
+import { ArrowRight, ArrowLeft, Plus, Check, Key, Cpu, Trash2, Link2, ShieldCheck, ChevronDown } from "lucide-react";
 import { useParticleAnimation } from "../hooks/useParticleAnimation";
 import {
   fetchFCCProviders,
@@ -11,16 +11,32 @@ import {
   deleteVaultKey,
   testProvider,
   deleteProvider,
+  fetchAdminVault,
+  adminSetVaultShared,
   type ProviderInfo,
   type VaultEntry,
   type ProviderTestResult,
 } from "../services/api";
 import { PROVIDER_ICONS } from "../domain/providers";
 import { useAuth } from "../hooks/useAuth";
+import type { ModelPick } from "../domain/modelPick";
+import { PickMark } from "../components/PickMark";
+import { AdminVaultPage } from "./AdminVaultPage";
+
+// «Мои модели»: карточки провайдеров, личные и общие ключи. Выбор синхронен
+// с «Подбором модели» (общий ModelPick в App).
 
 interface Props {
-  requirementsInput?: string;
+  /** analysis — запуск анализа; chat — модель для чата (из меню «Мои модели»). */
+  mode?: "analysis" | "chat";
+  /** Текущий выбор (плашка или карточка) — галочка при открытии. */
+  pick?: ModelPick | null;
+  onPick?: (pick: ModelPick) => void;
+  /** PRD загружен — «Анализировать» активна (только mode=analysis). */
+  canAnalyze?: boolean;
   onStartAnalysis?: (providerName: string, model: string) => void;
+  /** Сразу развернуть блок «Ключи всех пользователей» (админ). */
+  showAllKeys?: boolean;
   onBack: () => void;
 }
 
@@ -38,13 +54,13 @@ const API_KINDS = [
   { value: "messages", label: "messages — /messages" },
 ] as const;
 
-export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props) {
+export function ProviderSelectPage({ mode = "analysis", pick = null, onPick, canAnalyze = true, onStartAnalysis = () => {}, showAllKeys = false, onBack }: Props) {
   const p = useParticleAnimation(6, 4, 6);
   const { auth, isAdmin } = useAuth();
   // Личные ключи (vault) доступны только admin/developer.
 	// Vault доступен каждому авторизованному (viewer+): «Мои ключи» — защищённое
 	// хранилище — ЕДИНСТВЕННАЯ точка ввода своего ключа (владелец из контекста).
-	// Чужие ключи и admin-vault — отдельные страницы (share/admin), не здесь.
+	// Чужие ключи админ видит в блоке «Ключи всех пользователей» ниже.
 	const canVault = !!auth?.role;
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
@@ -68,10 +84,30 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
   const [showMyKeys, setShowMyKeys] = useState(false);
   const [vaultAvailable, setVaultAvailable] = useState(true);
   const [sharedKeys, setSharedKeys] = useState<VaultEntry[]>([]);
+  // Админ: глобальные записи vault по провайдеру — флаг shared на карточке.
+  const [globalKeys, setGlobalKeys] = useState<VaultEntry[]>([]);
+  const [sharingCards, setSharingCards] = useState<Record<string, boolean>>({});
+  const [showAllKeysPanel, setShowAllKeysPanel] = useState(showAllKeys);
+
+  // Выбор карточки — общий с «Подбором модели»: модель пусто = модель карточки.
+  const choose = (name: string) => {
+    setSelected(name);
+    if (pick?.provider.toLowerCase() !== name.toLowerCase() || pick?.slot) {
+      onPick?.({ provider: name, model: "", slot: null });
+    }
+  };
 
   useEffect(() => {
     loadProviders();
   }, []);
+
+  // Роль приходит асинхронно — глобальные ключи грузим, когда известно, что админ.
+  useEffect(() => {
+    if (!isAdmin) return;
+    fetchAdminVault()
+      .then(r => setGlobalKeys((r.entries ?? []).filter(e => !e.owner)))
+      .catch(() => setGlobalKeys([]));
+  }, [isAdmin]);
 
   // Имя записи стора по имени из vault (регистронезависимо): запись
   // "Razum-X" и ключ "razum-x" — одно и то же для выбора и анализа.
@@ -94,7 +130,8 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
         };
       }
       setForms(initialForms);
-      const hasKey = list.find(p => p.hasKey);
+      const picked = pick ? list.find(p => p.name.toLowerCase() === pick.provider.toLowerCase()) : undefined;
+      const hasKey = picked ?? list.find(p => p.hasKey);
       if (hasKey) setSelected(hasKey.name);
       else if (list.length > 0) setSelected(list[0].name);
       try {
@@ -183,8 +220,11 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
         }
       }
       const prov = providers.find(p => p.name === selected);
-      const model = forms[selected]?.model || prov?.effectiveModel || prov?.model || "";
+      // Выбрана плашка с этой карточкой — её модель (пусто — модель карточки).
+      const fromSlot = !!pick?.slot && pick.provider.toLowerCase() === selected.toLowerCase();
+      const model = fromSlot && pick ? pick.model : forms[selected]?.model || prov?.effectiveModel || prov?.model || "";
       onStartAnalysis(selected, model);
+      setSaving(false);
     } catch (err) {
       setError("Ошибка при сохранении провайдера");
       setSaving(false);
@@ -205,7 +245,7 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
       if (f.apiKind && (!cur || f.apiKind !== (cur.apiKind || "chat"))) patch.apiKind = f.apiKind;
       await updateProvider(name, patch);
       await loadProviders();
-      setSelected(name);
+      choose(name);
     } catch {
       setError(`Не удалось сохранить ключ для ${name}`);
     } finally {
@@ -238,6 +278,23 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
     }
   };
 
+  const globalEntry = (name: string) => globalKeys.find(e => e.provider.toLowerCase() === name.toLowerCase());
+
+  const toggleShared = async (provider: ProviderInfo) => {
+    const e = globalEntry(provider.name);
+    const model = e?.model || provider.effectiveModel || provider.model;
+    if (!e || !model) return;
+    setSharingCards(s => ({ ...s, [provider.name]: true }));
+    try {
+      await adminSetVaultShared("", e.provider, model, !e.shared);
+      setGlobalKeys(ks => ks.map(k => (k === e ? { ...k, shared: !e.shared } : k)));
+    } catch (err) {
+      setError(`Не удалось изменить shared для «${provider.name}»: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setSharingCards(s => ({ ...s, [provider.name]: false }));
+    }
+  };
+
   const handleAddCustom = async () => {
     const name = custom.name.trim();
     if (!name || !custom.baseUrl || !custom.apiKey) return;
@@ -258,7 +315,7 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
       setShowCustom(false);
       setCustom({ name: "", baseUrl: "", model: "", apiKey: "", apiKind: "chat" });
       await loadProviders();
-      setSelected(name);
+      choose(name);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       setError(`Ошибка при добавлении провайдера: ${msg}`);
@@ -370,7 +427,7 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
       <div className="w-full max-w-5xl z-10 flex flex-col gap-5 animate-fade-in" style={{ maxHeight: '85vh' }}>
         <div className="flex flex-col items-center gap-2">
           <h1 className="text-2xl font-bold tracking-tight text-heading font-sans">
-            Выбор <span className="text-cyan-400">ИИ-провайдера</span>
+            Мои <span className="text-cyan-400">модели</span>
           </h1>
           <div className="h-px w-24 bg-gradient-to-r from-transparent via-cyan-500/50 to-transparent"></div>
         </div>
@@ -402,27 +459,22 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
                 return (
                   <div
                     key={provider.name}
-                    onClick={() => setSelected(provider.name)}
+                    onClick={() => choose(provider.name)}
                     className={`relative p-4 rounded-xl border-2 cursor-pointer transition-all duration-200 ${
                       isSelected
                         ? "border-cyan-400 bg-cyan-950/15 shadow-[0_0_20px_rgba(6,182,212,0.12)]"
                         : "border-panel bg-card/80 hover:border-cyan-500/40 hover:shadow-[0_0_15px_rgba(6,182,212,0.06)]"
                     }`}
                   >
-                    {isSelected && (
-                      <div className="absolute top-2 right-2 w-5 h-5 rounded-full bg-cyan-500 flex items-center justify-center">
-                        <Check className="w-3 h-3 text-white" />
-                      </div>
-                    )}
-                    <div className="flex items-center gap-2 mb-3">
-                      <Icon className={`w-4 h-4 ${isSelected ? "text-cyan-400" : "text-secondary"}`} />
-                      <span className="text-sm font-mono font-semibold text-primary capitalize">{provider.name.replace(/_/g, " ")}</span>
+                    <div className="flex items-center gap-2 mb-3 min-w-0">
+                      <Icon className={`w-4 h-4 shrink-0 ${isSelected ? "text-cyan-400" : "text-secondary"}`} />
+                      <span className="text-sm font-mono font-semibold text-primary capitalize truncate" title={provider.name}>{provider.name.replace(/_/g, " ")}</span>
                       {provider.apiKind && provider.apiKind !== "chat" && (
-                        <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-full border text-violet-300 border-violet-800/30 bg-violet-950/20" title="Протокол API этого провайдера">
+                        <span className="shrink-0 text-[9px] font-mono px-1.5 py-0.5 rounded-full border text-violet-300 border-violet-800/30 bg-violet-950/20" title="Протокол API этого провайдера">
                           {provider.apiKind}
                         </span>
                       )}
-                      <span className={`ml-auto text-[9px] font-mono px-1.5 py-0.5 rounded-full border ${
+                      <span className={`ml-auto shrink-0 whitespace-nowrap text-[9px] font-mono px-1.5 py-0.5 rounded-full border ${
                         provider.hasKey
                           ? "text-emerald-300 border-emerald-800/30 bg-emerald-950/20"
                           : provider.hasPersonal
@@ -431,6 +483,7 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
                       }`} title={provider.hasKey ? undefined : provider.hasPersonal ? "Общего ключа нет, но у разработчиков есть личные ключи" : undefined}>
                         {provider.hasKey ? "✅ ключ есть" : provider.hasPersonal ? "👤 ключ у разработчиков" : "⚠️ нет ключа"}
                       </span>
+                      {isSelected && <PickMark />}
                     </div>
                     <div className="space-y-2" onClick={(e) => e.stopPropagation()}>
                       <div>
@@ -454,6 +507,18 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
                           value={form.model}
                           onChange={(e) => setForms(f => ({ ...f, [provider.name]: { ...f[provider.name], model: e.target.value } }))}
                           placeholder="Модель..."
+                          className="w-full bg-input border border-panel/80 rounded px-2 py-1.5 text-[11px] font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[9px] font-mono text-muted uppercase tracking-wider flex items-center gap-1 mb-0.5">
+                          <Link2 className="w-2.5 h-2.5" /> Base URL
+                        </label>
+                        <input
+                          type="text"
+                          value={form.baseUrl}
+                          onChange={(e) => setForms(f => ({ ...f, [provider.name]: { ...f[provider.name], baseUrl: e.target.value } }))}
+                          placeholder="https://api.example.com/v1"
                           className="w-full bg-input border border-panel/80 rounded px-2 py-1.5 text-[11px] font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
                         />
                       </div>
@@ -510,6 +575,30 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
                             : `✗ ${testResults[provider.name].error ?? "нет ответа"}`}
                         </div>
                       )}
+                      {(() => {
+                        const ge = globalEntry(provider.name);
+                        return (
+                          <button
+                            onClick={() => toggleShared(provider)}
+                            disabled={!ge || sharingCards[provider.name]}
+                            title={
+                              !ge
+                                ? "Сначала сохраните общий ключ карточки"
+                                : ge.shared
+                                  ? "Модель видна всем пользователям — нажмите, чтобы скрыть"
+                                  : "Открыть модель всем пользователям (shared)"
+                            }
+                            className={`w-full flex items-center justify-center gap-1.5 px-2 py-1 text-[10.5px] font-mono rounded-lg border transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${
+                              ge?.shared
+                                ? "border-amber-500/40 text-amber-300 bg-amber-950/20"
+                                : "border-panel/70 text-muted hover:text-primary"
+                            }`}
+                          >
+                            <ShieldCheck className="w-3 h-3" />
+                            {sharingCards[provider.name] ? "..." : ge?.shared ? "shared — доступна всем" : "личная — открыть всем"}
+                          </button>
+                        );
+                      })()}
                     </div>
                   </div>
                 );
@@ -537,15 +626,10 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
                     return (
                       <div
                         key={`pv-${provider.name}`}
-                        onClick={() => setSelected(provider.name)}
+                        onClick={() => choose(provider.name)}
                         className={`relative rounded-lg border p-3 space-y-2 cursor-pointer transition-colors ${selected === provider.name ? "border-cyan-400/70 bg-cyan-950/10" : "border-panel/60"}`}
                       >
-                        {selected === provider.name && (
-                          <div className="absolute top-2 right-2 w-5 h-5 rounded-full bg-cyan-500 flex items-center justify-center">
-                            <Check className="w-3 h-3 text-white" />
-                          </div>
-                        )}
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between gap-2">
                           <span className="font-mono text-[12.5px] text-primary">{provider.name}</span>
                           {mk ? (
                             <span className="text-[10.5px] font-mono text-emerald-400" title={`Мой ключ активен (сохранён ${mk.updated_at ?? ""})`}>
@@ -560,6 +644,7 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
                               нет ключа
                             </span>
                           )}
+                          {selected === provider.name && <PickMark />}
                         </div>
                         <input
                           type="password"
@@ -614,19 +699,15 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
                   {myKeys.filter(k => { const p = providers.find(p => p.name === k.provider); return !p || !p.builtIn; }).map(k => (
                     <div
                       key={`my-${k.provider}`}
-                      onClick={() => setSelected(resolveRecordName(k.provider))}
+                      onClick={() => choose(resolveRecordName(k.provider))}
                       className={`relative rounded-lg border p-3 space-y-2 cursor-pointer transition-colors ${resolveRecordName(k.provider) === selected ? "border-cyan-400/70 bg-cyan-950/10" : "border-panel/60"}`}
                     >
-                      {resolveRecordName(k.provider) === selected && (
-                        <div className="absolute top-2 right-2 w-5 h-5 rounded-full bg-cyan-500 flex items-center justify-center">
-                          <Check className="w-3 h-3 text-white" />
-                        </div>
-                      )}
-                      <div className="flex items-center justify-between">
-                        <span className="font-mono text-[12.5px] text-primary">{k.provider}</span>
-                        <span className="text-[10.5px] font-mono text-emerald-400" title="Мой ключ активен">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-[12.5px] text-primary truncate">{k.provider}</span>
+                        <span className="ml-auto text-[10.5px] font-mono text-emerald-400" title="Мой ключ активен">
                           ••••{k.last4}
                         </span>
+                        {resolveRecordName(k.provider) === selected && <PickMark />}
                       </div>
                       {k.model && (
                         <div className="text-[11px] font-mono text-muted">{k.model}</div>
@@ -667,17 +748,13 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
                         {sharedKeys.map((sk) => (
                           <div
                             key={`shared-${sk.provider}-${sk.model}`}
-                            onClick={() => setSelected(sk.provider)}
-                            className={`relative rounded-lg border p-3 cursor-pointer transition-colors ${selected === sk.provider ? "border-cyan-400/70 bg-cyan-950/10" : "border-cyan-500/20 bg-cyan-950/5"}`}
+                            onClick={() => choose(resolveRecordName(sk.provider))}
+                            className={`relative rounded-lg border p-3 cursor-pointer transition-colors ${resolveRecordName(sk.provider) === selected ? "border-cyan-400/70 bg-cyan-950/10" : "border-cyan-500/20 bg-cyan-950/5"}`}
                           >
-                            {selected === sk.provider && (
-                              <div className="absolute top-2 right-2 w-5 h-5 rounded-full bg-cyan-500 flex items-center justify-center">
-                                <Check className="w-3 h-3 text-white" />
-                              </div>
-                            )}
-                            <div className="flex items-center justify-between">
-                              <span className="font-mono text-[12.5px] text-primary">{sk.provider}</span>
-                              <span className="text-[10px] font-mono text-cyan-400" title="Общий ключ администратора">shared</span>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono text-[12.5px] text-primary truncate">{sk.provider}</span>
+                              <span className="ml-auto text-[10px] font-mono text-cyan-400" title="Общий ключ администратора">shared</span>
+                              {resolveRecordName(sk.provider) === selected && <PickMark />}
                             </div>
                             <div className="mt-1 text-[11px] font-mono text-muted">
                               {sk.model}{sk.last4 ? ` · ••••${sk.last4}` : ""}
@@ -688,6 +765,25 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
                     </div>
                   )}
                 </div>
+                )}
+
+                {isAdmin && (
+                  <div className="col-span-1 md:col-span-2 lg:col-span-3 rounded-xl border border-amber-500/30 bg-amber-950/5">
+                    <button
+                      onClick={() => setShowAllKeysPanel(s => !s)}
+                      className="w-full flex items-center gap-2 px-4 py-3 text-left text-xs font-mono font-semibold text-amber-300 cursor-pointer"
+                      aria-expanded={showAllKeysPanel}
+                    >
+                      <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showAllKeysPanel ? "rotate-180" : ""}`} />
+                      Ключи всех пользователей
+                      <span className="font-normal text-muted">— выдать, отозвать, shared</span>
+                    </button>
+                    {showAllKeysPanel && (
+                      <div className="h-[60vh] border-t border-panel">
+                        <AdminVaultPage />
+                      </div>
+                    )}
+                  </div>
                 )}
 
                 {showCustom ? (
@@ -778,13 +874,16 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
                   У «{selected}» нет ключа — анализ может не запуститься; добавьте ключ выше или выберите другую модель
                 </span>
               )}
+              {mode === "analysis" && !canAnalyze && (
+                <span className="text-[10.5px] font-mono text-muted">Сначала загрузите PRD на стартовой странице</span>
+              )}
               <button
                 onClick={handleProceed}
-                disabled={!selected || saving || loading}
+                disabled={!selected || saving || loading || (mode === "analysis" && !canAnalyze)}
                 title={!selected ? "Выберите провайдера" : !selectedUsable ? "Ключ не найден — пробуем всё равно, ошибку покажет экран анализа" : undefined}
                 className="px-5 py-2.5 bg-accent hover:opacity-80 disabled:opacity-40 dark:text-white text-heading rounded-lg text-xs font-bold tracking-wider uppercase shadow-lg transition-all flex items-center gap-1.5 group cursor-pointer border border-accent/30 whitespace-nowrap"
               >
-                {saving ? "Сохранение..." : "Далее"}
+                {saving ? "Сохранение..." : mode === "chat" ? "Применить к чату" : "Анализировать"}
                 <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
               </button>
           </div>
