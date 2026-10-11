@@ -73,8 +73,14 @@ func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router,
 	originalReq := req
 
 	// Summarization pre-step for long requirements
+	// Сжатие того же PRD из прошлых проектов (вызывающий кладёт его в
+	// result.RequirementsDigest): один PRD — один пересказ, иначе C1/C2
+	// перегенерации строились бы по другому тексту.
 	reqTokens := CountTokens(req)
-	if reqTokens > maxSummaryTokens {
+	if text := digestFor(pr.result.RequirementsDigest, req); reqTokens > maxSummaryTokens && text != "" {
+		slog.Info("requirements digest reused", "original_tokens", reqTokens)
+		req = text
+	} else if reqTokens > maxSummaryTokens {
 		pr.appendThought("Сжатие требований (превышен лимит контекста)...")
 		eventSink("thought", map[string]interface{}{
 			"text":          "Сжатие требований до ключевой информации...",
@@ -102,6 +108,29 @@ func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router,
 	go func() {
 		defer wg.Done()
 
+		// Модель архитектуры (ADR-041): C1/C2/Deploy/ER рисуются из неё кодом.
+		if m, err := generateArchModel(ctx, queue, router, req, "", providerName...); err == nil {
+			tabs := renderAllModelTabs(m)
+			pr.mu.Lock()
+			pr.result.ArchModel = m
+			pr.result.C1Context, pr.result.C2Containers = tabs["c1"], tabs["c2"]
+			pr.result.Deploy, pr.result.ER = tabs["deploy"], tabs["er"]
+			pr.result.PumlCode = tabs["c2"].PumlCode
+			pr.result.AnalysisSummary = m.System.Description
+			pr.mu.Unlock()
+			pr.appendThought(fmt.Sprintf("Построена модель архитектуры: контейнеров %d, таблиц %d — схемы C1, C2, Deploy и ERD нарисованы из неё", len(m.Containers), len(m.Tables)))
+			if eventSink("c1", tabs["c1"]) {
+				eventSink("c2", tabs["c2"])
+			}
+			return
+		} else {
+			slog.Warn("arch model failed, LLM diagrams", "error", err)
+			pr.mu.Lock()
+			pr.result.ArchModelError = err.Error()
+			pr.mu.Unlock()
+			pr.appendThought(phaseErrMsg("Модель архитектуры", err) + " — схемы C1/C2 строятся напрямую")
+		}
+
 		c1Prompt := BuildPrompt(PTC1Context, req, "")
 		c1Resp, err := callAIWithChunkingPurpose(ctx, queue, router, c1Prompt, "diagram.c1", providerName...)
 		if err != nil || c1Resp == nil {
@@ -127,17 +156,10 @@ func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router,
 			return
 		}
 
-		contextForC2 := "C1 System Context summary: " + d.Summary
-		if d.Summary == "" {
-			contextForC2 = ""
-		}
-		// C2 получает обрезанные требования + summary C1
-		condensedReqs := req
-		const maxC2ReqChars = 5000
-		if len([]rune(req)) > maxC2ReqChars {
-			condensedReqs = string([]rune(req)[:maxC2ReqChars]) + "\n\n[--- ОСТАЛЬНЫЕ ТРЕБОВАНИЯ СОКРАЩЕНЫ ---]"
-		}
-		c2Prompt := BuildPrompt(PTC2Containers, condensedReqs, contextForC2)
+		// C2 получает те же требования, что C1 (длинные уже сжаты), и реестр
+		// элементов C1: акторы, система, внешние системы с их id.
+		contextForC2 := diagramContextFor("c2", CheckInput{Diagrams: map[string]string{"c1": d.PumlCode}}, nil)
+		c2Prompt := BuildPrompt(PTC2Containers, req, contextForC2)
 		c2Resp, err := callAIWithChunkingPurpose(ctx, queue, router, c2Prompt, "diagram.c2", providerName...)
 		if err != nil || c2Resp == nil {
 			slog.Warn("C2 generation failed", "error", err)

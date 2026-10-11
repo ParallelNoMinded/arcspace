@@ -56,7 +56,12 @@ func archContextFrom(in CheckInput) ArchContext {
 	}
 	a.Containers = sortedCapped(collect(c4ContRe, in.Diagrams["c2"]), archListLimit)
 	a.ExternalSystems = sortedCapped(collect(c4ExtRe, in.Diagrams["c1"], in.Diagrams["c2"]), archListLimit)
-	a.Tables = sortedCapped(collect(tableDeclRe, in.Diagrams["er"]), archListLimit)
+	// Таблицы — по alias (id на схеме): label бывает русским, а FK и archRefs пишут по id.
+	tables := map[string]bool{}
+	for _, x := range tableDeclRe.FindAllStringSubmatch(in.Diagrams["er"], -1) {
+		tables[x[2]] = true
+	}
+	a.Tables = sortedCapped(tables, archListLimit)
 	paths := map[string]bool{}
 	for _, m := range specPathRe.FindAllStringSubmatch(in.Spec, -1) {
 		if p := strings.TrimSpace(m[1]); strings.HasPrefix(p, "/") && len(p) > 1 {

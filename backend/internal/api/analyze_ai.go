@@ -7,8 +7,9 @@ import (
 	"arcspace/backend/internal/ai"
 )
 
-const systemMessage = `You are GLM-5.2, running in "Max-Effort System Architect" mode.
+const systemMessage = `You are a senior system architect.
 Generate C4 architecture diagrams (PlantUML), WBS structure (phases, epics, stories), and tasks.
+All artifacts of one project describe ONE architecture: reuse element identifiers exactly as given in the architecture registry.
 All text values in responses must be in Russian. Все текстовые значения — на русском языке.
 JSON keys must remain in English. All output must be valid JSON.`
 
@@ -27,9 +28,10 @@ func callAIPurpose(ctx context.Context, queue *ai.RequestQueue, router *ai.Route
 			{Role: "system", Content: systemMessage},
 			{Role: "user", Content: promptText},
 		},
-		Temperature: 0.3,
-		MaxTokens:   maxTokens,
-		Purpose:     purpose,
+		Temperature:   GenerationTemperature,
+		Deterministic: true,
+		MaxTokens:     maxTokens,
+		Purpose:       purpose,
 	})
 }
 
@@ -45,7 +47,8 @@ func callAIWithChunkingPurposeWithResponseFormat(ctx context.Context, queue *ai.
 			{Role: "system", Content: systemMessage},
 			{Role: "user", Content: promptText},
 		},
-		Temperature:    0.3,
+		Temperature:    GenerationTemperature,
+		Deterministic:  true,
 		MaxTokens:    maxTokens,
 		Purpose:      purpose,
 		ResponseFormat: rf,
