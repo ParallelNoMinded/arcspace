@@ -40,3 +40,7 @@ export function saveAnalysisPreset(slot: PresetSlot, provider: string, model: st
     body: JSON.stringify({ provider, model }),
   }).then((r) => json<AnalysisPreset>(r));
 }
+
+export function deleteAnalysisPreset(slot: PresetSlot): Promise<void> {
+  return fetch(`${BASE}/${slot}`, { method: "DELETE" }).then((r) => (r.ok ? undefined : json<void>(r)));
+}
