@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, Download, FileDown, FileSpreadsheet, FileText, FileType, GitBranch, Hammer, ListChecks, Sparkles, Upload } from "lucide-react";
+import { openAccount } from "../../services/hermesRuntimeApi";
 import * as XLSX from "xlsx";
 import jsPDF from "jspdf";
 import "jspdf-autotable";
@@ -229,6 +230,11 @@ export function WBSArcspaceActions({ projectId, projectName, estimateMode = "ful
       const ai = d.tasks.filter((t) => taskTrack(t) === "ai").length;
       onMessage({ type: "success", text: `Hermes сгенерировал WBS: ${d.stories.length} ${plural(d.stories.length, ["история", "истории", "историй"])}, задач — полная разработка ${full}, AI-разработка ${ai}.` });
     } catch (e) {
+      if ((e as { code?: string }).code === "hermes_runtime_required") {
+        onMessage({ type: "info", text: "Hermes работает на вашей подписке: подключите Claude или ChatGPT в личном кабинете." });
+        openAccount();
+        return;
+      }
       onMessage({ type: "error", text: `Hermes: ${e instanceof Error ? e.message : String(e)}` });
     } finally {
       setHermesRunning(false);

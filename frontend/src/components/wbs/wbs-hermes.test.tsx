@@ -110,4 +110,23 @@ describe("WBS и Hermes", () => {
     expect(await screen.findByText("REST API заявки")).toBeTruthy();
     expect(screen.getByText(/Hermes сгенерировал WBS: 1 история/)).toBeTruthy();
   });
+
+  it("нет личного рантайма — сообщение и личный кабинет", async () => {
+    const pid = "no-runtime";
+    server = seed(pid);
+    wbsConfig = { generator: "builtin", readOnly: false, hermesConfigured: true };
+    window.localStorage.setItem("wbs-view-mode", "tree");
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    generateWithHermes.mockImplementation(async () => {
+      throw Object.assign(new Error("подключите свой рантайм Hermes"), { code: "hermes_runtime_required" });
+    });
+    const opened = vi.fn();
+    window.addEventListener("arcspace:open-account", opened);
+    render(<WBSEditor projectId={pid} projectName="P" />);
+    const btn = await screen.findByRole("button", { name: /Сгенерировать через Hermes/ }, { timeout: 5000 });
+    await act(async () => { fireEvent.click(btn); });
+    await waitFor(() => expect(opened).toHaveBeenCalled());
+    expect(screen.getByText(/подключите Claude или ChatGPT в личном кабинете/)).toBeTruthy();
+    window.removeEventListener("arcspace:open-account", opened);
+  });
 });

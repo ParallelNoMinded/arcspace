@@ -197,6 +197,11 @@ func (h *ProjectHandler) enqueueHermesWBS(w http.ResponseWriter, r *http.Request
 		JSONError(w, "Hermes не настроен на сервере", http.StatusServiceUnavailable)
 		return
 	}
+	// Только личный рантайм пользователя (ADR-045).
+	if _, _, err := runtimeTarget(r.Context(), h.Pool, auth.ContextEmail(r.Context())); err != nil {
+		writeRuntimeRequired(w, err)
+		return
+	}
 	job, _, err := enqueueHermesWBSJob(r.Context(), h.JobManager, h.Pool, projectID, auth.ContextEmail(r.Context()), "")
 	if err != nil {
 		slog.Error("enqueue hermes wbs", "project", projectID, "error", err)

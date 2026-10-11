@@ -211,9 +211,10 @@ func (s *JobProcessorSet) wbsHermesProcessor(ctx context.Context, job *jobs.Job,
 	if payload.ProjectID == "" {
 		return nil, "", fmt.Errorf("projectId required")
 	}
-	cfg := HermesConfigFromEnv()
-	if !cfg.Enabled() {
-		return nil, "", fmt.Errorf("Hermes не настроен: задайте HERMES_API_URL и HERMES_API_KEY")
+	// Только личный рантайм автора (ADR-045): общего нет.
+	cfg, _, err := runtimeTarget(ctx, s.Pool, job.Author)
+	if err != nil {
+		return nil, "", err
 	}
 	var projectName string
 	if err := s.Pool.QueryRow(ctx, `SELECT COALESCE(NULLIF(title, ''), 'Проект') FROM saved_projects WHERE id=$1`, payload.ProjectID).Scan(&projectName); err != nil {
@@ -239,7 +240,7 @@ func runHermes(ctx context.Context, cfg HermesConfig, jobID, sessionPrefix, inpu
 		Input:        input,
 		Instructions: instructions,
 		SessionID:    sessionPrefix + jobID,
-		Model:        hermesModel(ctx),
+		Model:        cfg.Model,
 		Provider:     cfg.Provider,
 	}, jobID)
 	if err != nil {

@@ -102,7 +102,10 @@ export async function generateWithHermes(projectId: string, onProgress?: (messag
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.error || `HTTP ${res.status}`);
+    const err = new Error(body.error || `HTTP ${res.status}`) as Error & { code?: string };
+    // Нет личного рантайма Hermes (ADR-045) — интерфейс откроет личный кабинет.
+    err.code = body.code;
+    throw err;
   }
   const { jobId } = (await res.json()) as { jobId?: string };
   if (!jobId) throw new Error("no jobId returned");

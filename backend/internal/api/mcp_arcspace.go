@@ -516,7 +516,11 @@ func (m *ArcspaceMCP) submitWBS(ctx context.Context, _ *mcp.CallToolRequest, in 
 	}
 	wbs, summary := buildSubmissionWBS(&in.WBS, projectID, idx)
 	rep, consErr := m.consistencyOf(ctx, projectID, wbs)
-	gen := WBSGeneration{Source: "hermes", JobID: job.ID, Model: hermesModel(ctx), SubmittedAt: time.Now().UTC(),
+	model := hermesModel(ctx)
+	if rt, _ := loadRuntime(ctx, m.Pool, job.Author); rt != nil {
+		model = rt.Model
+	}
+	gen := WBSGeneration{Source: "hermes", JobID: job.ID, Model: model, SubmittedAt: time.Now().UTC(),
 		Notes: truncate(strings.TrimSpace(in.WBS.Notes), 4000), Summary: summary, GuideVersion: in.GuideVersion}
 	if consErr == nil {
 		gen.Consistency = summarizeConsistency(rep)

@@ -171,6 +171,7 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		{"037_prd_digest_hash_idx", prdDigestHashIdxSQL},
 		{"038_llm_cache", llmCacheSQL},
 		{"039_generation_runs", generationRunsSQL},
+		{"040_hermes_runtimes", hermesRuntimesSQL},
 	}
 
 	for _, m := range migrations {
@@ -385,6 +386,19 @@ CREATE TABLE IF NOT EXISTS calibration_runs (
 );
 CREATE INDEX IF NOT EXISTS idx_calibration_runs_project
     ON calibration_runs (project_id, created_at DESC);
+`
+
+// hermesRuntimesSQL — личные рантаймы Hermes (ADR-045): подписка и модель
+// пользователя; токены — в его профиле на томе Hermes, не здесь.
+const hermesRuntimesSQL = `
+CREATE TABLE IF NOT EXISTS hermes_runtimes (
+    email TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    model TEXT NOT NULL,
+    profile TEXT NOT NULL,
+    connected_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 `
 
 // sirinDocumentsSQL — PRD, синхронизированные из Сирин (SalesWiki): текст и
