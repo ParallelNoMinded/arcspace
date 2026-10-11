@@ -66,6 +66,56 @@ func summarizeRequirements(ctx context.Context, queue *ai.RequestQueue, router *
 	return resp.Content, nil
 }
 
+// validateWBSStructure чистит распарсенный WBS: переназначает стори с неизвестным
+// epicId на первый эпик, выбрасывает эпики без сторей, логирует аномалии ссылок.
+// Используется и для извлечения из PRD, и для фолбэк-синтеза структуры ИИ.
+func validateWBSStructure(phases []WBSPhase, epics []WBSEpic, stories []WBSStory) ([]WBSPhase, []WBSEpic, []WBSStory) {
+	ensureWBSIDs(phases, epics, stories)
+	epicIDs := make(map[string]bool, len(epics))
+	for _, e := range epics {
+		epicIDs[e.ID] = true
+	}
+
+	cleanStories := make([]WBSStory, 0, len(stories))
+	for _, s := range stories {
+		if epicIDs[s.EpicID] {
+			cleanStories = append(cleanStories, s)
+			continue
+		}
+		if len(epics) > 0 {
+			slog.Warn("WBS validation: story references unknown epic, reassigning", "storyID", s.ID, "epicID", s.EpicID, "targetEpic", epics[0].ID)
+			s.EpicID = epics[0].ID
+			cleanStories = append(cleanStories, s)
+		} else {
+			slog.Warn("WBS validation: story dropped (no epics available)", "storyID", s.ID, "epicID", s.EpicID)
+		}
+	}
+	stories = cleanStories
+
+	storiesByEpic := make(map[string]int)
+	for _, s := range stories {
+		storiesByEpic[s.EpicID]++
+	}
+	cleanEpics := make([]WBSEpic, 0, len(epics))
+	for _, e := range epics {
+		if storiesByEpic[e.ID] > 0 {
+			cleanEpics = append(cleanEpics, e)
+			continue
+		}
+		slog.Warn("WBS validation: epic without stories removed", "epicID", e.ID, "name", e.Name)
+	}
+	epics = cleanEpics
+	// Эпик с несуществующей фазой не виден в дереве WBS — привязываем (по имени,
+	// к первой фазе или к фазе по умолчанию).
+	phases = attachEpicsToPhases(phases, epics)
+	for _, e := range epics {
+		if storiesByEpic[e.ID] < 3 {
+			slog.Warn("WBS validation: epic has fewer than 3 stories", "epicID", e.ID, "name", e.Name, "count", storiesByEpic[e.ID])
+		}
+	}
+	return phases, epics, stories
+}
+
 func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, req string, pr *phaseResult, eventSink func(string, interface{}) bool, providerName ...string) {
 	if eventSink == nil {
 		eventSink = func(string, interface{}) bool { return true }
