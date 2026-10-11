@@ -45,16 +45,6 @@ export const C4_TABS: { id: C4Tab; label: string; description: string }[] = [
   { id: "api", label: "API", description: "API Map" },
 ];
 
-const C4_DESC: Record<C4Tab, string> = {
-  "c1": "System Context — границы системы, внешние акторы, интеграции",
-  "c2": "Containers — приложения, БД, очереди, кэши, порты",
-  "c3": "Components — внутренняя структура ключевого контейнера",
-  "deploy": "Deploy — топология развертывания, AZ, ноды, поды",
-  "sequence": "Sequence — диаграмма последовательности сквозного сценария",
-  "er": "ER — реляционная структура таблиц и связей",
-  "api": "API Map — дерево эндпоинтов REST/gRPC",
-};
-
 interface DashboardPageProps {
   projectName?: string;
 }
@@ -326,25 +316,11 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
         )}
       </div>
 
-      {s.activeSection === "architecture" && (
-        <div className="flex gap-0 border-b border-panel bg-panel/40 px-4">
-          {s.activeC4Tab && (
-            <div className="flex items-center px-2 py-2 text-[12.5px] font-mono text-muted">
-              <><Cpu className="w-2.5 h-2.5 mr-1" />{C4_DESC[s.activeC4Tab]}</>
-            </div>
-          )}
-        </div>
-      )}
-
       <main className="flex-1 overflow-y-auto min-h-0 bg-page">
         {s.activeSection === "architecture" && s.dashboardTab === "schema" && (
               <div className="h-full flex min-h-0">
             {!isCodeCollapsed && s.activeC4Tab !== "api" && (
               <div className="flex flex-col border-r border-panel/80 min-w-[0] w-2/5 max-w-[50%] overflow-y-auto">
-                <div className="h-7 bg-panel/90 border-b border-subtle flex items-center px-4 flex-shrink-0">
-                  <Layers className="w-3 h-3 text-cyan-400 mr-2" />
-                  <span className="text-[11.25px] font-mono text-secondary uppercase tracking-wider">PUML Editor — {s.activeC4Tab?.toUpperCase()}</span>
-                </div>
                 <DiagramEditor
                   code={s.pumlCode}
                   onCodeChange={(c) => {

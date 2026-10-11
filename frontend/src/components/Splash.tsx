@@ -1,6 +1,5 @@
-import { ArrowRight, Sun, Moon } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { DotSwarm } from "./DotSwarm";
-import { useTheme } from "../context/ThemeContext";
 
 interface SplashProps {
   onStart: () => void;
@@ -10,22 +9,11 @@ interface SplashProps {
 // пульсирующее свечение по диаметру и кнопка «Поехали!» под окружностью.
 // Вращения точек по орбитам нет — точки живут роем с отражением от границы.
 export function Splash({ onStart }: SplashProps) {
-  const { theme, toggleTheme } = useTheme();
   return (
     <div
       className="h-dvh flex flex-col relative overflow-hidden bg-page"
       style={{ backgroundColor: "var(--bg-page)" }}
     >
-      <div className="absolute top-4 right-4 z-20">
-        <button
-          id="toggle_theme_btn"
-          onClick={toggleTheme}
-          className="w-9 h-9 flex items-center justify-center rounded-lg border transition-all cursor-pointer bg-elevated border-panel text-primary hover:bg-elevated/80"
-          title={theme === "dark" ? "Светлая тема" : "Тёмная тема"}
-        >
-          {theme === "dark" ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-accent" />}
-        </button>
-      </div>
       <div className="relative flex-1 min-h-0">
         {/* шар: вписан в зону без обрезки сверху/снизу */}
         <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
@@ -38,8 +26,8 @@ export function Splash({ onStart }: SplashProps) {
 
         {/* логотип в шаре */}
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-10 text-center flex flex-col items-center gap-4 animate-fade-in px-6">
-        <div className="w-14 h-14 rounded-2xl bg-transparent border border-cyan-400/50 shadow-[0_0_20px_rgba(6,182,212,0.3)] flex items-center justify-center">
-          <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-blue-600 font-black text-2xl tracking-tighter">
+        <div className="w-[84px] h-[84px] rounded-2xl bg-transparent border border-cyan-400/50 shadow-[0_0_20px_rgba(6,182,212,0.3)] flex items-center justify-center">
+          <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-blue-600 font-black text-4xl tracking-tighter">
             AS
           </span>
         </div>

@@ -385,10 +385,7 @@ export function SVGCanvas({
           <p className="text-[12.5px] font-mono text-red-400">{renderError}</p>
         </div>
       )}
-      <div className="h-7 bg-panel/90 border-b border-panel flex justify-between items-center px-4 z-10">
-        <span className="text-[11.25px] font-mono text-secondary">
-          ПОТОКОВЫЙ SVG ВЕРИФИКАТОР (ПЕРЕТАСКИВАЙТЕ УЗЛЫ МЫШКОЙ):
-        </span>
+      <div className="h-7 bg-panel/90 border-b border-panel flex justify-end items-center px-4 z-10">
         <div className="flex items-center gap-2">
           <div className="flex items-center gap-1 mr-2">
             <button onClick={() => setZoom((z) => Math.max(0.3, z * 0.8))} className="text-muted hover:text-primary p-0.5">
