@@ -9,7 +9,7 @@ import { RiskPanel } from "../components/RiskPanel";
 import { NormRiskPanel } from "../components/NormRiskPanel";
 import { RegenerateModal } from "../components/RegenerateModal";
 import { EditableProjectTitle } from "../components/EditableProjectTitle";
-import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, Wrench, Link as LinkIcon, MessageSquare, RefreshCw, Activity, Gauge, ShieldCheck, GraduationCap, ListTree, AlertTriangle, Users, KeyRound, BookOpen, Sparkles } from "lucide-react";
+import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, Wrench, Link as LinkIcon, MessageSquare, RefreshCw, Activity, Gauge, ShieldCheck, GraduationCap, ListTree, AlertTriangle, Users, KeyRound, BookOpen, Sparkles, Waves } from "lucide-react";
 import { useUIState, useUIActions } from "../context/DashboardContext";
 import { useDiagramState, useDiagramActions } from "../context/DiagramContext";
 import { useNormsState, useNormsActions } from "../context/NormsContext";
@@ -30,6 +30,7 @@ import { AdminVaultPage } from "./AdminVaultPage";
 import { AdminModelRoutingPage } from "./AdminModelRoutingPage";
 import { AccessModal } from "../components/AccessModal";
 import { PrdModal } from "../components/PrdModal";
+import { PrdPatchBadge } from "../components/PrdPatchSummary";
 import { NavDropdown } from "../components/NavDropdown";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../hooks/useAuth";
@@ -77,6 +78,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
   const [isCodeCollapsed, setIsCodeCollapsed] = useState(false);
   const [showRegenerateApi, setShowRegenerateApi] = useState(false);
   const [monitorTab, setMonitorTab] = useState<MonitorTab | null>(null);
+  const isProjectMonitorTab = monitorTab === "consistency" || monitorTab === "stability";
   const [accessOpen, setAccessOpen] = useState(false);
   const [prdModalOpen, setPrdModalOpen] = useState(false);
 
@@ -184,7 +186,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
           <NavDropdown
             label="Проекты"
             icon={<FolderOpen className="w-3.5 h-3.5" />}
-            active={s.activeSection === "norms" || s.activeSection === "calibration"}
+            active={s.activeSection === "calibration" || (s.activeSection === "monitoring" && isProjectMonitorTab)}
             activeClass="border-amber-400 text-amber-300 bg-amber-950/20"
             items={[
               {
@@ -207,8 +209,16 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 label: "Консистентность",
                 icon: <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />,
                 onClick: () => { setMonitorTab("consistency"); a.onSetActiveSection("monitoring"); },
-                active: s.activeSection === "monitoring",
-                title: "Дрейф артефактов проекта",
+                active: s.activeSection === "monitoring" && monitorTab === "consistency",
+                title: "Консистентность артефактов и качество Q",
+              },
+              {
+                id: "projects-stability",
+                label: "Стабильность",
+                icon: <Waves className="w-3.5 h-3.5 text-cyan-400" />,
+                onClick: () => { setMonitorTab("stability"); a.onSetActiveSection("monitoring"); },
+                active: s.activeSection === "monitoring" && monitorTab === "stability",
+                title: "История генераций проекта и дрейф между прогонами",
               },
               {
                 id: "projects-prd",
@@ -230,7 +240,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
           <NavDropdown
             label="Мониторинг"
             icon={<Activity className="w-3.5 h-3.5" />}
-            active={s.activeSection === "monitoring"}
+            active={s.activeSection === "monitoring" && !isProjectMonitorTab}
             activeClass="border-cyan-400 text-cyan-300 bg-cyan-950/20"
             items={[
               {
@@ -238,14 +248,14 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 label: "Дашборды",
                 icon: <Gauge className="w-3.5 h-3.5 text-cyan-400" />,
                 onClick: () => { setMonitorTab("overview"); a.onSetActiveSection("monitoring"); },
-                active: s.activeSection === "monitoring",
+                active: s.activeSection === "monitoring" && (monitorTab ?? "overview") === "overview",
               },
               {
                 id: "monitoring-jobs",
                 label: "AI Jobs",
                 icon: <RefreshCw className="w-3.5 h-3.5 text-emerald-400" />,
                 onClick: () => { setMonitorTab("jobs"); a.onSetActiveSection("monitoring"); },
-                active: s.activeSection === "monitoring",
+                active: s.activeSection === "monitoring" && monitorTab === "jobs",
               },
             ]}
           />
@@ -297,6 +307,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 />
               </div>
             )}
+            {s.prdPatch && <PrdPatchBadge patch={s.prdPatch} onDetails={() => setPrdModalOpen(true)} />}
             <div className="text-[12.5px] font-mono text-muted">
               {s.activeC4Tab === "c1" && "C1 — System Context: система и её внешние зависимости."}
               {s.activeC4Tab === "c2" && "C2 — Container: высокоуровневые модули/сервисы."}

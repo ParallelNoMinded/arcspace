@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Activity, BarChart3, Bot, FileJson, RefreshCw, ExternalLink, ShieldCheck, History } from "lucide-react";
+import { Activity, BarChart3, Bot, FileJson, RefreshCw, ExternalLink, ShieldCheck, History, Waves } from "lucide-react";
 import { fetchMonitoringStatus, fetchRecentJobs, checkConsistency, fetchConsistencyHistory } from "../services/api";
 import type { MonitoringStatus, RecentJob } from "../types";
 import type { ConsistencyReport, ConsistencyHistoryItem } from "../services/api";
@@ -7,9 +7,10 @@ import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../hooks/useAuth";
 import { useUIState } from "../context/DashboardContext";
 import { useDiagramActions } from "../context/DiagramContext";
+import { QualityCard, StabilityTabPanel, fmtTs, qVerdict } from "../components/QualityPanels";
 import type { C4Tab } from "../types";
 
-export type MonitorTab = "overview" | "jobs" | "llm" | "logs" | "consistency";
+export type MonitorTab = "overview" | "jobs" | "llm" | "logs" | "consistency" | "stability";
 
 const TABS: { id: MonitorTab; label: string; icon: ReactNode }[] = [
   { id: "overview", label: "Обзор", icon: <Activity className="w-3.5 h-3.5" /> },
@@ -17,7 +18,11 @@ const TABS: { id: MonitorTab; label: string; icon: ReactNode }[] = [
   { id: "llm", label: "LLM", icon: <Bot className="w-3.5 h-3.5" /> },
   { id: "logs", label: "Логи", icon: <BarChart3 className="w-3.5 h-3.5" /> },
   { id: "consistency", label: "Консистентность", icon: <ShieldCheck className="w-3.5 h-3.5" /> },
+  { id: "stability", label: "Стабильность", icon: <Waves className="w-3.5 h-3.5" /> },
 ];
+
+// Табы уровня проекта — доступны разработчику (остальные только админу).
+const PROJECT_TABS: MonitorTab[] = ["consistency", "stability"];
 
 const STATUS_COLOR: Record<string, string> = {
   done: "badge badge-success",
@@ -187,6 +192,7 @@ function ConsistencyTabPanel() {
           </div>
         </div>
       )}
+      {report?.quality && <QualityCard quality={report.quality} />}
       {findings.map((f, i) => {
         const tab = tabForLocation(f.location);
         return (
@@ -223,7 +229,12 @@ function ConsistencyTabPanel() {
                   {h.score}
                 </span>
                 <span className="text-muted">{h.verdict}</span>
-                <span className="ml-auto text-muted">{h.findings.length} находок · {h.createdAt}</span>
+                {h.quality && (
+                  <span className={qVerdict(h.quality.verdict).cls} title="Качество Q">
+                    Q {Math.round(h.quality.q)}
+                  </span>
+                )}
+                <span className="ml-auto text-muted">{h.findings.length} находок · {fmtTs(h.createdAt)}</span>
               </div>
             ))}
           </div>
@@ -241,9 +252,9 @@ export function MonitoringPage({ initialTab }: { initialTab?: MonitorTab }) {
   const [loadingJobs, setLoadingJobs] = useState(false);
   const { theme } = useTheme();
   const { isAdmin } = useAuth();
-  // Разработчику мониторинг недоступен: видна только Консистентность
-  // (пункт переехал в «Проекты», ADR-044). Остальные табы — только админ.
-  const visibleTabs = isAdmin ? TABS : TABS.filter((t) => t.id === "consistency");
+  // Разработчику мониторинг недоступен: видны только табы проекта —
+  // Консистентность и Стабильность (ADR-044). Остальные табы — только админ.
+  const visibleTabs = isAdmin ? TABS : TABS.filter((t) => PROJECT_TABS.includes(t.id));
 
   const loadStatus = useCallback(async () => {
     try {
@@ -270,7 +281,7 @@ export function MonitoringPage({ initialTab }: { initialTab?: MonitorTab }) {
   }, [loadStatus]);
 
   useEffect(() => {
-    if (initialTab) setTab(initialTab);
+    if (initialTab && (isAdmin || PROJECT_TABS.includes(initialTab))) setTab(initialTab);
     else if (!isAdmin) setTab("consistency");
   }, [initialTab, isAdmin]);
 
@@ -454,6 +465,8 @@ export function MonitoringPage({ initialTab }: { initialTab?: MonitorTab }) {
         )}
         {/* Консистентность: метрика дрейфа артефактов */}
         {tab === "consistency" && <ConsistencyTabPanel />}
+        {/* Стабильность: история прогонов и дрейф D */}
+        {tab === "stability" && <StabilityTabPanel />}
       </div>
     </div>
   );

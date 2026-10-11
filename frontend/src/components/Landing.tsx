@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from "react";
-import { FileCode, ArrowRight, Upload, FileText, BookOpen, ChevronDown, Sun, Moon } from "lucide-react";
+import { FileCode, ArrowRight, Upload, FileText, BookOpen, ChevronDown, Sun, Moon, GitBranch } from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
 import { SirinPicker, type SirinPick } from "./SirinPicker";
 import type { PrdSource } from "../domain/prd";
@@ -9,6 +9,7 @@ import { LandingNav, type LandingNavTarget } from "./LandingNav";
 import { AccessModal } from "./AccessModal";
 import { PrdModalView } from "./PrdModal";
 import type { SectionTab } from "../types";
+import { listProjects, type ProjectListItem } from "../services/api";
 
 interface LandingProps {
   requirementsInput: string;
@@ -20,6 +21,9 @@ interface LandingProps {
   onPrdSourceChange?: (source: PrdSource | null) => void;
   /** Текущий источник PRD (для окна просмотра PRD). */
   prdSource?: PrdSource | null;
+  /** Базовый проект: PRD — новая версия его требований (null — новый проект). */
+  baseProjectId?: string | null;
+  onBaseProjectChange?: (id: string | null) => void;
   projectName?: string;
   onProjectNameChange?: (v: string) => void;
   architectName?: string;
@@ -37,6 +41,8 @@ export function Landing({
   onFileNameChange,
   onPrdSourceChange,
   prdSource = null,
+  baseProjectId = null,
+  onBaseProjectChange,
   projectName = "",
   onProjectNameChange,
   architectName = "",
@@ -63,6 +69,15 @@ export function Landing({
   // Сплит лендинга: сначала сплэш (анимация + логотип + «СТАРТ»),
   // затем этот блок загрузки PRD.
   const [started, setStarted] = useState(false);
+  // Проекты для выбора базовой версии PRD — грузим, когда PRD загружен.
+  const [projects, setProjects] = useState<ProjectListItem[] | null>(null);
+
+  useEffect(() => {
+    if (!fileName || projects !== null || !onBaseProjectChange) return;
+    listProjects()
+      .then((list) => setProjects(list ?? []))
+      .catch(() => setProjects([]));
+  }, [fileName, projects, onBaseProjectChange]);
 
   useEffect(() => {
     if (!srcOpen) return;
@@ -74,6 +89,12 @@ export function Landing({
     document.addEventListener("mousedown", onClick);
     return () => document.removeEventListener("mousedown", onClick);
   }, [srcOpen]);
+
+  const pickBaseProject = (id: string) => {
+    onBaseProjectChange?.(id || null);
+    const p = projects?.find((x) => x.id === id);
+    if (p && !projectName.trim() && p.title) onProjectNameChange?.(p.title);
+  };
 
   const readFile = (file: File) => {
     setFileName(file.name);
@@ -259,8 +280,32 @@ export function Landing({
               <div className="flex items-center gap-2 px-3 py-2 bg-cyan-950/20 border border-cyan-800/30 rounded-lg">
                 <FileText className="w-4 h-4 text-cyan-400" />
                 <span className="text-xs font-mono text-cyan-300 flex-1 truncate">{fileName}</span>
-                <button onClick={() => { setFileName(null); onFileNameChange?.(null); onPrdSourceChange?.(null); onRequirementsChange(""); }} className="text-[12.5px] text-muted hover:text-primary font-mono" aria-label="Убрать PRD">×</button>
+                <button onClick={() => { setFileName(null); onFileNameChange?.(null); onPrdSourceChange?.(null); onBaseProjectChange?.(null); onRequirementsChange(""); }} className="text-[12.5px] text-muted hover:text-primary font-mono" aria-label="Убрать PRD">×</button>
               </div>
+            )}
+
+            {fileName && onBaseProjectChange && (
+              <label className="flex items-center gap-2 text-left text-xs font-mono text-secondary">
+                <GitBranch className="w-4 h-4 text-cyan-400 shrink-0" />
+                <span className="whitespace-nowrap">Новая версия проекта:</span>
+                <select
+                  value={baseProjectId ?? ""}
+                  onChange={(e) => pickBaseProject(e.target.value)}
+                  disabled={projects === null}
+                  style={{ backgroundColor: "color-mix(in srgb, var(--bg-input) 50%, transparent)" }}
+                  className="flex-1 min-w-0 border-2 border-panel rounded-lg px-2 py-1.5 text-xs text-primary focus:outline-none focus:border-cyan-500 font-mono"
+                  title="Анализ обновит выбранный проект по разнице PRD, а не построит архитектуру и WBS с нуля"
+                >
+                  <option value="">
+                    {projects === null ? "загрузка…" : prdSource?.system === "sirin" ? "— авто: прошлый анализ этого документа —" : "— нет, новый проект —"}
+                  </option>
+                  {(projects ?? []).map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.title || "Без названия"} · {p.updated_at.slice(0, 10)}
+                    </option>
+                  ))}
+                </select>
+              </label>
             )}
 
             <textarea

@@ -91,6 +91,8 @@ export default function App() {
   const [prdFileName, setPrdFileName] = useState<string | null>(null);
   // PRD выбран из Сирин: документ и ревизия фиксируются в проекте при анализе (ADR-035).
   const [prdSirinSource, setPrdSirinSource] = useState<PrdSource | null>(null);
+  // Базовый проект для новой версии PRD: анализ патчит его, а не строит с нуля (ADR-043).
+  const [prdBaseProjectId, setPrdBaseProjectId] = useState<string | null>(null);
   const [projectName, setProjectName] = useState(() => localStorage.getItem("arcspace_project_name") ?? "");
   const [architectName, setArchitectName] = useState(() => localStorage.getItem("arcspace_architect_name") ?? "");
   const [openProjects, setOpenProjects] = useState<OpenProjectEntry[]>([]);
@@ -245,7 +247,7 @@ export default function App() {
     analysisTimerRef.current = progressInterval;
 
     try {
-      for await (const msg of apiStreamAnalyze(prompt, provider, { projectName, prdFileName: prdFileName ?? undefined, prdSource: prdSirinSource ?? undefined, model })) {
+      for await (const msg of apiStreamAnalyze(prompt, provider, { projectName, prdFileName: prdFileName ?? undefined, prdSource: prdSirinSource ?? undefined, model, baseProjectId: prdBaseProjectId ?? undefined })) {
         switch (msg.event) {
           case "c1": {
             const d = msg.data as C4Diagram | null;
@@ -333,7 +335,7 @@ setActiveC4Tab("c1");
       clearInterval(progressInterval);
       analysisTimerRef.current = null;
     }
-  }, [thoughts, updateFromAnalysis, renderPuml, extractNormId, setState, setLoadingError, setDiagram, navigate, projectName, prdFileName, prdSirinSource]);
+  }, [thoughts, updateFromAnalysis, renderPuml, extractNormId, setState, setLoadingError, setDiagram, navigate, projectName, prdFileName, prdSirinSource, prdBaseProjectId]);
 
   // Остановка анализа с /analyzing: отмена job на сервере (прерывает процессор),
   // тишина в журнале (без ошибки), временная вкладка убирается, проект в БД
@@ -861,6 +863,11 @@ setActiveC4Tab("c1");
     return data?.prdSource ?? null;
   }, [openProjects, activeTabProjectId]);
 
+  const activePrdPatch = useMemo(() => {
+    const data = openProjects.find(p => p.id === activeTabProjectId)?.data as AnalysisData | undefined;
+    return data?.prdPatch ?? null;
+  }, [openProjects, activeTabProjectId]);
+
   const handleCloseProject = useCallback((id: string) => {
     saveCurrentProjectData();
     const remaining = openProjects.filter(p => p.id !== id);
@@ -947,7 +954,7 @@ setActiveC4Tab("c1");
       >
         <UIProvider
           state={{
-            activeSection, dashboardTab, projectId: activeTabProjectId ?? "", projectName: activeProjectName, requirementsInput: activeRequirements, prdSource: activePrdSource,
+            activeSection, dashboardTab, projectId: activeTabProjectId ?? "", projectName: activeProjectName, requirementsInput: activeRequirements, prdSource: activePrdSource, prdPatch: activePrdPatch,
             isProductView, showHelp, isRegenerating,
             isSlidesOpen, currentSlideIdx,
             copiedRecipe, hasWorkingProvider: !!activeProvider,
@@ -1002,6 +1009,8 @@ setActiveC4Tab("c1");
               onFileNameChange={setPrdFileName}
               onPrdSourceChange={setPrdSirinSource}
               prdSource={prdSirinSource}
+              baseProjectId={prdBaseProjectId}
+              onBaseProjectChange={setPrdBaseProjectId}
               projectName={projectName}
               onProjectNameChange={storeProjectName}
               architectName={architectName}

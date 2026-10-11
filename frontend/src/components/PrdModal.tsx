@@ -3,12 +3,16 @@ import { createPortal } from "react-dom";
 import { X, FileText } from "lucide-react";
 import { useUIState } from "../context/DashboardContext";
 import type { PrdSource } from "../domain/prd";
+import type { PrdPatch } from "../types";
 import { PrdView } from "./PrdView";
+import { PrdPatchDetails } from "./PrdPatchSummary";
 
 export interface PrdModalData {
   requirements: string;
   source: PrdSource | null;
   projectName?: string;
+  /** Проект — новая версия PRD: что изменилось от базового. */
+  prdPatch?: PrdPatch | null;
 }
 
 interface PrdModalProps {
@@ -29,7 +33,7 @@ function PrdModalFromContext({ onClose }: { onClose: () => void }) {
   const s = useUIState();
   return (
     <PrdModalView
-      data={{ requirements: s.requirementsInput, source: s.prdSource, projectName: s.projectName }}
+      data={{ requirements: s.requirementsInput, source: s.prdSource, projectName: s.projectName, prdPatch: s.prdPatch }}
       onClose={onClose}
     />
   );
@@ -69,7 +73,8 @@ export function PrdModalView({ data, onClose }: { data: PrdModalData; onClose: (
             </button>
           </div>
 
-          <div className="p-4">
+          <div className="p-4 flex flex-col gap-4">
+            {data.prdPatch && <PrdPatchDetails patch={data.prdPatch} />}
             <PrdView requirements={data.requirements} source={data.source} projectName={data.projectName} />
           </div>
 

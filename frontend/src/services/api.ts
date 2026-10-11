@@ -256,7 +256,7 @@ export async function* streamJob(jobId: string): AsyncGenerator<SSEEvent> {
 export async function* streamAnalyze(
   requirements: string,
   provider?: string,
-  extra?: { projectName?: string; prdFileName?: string; prdSource?: PrdSource; model?: string },
+  extra?: { projectName?: string; prdFileName?: string; prdSource?: PrdSource; model?: string; baseProjectId?: string },
 ): AsyncGenerator<SSEEvent> {
   const body: Record<string, unknown> = { requirements };
   if (provider) body.provider = provider;
@@ -266,6 +266,8 @@ export async function* streamAnalyze(
   if (extra?.prdFileName?.trim()) body.prdFileName = extra.prdFileName.trim();
   // PRD из Сирин — документ и зафиксированная ревизия (ADR-035).
   if (extra?.prdSource?.system === "sirin") body.prdSource = extra.prdSource;
+  // Новая версия PRD: сервер патчит базовый проект вместо анализа с нуля (ADR-043).
+  if (extra?.baseProjectId) body.baseProjectId = extra.baseProjectId;
   const job = await createAnalysisJob("analyze", body);
   yield { event: "queued", data: { jobId: job.jobId, position: job.position } };
   for await (const msg of streamJob(job.jobId)) {
@@ -966,10 +968,40 @@ export interface ConsistencyFinding {
   suggestion?: string;
 }
 
+export interface QualityComponent {
+  key: string;
+  title: string;
+  value: number;
+  num?: number;
+  den?: number;
+  weight: number;
+  applicable: boolean;
+  misses?: string[];
+}
+
+export interface QualityDimension {
+  key: string;
+  title: string;
+  value: number;
+  weight: number;
+  applicable: boolean;
+  components: QualityComponent[];
+}
+
+/** Метрика качества Q (ADR-039): 0..100, вердикт pass|warn|fail|blocked|insufficient. */
+export interface QualityReport {
+  version: string;
+  q: number;
+  verdict: string;
+  dimensions: QualityDimension[];
+  violations?: string[];
+}
+
 export interface ConsistencyReport {
   score: number;
   verdict: string;
   findings: ConsistencyFinding[];
+  quality?: QualityReport | null;
 }
 
 export interface ConsistencyHistoryItem {
@@ -978,6 +1010,7 @@ export interface ConsistencyHistoryItem {
   verdict: string;
   findings: ConsistencyFinding[];
   createdAt: string;
+  quality?: QualityReport | null;
 }
 
 /** Проверка консистентности артефактов проекта (метрика дрейфа). */
@@ -994,6 +1027,88 @@ export async function fetchConsistencyHistory(projectId: string): Promise<Consis
     `/api/consistency/history?projectId=${encodeURIComponent(projectId)}`
   );
   return res.reports ?? [];
+}
+
+// --- Stability: generation runs & drift (ADR-039, ADR-044) ---
+
+export interface DriftComponent {
+  key: string;
+  title: string;
+  similarity: number;
+  weight: number;
+  applicable: boolean;
+  countA?: number;
+  countB?: number;
+  matched?: number;
+  onlyA?: string[];
+  onlyB?: string[];
+}
+
+export interface DriftSection {
+  drift: number;
+  applicable: boolean;
+  components: DriftComponent[];
+}
+
+/** Дрейф D между двумя генерациями: 0 — идентичны, verdict excellent|ok|warn|alarm|insufficient. */
+export interface DriftReport {
+  version: string;
+  drift: number;
+  stability: number;
+  verdict: string;
+  sameInputs?: boolean;
+  hoursA: number;
+  hoursB: number;
+  hoursDeltaPct: number;
+  arch: DriftSection;
+  wbs: DriftSection;
+}
+
+export interface RunDriftSummary {
+  prevRunId: string;
+  drift: number;
+  verdict: string;
+  hoursDeltaPct: number;
+  inputsChanged?: string[];
+}
+
+export interface GenerationRun {
+  id: string;
+  kind: string;
+  fresh: boolean;
+  fingerprint: {
+    prdHash: string;
+    promptVersion: string;
+    routes: Record<string, string>;
+    normsHash?: string;
+    pipeline: string;
+  };
+  quality?: QualityReport | null;
+  driftPrev?: RunDriftSummary | null;
+  createdAt: string;
+}
+
+export interface RunsDriftResult {
+  drift: DriftReport;
+  qualityA: QualityReport | null;
+  qualityB: QualityReport | null;
+  inputsChanged?: string[];
+}
+
+/** История генераций проекта (новые сверху, до 100). */
+export async function fetchGenerationRuns(projectId: string): Promise<GenerationRun[]> {
+  const res = await request<{ runs: GenerationRun[] }>(
+    `/api/generation-runs?projectId=${encodeURIComponent(projectId)}`
+  );
+  return res.runs ?? [];
+}
+
+/** Дрейф между двумя прогонами истории (A — старый, B — новый). */
+export async function fetchRunsDrift(runA: string, runB: string): Promise<RunsDriftResult> {
+  return request<RunsDriftResult>("/api/drift", {
+    method: "POST",
+    body: JSON.stringify({ runA, runB }),
+  });
 }
 
 // --- Projects ---

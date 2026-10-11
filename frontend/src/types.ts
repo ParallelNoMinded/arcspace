@@ -415,6 +415,21 @@ export interface AnalysisData {
 
   wbsTasks?: WBSTask[];
 
+  /** Новая версия PRD поверх базового проекта: что добавлено/удалено. */
+  prdPatch?: PrdPatch;
+
+}
+
+/** Патч новой версии PRD от базового проекта (backend PrdPatch). */
+export interface PrdPatch {
+  baseProjectId: string;
+  added?: string[];
+  removed?: string[];
+  addedCount: number;
+  removedCount: number;
+  unchanged: boolean;
+  keptStories: number;
+  keptTasks: number;
 }
 
 

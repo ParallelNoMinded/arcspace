@@ -1,5 +1,5 @@
 import { createContext, useContext, type ReactNode } from "react";
-import type { SectionTab } from "../types";
+import type { PrdPatch, SectionTab } from "../types";
 import type { PrdSource } from "../domain/prd";
 
 export interface UIState {
@@ -11,6 +11,8 @@ export interface UIState {
   requirementsInput: string;
   /** Источник PRD открытого проекта (файл, дата загрузки). */
   prdSource: PrdSource | null;
+  /** Патч новой версии PRD от базового проекта (если проект — новая версия). */
+  prdPatch?: PrdPatch | null;
   isProductView: boolean;
   showHelp: boolean;
   isRegenerating: boolean;
