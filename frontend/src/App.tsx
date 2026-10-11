@@ -948,7 +948,7 @@ setActiveC4Tab("c1");
             <LandingPage
               requirementsInput={requirementsInput}
               onRequirementsChange={setRequirementsInput}
-              onAnalyze={() => navigate("/provider-select")}
+              onAnalyze={(text) => triggerAnalysis(text)}
               onFileNameChange={setPrdFileName}
               onPrdSourceChange={setPrdSirinSource}
               prdSource={prdSirinSource}

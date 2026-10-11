@@ -104,77 +104,34 @@ it("logo click returns to landing", async () => {
   unmount();
 });
 
-it("analyze PRD goes landing -> provider-select -> analyzing", async () => {
-  // Провайдер с ключом — кнопка «Далее» обязана быть активна.
-  const providers = [
-    { name: "zen", baseUrl: "https://api.zen/v1", model: "m", effectiveModel: "m", hasKey: true, enabled: true, builtIn: true, apiKind: "chat" },
-  ];
-  global.fetch = (async (url: unknown) => {
-    const u = String(url);
-    const body = (v: unknown) => {
-      const s = JSON.stringify(v);
-      return { ok: true, status: 200, json: async () => v, text: async () => s };
-    };
-    if (u.includes("/api/me")) return body({ email: "a@b.c", role: "admin" });
-    if (u.includes("/api/fcc/providers")) return body(providers);
-    return body([]);
-  }) as typeof fetch;
-
+it("analyze PRD goes directly to analyzing without provider step", async () => {
   const { unmount } = renderAt("/");
   fireEvent.click(screen.getByRole("button", { name: "СТАРТ" }));
   const area = await screen.findByPlaceholderText(/Вставьте PRD/, {}, { timeout: 5000 });
   fireEvent.change(area, { target: { value: "# Presale: CRM для риелторов" } });
 
-  fireEvent.click(screen.getByRole("button", { name: /Анализировать PRD/ }));
-  await waitFor(() => {
-    expect(location()).toBe("/provider-select");
-  });
+  // Кнопка активна всегда — красного круга запрета нет.
+  const submit = screen.getByRole("button", { name: /Анализировать PRD/ });
+  expect(submit).toBeEnabled();
 
-  // Карточка провайдера с ключом видна, «Далее» активна.
-  await screen.findByText("zen", {}, { timeout: 5000 });
-  const next = screen.getByRole("button", { name: /Далее/ });
-  expect(next).toBeEnabled();
-
-  fireEvent.click(next);
-  // Навигация на /analyzing происходит синхронно до первого ответа стрима.
+  fireEvent.click(submit);
+  // Переход на /analyzing — сразу, без экрана выбора провайдера.
   await waitFor(() => {
     expect(location()).toBe("/analyzing");
   });
   unmount();
 });
 
-it("analyze proceeds even when provider has no key (backend is source of truth)", async () => {
-  const providers = [
-    { name: "zen", baseUrl: "https://api.zen/v1", model: "m", effectiveModel: "m", hasKey: false, enabled: true, builtIn: true, apiKind: "chat" },
-  ];
-  global.fetch = (async (url: unknown) => {
-    const u = String(url);
-    const body = (v: unknown) => {
-      const s = JSON.stringify(v);
-      return { ok: true, status: 200, json: async () => v, text: async () => s };
-    };
-    if (u.includes("/api/me")) return body({ email: "a@b.c", role: "admin" });
-    if (u.includes("/api/fcc/providers")) return body(providers);
-    return body([]);
-  }) as typeof fetch;
-
+it("analyze works with empty input (backend demo prompt)", async () => {
   const { unmount } = renderAt("/");
   fireEvent.click(screen.getByRole("button", { name: "СТАРТ" }));
-  const area = await screen.findByPlaceholderText(/Вставьте PRD/, {}, { timeout: 5000 });
-  fireEvent.change(area, { target: { value: "# Presale: CRM для риелторов" } });
+  await screen.findByPlaceholderText(/Вставьте PRD/, {}, { timeout: 5000 });
 
-  fireEvent.click(screen.getByRole("button", { name: /Анализировать PRD/ }));
-  await waitFor(() => {
-    expect(location()).toBe("/provider-select");
-  });
-  await screen.findByText("zen", {}, { timeout: 5000 });
+  // Пустое поле — кнопка всё равно активна.
+  const submit = screen.getByRole("button", { name: /Анализировать PRD/ });
+  expect(submit).toBeEnabled();
 
-  // Предупреждение видно, но «Далее» активна — не глухой тупик.
-  await screen.findByText(/анализ может не запуститься/, {}, { timeout: 5000 });
-  const next = screen.getByRole("button", { name: /Далее/ });
-  expect(next).toBeEnabled();
-
-  fireEvent.click(next);
+  fireEvent.click(submit);
   await waitFor(() => {
     expect(location()).toBe("/analyzing");
   });

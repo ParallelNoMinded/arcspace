@@ -119,11 +119,9 @@ export function Landing({
     }
   };
 
-  const isEmpty = requirementsInput.trim() === "";
-
   const handleAnalyze = () => {
-    // Пустой ввод — никуда не переходим вообще.
-    if (isOverLimit || isEmpty) return;
+    // Кнопка работает всегда: пустой ввод — демо-промпт бэкенда,
+    // провайдер — дефолтный; переход сразу на экран анализа.
     onAnalyze(requirementsInput);
   };
 
@@ -258,7 +256,7 @@ export function Landing({
               value={requirementsInput}
               onChange={(e) => onRequirementsChange(e.target.value)}
               placeholder={fileName ? "PRD загружен, можно отредактировать..." : "Вставьте PRD (markdown) или опишите требования... Например: '# Presale: CRM для риелторов'"}
-              style={{ backgroundColor: "var(--bg-input)" }}              className={`w-full h-28 bg-input border-2 rounded-xl p-3 text-sm text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500/20 resize-none transition-all font-mono ${
+              style={{ backgroundColor: "color-mix(in srgb, var(--bg-input) 50%, transparent)" }}              className={`w-full h-28 border-2 rounded-xl p-3 text-sm text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500/20 resize-none transition-all font-mono ${
                 isOverLimit ? "border-red-500" : "border-panel"
               }`}
             />
@@ -278,8 +276,8 @@ export function Landing({
                   onChange={(e) => onProjectNameChange(e.target.value)}
                   placeholder="Название проекта"
                   maxLength={60}
-                  style={{ backgroundColor: "var(--bg-input)" }}
-                  className="w-44 bg-input border-2 border-panel rounded-lg px-3 py-2.5 text-xs text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500 font-mono"
+                  style={{ backgroundColor: "color-mix(in srgb, var(--bg-input) 50%, transparent)" }}
+                  className="w-44 border-2 border-panel rounded-lg px-3 py-2.5 text-xs text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500 font-mono"
                   title="Название проекта для сохранения"
                 />
               )}
@@ -290,23 +288,16 @@ export function Landing({
                   onChange={(e) => onArchitectNameChange(e.target.value)}
                   placeholder="Имя архитектора"
                   maxLength={60}
-                  style={{ backgroundColor: "var(--bg-input)" }}
-                  className="w-44 bg-input border-2 border-panel rounded-lg px-3 py-2.5 text-xs text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500 font-mono"
+                  style={{ backgroundColor: "color-mix(in srgb, var(--bg-input) 50%, transparent)" }}
+                  className="w-44 border-2 border-panel rounded-lg px-3 py-2.5 text-xs text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500 font-mono"
                   title="Имя архитектора"
                 />
               )}
               <button
                 id="submit_requirements_btn"
                 onClick={handleAnalyze}
-                disabled={isOverLimit || isEmpty}
-                title={isEmpty ? "Введите требования или загрузите PRD" : undefined}
-                className={`ml-auto px-5 py-2.5 rounded-lg text-xs font-bold tracking-wider uppercase shadow-lg transition-all flex items-center justify-center gap-1.5 group border whitespace-nowrap ${
-                  isOverLimit
-                    ? "bg-red-900/30 text-red-400 border-red-800/50 cursor-not-allowed"
-                    : isEmpty
-                      ? "bg-elevated text-white border-panel cursor-not-allowed"
-                      : "bg-accent hover:opacity-80 dark:text-white text-heading border-accent/30 cursor-pointer"
-                }`}
+                title="Запустить анализ и перейти в рабочую область"
+                className="ml-auto px-5 py-2.5 rounded-lg text-xs font-bold tracking-wider uppercase shadow-lg transition-all flex items-center justify-center gap-1.5 group border whitespace-nowrap bg-accent/50 hover:opacity-80 dark:text-white text-heading border-accent/30 cursor-pointer"
               >
                 Анализировать PRD
                 <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />

@@ -63,7 +63,7 @@ SHOW_LEGEND()
 export const useAnalyze = () => {
   const [state, setState] = useState<AnalyzeState>({
     pumlCode: DEFAULT_PUML_CODE,
-    analysisSummary: "Архитектурный шаблон ArcSpace. Сконфигурирован по умолчанию. Отредактируйте требования, чтобы перестроить ИИ-контур.",
+    analysisSummary: "",
     presentationSlides: [
       {
         title: "Архитектура Системы ArcSpace",
