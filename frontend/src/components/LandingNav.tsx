@@ -1,4 +1,4 @@
-import { Layers, Bot, MessageSquare, Wrench, Link as LinkIcon, Cpu, Calculator, ListTree, AlertTriangle, FileText, FolderOpen, GraduationCap, Activity, Gauge, RefreshCw, ShieldCheck, Users, KeyRound, BookOpen } from "lucide-react";
+import { Layers, Bot, MessageSquare, Wrench, Link as LinkIcon, Cpu, Calculator, ListTree, AlertTriangle, FileText, FolderOpen, GraduationCap, Activity, Gauge, RefreshCw, ShieldCheck, Users, SlidersHorizontal, BookOpen } from "lucide-react";
 import { Settings as SettingsIcon } from "lucide-react";
 import { NavDropdown } from "./NavDropdown";
 import { C4_TABS } from "../pages/DashboardPage";
@@ -17,11 +17,13 @@ interface LandingNavProps {
   onOpenPrd: () => void;
   onOpenFriction: () => void;
   onGoToProjects: () => void;
+  /** «Подбор модели» — плашки и модели для задач (админ). */
+  onOpenModelPresets?: () => void;
 }
 
 // LandingNav — то же меню, что в ряду вкладок дашборда, для PRD-страницы.
 // Активных пунктов нет (мы вне дашборда); пункты ведут в дашборд.
-export function LandingNav({ onNavigateSection, onOpenAccess, onOpenPrd, onOpenFriction, onGoToProjects }: LandingNavProps) {
+export function LandingNav({ onNavigateSection, onOpenAccess, onOpenPrd, onOpenFriction, onGoToProjects, onOpenModelPresets }: LandingNavProps) {
   const { isAdmin } = useAuth();
   const go = (section: SectionTab, opts?: LandingNavTarget) => () => onNavigateSection(section, opts);
 
@@ -107,7 +109,8 @@ export function LandingNav({ onNavigateSection, onOpenAccess, onOpenPrd, onOpenF
           },
           {
             id: "agents-providers",
-            label: "Providers",
+            label: "Мои модели",
+            title: "Провайдеры, ключи и модели",
             icon: <Cpu className="w-3.5 h-3.5 text-cyan-400" />,
             onClick: go("providers"),
           },
@@ -188,19 +191,15 @@ export function LandingNav({ onNavigateSection, onOpenAccess, onOpenPrd, onOpenF
               onClick: onOpenAccess,
               title: "Управление доступами",
             },
-            {
-              id: "nav-admin-keys",
-              label: "Ключи пользователей",
-              icon: <KeyRound className="w-3.5 h-3.5 text-amber-400" />,
-              onClick: go("admin-vault"),
-            },
-            {
-              id: "nav-admin-models",
-              label: "Модели для задач",
-              icon: <Cpu className="w-3.5 h-3.5 text-cyan-400" />,
-              onClick: go("admin-models"),
-              title: "Ключ и модель для генерации схем, анализа, WBS, Hermes и чата",
-            },
+            ...(onOpenModelPresets
+              ? [{
+                  id: "nav-admin-model-presets",
+                  label: "Подбор модели",
+                  icon: <SlidersHorizontal className="w-3.5 h-3.5 text-cyan-400" />,
+                  onClick: onOpenModelPresets,
+                  title: "Плашки RnD/MVP/Prod и модели для задач",
+                }]
+              : []),
           ]}
         />
       )}

@@ -438,7 +438,7 @@ export interface PrdPatch {
 
 
 
-export type SectionTab = "architecture" | "agents" | "gpucalc" | "norms" | "skills" | "mcp" | "providers" | "claude-md" | "monitoring" | "admin-vault" | "admin-models" | "calibration" | "wbs" | "risks";
+export type SectionTab = "architecture" | "agents" | "gpucalc" | "norms" | "skills" | "mcp" | "providers" | "claude-md" | "monitoring" | "calibration" | "wbs" | "risks";
 
 
 

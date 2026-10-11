@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { Header } from "../components/Header";
 import { DiagramEditor } from "../components/DiagramEditor";
 import { SVGCanvas } from "../components/SVGCanvas";
@@ -9,7 +10,7 @@ import { RiskPanel } from "../components/RiskPanel";
 import { NormRiskPanel } from "../components/NormRiskPanel";
 import { RegenerateModal } from "../components/RegenerateModal";
 import { EditableProjectTitle } from "../components/EditableProjectTitle";
-import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, Wrench, Link as LinkIcon, MessageSquare, RefreshCw, Activity, Gauge, ShieldCheck, GraduationCap, ListTree, AlertTriangle, Users, KeyRound, BookOpen, Sparkles, Waves } from "lucide-react";
+import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, Wrench, Link as LinkIcon, MessageSquare, RefreshCw, Activity, Gauge, ShieldCheck, GraduationCap, ListTree, AlertTriangle, Users, SlidersHorizontal, BookOpen, Sparkles, Waves } from "lucide-react";
 import { useUIState, useUIActions } from "../context/DashboardContext";
 import { useDiagramState, useDiagramActions } from "../context/DiagramContext";
 import { useNormsState, useNormsActions } from "../context/NormsContext";
@@ -26,8 +27,6 @@ import { MonitoringPage, type MonitorTab } from "./MonitoringPage";
 import { MCPPage } from "./MCPPage";
 import { ClaudeMdPage } from "./ClaudeMdPage";
 import { ProviderSelectPage } from "./ProviderSelectPage";
-import { AdminVaultPage } from "./AdminVaultPage";
-import { AdminModelRoutingPage } from "./AdminModelRoutingPage";
 import { AccessModal } from "../components/AccessModal";
 import { PrdModal } from "../components/PrdModal";
 import { PrdPatchBadge } from "../components/PrdPatchSummary";
@@ -54,6 +53,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
   const s = { ...useUIState(), ...useDiagramState(), ...useNormsState() };
   const a = { ...useUIActions(), ...useDiagramActions(), ...useNormsActions() };
   const { theme } = useTheme();
+  const navigate = useNavigate();
   const { isAdmin, auth } = useAuth();
   const canEditMd = auth?.role === "admin" || auth?.role === "developer";
   // Стабильные ссылки: эти значения уходят в useSlidesWithDiagrams, где эффект
@@ -133,7 +133,8 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
               },
               {
                 id: "agents-providers",
-                label: "Providers",
+                label: "Мои модели",
+                title: "Провайдеры, ключи и модели",
                 icon: <Cpu className="w-3.5 h-3.5 text-cyan-400" />,
                 onClick: () => a.onSetActiveSection("providers"),
                 active: s.activeSection === "providers",
@@ -264,7 +265,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
           <NavDropdown
             label="Администрирование"
             icon={<ShieldCheck className="w-3.5 h-3.5" />}
-            active={s.activeSection === "admin-vault" || s.activeSection === "admin-models"}
+            active={false}
             activeClass="border-red-400 text-red-300 bg-red-950/20"
             items={[
               {
@@ -275,19 +276,11 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 title: "Управление доступами",
               },
               {
-                id: "admin-keys",
-                label: "Ключи пользователей",
-                icon: <KeyRound className="w-3.5 h-3.5 text-amber-400" />,
-                onClick: () => a.onSetActiveSection("admin-vault"),
-                active: s.activeSection === "admin-vault",
-              },
-              {
-                id: "admin-models",
-                label: "Модели для задач",
-                icon: <Cpu className="w-3.5 h-3.5 text-cyan-400" />,
-                onClick: () => a.onSetActiveSection("admin-models"),
-                active: s.activeSection === "admin-models",
-                title: "Ключ и модель для генерации схем, анализа, WBS, Hermes и чата",
+                id: "admin-model-presets",
+                label: "Подбор модели",
+                icon: <SlidersHorizontal className="w-3.5 h-3.5 text-cyan-400" />,
+                onClick: () => navigate("/model-presets"),
+                title: "Плашки RnD/MVP/Prod и модели для задач",
               },
             ]}
           />
@@ -473,12 +466,6 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
           <MCPPage onBack={() => a.onSetActiveSection("agents")} />
         )}
 
-        {isAdmin && s.activeSection === "admin-vault" && (
-          <AdminVaultPage onBack={() => a.onSetActiveSection("architecture")} />
-        )}
-        {isAdmin && s.activeSection === "admin-models" && (
-          <AdminModelRoutingPage onBack={() => a.onSetActiveSection("architecture")} />
-        )}
 
         {s.activeSection === "agents" && (
           <AgentChatProvider>
@@ -489,7 +476,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
         )}
 
          {s.activeSection === "providers" && (
-           <ProviderSelectPage onBack={() => a.onSetActiveSection("agents")} onStartAnalysis={(_prov, model) => { a.onSetActiveSection("agents"); a.onSetActiveModel(model); }} />
+           <ProviderSelectPage mode="chat" onBack={() => a.onSetActiveSection("agents")} onStartAnalysis={(_prov, model) => { a.onSetActiveSection("agents"); a.onSetActiveModel(model); }} />
          )}
 
         {s.activeSection === "norms" && (

@@ -14,7 +14,8 @@ import {
 import { logger } from "../utils/logger";
 
 interface Props {
-  onBack: () => void;
+  /** Нет — встроенный режим (блок в «Моих моделях»): без кнопки «Назад». */
+  onBack?: () => void;
 }
 
 export function AdminVaultPage({ onBack }: Props) {
@@ -97,10 +98,12 @@ export function AdminVaultPage({ onBack }: Props) {
     <div className="h-full flex flex-col bg-page">
       <div className="h-12 border-b border-panel bg-panel/60 backdrop-blur-md flex items-center justify-between px-4 shrink-0">
         <div className="flex items-center gap-3">
+          {onBack && (
           <button onClick={onBack} className="flex items-center gap-1.5 px-2 py-1 text-[12.5px] font-mono text-muted hover:text-cyan-400 transition-colors cursor-pointer">
             <ArrowLeft className="w-3 h-3" />
             Назад
           </button>
+          )}
           <span className="text-[13.75px] font-mono text-primary font-semibold flex items-center gap-2">
             <ShieldCheck className="w-3.5 h-3.5 text-cyan-400" />
             Ключи пользователей

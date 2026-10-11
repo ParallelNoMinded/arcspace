@@ -122,7 +122,7 @@ it("analyze PRD with text goes to model tiles", async () => {
   await screen.findByText("Для RnD / POC", {}, { timeout: 5000 });
   await screen.findByText("Для MVP", {}, { timeout: 5000 });
   await screen.findByText("Для Production", {}, { timeout: 5000 });
-  await screen.findByText("Выбери свою модель", {}, { timeout: 5000 });
+  await screen.findByText("Мои модели", {}, { timeout: 5000 });
   unmount();
 });
 
@@ -141,7 +141,7 @@ it("empty PRD shows notice modal instead of navigation", async () => {
   unmount();
 });
 
-it("preset tile starts analysis directly", async () => {
+it("preset tile is picked, Анализировать starts analysis", async () => {
   global.fetch = (async (url: unknown) => {
     const u = String(url);
     const body = (v: unknown) => {
@@ -165,7 +165,11 @@ it("preset tile starts analysis directly", async () => {
   });
   await screen.findByText("Для RnD / POC", {}, { timeout: 5000 });
 
+  // Клик по плашке только выбирает её (галочка), анализ — кнопкой.
   fireEvent.click(screen.getByText("Для RnD / POC"));
+  expect(location()).toBe("/model-presets");
+  await screen.findByTestId("pick-mark");
+  fireEvent.click(screen.getByRole("button", { name: /Анализировать/ }));
   // Навигация на /analyzing происходит синхронно до первого ответа стрима.
   await waitFor(() => {
     expect(location()).toBe("/analyzing");

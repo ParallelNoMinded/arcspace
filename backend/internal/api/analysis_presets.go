@@ -14,7 +14,7 @@ import (
 // Пресеты моделей для запуска анализа (ADR-046):
 //
 //	GET /api/analysis-presets      — все настроенные слоты (developer+)
-//	PUT /api/analysis-presets/{slot} — назначить провайдер+модель (admin)
+//	PUT /api/analysis-presets/{slot} — назначить провайдер (+ модель, пусто — модель карточки) (admin)
 //
 // Слоты фиксированы: rnd (RnD/POC), mvp (MVP), prod (Production).
 // Четвёртая плашка «Выбери свою модель» ведёт на старый /provider-select
@@ -111,8 +111,10 @@ func putPreset(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, ps *m
 	}
 	body.Provider = strings.TrimSpace(body.Provider)
 	body.Model = strings.TrimSpace(body.Model)
-	if body.Provider == "" || body.Model == "" {
-		JSONError(w, "provider and model required", http.StatusBadRequest)
+	// Модель необязательна: пусто — модель карточки провайдера на момент
+	// запуска (плашка синхронна с «Моими моделями»).
+	if body.Provider == "" {
+		JSONError(w, "provider required", http.StatusBadRequest)
 		return
 	}
 	if ps != nil && !knownProvider(ps, body.Provider) {

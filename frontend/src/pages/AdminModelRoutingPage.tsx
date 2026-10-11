@@ -19,7 +19,8 @@ import {
 // (провайдер запроса или по умолчанию, как раньше).
 
 interface Props {
-  onBack: () => void;
+  /** Нет — встроенный режим (блок в «Подборе модели»): без шапки с «Назад». */
+  onBack?: () => void;
 }
 
 export function AdminModelRoutingPage({ onBack }: Props) {
@@ -38,6 +39,7 @@ export function AdminModelRoutingPage({ onBack }: Props) {
 
   return (
     <div className="h-full flex flex-col bg-page" data-testid="admin-model-routing">
+      {onBack && (
       <div className="h-12 border-b border-panel bg-panel/60 backdrop-blur-md flex items-center px-4 shrink-0 gap-3">
         <button onClick={onBack} className="flex items-center gap-1.5 px-2 py-1 text-[12.5px] font-mono text-muted hover:text-cyan-400 transition-colors cursor-pointer">
           <ArrowLeft className="w-3 h-3" /> Назад
@@ -46,6 +48,7 @@ export function AdminModelRoutingPage({ onBack }: Props) {
           <Cpu className="w-3.5 h-3.5 text-cyan-400" /> Модели для задач
         </span>
       </div>
+      )}
       <div className="flex-1 overflow-y-auto">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 py-5 space-y-4">
           <p className="text-[12.5px] text-secondary leading-relaxed">

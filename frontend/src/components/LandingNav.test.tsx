@@ -24,6 +24,7 @@ function renderNav() {
       onOpenPrd={() => {}}
       onOpenFriction={() => {}}
       onGoToProjects={() => {}}
+      onOpenModelPresets={() => {}}
     />
   );
 }
@@ -43,10 +44,10 @@ describe("LandingNav для админа", () => {
     const cases: [string, string[]][] = [
       ["Архитектура", ["C1", "C2"]],
       ["Расчет", ["WBS", "Риски", "Friction", "Нормативы", "GPU калькулятор"]],
-      ["Чат", ["Чат", "Skills", "MCP", "Providers"]],
+      ["Чат", ["Чат", "Skills", "MCP", "Мои модели"]],
       ["Проекты", ["Список проектов", "Калибровка Hermes", "PRD", "Консистентность"]],
       ["Мониторинг", ["Дашборды", "AI Jobs"]],
-      ["Администрирование", ["Доступы", "Ключи пользователей", "Модели для задач"]],
+      ["Администрирование", ["Доступы", "Подбор модели"]],
     ];
     for (const [menuLabel, items] of cases) {
       const menu = await openMenu(menuLabel);
@@ -70,7 +71,7 @@ describe("LandingNav для разработчика (ADR-044)", () => {
     const cases: [string, string[]][] = [
       ["Архитектура", ["C1", "C2"]],
       ["Расчет", ["WBS", "Риски", "Friction", "Нормативы", "GPU калькулятор"]],
-      ["Чат", ["Чат", "Skills", "MCP", "Providers"]],
+      ["Чат", ["Чат", "Skills", "MCP", "Мои модели"]],
       ["Проекты", ["Список проектов", "Калибровка Hermes", "PRD", "Консистентность"]],
     ];
     for (const [menuLabel, items] of cases) {

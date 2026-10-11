@@ -32,6 +32,7 @@ interface LandingProps {
   onNavigateSection: (section: SectionTab, opts?: LandingNavTarget) => void;
   onOpenFriction: () => void;
   onGoToProjects: () => void;
+  onOpenModelPresets?: () => void;
 }
 
 export function Landing({
@@ -50,6 +51,7 @@ export function Landing({
   onNavigateSection,
   onOpenFriction,
   onGoToProjects,
+  onOpenModelPresets,
 }: LandingProps) {
   const { theme, toggleTheme } = useTheme();
   const [dragActive, setDragActive] = useState(false);
@@ -199,6 +201,7 @@ export function Landing({
             onOpenPrd={() => setPrdModalOpen(true)}
             onOpenFriction={onOpenFriction}
             onGoToProjects={onGoToProjects}
+            onOpenModelPresets={onOpenModelPresets}
           />
         </div>
         <div className="w-9 shrink-0 flex justify-end" aria-hidden={false}>
