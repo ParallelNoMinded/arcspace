@@ -241,6 +241,9 @@ export function MonitoringPage({ initialTab }: { initialTab?: MonitorTab }) {
   const [loadingJobs, setLoadingJobs] = useState(false);
   const { theme } = useTheme();
   const { isAdmin } = useAuth();
+  // Разработчику мониторинг недоступен: видна только Консистентность
+  // (пункт переехал в «Проекты», ADR-044). Остальные табы — только админ.
+  const visibleTabs = isAdmin ? TABS : TABS.filter((t) => t.id === "consistency");
 
   const loadStatus = useCallback(async () => {
     try {
@@ -268,7 +271,8 @@ export function MonitoringPage({ initialTab }: { initialTab?: MonitorTab }) {
 
   useEffect(() => {
     if (initialTab) setTab(initialTab);
-  }, [initialTab]);
+    else if (!isAdmin) setTab("consistency");
+  }, [initialTab, isAdmin]);
 
   useEffect(() => {
     if (tab !== "jobs" || !isAdmin) return;
@@ -283,9 +287,9 @@ export function MonitoringPage({ initialTab }: { initialTab?: MonitorTab }) {
 
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-      {/* Под-табы */}
+      {/* Под-табы (разработчик видит только Консистентность) */}
       <div className="flex items-center gap-1 px-4 border-b border-panel bg-panel/60">
-        {TABS.map((t) => (
+        {visibleTabs.map((t) => (
           <button
             key={t.id}
             onClick={() => setTab(t.id)}
