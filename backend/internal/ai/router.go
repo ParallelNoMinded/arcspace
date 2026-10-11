@@ -35,6 +35,8 @@ type Router struct {
 	// defaultProvider — имя провайдера по умолчанию для fallback chat-запросов.
 	strict          bool
 	defaultProvider string
+	// routing — ключи и модели по группам задач (администрирование, ADR-036).
+	routing *TaskRouting
 }
 
 func NewRouter(store *mcp.ProviderStore) *Router {
@@ -129,9 +131,12 @@ func (r *Router) SyncFromStore() {
 		// Имя провайдера передаём внутрь: некоторым площадкам нужны фирменные
 		// заголовки (agentrouter — claude-cli UA, иначе 401 анти-бот фильтра).
 		prov := newOpenAICompatibleProvider(p.Name, p.BaseURL, p.APIKey, p.Model)
+		prov.apiKind = NormalizeAPIKind(p.APIKind)
 		entry := providerEntry{name: p.Name, p: prov}
 		if p.Model2 != "" && p.Model2 != p.Model {
-			entry.fallback = newOpenAICompatibleProvider(p.Name, p.BaseURL, p.APIKey, p.Model2)
+			fb := newOpenAICompatibleProvider(p.Name, p.BaseURL, p.APIKey, p.Model2)
+			fb.apiKind = NormalizeAPIKind(p.APIKind)
+			entry.fallback = fb
 		}
 		r.providers = append(r.providers, entry)
 		slog.Info("ai provider synced", "provider", p.Name, "model", p.Model, "model2", p.Model2)
@@ -174,6 +179,7 @@ func (r *Router) CloneWithUserKeys(userKeys map[string]string) (*Router, bool) {
 		skipProvider:    make(map[string]bool),
 		strict:          r.strict,
 		defaultProvider: r.defaultProvider,
+		routing:         r.routing,
 	}
 	matched := false
 	for _, e := range r.providers {
@@ -189,9 +195,13 @@ func (r *Router) CloneWithUserKeys(userKeys map[string]string) (*Router, bool) {
 			clone.providers = append(clone.providers, e)
 			continue
 		}
-		entry := providerEntry{name: e.name, p: newOpenAICompatibleProvider(e.name, p.BaseURL, k, p.Model)}
+		prov := newOpenAICompatibleProvider(e.name, p.BaseURL, k, p.Model)
+		prov.apiKind = NormalizeAPIKind(p.APIKind)
+		entry := providerEntry{name: e.name, p: prov}
 		if p.Model2 != "" && p.Model2 != p.Model {
-			entry.fallback = newOpenAICompatibleProvider(e.name, p.BaseURL, k, p.Model2)
+			fb := newOpenAICompatibleProvider(e.name, p.BaseURL, k, p.Model2)
+			fb.apiKind = NormalizeAPIKind(p.APIKind)
+			entry.fallback = fb
 		}
 		clone.providers = append(clone.providers, entry)
 		matched = true

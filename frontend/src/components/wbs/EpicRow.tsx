@@ -13,6 +13,9 @@ import { RiskMultiplierBadge } from "./RiskMultiplierBadge";
 import { CopyToProjectDialog } from "./CopyToProjectDialog";
 import type { WBSEpic } from "@/domain/wbs/types";
 import { wbsFetch } from "./wbs-api";
+import { useEstimateMode } from "./estimate-mode";
+import { useWBSReadOnly } from "./readonly";
+import { estimateEpic, formatHours } from "@/domain/wbs/estimate";
 
 interface EpicRowProps {
   epic: WBSEpic;
@@ -24,15 +27,19 @@ interface EpicRowProps {
 }
 
 export function EpicRow({ epic, epicIndex, phaseIndex, currency, onRefresh, canViewFinancials }: EpicRowProps) {
+  const readOnly = useWBSReadOnly();
   const [expanded, setExpanded] = useState(true);
   const [storyDialogOpen, setStoryDialogOpen] = useState(false);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [copyDialogOpen, setCopyDialogOpen] = useState(false);
 
-  const totals = calculateEpicTotals(epic as Parameters<typeof calculateEpicTotals>[0]);
+  // Итоги — по выбранной оценке, без задач, ждущих решения по риску (ADR-027).
+  const estimateMode = useEstimateMode();
+  const totals = calculateEpicTotals(estimateEpic(epic, estimateMode) as Parameters<typeof calculateEpicTotals>[0]);
   const stories = [...(epic.stories ?? [])].sort((a, b) => a.orderIndex - b.orderIndex);
 
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    disabled: readOnly,
     id: `epic-${epic.id}`,
   });
 
@@ -61,14 +68,16 @@ export function EpicRow({ epic, epicIndex, phaseIndex, currency, onRefresh, canV
     <div ref={setNodeRef} style={style} className="border-t border-subtle">
       {/* Epic row */}
       <div className="group flex items-center gap-2 pl-2 pr-3 py-2 bg-[color-mix(in_srgb,var(--text-primary)_3%,var(--bg-panel))] hover:bg-[color-mix(in_srgb,var(--text-primary)_6%,var(--bg-panel))] transition-colors">
-        <button
-          className="text-[var(--text-muted)] opacity-40 hover:opacity-100 cursor-grab active:cursor-grabbing touch-none"
-          {...attributes}
-          {...listeners}
-          title="Перетащить"
-        >
-          <GripVertical className="h-3.5 w-3.5" />
-        </button>
+        {!readOnly && (
+          <button
+            className="text-[var(--text-muted)] opacity-40 hover:opacity-100 cursor-grab active:cursor-grabbing touch-none"
+            {...attributes}
+            {...listeners}
+            title="Перетащить"
+          >
+            <GripVertical className="h-3.5 w-3.5" />
+          </button>
+        )}
 
         <div className="w-3 shrink-0" />
         <button onClick={() => setExpanded(!expanded)} className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer">
@@ -85,11 +94,12 @@ export function EpicRow({ epic, epicIndex, phaseIndex, currency, onRefresh, canV
         </button>
 
         <div className="flex items-center gap-5 font-mono text-[12px] shrink-0">
-          <span className="text-secondary w-16 text-right">{totals.totalHours}ч</span>
+          <span className="text-secondary w-16 text-right">{formatHours(totals.totalHours)}ч</span>
           {canViewFinancials && <span className="font-semibold text-primary w-28 text-right">{formatCurrency(totals.totalCost, currency)}</span>}
         </div>
 
         <div className="flex items-center gap-0.5 ml-2 shrink-0 w-[150px] justify-end opacity-60 group-hover:opacity-100 transition-opacity">
+{!readOnly && (<>
           <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => setStoryDialogOpen(true)} title="Добавить историю">
             <Plus className="h-3 w-3" />
           </Button>
@@ -105,7 +115,8 @@ export function EpicRow({ epic, epicIndex, phaseIndex, currency, onRefresh, canV
           <Button size="icon" variant="ghost" className="h-6 w-6 hover:text-[var(--danger)] hover:bg-[var(--danger-bg)]" onClick={handleDelete} title="Удалить эпик">
             <Trash2 className="h-3 w-3" />
           </Button>
-        </div>
+        </>)}
+</div>
       </div>
 
       {/* Stories */}

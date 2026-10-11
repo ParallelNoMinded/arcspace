@@ -113,7 +113,7 @@ func (f *fakeStore) RequeueStale(ctx context.Context, ttlSeconds int) (int, erro
 	return 0, nil
 }
 
-func (f *fakeStore) RequeueExpired(ctx context.Context, maxDurationSeconds int) (int, error) {
+func (f *fakeStore) RequeueExpired(ctx context.Context, maxDurationSeconds int, onlyTypes, excludeTypes []JobType) (int, error) {
 	return 0, nil
 }
 

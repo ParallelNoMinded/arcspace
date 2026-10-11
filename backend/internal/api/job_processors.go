@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -14,6 +15,8 @@ import (
 	"arcspace/backend/internal/vault"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	plantumlLib "arcspace/backend/internal/plantuml"
 )
 
 // JobProcessorSet — набор процессоров AI-операций для menеджера очереди.
@@ -47,19 +50,27 @@ func (s *JobProcessorSet) jobRouter(ctx context.Context, author string) *ai.Rout
 // Processors возвращает map процессоров для jobs.Manager.
 func (s *JobProcessorSet) Processors() map[jobs.JobType]jobs.Processor {
 	return map[jobs.JobType]jobs.Processor{
-		jobs.JobAnalyze:    s.analyzeProcessor,
-		jobs.JobReanalyze:  s.reanalyzeProcessor,
-		jobs.JobDiagram:    s.diagramProcessor,
-		jobs.JobDiagramAll: s.diagramAllProcessor,
-		jobs.JobWBSTasks:   s.wbsProcessor,
+		// Генерации артефактов пишут прогон в историю (generation_runs, ADR-042).
+		jobs.JobAnalyze:         s.withGenerationRun(jobs.JobAnalyze, s.analyzeProcessor),
+		jobs.JobReanalyze:       s.withGenerationRun(jobs.JobReanalyze, s.reanalyzeProcessor),
+		jobs.JobDiagram:         s.withGenerationRun(jobs.JobDiagram, s.diagramProcessor),
+		jobs.JobDiagramAll:      s.withGenerationRun(jobs.JobDiagramAll, s.diagramAllProcessor),
+		jobs.JobWBSTasks:        s.withGenerationRun(jobs.JobWBSTasks, s.wbsProcessor),
+		jobs.JobWBSHermes:       s.wbsHermesProcessor,
+		jobs.JobHermesCalibrate: s.hermesCalibrateProcessor,
 	}
 }
 
 // analyzeProcessor — фоновый анализ: pipeline + post-processing + авто-сейв.
 func (s *JobProcessorSet) analyzeProcessor(ctx context.Context, job *jobs.Job, emit func(string, interface{})) ([]byte, string, error) {
+	// Session id для шлюзов типа opencode.ai/zen (стабилен на job).
+	ctx = ai.WithSessionID(ctx, job.ID)
 	var req EnqueueAnalysisReq
 	if err := json.Unmarshal(job.Payload, &req); err != nil {
 		return nil, "", fmt.Errorf("invalid analyze payload: %w", err)
+	}
+	if req.Fresh {
+		ctx = WithFreshGeneration(ctx) // «Сгенерировать с нуля» (ADR-042)
 	}
 	req.Requirements = strings.TrimSpace(req.Requirements)
 	if req.Requirements == "" {
@@ -76,7 +87,22 @@ func (s *JobProcessorSet) analyzeProcessor(ctx context.Context, job *jobs.Job, e
 		UnrecognizedTech:   []string{},
 		RecipeSteps:        []string{},
 	}
+	result.RequirementsDigest = findDigestByHash(ctx, s.Pool, req.Requirements)
 	pr := newPhaseResult(&result)
+	// Новая версия PRD базового проекта — патч его архитектуры и WBS (ADR-043).
+	// «С нуля» (fresh) — без опоры на базовый проект.
+	var baseline *prdBaseline
+	if !req.Fresh {
+		baseline = findPrdBaseline(ctx, s.Pool, req)
+	}
+	if b := baseline; b != nil {
+		pr.baseline, pr.diff = b, diffRequirements(b.PRD, req.Requirements)
+		result.PrdPatch = &PrdPatch{BaseProjectID: b.ProjectID, Added: capList(pr.diff.Added, 100),
+			Removed: capList(pr.diff.Removed, 100), Unchanged: pr.diff.empty(),
+			AddedCount: len(pr.diff.Added), RemovedCount: len(pr.diff.Removed)}
+		pr.appendThought(fmt.Sprintf("Новая версия PRD проекта-основы: добавлено строк %d, удалено %d — архитектура и WBS обновляются от неё",
+			len(pr.diff.Added), len(pr.diff.Removed)))
+	}
 
 	sink := func(event string, data interface{}) bool {
 		emit(event, data)
@@ -85,7 +111,26 @@ func (s *JobProcessorSet) analyzeProcessor(ctx context.Context, job *jobs.Job, e
 
 	router := s.jobRouter(ctx, job.Author)
 	runPipeline(ctx, s.Queue, router, req.Requirements, pr, sink, req.Provider)
+	if b := pr.baseline; b != nil {
+		// Задачи неизменённых историй — из базового проекта (до постобработки:
+		// иначе она сгенерировала бы все задачи заново).
+		result.WBSTasks, result.PrdPatch.KeptStories = carryTasks(b.Stories, b.Tasks, result.WBSStories)
+		result.PrdPatch.KeptTasks = len(result.WBSTasks)
+		if pr.diff.empty() && b.Model != nil { // модель — копия базы, её Sequence и API актуальны
+			result.Sequence, result.API = b.Sequence, b.API
+		}
+	}
 	runPostProcessing(ctx, s.DB, s.Queue, router, pr, req.Provider)
+	if pr.baseline != nil && len(result.WBSTasks) > 0 {
+		result.WBSTasks = completeCarriedTasks(ctx, s.Queue, router, result.WBSStories, result.WBSTasks,
+			newNormIndex(loadNormCatalogForGeneration(ctx, result.MatchedTasks)))
+	}
+	result.PrdSource = &PrdSource{FileName: strings.TrimSpace(req.PrdFileName), UploadedAt: time.Now().UTC()}
+	if src := req.PrdSource; src != nil && src.System == "sirin" && src.DocumentID != "" {
+		sirin := *src
+		sirin.FileName, sirin.UploadedAt = "", time.Now().UTC()
+		result.PrdSource = &sirin
+	}
 
 	resultJSON, err := json.Marshal(result)
 	if err != nil {
@@ -111,9 +156,14 @@ func (s *JobProcessorSet) analyzeProcessor(ctx context.Context, job *jobs.Job, e
 
 // reanalyzeProcessor — перегенерация архитектуры по маппингам технологий.
 func (s *JobProcessorSet) reanalyzeProcessor(ctx context.Context, job *jobs.Job, emit func(string, interface{})) ([]byte, string, error) {
+	// Session id для шлюзов типа opencode.ai/zen (стабилен на job).
+	ctx = ai.WithSessionID(ctx, job.ID)
 	var req EnqueueAnalysisReq
 	if err := json.Unmarshal(job.Payload, &req); err != nil {
 		return nil, "", err
+	}
+	if req.Fresh {
+		ctx = WithFreshGeneration(ctx) // «Сгенерировать с нуля» (ADR-042)
 	}
 	req.Requirements = strings.TrimSpace(req.Requirements)
 	if req.Requirements == "" {
@@ -126,6 +176,40 @@ func (s *JobProcessorSet) reanalyzeProcessor(ctx context.Context, job *jobs.Job,
 
 	ctx, cancel := context.WithTimeout(ctx, ReAnalyzeTimeout)
 	defer cancel()
+
+	// Проект с моделью архитектуры: фидбек и маппинги технологий правят модель,
+	// все её схемы перерисовываются (ADR-041).
+	modelFeedbackText := modelFeedback(req.Requirements)
+	if len(req.TechMappings) > 0 {
+		modelFeedbackText = strings.TrimSpace(modelFeedbackText + "\n" + strings.TrimSpace(feedback))
+	}
+	if _, tabs, err := s.refreshProjectModel(ctx, router, req.ProjectID, req.Requirements, modelFeedbackText, false); err == nil {
+		parsed := &AnalysisResponse{Thoughts: []string{"Re-analysis complete: модель архитектуры обновлена"},
+			C1Context: tabs["c1"], C2Containers: tabs["c2"], C3: tabs["c3"], Deploy: tabs["deploy"], ER: tabs["er"]}
+		parsed.PumlCode, parsed.AnalysisSummary = tabs["c2"].PumlCode, tabs["c2"].Summary
+		if s.DB != nil {
+			enrichWithMatchedTasks(ctx, s.DB.Pool, parsed)
+			parsed.PumlCode = injectNormativeAnnotations(parsed.PumlCode, parsed.MatchedTasks)
+		}
+		resultJSON, err := json.Marshal(parsed)
+		if err != nil {
+			return nil, "", err
+		}
+		// Схемы и модель уже сохранены (под ревизией модели) — дописываем остальное.
+		rest, _ := json.Marshal(map[string]any{
+			"thoughts": parsed.Thoughts, "matchedTasks": parsed.MatchedTasks,
+			"pumlCode": parsed.PumlCode, "analysisSummary": parsed.AnalysisSummary,
+		})
+		projectID := ""
+		if pid, saveErr := updateProjectResult(ctx, s.Pool, req.ProjectID, req.ProjectName, rest); saveErr == nil {
+			projectID = pid
+		} else {
+			slog.Warn("reanalyze (model) save failed", "job", job.ID, "error", saveErr)
+		}
+		return resultJSON, projectID, nil
+	} else if !errors.Is(err, errNoArchModel) {
+		return nil, "", err
+	}
 
 	var c1Diagram *C4Diagram
 	c1Prompt := BuildPrompt(PTC1Context, req.Requirements, "") + feedback
@@ -182,7 +266,7 @@ func (s *JobProcessorSet) reanalyzeProcessor(ctx context.Context, job *jobs.Job,
 	// Авто-сейв: если клиент указал проект — обновляем существующий.
 	projectID := ""
 	if req.ProjectID != "" && s.Pool != nil {
-		if pid, saveErr := updateProjectResult(ctx, s.Pool, req.ProjectID, job.Author, req.ProjectName, req.Requirements, resultJSON); saveErr == nil {
+		if pid, saveErr := updateProjectResult(ctx, s.Pool, req.ProjectID, req.ProjectName, resultJSON); saveErr == nil {
 			projectID = pid
 		} else {
 			slog.Warn("reanalyze auto-update failed", "job", job.ID, "error", saveErr)
@@ -193,9 +277,14 @@ func (s *JobProcessorSet) reanalyzeProcessor(ctx context.Context, job *jobs.Job,
 
 // diagramProcessor — генерация отдельной C4-диаграммы.
 func (s *JobProcessorSet) diagramProcessor(ctx context.Context, job *jobs.Job, emit func(string, interface{})) ([]byte, string, error) {
+	// Session id для шлюзов типа opencode.ai/zen (стабилен на job).
+	ctx = ai.WithSessionID(ctx, job.ID)
 	var req EnqueueAnalysisReq
 	if err := json.Unmarshal(job.Payload, &req); err != nil {
 		return nil, "", err
+	}
+	if req.Fresh {
+		ctx = WithFreshGeneration(ctx) // «Сгенерировать с нуля» (ADR-042)
 	}
 	req.Requirements = strings.TrimSpace(req.Requirements)
 
@@ -213,18 +302,58 @@ func (s *JobProcessorSet) diagramProcessor(ctx context.Context, job *jobs.Job, e
 		return nil, "", fmt.Errorf("requirements required")
 	}
 
+	router := s.jobRouter(ctx, job.Author)
+	rawRequirements := req.Requirements
+	// Длинный PRD — сжатый, как у C1/C2 при анализе (diagram_requirements.go).
+	// Сжатие идёт до C4Timeout: у него свой бюджет.
+	if !(req.Mode == "repair" && req.Type == "api") {
+		req.Requirements = s.diagramRequirements(ctx, router, req.ProjectID, req.Requirements)
+	}
+
+	// Реестр архитектуры из уже сохранённых схем проекта вместо кода C1 с фронта.
+	if req.Mode != "repair" {
+		if in, stories, ok := s.projectArtifacts(ctx, req.ProjectID); ok {
+			if reg := diagramContextFor(req.Type, in, stories); reg != "" {
+				req.Context = reg
+			}
+		}
+	}
+
 	ctx, cancel := context.WithTimeout(ctx, C4Timeout)
 	defer cancel()
 
-	router := s.jobRouter(ctx, job.Author)
+	// Схема из модели архитектуры (ADR-041): без LLM-кода PlantUML; фидбек
+	// правит модель, и сохраняются все её схемы. Нет модели — прежний путь.
+	if isModelTab(req.Type) && req.Mode != "repair" {
+		_, tabs, err := s.refreshProjectModel(ctx, router, req.ProjectID, req.Requirements, modelFeedback(rawRequirements), req.Type == "c3")
+		switch {
+		case err == nil && tabs[req.Type] != nil: // модель и все её схемы уже сохранены
+			resultJSON, err := json.Marshal(tabs[req.Type])
+			return resultJSON, "", err
+		case err != nil && !errors.Is(err, errNoArchModel):
+			return nil, "", err
+		}
+		// Модели нет или в ней нет данных для вкладки (ERD без таблиц) — LLM.
+	}
 
 	purpose := "diagram." + req.Type
-	promptText := BuildPrompt(pt, req.Requirements, req.Context)
-	resp, err := callAIWithChunkingPurpose(ctx, s.Queue, router, promptText, purpose)
+	var promptText string
+	if req.Mode == "repair" {
+		if req.Type == "api" {
+			// Спека чинится своим промптом (YAML + ошибки валидации), не PlantUML-ремонтом.
+			promptText = buildRepairSpecPrompt(req.CurrentSpec, req.ValidationErrors, "")
+		} else {
+			promptText = buildRepairPrompt(req.Type, req.Requirements, req.CurrentCode, req.RenderError)
+		}
+		purpose = "diagram." + req.Type + ".repair"
+	} else {
+		promptText = BuildPrompt(pt, req.Requirements, req.Context)
+	}
+	resp, err := callDiagramAI(ctx, s.Queue, router, pt, promptText, purpose)
 	if err != nil {
 		slog.Warn("diagram generation failed, retrying", "type", req.Type, "error", err)
 		time.Sleep(500 * time.Millisecond)
-		resp, err = callAIWithChunkingPurpose(ctx, s.Queue, router, promptText, purpose)
+		resp, err = callDiagramAI(ctx, s.Queue, router, pt, promptText, purpose)
 	}
 	if err != nil {
 		return nil, "", fmt.Errorf("diagram generation failed: %w", err)
@@ -233,13 +362,32 @@ func (s *JobProcessorSet) diagramProcessor(ctx context.Context, job *jobs.Job, e
 	d := parseC4Response(ctx, resp.Content)
 	if d == nil {
 		// Один retry: модели иногда ломают JSON-обёртку ответа.
-		if resp2, err2 := callAIWithChunkingPurpose(ctx, s.Queue, router, promptText, purpose); err2 == nil {
+		if resp2, err2 := callDiagramAI(WithFreshGeneration(ctx), s.Queue, router, pt, promptText, purpose); err2 == nil { // повтор в обход кэша
 			d = parseC4Response(ctx, resp2.Content)
 		}
 	}
 	if d == nil {
 		return nil, "", fmt.Errorf("failed to parse AI response: %s", truncate(resp.Content, 200))
 	}
+
+	// Серверный гейт repair: отремонтированный код обязан рендериться.
+	// До 2 кругов уточнения; не сошлось — ошибка вместо битого результата.
+	if req.Mode == "repair" && req.Type != "api" && d.PumlCode != "" {
+		if repaired, ok := gateRepairRender(ctx, s, router, pt, req, d); ok {
+			d = repaired
+		} else {
+			return nil, "", fmt.Errorf("repair failed validation: result does not render")
+		}
+	}
+	if req.Mode == "repair" && req.Type == "api" && d.OpenAPISpec != "" {
+		if !looksLikeOpenAPIYAML(d.OpenAPISpec) {
+			return nil, "", fmt.Errorf("repair failed validation: result is not OpenAPI YAML")
+		}
+	}
+
+	// Сохраняем в проект на сервере: генерация идёт минутами, и браузер
+	// пользователя к её концу может быть уже на другой странице.
+	s.saveDiagramToProject(ctx, req.ProjectID, req.Type, d)
 
 	resultJSON, err := json.Marshal(d)
 	if err != nil {
@@ -248,21 +396,99 @@ func (s *JobProcessorSet) diagramProcessor(ctx context.Context, job *jobs.Job, e
 	return resultJSON, "", nil
 }
 
+// projectArtifacts — сохранённые схемы, спека и истории WBS проекта
+// (для реестра архитектуры в промптах). ok=false — проекта нет.
+func (s *JobProcessorSet) projectArtifacts(ctx context.Context, projectID string) (CheckInput, []WBSStory, bool) {
+	if projectID == "" || s.Pool == nil {
+		return CheckInput{}, nil, false
+	}
+	var resultJSON []byte
+	if err := s.Pool.QueryRow(ctx,
+		`SELECT COALESCE(result, '{}'::jsonb) FROM saved_projects WHERE id=$1`, projectID).Scan(&resultJSON); err != nil {
+		return CheckInput{}, nil, false
+	}
+	in := consistencyInputFromResult(resultJSON)
+	var stories []WBSStory
+	_ = json.Unmarshal(in.WBS.Stories, &stories)
+	return in, stories, true
+}
+
+// callDiagramAI — вызов модели для диаграммы. OpenAPI-спека объёмная: для API
+// увеличенный лимит ответа и JSON-режим (как в DiagramHandler); провайдер без
+// поддержки response_format получает повтор без него.
+func callDiagramAI(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, pt PromptType, promptText, purpose string) (*ai.CompletionResponse, error) {
+	if pt != PTAPIMap {
+		return callAIWithChunkingPurpose(ctx, queue, router, promptText, purpose)
+	}
+	resp, err := callAIWithChunkingPurposeWithResponseFormat(ctx, queue, router, promptText, purpose,
+		MaxAPIMapTokens, &ai.ResponseFormat{Type: ai.ResponseFormatJSONObject})
+	if err == nil || ctx.Err() != nil {
+		return resp, err
+	}
+	slog.Warn("api diagram: json mode failed, retrying without response_format", "error", err)
+	return callAIWithChunkingPurposeWithResponseFormat(ctx, queue, router, promptText, purpose, MaxAPIMapTokens, nil)
+}
+
+// gateRepairRender проверяет результат repair до ответа: код обязан
+// рендериться движком и сохранять сущности исходника (потеря >30% имён —
+// признак «переписал заново», отклоняем). До 2 кругов уточнения с моделью;
+// не сошлось — (nil, false), вызывающий вернёт ошибку вместо битого результата.
+func gateRepairRender(ctx context.Context, s *JobProcessorSet, router *ai.Router, pt PromptType, req EnqueueAnalysisReq, d *C4Diagram) (*C4Diagram, bool) {
+	before := pumlEntityNames(req.CurrentCode)
+	cur := d
+	for round := 0; round < 2; round++ {
+		if strings.TrimSpace(cur.PumlCode) == "" {
+			return nil, false
+		}
+		if _, err := plantumlLib.Render(ctx, cur.PumlCode); err == nil {
+			if entityLossRatio(before, pumlEntityNames(cur.PumlCode)) <= 0.30 {
+				return cur, true
+			}
+			slog.Warn("repair rejected: entities rewritten, refining", "type", req.Type, "round", round)
+		} else {
+			slog.Warn("repair rejected: still not rendering, refining", "type", req.Type, "round", round, "error", err)
+		}
+		if round == 1 {
+			break
+		}
+		refinePrompt := buildRepairPrompt(
+			req.Type, req.Requirements, cur.PumlCode,
+			"Предыдущая попытка починки НЕ прошла проверку. Рендер падает, либо потеряны сущности исходника. Верни ПОЛНЫЙ исправленный код, минимально меняя текущую версию.",
+		)
+		resp, err := callAIWithChunkingPurpose(ctx, s.Queue, router, refinePrompt, "diagram."+req.Type+".repair")
+		if err != nil {
+			return nil, false
+		}
+		next := parseC4Response(ctx, resp.Content)
+		if next == nil || strings.TrimSpace(next.PumlCode) == "" {
+			return nil, false
+		}
+		cur = next
+	}
+	return nil, false
+}
+
 // DiagramAllReq — payload для batch-генерации всех 7 диаграмм.
 type DiagramAllReq struct {
 	Requirements string   `json:"requirements"`
 	Context      string   `json:"context,omitempty"`
 	ProjectID    string   `json:"projectId,omitempty"`
 	Types        []string `json:"types,omitempty"` // Если пусто — генерируются все 7
+	Fresh        bool     `json:"fresh,omitempty"` // в обход кэша генерации (ADR-042)
 }
 
 // diagramAllProcessor — batch-генерация всех 7 архитектурных диаграмм.
 // Генерирует диаграммы последовательно (не параллельно) для избежания
 // превышения rate limit. Результат сохраняется одним UPDATE в saved_projects.
 func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job, emit func(string, interface{})) ([]byte, string, error) {
+	// Session id для шлюзов типа opencode.ai/zen (стабилен на job).
+	ctx = ai.WithSessionID(ctx, job.ID)
 	var req DiagramAllReq
 	if err := json.Unmarshal(job.Payload, &req); err != nil {
 		return nil, "", err
+	}
+	if req.Fresh {
+		ctx = WithFreshGeneration(ctx) // «Сгенерировать с нуля» (ADR-042)
 	}
 	req.Requirements = strings.TrimSpace(req.Requirements)
 	if req.Requirements == "" {
@@ -270,9 +496,10 @@ func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job
 	}
 
 	// Определяем типы диаграмм для генерации
-	diagramTypes := req.Types
+	// Порядок — цепочкой (diagramOrder): каждая схема получает реестр готовых.
+	diagramTypes := orderDiagramTypes(req.Types)
 	if len(diagramTypes) == 0 {
-		diagramTypes = []string{"c1", "c2", "c3", "deploy", "sequence", "er", "api"}
+		diagramTypes = append([]string{}, diagramOrder...)
 	}
 
 	validTypes := map[string]PromptType{
@@ -286,10 +513,17 @@ func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job
 	}
 
 	router := s.jobRouter(ctx, job.Author)
+	rawRequirements := req.Requirements
+	req.Requirements = s.diagramRequirements(ctx, router, req.ProjectID, req.Requirements)
 
 	// Результаты всех диаграмм
 	results := make(map[string]interface{})
 	total := len(diagramTypes)
+	arch, stories, _ := s.projectArtifacts(ctx, req.ProjectID)
+	if arch.Diagrams == nil {
+		arch.Diagrams = map[string]string{}
+	}
+	fromModel := s.batchModelTabs(ctx, router, req, arch, rawRequirements, diagramTypes, results)
 
 	for i, diagType := range diagramTypes {
 		pt, ok := validTypes[diagType]
@@ -305,15 +539,25 @@ func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job
 			"status":  "generating",
 		})
 
+		if d := fromModel[diagType]; d != nil {
+			results["_"+diagType] = d
+			arch.Diagrams[diagType] = d.PumlCode
+			continue
+		}
+
 		ctx2, cancel := context.WithTimeout(ctx, C4Timeout)
 
 		purpose := "diagram." + diagType
-		promptText := BuildPrompt(pt, req.Requirements, req.Context)
-		resp, err := callAIWithChunkingPurpose(ctx2, s.Queue, router, promptText, purpose)
+		diagCtx := diagramContextFor(diagType, arch, stories)
+		if diagCtx == "" {
+			diagCtx = req.Context
+		}
+		promptText := BuildPrompt(pt, req.Requirements, diagCtx)
+		resp, err := callDiagramAI(ctx2, s.Queue, router, pt, promptText, purpose)
 		if err != nil {
 			slog.Warn("diagram generation failed, retrying", "type", diagType, "error", err)
 			time.Sleep(500 * time.Millisecond)
-			resp, err = callAIWithChunkingPurpose(ctx2, s.Queue, router, promptText, purpose)
+			resp, err = callDiagramAI(ctx2, s.Queue, router, pt, promptText, purpose)
 		}
 		if err != nil {
 			cancel()
@@ -328,7 +572,7 @@ func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job
 		if d == nil {
 			// Retry once
 			ctx3, cancel3 := context.WithTimeout(ctx, C4Timeout)
-			if resp2, err2 := callAIWithChunkingPurpose(ctx3, s.Queue, router, promptText, purpose); err2 == nil {
+			if resp2, err2 := callDiagramAI(WithFreshGeneration(ctx3), s.Queue, router, pt, promptText, purpose); err2 == nil { // повтор в обход кэша
 				d = parseC4Response(ctx3, resp2.Content)
 			}
 			cancel3()
@@ -336,10 +580,19 @@ func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job
 
 		if d != nil {
 			results["_"+diagType] = d
+			if diagType == "api" {
+				arch.Spec = d.OpenAPISpec
+			} else {
+				arch.Diagrams[diagType] = d.PumlCode
+			}
 		} else {
 			results["_"+diagType+"_error"] = fmt.Sprintf("parse failed: %s", truncate(resp.Content, 200))
 		}
 	}
+
+	// Consistency-гейт batch: один круг точечных починок по находкам,
+	// затем финальный отчёт в историю (если есть projectId).
+	s.consistencyAutofix(ctx, router, req, results)
 
 	resultJSON, err := json.Marshal(results)
 	if err != nil {
@@ -352,15 +605,181 @@ func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job
 		projectID = job.ProjectName
 	}
 	if projectID != "" && s.Pool != nil {
-		if err := updateProjectDiagrams(ctx, s.Pool, projectID, results); err != nil {
+		// Схемы из модели уже сохранены вместе с моделью (под её ревизией);
+		// повторная запись снимка из начала пакета затёрла бы параллельную правку.
+		toSave := make(map[string]interface{}, len(results))
+		for k, v := range results {
+			if fromModel[strings.TrimPrefix(k, "_")] == nil {
+				toSave[k] = v
+			}
+		}
+		if err := updateProjectDiagrams(ctx, s.Pool, projectID, toSave); err != nil {
 			slog.Warn("auto-save diagrams failed", "project", projectID, "error", err)
 		} else {
 			slog.Info("diagram_all job saved", "project", projectID, "diagrams", len(results))
+		}
+		// Финальный отчёт консистентности — в историю дрейфа проекта.
+		finalIn := checkInputFromResults(results)
+		finalIn.PRD, finalIn.Norms = req.Requirements, qualityNorms(ctx)
+		finalRep := CheckConsistency(finalIn)
+		if err := saveConsistencyReport(ctx, s.Pool, projectID, finalRep); err != nil {
+			slog.Warn("consistency history save failed", "project", projectID, "error", err)
+		} else {
+			slog.Info("consistency report saved", "project", projectID,
+				"score", finalRep.Score, "verdict", finalRep.Verdict)
 		}
 	}
 
 	emit("done", map[string]interface{}{"diagrams": len(results)})
 	return resultJSON, projectID, nil
+}
+
+// consistencyAutofix — bounded auto-fix после batch-генерации: один круг
+// repair по вкладкам с находками (максимум один вызов модели на вкладку,
+// без циклов). Возвращает число применённых починок.
+func (s *JobProcessorSet) consistencyAutofix(ctx context.Context, router *ai.Router, req DiagramAllReq, results map[string]interface{}) int {
+	in := checkInputFromResults(results)
+	rep := CheckConsistency(in)
+	tabs := []string{}
+	seen := map[string]bool{}
+	msgsByTab := map[string][]string{}
+	for _, f := range rep.Findings {
+		tab := findingTab(f.Location)
+		if tab == "" || seen[tab] {
+			continue
+		}
+		seen[tab] = true
+		tabs = append(tabs, tab)
+	}
+	for _, f := range rep.Findings {
+		if tab := findingTab(f.Location); tab != "" {
+			msgsByTab[tab] = append(msgsByTab[tab], f.Message)
+		}
+	}
+	fixed := 0
+	for _, tab := range tabs {
+		// Схемы из модели не чинятся LLM: правка разошлась бы с моделью.
+		if d, ok := results["_"+tab].(*C4Diagram); ok && d != nil && d.Source == diagramSourceModel {
+			continue
+		}
+		cur, isSpec := currentTabContent(results, tab)
+		if cur == "" {
+			continue
+		}
+		violation := "Проверка консистентности нашла нарушения:\n- " + strings.Join(msgsByTab[tab], "\n- ")
+		var prompt string
+		if isSpec {
+			prompt = buildRepairSpecPrompt(cur, violation, "")
+		} else {
+			prompt = buildRepairPrompt(tab, req.Requirements, cur, violation)
+		}
+		resp, err := callAIWithChunkingPurpose(ctx, s.Queue, router, prompt, "diagram."+tab+".autofix")
+		if err != nil {
+			slog.Warn("consistency autofix call failed", "tab", tab, "error", err)
+			continue
+		}
+		d := parseC4Response(ctx, resp.Content)
+		if d == nil {
+			continue
+		}
+		if isSpec {
+			if !looksLikeOpenAPIYAML(d.OpenAPISpec) {
+				continue
+			}
+			results["_api"] = d
+			fixed++
+			continue
+		}
+		if strings.TrimSpace(d.PumlCode) == "" {
+			continue
+		}
+		if _, err := plantumlLib.Render(ctx, d.PumlCode); err != nil {
+			slog.Warn("consistency autofix rejected: not rendering", "tab", tab)
+			continue
+		}
+		if entityLossRatio(pumlEntityNames(cur), pumlEntityNames(d.PumlCode)) > 0.30 {
+			slog.Warn("consistency autofix rejected: entities rewritten", "tab", tab)
+			continue
+		}
+		results["_"+tab] = d
+		fixed++
+	}
+	if fixed > 0 {
+		slog.Info("consistency autofix applied", "fixed", fixed)
+	}
+	return fixed
+}
+
+// checkInputFromResults собирает CheckInput из result-карты batch-процессора.
+func checkInputFromResults(results map[string]interface{}) CheckInput {
+	var in CheckInput
+	in.Diagrams = map[string]string{}
+	for tab, v := range results {
+		name := strings.TrimPrefix(tab, "_")
+		switch d := v.(type) {
+		case *C4Diagram:
+			if d == nil {
+				continue
+			}
+			if d.PumlCode != "" {
+				in.Diagrams[name] = d.PumlCode
+			}
+			if d.OpenAPISpec != "" {
+				in.Spec = d.OpenAPISpec
+			}
+		case C4Diagram:
+			if d.PumlCode != "" {
+				in.Diagrams[name] = d.PumlCode
+			}
+			if d.OpenAPISpec != "" {
+				in.Spec = d.OpenAPISpec
+			}
+		}
+	}
+	return in
+}
+
+// findingTab извлекает вкладку из Location находки ("c3: ...", "erd: ...",
+// "openapi ...", "wbs ..."). WBS и прочее без вкладки дают "".
+func findingTab(loc string) string {
+	head := strings.ToLower(strings.TrimSpace(loc))
+	if i := strings.Index(head, ":"); i > 0 {
+		head = strings.TrimSpace(head[:i])
+	} else {
+		return ""
+	}
+	switch head {
+	case "c1", "c2", "c3", "deploy", "sequence", "er":
+		return head
+	case "api", "openapi", "openapi vs erd":
+		return "api"
+	}
+	return ""
+}
+
+// currentTabContent возвращает текущий контент вкладки из результатов:
+// (код/спека, isSpec).
+func currentTabContent(results map[string]interface{}, tab string) (string, bool) {
+	v, ok := results["_"+tab]
+	if !ok {
+		return "", false
+	}
+	switch d := v.(type) {
+	case *C4Diagram:
+		if d == nil {
+			return "", false
+		}
+		if tab == "api" {
+			return d.OpenAPISpec, true
+		}
+		return d.PumlCode, false
+	case C4Diagram:
+		if tab == "api" {
+			return d.OpenAPISpec, true
+		}
+		return d.PumlCode, false
+	}
+	return "", false
 }
 
 // updateProjectDiagrams сохраняет сгенерированные диаграммы в saved_projects.
@@ -396,14 +815,20 @@ func updateProjectDiagrams(ctx context.Context, pool *pgxpool.Pool, projectID st
 	return err
 }
 
-
 // wbsProcessor — генерация задач WBS из stories проекта.
 func (s *JobProcessorSet) wbsProcessor(ctx context.Context, job *jobs.Job, emit func(string, interface{})) ([]byte, string, error) {
+	// Session id для шлюзов типа opencode.ai/zen (стабилен на job).
+	ctx = ai.WithSessionID(ctx, job.ID)
 	var payload struct {
 		ProjectID string `json:"projectId"`
+		Track     string `json:"track"`
+		Fresh     bool   `json:"fresh"`
 	}
 	if err := json.Unmarshal(job.Payload, &payload); err != nil {
 		return nil, "", err
+	}
+	if payload.Fresh {
+		ctx = WithFreshGeneration(ctx)
 	}
 	if payload.ProjectID == "" {
 		return nil, "", fmt.Errorf("projectId required")
@@ -411,7 +836,7 @@ func (s *JobProcessorSet) wbsProcessor(ctx context.Context, job *jobs.Job, emit 
 
 	// GenerateTasks обновляет saved_projects сам и возвращает payload.
 	router := s.jobRouter(ctx, job.Author)
-	resultJSON, err := generateTasksCore(ctx, s.Pool, payload.ProjectID, s.Queue, router)
+	resultJSON, err := generateTasksCore(ctx, s.Pool, payload.ProjectID, s.Queue, router, payload.Track)
 	if err != nil {
 		return nil, "", err
 	}
@@ -439,22 +864,19 @@ func autoSaveProject(ctx context.Context, pool *pgxpool.Pool, author, projectNam
 // Существующий title сохраняется, если переданный пуст. Результат мержится с
 // текущим содержимым saved_projects.result (top-level merge), поэтому повторная
 // генерация не затирает уже сохранённые WBS / дополнительные диаграммы (_c3.._api).
-func updateProjectResult(ctx context.Context, pool *pgxpool.Pool, projectID, author, title, requirements string, result []byte) (string, error) {
-	var existingResultJSON []byte
-	if err := pool.QueryRow(ctx,
-		`SELECT result FROM saved_projects WHERE id=$1`, projectID).Scan(&existingResultJSON); err != nil {
-		return "", err
-	}
-
-	merged, err := mergeResultJSON(existingResultJSON, result)
+// updateProjectResult сохраняет результат перегенерации в проект: верхнеуровневое
+// слияние result атомарно (jsonb ||, без чтения-записи). Требования и автор
+// проекта не трогаются: в задачу перегенерации приходит не исходный PRD, а
+// промпт с фидбеком и ошибками схемы — раньше он затирал загруженный PRD.
+func updateProjectResult(ctx context.Context, pool *pgxpool.Pool, projectID, title string, result []byte) (string, error) {
+	tag, err := pool.Exec(ctx,
+		`UPDATE saved_projects SET title=COALESCE(NULLIF($1, ''), title), result=COALESCE(result, '{}'::jsonb) || $2::jsonb, updated_at=NOW() WHERE id=$3`,
+		title, string(result), projectID)
 	if err != nil {
-		return "", fmt.Errorf("merge reanalyze result: %w", err)
-	}
-
-	if _, err := pool.Exec(ctx,
-		`UPDATE saved_projects SET author=$1, title=COALESCE(NULLIF($2, ''), title), requirements=$3, result=$4, updated_at=NOW() WHERE id=$5`,
-		author, title, requirements, string(merged), projectID); err != nil {
 		return "", err
+	}
+	if tag.RowsAffected() == 0 {
+		return "", fmt.Errorf("project %s not found", projectID)
 	}
 	return projectID, nil
 }

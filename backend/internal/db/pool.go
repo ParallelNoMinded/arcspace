@@ -161,6 +161,16 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		{"027_gpu_calc_v5", gpuCalcV5SQL},
 		{"028_vault_shared_models", vaultSharedModelsSQL},
 		{"029_roles_two", rolesTwoSQL},
+		{"030_consistency_reports", consistencyReportsSQL},
+		{"031_calibration_runs", calibrationRunsSQL},
+		{"032_estimation_guide", estimationGuideSQL},
+		{"033_calibration_usage", calibrationUsageSQL},
+		{"034_sirin_documents", sirinDocumentsSQL},
+		{"035_access_audit", accessAuditSQL},
+		{"036_consistency_quality", consistencyQualitySQL},
+		{"037_prd_digest_hash_idx", prdDigestHashIdxSQL},
+		{"038_llm_cache", llmCacheSQL},
+		{"039_generation_runs", generationRunsSQL},
 	}
 
 	for _, m := range migrations {
@@ -334,6 +344,166 @@ ALTER TABLE app_users DROP CONSTRAINT IF EXISTS app_users_role_check;
 UPDATE app_users SET role = 'developer' WHERE role NOT IN ('developer', 'admin');
 ALTER TABLE app_users ALTER COLUMN role SET DEFAULT 'developer';
 ALTER TABLE app_users ADD CONSTRAINT app_users_role_check CHECK (role IN ('developer', 'admin'));
+`
+
+// accessAuditSQL — управление доступами: отметка первого входа
+// (NULL = «ожидает регистрации», белый список добавляет записи заранее)
+// и журнал смены ролей. Идемпотентна.
+const accessAuditSQL = `
+ALTER TABLE app_users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ;
+CREATE TABLE IF NOT EXISTS role_audit (
+    id BIGSERIAL PRIMARY KEY,
+    actor TEXT NOT NULL DEFAULT '',
+    email TEXT NOT NULL DEFAULT '',
+    old_role TEXT NOT NULL DEFAULT '',
+    new_role TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_role_audit_created ON role_audit (created_at DESC);
+`
+
+/// calibrationRunsSQL — прогоны калибровки Hermes (ADR-031): экспертная оценка
+// из «Доли» (CSV), сравнение с WBS проекта, отчёт и уроки Hermes.
+const calibrationRunsSQL = `
+CREATE TABLE IF NOT EXISTS calibration_runs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id TEXT NOT NULL,
+    author TEXT NOT NULL DEFAULT '',
+    file_name TEXT NOT NULL DEFAULT '',
+    expert_project_name TEXT NOT NULL DEFAULT '',
+    track TEXT NOT NULL DEFAULT 'full',
+    expert JSONB NOT NULL DEFAULT '[]',
+    comparison JSONB NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL DEFAULT 'compared',
+    job_id TEXT NOT NULL DEFAULT '',
+    report TEXT NOT NULL DEFAULT '',
+    lessons JSONB NOT NULL DEFAULT '[]',
+    skill_changes TEXT NOT NULL DEFAULT '',
+    error TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_calibration_runs_project
+    ON calibration_runs (project_id, created_at DESC);
+`
+
+// sirinDocumentsSQL — PRD, синхронизированные из Сирин (SalesWiki): текст и
+// ревизия; пользователь выбирает их на стартовом экране (ADR-035).
+const sirinDocumentsSQL = `
+CREATE TABLE IF NOT EXISTS sirin_documents (
+    document_id TEXT PRIMARY KEY,
+    title TEXT NOT NULL DEFAULT '',
+    url TEXT NOT NULL DEFAULT '',
+    text TEXT NOT NULL DEFAULT '',
+    revision INT NOT NULL DEFAULT 0,
+    revision_id TEXT NOT NULL DEFAULT '',
+    doc_updated_at TIMESTAMPTZ NOT NULL,
+    synced_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_sirin_documents_updated ON sirin_documents (doc_updated_at DESC);
+`
+
+// calibrationUsageSQL — токены, потраченные Hermes на анализ прогона калибровки.
+const calibrationUsageSQL = `
+ALTER TABLE calibration_runs ADD COLUMN IF NOT EXISTS usage JSONB NOT NULL DEFAULT '{}';
+`
+
+// estimationGuideSQL — руководство по оценке для Hermes (ADR-032): версии
+// (каждая — полный набор правил, откат = новая версия) и предложения
+// калибровки, которые принимает или отклоняет человек.
+const estimationGuideSQL = `
+CREATE TABLE IF NOT EXISTS estimation_guide_versions (
+    version INT PRIMARY KEY,
+    guide JSONB NOT NULL,
+    author TEXT NOT NULL DEFAULT '',
+    comment TEXT NOT NULL DEFAULT '',
+    run_id TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS calibration_proposals (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    run_id UUID NOT NULL REFERENCES calibration_runs(id) ON DELETE CASCADE,
+    seq INT NOT NULL DEFAULT 0,
+    action TEXT NOT NULL,
+    rule_id TEXT NOT NULL DEFAULT '',
+    section TEXT NOT NULL DEFAULT '',
+    text TEXT NOT NULL DEFAULT '',
+    evidence TEXT NOT NULL DEFAULT '',
+    confidence TEXT NOT NULL DEFAULT 'low',
+    base_text TEXT NOT NULL DEFAULT '',
+    base_version INT NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'pending',
+    decided_by TEXT NOT NULL DEFAULT '',
+    decided_at TIMESTAMPTZ,
+    decision_note TEXT NOT NULL DEFAULT '',
+    applied_version INT NOT NULL DEFAULT 0,
+    applied_text TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_calibration_proposals_run
+    ON calibration_proposals (run_id, seq);
+`
+
+// consistencyReportsSQL — история отчётов консистентности артефактов
+// (метрика дрейфа): скор, вердикт и находки JSONB по проекту.
+const consistencyReportsSQL = `
+CREATE TABLE IF NOT EXISTS consistency_reports (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id TEXT NOT NULL DEFAULT '',
+    score INT NOT NULL DEFAULT 0,
+    verdict TEXT NOT NULL DEFAULT '',
+    findings JSONB NOT NULL DEFAULT '[]',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_consistency_reports_project
+    ON consistency_reports (project_id, created_at DESC);
+`
+
+// consistencyQualitySQL — аддитивная миграция: мера качества Q (ADR-039)
+// рядом со скором консистентности. Идемпотентна.
+const consistencyQualitySQL = `
+ALTER TABLE consistency_reports ADD COLUMN IF NOT EXISTS quality JSONB;
+`
+
+// llmCacheSQL — кэш ответов LLM генерации артефактов (ADR-042): ключ —
+// sha256 маршрута, промпта и параметров. Идемпотентна.
+const llmCacheSQL = `
+CREATE TABLE IF NOT EXISTS llm_cache (
+    key TEXT PRIMARY KEY,
+    purpose TEXT NOT NULL DEFAULT '',
+    model TEXT NOT NULL DEFAULT '',
+    response TEXT NOT NULL,
+    prompt_tokens INT NOT NULL DEFAULT 0,
+    completion_tokens INT NOT NULL DEFAULT 0,
+    hits INT NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    last_hit_at TIMESTAMPTZ
+);
+`
+
+// generationRunsSQL — история генераций проекта (ADR-042): отпечаток вводных,
+// снимок артефактов и мера качества — для дрейфа между прогонами. Идемпотентна.
+const generationRunsSQL = `
+CREATE TABLE IF NOT EXISTS generation_runs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    fresh BOOLEAN NOT NULL DEFAULT FALSE,
+    fingerprint JSONB NOT NULL DEFAULT '{}',
+    artifacts JSONB NOT NULL DEFAULT '{}',
+    quality JSONB,
+    drift_prev JSONB,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_generation_runs_project
+    ON generation_runs (project_id, created_at DESC);
+`
+
+// prdDigestHashIdxSQL — поиск сохранённого сжатия PRD по хэшу (ADR-040)
+// без полного прохода по saved_projects.result. Идемпотентна.
+const prdDigestHashIdxSQL = `
+CREATE INDEX IF NOT EXISTS idx_saved_projects_prd_digest_hash
+    ON saved_projects ((result->'requirementsDigest'->>'hash'));
 `
 
 const gpuCalcDefaultsSQL = `

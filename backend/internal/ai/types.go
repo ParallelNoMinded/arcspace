@@ -27,7 +27,10 @@ type CompletionRequest struct {
 	ResponseFormat *ResponseFormat
 
 	Temperature float32
-	MaxTokens   int
+	// Deterministic — генерация артефактов (ADR-040): Temperature 0 уходит
+	// провайдеру явно, а не опускается как «не задано».
+	Deterministic bool
+	MaxTokens     int
 	// Purpose — семантическая метка вызова («diagram.c1», «wbs.tasks»,
 	// «analyze», «chat»...). Используется в метриках и LLM-трейсах (Phoenix)
 	// для разбивки расходов по задачам.

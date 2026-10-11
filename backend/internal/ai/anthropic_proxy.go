@@ -106,6 +106,9 @@ type AnthropicDeps struct {
 	ClaudeDir  string          // folder with claude.md files
 	Pool       *pgxpool.Pool   // nil — no project context
 	Vault      *vault.Vault    // nil/disabled — ключи только из глобального стора
+	// Routing — ключ и модель группы «Чат помощника» (администрирование,
+	// ADR-036) для тредов без явно выбранной модели; nil — не применяется.
+	Routing *TaskRouting
 }
 
 func AnthropicHandler(deps AnthropicDeps) http.HandlerFunc {
@@ -170,6 +173,23 @@ func AnthropicHandler(deps AnthropicDeps) http.HandlerFunc {
 		if deps.Vault != nil {
 			apiKey, keySource, revoked = resolveChatKey(r.Context(), deps, auth.ContextEmail(r.Context()), sess, providerID, modelName)
 		}
+		model2 := prov.Model2
+		// Треды без явно выбранной модели — ключ и модель группы «Чат помощника».
+		if sess == nil || sess.Model == "" {
+			if rr, ok, err := deps.Routing.Resolve(r.Context(), GroupChat); ok {
+				if err != nil {
+					slog.Warn("chat task route", "error", err)
+					http.Error(w, fmt.Sprintf(`{"type":"error","error":{"type":"error","message":%q}}`, "модель чата: "+err.Error()), http.StatusServiceUnavailable)
+					return
+				}
+				providerID, modelName, apiKey, model2, revoked = rr.Provider, rr.Model, rr.Key, "", false
+				keySource = rr.KeySource + " " + KeyHint(rr.Key)
+				baseURL = rr.BaseURL
+				if !strings.HasSuffix(baseURL, "/chat/completions") {
+					baseURL = strings.TrimRight(baseURL, "/") + "/chat/completions"
+				}
+			}
+		}
 		if revoked {
 			slog.Warn("model key revoked", "provider", providerID, "model", modelName, "session", areq.SessionID)
 			http.Error(w, `{"type":"error","error":{"type":"error","message":"MODEL_KEY_REVOKED"}}`, http.StatusUnprocessableEntity)
@@ -205,7 +225,7 @@ func AnthropicHandler(deps AnthropicDeps) http.HandlerFunc {
 			baseURL:   baseURL,
 			apiKey:    apiKey,
 			model:     modelName,
-			model2:    prov.Model2,
+			model2:    model2,
 			provider:  providerID,
 			keySource: keySource,
 			msgs:      msgs,
@@ -463,12 +483,26 @@ func persistAssistantMessage(req *anthropicRequest, content, model string, token
 
 // setUpstreamHeaders добавляет площадко-специфичные заголовки исходящего
 // запроса: agentrouter.org без claude-cli UA отвечает 401
-// "unauthorized client detected" (тот же набор, что agentrouterTransport).
-func setUpstreamHeaders(h http.Header, provider string) {
+// "unauthorized client detected" (тот же набор, что providerTransport для agentrouter).
+// sid — стабильный id диалога для x-opencode-session (шлюзы вроде
+// opencode.ai/zen без него отвечают MissingSessionID).
+func setUpstreamHeaders(h http.Header, provider, sid string) {
 	if strings.EqualFold(provider, "agentrouter") {
 		h.Set("User-Agent", "claude-cli/2.1.158 (external, sdk-cli)")
 		h.Set("Originator", "claude-cli")
 	}
+	if sid != "" {
+		h.Set(SessionHeader, sid)
+	}
+}
+
+// chatSessionID — стабильный id диалога для x-opencode-session:
+// id треда, иначе email автора.
+func chatSessionID(r *http.Request, req *anthropicRequest) string {
+	if req != nil && req.session != nil && req.session.ID != "" {
+		return req.session.ID
+	}
+	return auth.ContextEmail(r.Context())
 }
 
 func handleAnthropicStream(w http.ResponseWriter, r *http.Request, req *anthropicRequest) {
@@ -504,7 +538,7 @@ func handleAnthropicStream(w http.ResponseWriter, r *http.Request, req *anthropi
 		}
 		apiReq.Header.Set("Content-Type", "application/json")
 		apiReq.Header.Set("Authorization", "Bearer "+req.apiKey)
-		setUpstreamHeaders(apiReq.Header, req.provider)
+		setUpstreamHeaders(apiReq.Header, req.provider, chatSessionID(r, req))
 		return req.client.Do(apiReq)
 	}
 
@@ -611,7 +645,7 @@ func handleAnthropicNonStreaming(w http.ResponseWriter, r *http.Request, req *an
 		}
 		apiReq.Header.Set("Content-Type", "application/json")
 		apiReq.Header.Set("Authorization", "Bearer "+req.apiKey)
-		setUpstreamHeaders(apiReq.Header, req.provider)
+		setUpstreamHeaders(apiReq.Header, req.provider, chatSessionID(r, req))
 
 		httpResp, err := req.client.Do(apiReq)
 		if err != nil {

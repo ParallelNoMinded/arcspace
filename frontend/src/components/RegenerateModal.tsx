@@ -4,7 +4,8 @@ import { RefreshCw, X } from "lucide-react";
 interface RegenerateModalProps {
   open: boolean;
   onClose: () => void;
-  onRegenerate: (feedback: string) => void;
+  // fresh — «С нуля»: генерация в обход кэша и прежней модели архитектуры (ADR-042).
+  onRegenerate: (feedback: string, fresh?: boolean) => void;
   isRegenerating: boolean;
   initialError?: string | null;
 }
@@ -14,8 +15,8 @@ export function RegenerateModal({ open, onClose, onRegenerate, isRegenerating, i
 
   if (!open) return null;
 
-  const handleSubmit = () => {
-    onRegenerate(feedback);
+  const handleSubmit = (fresh = false) => {
+    onRegenerate(feedback, fresh);
     setFeedback("");
   };
 
@@ -64,7 +65,17 @@ export function RegenerateModal({ open, onClose, onRegenerate, isRegenerating, i
             Отмена
           </button>
           <button
-            onClick={handleSubmit}
+            onClick={() => handleSubmit(true)}
+            disabled={isRegenerating}
+            title="Заново в модели, в обход кэша: обычная перегенерация без изменений вернёт тот же результат"
+            className={`px-3 py-1.5 text-[12.5px] font-mono rounded border transition-colors ${
+              isRegenerating ? "border-panel text-muted cursor-not-allowed" : "border-cyan-800 text-cyan-300 hover:bg-cyan-950/40"
+            }`}
+          >
+            С нуля
+          </button>
+          <button
+            onClick={() => handleSubmit()}
             disabled={isRegenerating || !feedback.trim()}
             className={`px-3 py-1.5 text-[12.5px] font-mono rounded transition-colors flex items-center gap-1.5 ${
               isRegenerating || !feedback.trim()

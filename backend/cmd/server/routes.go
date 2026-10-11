@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"io/fs"
 	"net/http"
@@ -88,11 +89,14 @@ func registerRoutes(
 	// Публичные
 	mux.HandleFunc("/api/health", api.CORS(cfg.CORSOrigin, api.HealthHandler(dbConn)))
 	mux.HandleFunc("/api/version", api.CORS(cfg.CORSOrigin, api.VersionHandler()))
+	// Режим WBS: кто генерирует (встроенный конвейер / Hermes) и можно ли править.
+	mux.HandleFunc("/api/wbs/config", gate(auth.RoleDeveloper, api.WBSConfigHandler()))
 
 	// Профиль и управление пользователями
 	mux.HandleFunc("/api/me", gate(auth.RoleDeveloper, api.MeHandler()))
 	mux.HandleFunc("/api/admin/users", gate(auth.RoleAdmin, api.AdminUsersHandler(authStore)))
 	mux.HandleFunc("/api/admin/users/", gate(auth.RoleAdmin, api.AdminUsersHandler(authStore)))
+	mux.HandleFunc("/api/admin/roles/journal", gate(auth.RoleAdmin, api.AdminRoleJournalHandler(authStore)))
 
 	// Мониторинг: статус observability-стека (все роли) и последние job (admin).
 	mux.HandleFunc("/api/monitoring/status", gate(auth.RoleDeveloper, api.MonitoringStatusHandler()))
@@ -116,6 +120,11 @@ func registerRoutes(
 		mux.HandleFunc("/api/diagram/", gate(auth.RoleDeveloper, api.DiagramHandler(router, queue)))
 	}
 	mux.HandleFunc("/api/render-puml", gate(auth.RoleDeveloper, api.RenderHandler()))
+	// Консистентность артефактов (метрика дрейфа): проверка + история по проекту.
+	mux.HandleFunc("/api/consistency/check", gate(auth.RoleDeveloper, api.ConsistencyCheckHandler(pool)))
+	mux.HandleFunc("/api/consistency/history", gate(auth.RoleDeveloper, api.ConsistencyHistoryHandler(pool)))
+	mux.HandleFunc("/api/drift", gate(auth.RoleDeveloper, api.DriftHandler(pool)))
+	mux.HandleFunc("/api/generation-runs", gate(auth.RoleDeveloper, api.GenerationRunsHandler(pool)))
 
 	// Каталог нормативов: чтение — developer, изменение — developer
 	mux.HandleFunc("/api/normative-tasks", gateRW(auth.RoleDeveloper, auth.RoleDeveloper, api.NormativeTasksHandler()))
@@ -150,13 +159,16 @@ func registerRoutes(
 		ClaudeDir:  claudeDir,
 		Pool:       pool,
 		Vault:      vlt,
+		Routing:    router.TaskRouting(),
 	})))
 	mux.HandleFunc("/api/fcc/v1/messages/count_tokens", gate(auth.RoleDeveloper, ai.AnthropicTokenCountHandler()))
 	mux.HandleFunc("/api/fcc/v1/models", gate(auth.RoleDeveloper, ai.AnthropicModelsHandler(providers, vlt)))
 	mux.HandleFunc("/api/fcc/health", gate(auth.RoleDeveloper, api.JSONHandler(map[string]string{"status": "healthy"})))
 	mux.HandleFunc("/api/ai/status", gate(auth.RoleDeveloper, api.AIStatusHandler(router)))
-	mux.HandleFunc("/api/fcc/skills", gateRW(auth.RoleDeveloper, auth.RoleAdmin, api.SkillsHandler(skillStore, mcpHost)))
-	mux.HandleFunc("/api/fcc/skills/", gateRW(auth.RoleDeveloper, auth.RoleAdmin, api.SkillsItemHandler(skillStore)))
+	// Skills и MCP: чтение и изменения доступны разработчику (ADR-044).
+	// Калибровка Hermes — тоже рабочий инструмент разработчика, не только админа.
+	mux.HandleFunc("/api/fcc/skills", gateRW(auth.RoleDeveloper, auth.RoleDeveloper, api.SkillsHandler(skillStore, mcpHost)))
+	mux.HandleFunc("/api/fcc/skills/", gateRW(auth.RoleDeveloper, auth.RoleDeveloper, api.SkillsItemHandler(skillStore)))
 	mux.HandleFunc("/api/fcc/providers", gateRW(auth.RoleDeveloper, auth.RoleDeveloper, api.ProvidersHandler(providers, router, vlt)))
 	mux.HandleFunc("/api/admin/status/providers", gate(auth.RoleAdmin, api.ProviderStatusHandler(providers, router, vlt)))
 	mux.HandleFunc("/api/fcc/providers/", gateRW(auth.RoleDeveloper, auth.RoleDeveloper, api.ProvidersItemHandler(providers, router, vlt)))
@@ -164,6 +176,10 @@ func registerRoutes(
 	mux.HandleFunc("/api/vault/keys", gate(auth.RoleDeveloper, api.VaultKeysHandler(vlt)))
 	mux.HandleFunc("/api/vault/keys/", gate(auth.RoleDeveloper, api.VaultKeyItemHandler(vlt)))
 	mux.HandleFunc("/api/admin/vault", gate(auth.RoleAdmin, api.AdminVaultListHandler(vlt)))
+	// Администрирование → «Модели для задач»: ключ и модель по группам задач (ADR-036).
+	modelRouting := api.ModelRoutingHandler(router.TaskRouting(), providers, vlt)
+	mux.HandleFunc("/api/admin/model-routing", gate(auth.RoleAdmin, modelRouting))
+	mux.HandleFunc("/api/admin/model-routing/", gate(auth.RoleAdmin, modelRouting))
 	mux.HandleFunc("/api/admin/vault/", gate(auth.RoleAdmin, api.AdminVaultItemHandler(vlt, providers, router)))
 	mux.HandleFunc("/api/vault/share", gateRW(auth.RoleDeveloper, auth.RoleAdmin, api.VaultShareHandler(vlt)))
 	mux.HandleFunc("/api/vault/unshare", gateRW(auth.RoleDeveloper, auth.RoleAdmin, api.VaultUnshareHandler(vlt)))
@@ -173,8 +189,8 @@ func registerRoutes(
 	mux.HandleFunc("/api/vault/shared/list", gateRW(auth.RoleDeveloper, auth.RoleAdmin, api.VaultSharedListHandler(vlt)))
 	mux.HandleFunc("/api/vault/default", gateRW(auth.RoleDeveloper, auth.RoleAdmin, api.VaultUserDefaultHandler(vlt)))
 	mux.HandleFunc("/api/admin/vault/default", gate(auth.RoleAdmin, api.AdminVaultSystemDefaultHandler(vlt)))
-	mux.HandleFunc("/api/fcc/mcp", gateRW(auth.RoleDeveloper, auth.RoleAdmin, api.MCPHandler(skillsDir)))
-	mux.HandleFunc("/api/fcc/mcp/", gateRW(auth.RoleDeveloper, auth.RoleAdmin, api.MCPItemHandler(skillsDir)))
+	mux.HandleFunc("/api/fcc/mcp", gateRW(auth.RoleDeveloper, auth.RoleDeveloper, api.MCPHandler(skillsDir)))
+	mux.HandleFunc("/api/fcc/mcp/", gateRW(auth.RoleDeveloper, auth.RoleDeveloper, api.MCPItemHandler(skillsDir)))
 
 	if dbConn != nil {
 		gpuCalcHandler := gpucalc.NewHandler(dbConn.Pool)
@@ -203,7 +219,28 @@ func registerRoutes(
 			GitLabToken:      cfg.GitLabToken,
 		}
 		mux.HandleFunc("/api/projects", gateRW(auth.RoleDeveloper, auth.RoleDeveloper, ph.ServeHTTP))
+		// MCP-сервер для агента Hermes (ADR-030): свой Bearer-токен, не пользовательская авторизация.
+		mux.Handle("/mcp", (&api.ArcspaceMCP{Pool: dbConn.Pool, Jobs: jobManager, Token: api.MCPTokenFromEnv()}).Handler())
+		// Модель для Hermes — через ArcSpace с глобальным ключом OpenRouter (ADR-034).
+		hermesLLM := func(ctx context.Context) api.HermesUpstream {
+			return hermesUpstream(ctx, router.TaskRouting(), providers, vlt)
+		}
+		mux.Handle(api.HermesLLMPrefix+"/", (&api.HermesLLMProxy{Token: api.MCPTokenFromEnv(), Upstream: hermesLLM}).Handler())
+		// Модель группы «Hermes» (администрирование) — в задачах Hermes и в сведениях о WBS.
+		api.SetHermesModelResolver(func(ctx context.Context) string { return hermesLLM(ctx).Model })
+		// Калибровка Hermes по экспертным оценкам «Доли» (ADR-031) и руководство
+		// по оценке (ADR-032) — рабочий инструмент разработчика (ADR-044).
+		calib := &api.CalibrationHandler{Pool: dbConn.Pool, Jobs: jobManager}
+		mux.HandleFunc("/api/calibration/runs", gate(auth.RoleDeveloper, calib.ServeHTTP))
+		mux.HandleFunc("/api/calibration/runs/", gate(auth.RoleDeveloper, calib.ServeHTTP))
+		mux.HandleFunc("/api/calibration/proposals/", gate(auth.RoleDeveloper, calib.ServeHTTP))
+		guide := &api.EstimationGuideHandler{Pool: dbConn.Pool}
+		mux.HandleFunc("/api/estimation-guide", gate(auth.RoleDeveloper, guide.ServeHTTP))
+		mux.HandleFunc("/api/estimation-guide/", gate(auth.RoleDeveloper, guide.ServeHTTP))
 		mux.HandleFunc("/api/projects/", gateRW(auth.RoleDeveloper, auth.RoleDeveloper, ph.ServeHTTP))
+		// PRD из Сирин (SalesWiki): список, импорт для анализа, новая версия в проекте (ADR-035).
+		mux.HandleFunc("/api/sirin", gate(auth.RoleDeveloper, api.SirinHandler(dbConn.Pool)))
+		mux.HandleFunc("/api/sirin/", gate(auth.RoleDeveloper, api.SirinHandler(dbConn.Pool)))
 
 		mux.HandleFunc("/api/agent/sessions", gate(auth.RoleDeveloper, api.AgentSessionHandler(agentClient)))
 		mux.HandleFunc("/api/agent/sessions/", gate(auth.RoleDeveloper, api.AgentSessionHandler(agentClient)))

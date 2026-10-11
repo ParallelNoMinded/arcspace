@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"arcspace/backend/internal/db"
 )
@@ -49,12 +50,21 @@ type ReAnalyzeReq struct {
 type DiagramReq struct {
 	Requirements string `json:"requirements"`
 	Context      string `json:"context,omitempty"`
+	// Repair-режим: чинить существующий код, а не генерировать заново.
+	// Mode: "" (как раньше) или "repair".
+	Mode             string `json:"mode,omitempty"`
+	CurrentCode      string `json:"currentCode,omitempty"`
+	RenderError      string `json:"renderError,omitempty"`
+	CurrentSpec      string `json:"currentSpec,omitempty"`
+	ValidationErrors string `json:"validationErrors,omitempty"`
 }
 
 type C4Diagram struct {
 	PumlCode      string `json:"pumlCode"`
 	OpenAPISpec string `json:"openapiSpec,omitempty"`
 	Summary     string `json:"summary"`
+	// Source — "model": схема нарисована из ArchModel (ADR-041), иначе пусто.
+	Source string `json:"source,omitempty"`
 }
 
 type RiskItem struct {
@@ -113,18 +123,40 @@ type AIGeneratedTask struct {
 	Constraints        string   `json:"constraints,omitempty"`
 	OrderIndex         int      `json:"orderIndex"`
 	NormID             string   `json:"normId,omitempty"`
+	NormScale          aiNumber `json:"normScale,omitempty"`
+	ArchRefs           aiStringList `json:"archRefs,omitempty"`
+	EstimateRationale  aiText   `json:"estimateRationale,omitempty"`
+	// Структурированное обоснование (см. EstimateDetails).
+	EstimateBreakdown   []aiEstimateItem `json:"estimateBreakdown,omitempty"`
+	EstimateDrivers     aiStringList     `json:"estimateDrivers,omitempty"`
+	EstimateAssumptions aiText           `json:"estimateAssumptions,omitempty"`
+	AIRationale         aiText           `json:"aiRationale,omitempty"`
+	EstimateConfidence  aiText           `json:"estimateConfidence,omitempty"`
 }
 
 type AnalysisResponse struct {
 	Thoughts           []string         `json:"thoughts"`
 	PumlCode             string           `json:"pumlCode"`
 	AnalysisSummary    string           `json:"analysisSummary"`
+	// Сжатый PRD (если исходный длиннее maxSummaryTokens) — его же берут схемы C3+.
+	RequirementsDigest *requirementsDigest `json:"requirementsDigest,omitempty"`
+	// Источник PRD: имя загруженного файла и время загрузки (текст — в requirements проекта).
+	PrdSource *PrdSource `json:"prdSource,omitempty"`
+	// Откуда WBS: генерация Hermes — модель, время, итоги, заметки агента (ADR-030).
+	WBSGeneration *WBSGeneration `json:"wbsGeneration,omitempty"`
 	PresentationSlides []Slide          `json:"presentationSlides"`
 	Risks              []RiskItem       `json:"risks"`
 	UnrecognizedTech   []string         `json:"unrecognizedTech"`
 	MatchedTasks       []db.NormTask `json:"matchedTasks,omitempty"`
 	RecipeSteps        []string         `json:"recipeSteps,omitempty"`
 	BDDScenario        string           `json:"bddScenario,omitempty"`
+
+	// ArchModel — единая модель архитектуры, из неё рисуются C1/C2/C3/Deploy/ER
+	// (ADR-041); ArchModelError — почему модель не построена (схемы — LLM).
+	ArchModel      *ArchModel `json:"archModel,omitempty"`
+	ArchModelError string     `json:"archModelError,omitempty"`
+	// PrdPatch — анализ новой версии PRD от базового проекта (ADR-043).
+	PrdPatch *PrdPatch `json:"prdPatch,omitempty"`
 
 	C1Context    *C4Diagram `json:"c1Context,omitempty"`
 	C2Containers *C4Diagram `json:"c2Containers,omitempty"`
@@ -234,10 +266,41 @@ type WBSTask struct {
 	OrderIndex         int      `json:"orderIndex"`
 	NormID             string   `json:"normId,omitempty"`
 	NormTitle          string   `json:"normTitle,omitempty"`
+	// Оценка по нормированию (wbs_estimates.go): EstimatedHours — полная
+	// разработка, AIHours — разработка через вайбкодинг, NormScale — применённый
+	// коэффициент норматива, EstimateRationale — обоснование оценки,
+	// NormRisk — "pending" (нет норматива, ждёт решения) | "confirmed" | "".
+	AIHours           float64 `json:"aiHours,omitempty"`
+	NormScale         float64 `json:"normScale,omitempty"`
+	EstimateRationale string  `json:"estimateRationale,omitempty"`
+	NormRisk          string  `json:"normRisk,omitempty"`
+	// EstimateDetails — структурированное обоснование: декомпозиция, факторы,
+	// допущения, AI-часть, уверенность (wbs_estimate_details.go).
+	EstimateDetails *EstimateDetails `json:"estimateDetails,omitempty"`
+	// Track — трек задачи (wbs_tracks.go): "" — полная разработка, "ai" —
+	// AI-разработка; у треков свои наборы задач под общими историями.
+	Track string `json:"track,omitempty"`
+	// ArchRefs — id элементов архитектуры (контейнеры, таблицы, пути API,
+	// внешние системы), которые задача создаёт или меняет (ADR-040).
+	ArchRefs []string `json:"archRefs,omitempty" jsonschema:"id элементов архитектуры из задания (контейнеры, таблицы, пути API, внешние системы), которые задача создаёт или меняет"`
 }
 
 type TechMappingItem struct {
 	Tech    string         `json:"tech"`
 	Action  string         `json:"action"`
 	NewNorm *db.NormTask `json:"newNorm,omitempty"`
+}
+
+// PrdSource — откуда пришёл PRD проекта: файл или документ Сирин (SalesWiki,
+// ADR-035) с зафиксированной ревизией.
+type PrdSource struct {
+	FileName   string    `json:"fileName,omitempty"`
+	UploadedAt time.Time `json:"uploadedAt"`
+	System     string    `json:"system,omitempty"` // "sirin"
+	DocumentID string    `json:"documentId,omitempty"`
+	Title      string    `json:"title,omitempty"`
+	URL        string    `json:"url,omitempty"`
+	Revision   int       `json:"revision,omitempty"`
+	RevisionID string    `json:"revisionId,omitempty"`
+	DocUpdated time.Time `json:"docUpdatedAt,omitempty"`
 }

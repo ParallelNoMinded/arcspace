@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronDown, Download, FileDown, FileSpreadsheet, FileText, FileType, GitBranch, ListChecks, Upload } from "lucide-react";
+import { ChevronDown, Download, FileDown, FileSpreadsheet, FileText, FileType, GitBranch, Hammer, ListChecks, Sparkles, Upload } from "lucide-react";
 import * as XLSX from "xlsx";
 import jsPDF from "jspdf";
 import "jspdf-autotable";
@@ -9,6 +9,9 @@ import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
+import { plural, type EstimateMode } from "@/domain/wbs/estimate";
+import { TRACK_LABEL, taskTrack, tasksForMode, type TaskTrack } from "@/domain/wbs/tracks";
+import type { GenerateTrack } from "../../services/wbsFlatApi";
 
 // Действия, которых нет в Доле, но есть в arcspace: генерация задач AI,
 // экспорт (CSV/Excel/TXT/PDF), push в Долю и экспорт архитектуры в GitLab.
@@ -42,19 +45,34 @@ function download(blob: Blob, name: string) {
 interface Props {
   projectId: string;
   projectName?: string;
-  onMessage: (msg: { type: "error" | "success"; text: string } | null) => void;
+  /** Какая оценка уходит в Долю (ADR-027). */
+  estimateMode?: EstimateMode;
+  onMessage: (msg: { type: "error" | "success" | "info"; text: string } | null) => void;
+  /** Hermes настроен на сервере — рядом с обычными действиями кнопка генерации WBS агентом (экспериментально). */
+  hermesAvailable?: boolean;
 }
 
-export function WBSArcspaceActions({ projectId, projectName, onMessage }: Props) {
+export function WBSArcspaceActions({ projectId, projectName, estimateMode = "full", onMessage, hermesAvailable = false }: Props) {
   const [generating, setGenerating] = useState(false);
   const [pushing, setPushing] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [genOpen, setGenOpen] = useState(false);
+  const genRef = useRef<HTMLDivElement>(null);
   const [gitlabOpen, setGitlabOpen] = useState(false);
   const [gitlabName, setGitlabName] = useState("");
   const [gitlabNamespace, setGitlabNamespace] = useState("");
   const [pushingGitlab, setPushingGitlab] = useState(false);
   const [gitlabError, setGitlabError] = useState<string | null>(null);
   const exportRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!genOpen) return;
+    const handler = (e: MouseEvent) => {
+      if (genRef.current && !genRef.current.contains(e.target as Node)) setGenOpen(false);
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [genOpen]);
 
   useEffect(() => {
     if (!exportOpen) return;
@@ -67,12 +85,20 @@ export function WBSArcspaceActions({ projectId, projectName, onMessage }: Props)
 
   const buildExportRows = useCallback(() => {
     const data = store.getFlat(projectId);
-    const rows: string[][] = [["Phase", "Epic", "Story", "Ref Code", "Task Name", "Роль", "Description", "Hours", "Vibecoding Hours", "Norm"]];
+    // Выгружается набор задач выбранной оценки (полная или AI-разработка).
+    const tasks = tasksForMode(data.tasks, estimateMode);
+    // Hours — полная разработка, AI Hours — через вайбкодинг (ADR-027); задачи без
+    // норматива выгружаются с пометкой: в итоги они не входят до подтверждения риска.
+    const rows: string[][] = [[
+      "Phase", "Epic", "Story", "Ref Code", "Task Name", "Роль", "Description",
+      "Hours", "AI Hours", "Norm", "Norm Scale", "Estimate Rationale",
+      "Estimate Breakdown", "Estimate Drivers", "Estimate Assumptions", "AI Rationale", "Estimate Confidence", "Norm Risk", "Набор задач",
+    ]];
     const order = <T extends { orderIndex: number }>(a: T, b: T) => a.orderIndex - b.orderIndex;
     for (const phase of [...data.phases].sort(order)) {
       for (const epic of data.epics.filter(e => e.phaseId === phase.id).sort(order)) {
         for (const story of data.stories.filter(s => s.epicId === epic.id).sort(order)) {
-          for (const t of data.tasks.filter(t => t.storyId === story.id).sort(order)) {
+          for (const t of tasks.filter(t => t.storyId === story.id).sort(order)) {
             rows.push([
               phase.name || "",
               epic.name || "",
@@ -82,15 +108,26 @@ export function WBSArcspaceActions({ projectId, projectName, onMessage }: Props)
               store.resolveRole(t).name,
               t.description || story.description || "",
               String(t.estimatedHours ?? 0),
-              String(Math.round((t.estimatedHours ?? 0) * 0.4)),
-              t.normId ? `NORM ${t.normId}` : "",
+              typeof t.aiHours === "number" ? String(t.aiHours) : "",
+              t.normId ? `NORM ${t.normId}${t.normTitle ? ` ${t.normTitle}` : ""}` : "",
+              typeof t.normScale === "number" ? String(t.normScale) : "",
+              t.estimateRationale || "",
+              (t.estimateDetails?.breakdown ?? []).map((it) => `${it.work} — ${it.hours} ч`).join("; "),
+              (t.estimateDetails?.drivers ?? []).join("; "),
+              t.estimateDetails?.assumptions || "",
+              t.estimateDetails?.aiRationale || "",
+              t.estimateDetails?.confidence || "",
+              t.normRisk === "pending"
+                ? "Нет норматива — ждёт решения, не в итогах"
+                : t.normRisk === "confirmed" ? "Нет норматива — риск подтверждён" : "",
+              TRACK_LABEL[taskTrack(t)],
             ]);
           }
         }
       }
     }
     return rows;
-  }, [projectId]);
+  }, [projectId, estimateMode]);
 
   const exportCSV = () => {
     setExportOpen(false);
@@ -119,18 +156,33 @@ export function WBSArcspaceActions({ projectId, projectName, onMessage }: Props)
       head: [rows[0]],
       body: rows.slice(1),
       styles: { fontSize: 6, cellPadding: 1 },
+      columnStyles: { 6: { cellWidth: 40 }, 11: { cellWidth: 55 } },
       headStyles: { fillColor: [17, 24, 39] },
     });
     doc.save("wbs.pdf");
   };
 
-  const generateTasks = async () => {
+  // Перегенерация задач трека (ADR-029): задачи другого трека не меняются.
+  const generateTasks = async (track: GenerateTrack) => {
+    setGenOpen(false);
+    const existing = store.getFlat(projectId).tasks;
+    const affected = track === "both" ? existing.length : existing.filter((t) => taskTrack(t) === track).length;
+    if (affected > 0) {
+      const what = track === "both" ? "Задачи обоих наборов" : `Задачи набора «${TRACK_LABEL[track]}»`;
+      if (!window.confirm(`${what} (${affected}) будут заменены новыми — ручные правки этих задач пропадут. Продолжить?`)) return;
+    }
     setGenerating(true);
     onMessage(null);
     try {
-      const d = await wbsFlatApi.generateTasks(projectId);
+      const d = await wbsFlatApi.generateTasks(projectId, track);
       store.replace(projectId, d);
-      onMessage({ type: "success", text: `Сгенерировано ${d.tasks.length} задач` });
+      const count = (tr: TaskTrack) => d.tasks.filter((t) => taskTrack(t) === tr).length;
+      const parts = (track === "both" ? (["full", "ai"] as TaskTrack[]) : [track as TaskTrack])
+        .filter((tr) => count(tr) > 0)
+        .map((tr) => `${TRACK_LABEL[tr].toLowerCase()} — ${count(tr)} ${plural(count(tr), ["задача", "задачи", "задач"])}`);
+      const hint = track !== "full" && estimateMode === "full" ? " Чтобы увидеть AI-задачи, переключите оценку на «AI»." : "";
+      const warn = d.warnings?.length ? ` Не удалось: ${d.warnings.join("; ")}` : "";
+      onMessage({ type: d.warnings?.length ? "error" : "success", text: `Сгенерировано: ${parts.join(", ")}.${hint}${warn}` });
     } catch (e) {
       onMessage({ type: "error", text: e instanceof Error ? e.message : String(e) });
     } finally {
@@ -138,12 +190,58 @@ export function WBSArcspaceActions({ projectId, projectName, onMessage }: Props)
     }
   };
 
+  // Генерация WBS агентом Hermes (ADR-030, экспериментально) — только по кнопке.
+  // Если генерация уже идёт (запущена раньше, вкладку переоткрыли) — подключаемся к ней.
+  const [hermesRunning, setHermesRunning] = useState(false);
+  useEffect(() => {
+    if (!hermesAvailable || !projectId || projectId === "saving...") return;
+    let alive = true;
+    (async () => {
+      let jobId: string | null = null;
+      try { jobId = await wbsFlatApi.getActiveHermesJob(projectId); } catch { /* нет идущей генерации */ }
+      if (!alive || !jobId) return;
+      setHermesRunning(true);
+      onMessage({ type: "info", text: "Hermes генерирует WBS…" });
+      try {
+        const d = await wbsFlatApi.followHermesJob(jobId, (m) => { if (alive) onMessage({ type: "info", text: `Hermes: ${m}` }); });
+        if (!alive) return;
+        store.replace(projectId, d);
+        onMessage({ type: "success", text: `Hermes сгенерировал WBS: ${d.stories.length} ${plural(d.stories.length, ["история", "истории", "историй"])}.` });
+      } catch (e) {
+        if (alive) onMessage({ type: "error", text: `Hermes: ${e instanceof Error ? e.message : String(e)}` });
+      } finally {
+        if (alive) setHermesRunning(false);
+      }
+    })();
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- подключаемся один раз на проект
+  }, [hermesAvailable, projectId]);
+
+  const generateHermes = async () => {
+    const existing = store.getFlat(projectId).tasks.length;
+    if (existing > 0 && !window.confirm(`WBS проекта (${existing} задач) будет заменена новой, которую сгенерирует Hermes. Продолжить?`)) return;
+    setHermesRunning(true);
+    onMessage({ type: "info", text: "Hermes: задание поставлено в очередь…" });
+    try {
+      const d = await wbsFlatApi.generateWithHermes(projectId, (m) => onMessage({ type: "info", text: `Hermes: ${m}` }));
+      store.replace(projectId, d);
+      const full = d.tasks.filter((t) => taskTrack(t) === "full").length;
+      const ai = d.tasks.filter((t) => taskTrack(t) === "ai").length;
+      onMessage({ type: "success", text: `Hermes сгенерировал WBS: ${d.stories.length} ${plural(d.stories.length, ["история", "истории", "историй"])}, задач — полная разработка ${full}, AI-разработка ${ai}.` });
+    } catch (e) {
+      onMessage({ type: "error", text: `Hermes: ${e instanceof Error ? e.message : String(e)}` });
+    } finally {
+      setHermesRunning(false);
+    }
+  };
+
   const push = async () => {
     setPushing(true);
     onMessage(null);
     try {
-      const r = await wbsFlatApi.pushWBSToEstimator(projectId, { estimatorProjectName: projectName });
-      if (r.status === "pushed") onMessage({ type: "success", text: `Отправлено в Долю (ID: ${r.estimatorProjectId})` });
+      const r = await wbsFlatApi.pushWBSToEstimator(projectId, { estimatorProjectName: projectName, estimateMode });
+      const modeText = estimateMode === "ai" ? "AI-оценка" : "полная оценка";
+      if (r.status === "pushed") onMessage({ type: "success", text: `Отправлено в Долю, ${modeText} (ID: ${r.estimatorProjectId})` });
       else if (r.status === "partial") onMessage({ type: "error", text: `Частично: ${r.error} (ID: ${r.estimatorProjectId})` });
       else onMessage({ type: "error", text: `Ошибка Доли: ${r.error || "неизвестно"}` });
     } catch (e) {
@@ -187,10 +285,35 @@ export function WBSArcspaceActions({ projectId, projectName, onMessage }: Props)
 
   return (
     <div className="flex items-center gap-2 shrink-0">
-      <Button size="sm" variant="outline" onClick={generateTasks} disabled={generating}>
-        <ListChecks className={`h-3.5 w-3.5 ${generating ? "animate-pulse" : ""}`} />
-        {generating ? "Генерация..." : "Перегенерировать задачи"}
-      </Button>
+      <div className="relative" ref={genRef}>
+        <Button size="sm" variant="outline" onClick={() => setGenOpen(!genOpen)} disabled={generating || hermesRunning} aria-haspopup="menu" aria-expanded={genOpen}>
+          <ListChecks className={`h-3.5 w-3.5 ${generating ? "animate-pulse" : ""}`} />
+          {generating ? "Генерация..." : "Перегенерировать задачи"} <ChevronDown className="h-3 w-3 opacity-70" />
+        </Button>
+        {genOpen && (
+          <div role="menu" className="absolute left-0 top-full mt-1 w-64 rounded-lg border border-panel bg-elevated shadow-card z-50 p-1 text-[13px]">
+            <button role="menuitem" onClick={() => generateTasks("full")} className={menuItem}>
+              <Hammer className="h-3.5 w-3.5 text-info" /> Полная разработка
+            </button>
+            <button role="menuitem" onClick={() => generateTasks("ai")} className={menuItem}>
+              <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" /> AI-разработка
+            </button>
+            <button role="menuitem" onClick={() => generateTasks("both")} className={menuItem}>
+              <ListChecks className="h-3.5 w-3.5 text-success" /> Оба набора
+            </button>
+            <p className="px-3 pt-1.5 pb-1 text-[11px] text-muted leading-snug border-t border-[var(--border-subtle)] mt-1">
+              Наборы задач независимы: перегенерация одного не меняет другой.
+            </p>
+          </div>
+        )}
+      </div>
+      {hermesAvailable && (
+        <Button size="sm" variant="outline" onClick={generateHermes} disabled={generating || hermesRunning}
+          title="Экспериментально: WBS целиком (обе оценки) генерирует агент Hermes — заменит текущую WBS">
+          <Sparkles className={`h-3.5 w-3.5 ${hermesRunning ? "animate-pulse" : ""}`} />
+          {hermesRunning ? "Hermes работает…" : "Сгенерировать через Hermes"}
+        </Button>
+      )}
       <div className="relative" ref={exportRef}>
         <Button size="sm" variant="outline" onClick={() => setExportOpen(!exportOpen)}>
           <Download className="h-3.5 w-3.5" /> Экспорт <ChevronDown className="h-3 w-3 opacity-70" />
@@ -204,7 +327,13 @@ export function WBSArcspaceActions({ projectId, projectName, onMessage }: Props)
           </div>
         )}
       </div>
-      <Button size="sm" variant="outline" onClick={push} disabled={pushing}>
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={push}
+        disabled={pushing}
+        title={`Отправить в Долю: ${estimateMode === "ai" ? "AI-оценка" : "полная оценка"}, без задач без норматива`}
+      >
         <Upload className={`h-3.5 w-3.5 ${pushing ? "animate-bounce" : ""}`} /> {pushing ? "..." : "В Долю"}
       </Button>
       <Button size="sm" variant="outline" onClick={openGitLab}>

@@ -346,6 +346,12 @@ func ProvidersHandler(ps *mcp.ProviderStore, router *ai.Router, vlt *vault.Vault
 				JSONError(w, "provider name required", http.StatusBadRequest)
 				return
 			}
+			// Формат имени — как в vault: иначе запишется сиротская запись
+			// стора без строки vault (vault.Set отвергнет имя позже молча).
+			if !vault.ValidName(input.Name) {
+				JSONError(w, "invalid provider name: "+vault.ValidNameHint, http.StatusBadRequest)
+				return
+			}
 			// Имена регистронезависимы для резолва ключей: дубли в другом
 			// регистре ("Foo" vs "foo") порождают невидимые ключи.
 			for _, existing := range ps.List() {
@@ -356,10 +362,15 @@ func ProvidersHandler(ps *mcp.ProviderStore, router *ai.Router, vlt *vault.Vault
 			}
 			p := mcp.AIProvider{
 				Name:    input.Name,
-				BaseURL: input.BaseURL,
-				Model:   input.Model,
+				BaseURL: strings.TrimSpace(input.BaseURL),
+				Model:   strings.TrimSpace(input.Model),
 				APIKey:  input.APIKey,
 				Enabled: input.Enabled,
+				APIKind: ai.NormalizeAPIKind(input.APIKind),
+			}
+			if strings.TrimSpace(input.APIKind) != "" && p.APIKind != strings.ToLower(strings.TrimSpace(input.APIKind)) {
+				JSONError(w, "invalid apiKind: chat, responses or messages", http.StatusBadRequest)
+				return
 			}
 			if err := ps.Add(p); err != nil {
 				JSONError(w, err.Error(), http.StatusConflict)
@@ -405,15 +416,26 @@ func ProvidersItemHandler(ps *mcp.ProviderStore, router *ai.Router, vlt *vault.V
 				APIKey  *string `json:"apiKey,omitempty"`
 				Model   *string `json:"model,omitempty"`
 				BaseURL *string `json:"baseUrl,omitempty"`
+				APIKind *string `json:"apiKind,omitempty"`
 			}
 			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384)).Decode(&update); err != nil {
 				JSONError(w, "invalid body", http.StatusBadRequest)
 				return
 			}
+			if update.APIKind != nil {
+				raw := strings.TrimSpace(*update.APIKind)
+				if raw != "" && ai.NormalizeAPIKind(raw) != strings.ToLower(raw) {
+					JSONError(w, "invalid apiKind: chat, responses or messages", http.StatusBadRequest)
+					return
+				}
+			}
 			existing := ps.Get(name)
 			if existing == nil {
 				JSONError(w, "provider not found", http.StatusNotFound)
 				return
+			}
+			if update.APIKind != nil {
+				existing.APIKind = ai.NormalizeAPIKind(strings.TrimSpace(*update.APIKind))
 			}
 			actor := auth.ContextEmail(r.Context())
 			if update.Enabled != nil {
@@ -422,6 +444,11 @@ func ProvidersItemHandler(ps *mcp.ProviderStore, router *ai.Router, vlt *vault.V
 			if update.APIKey != nil {
 				// Ключ: админ — в глобальный vault (+Share), разработчик —
 				// только в свой personal vault (owner=email), без Share.
+				// Невалидное имя записи — сразу 400, а не тихий успех.
+				if !vault.ValidName(name) {
+					JSONError(w, "invalid provider name: "+vault.ValidNameHint, http.StatusBadRequest)
+					return
+				}
 				if vlt != nil {
 					if *update.APIKey == "" {
 						if err := vlt.DeleteProvider(r.Context(), actor, vault.GlobalOwner, name); err != nil && !errors.Is(err, vault.ErrNotConfigured) {
@@ -456,10 +483,12 @@ func ProvidersItemHandler(ps *mcp.ProviderStore, router *ai.Router, vlt *vault.V
 				existing.APIKey = *update.APIKey
 			}
 			if update.Model != nil {
-				existing.Model = *update.Model
+				// Trim обязателен: невидимый пробел в model (из copy-paste)
+				// даёт upstream 400 "Model is unavailable", а в UI его не видно.
+				existing.Model = strings.TrimSpace(*update.Model)
 			}
 			if update.BaseURL != nil {
-				existing.BaseURL = *update.BaseURL
+				existing.BaseURL = strings.TrimSpace(*update.BaseURL)
 			}
 			if err := ps.Update(name, *existing); err != nil {
 				JSONError(w, err.Error(), http.StatusInternalServerError)
@@ -505,8 +534,10 @@ func ProvidersItemHandler(ps *mcp.ProviderStore, router *ai.Router, vlt *vault.V
 	}
 }
 
-// POST /api/fcc/providers/{name}/test — живой пинг провайдера минимальным
-// completion-запросом (MaxTokens=1). Ключ: сначала personal vault вызывающего,
+// POST /api/fcc/providers/{name}/test — живой пинг провайдера коротким
+// completion-запросом (MaxTokens=16: с 1 токеном некоторые модели возвращают
+// 200 с пустым текстом — «empty response»; больше — жалко ключей с мелким
+// лимитом, 402). Ключ: сначала personal vault вызывающего,
 // иначе глобальный ключ роутера. Всегда отвечает 200 + {ok, model?, latencyMs?, error?}.
 func ProviderTestHandler(ps *mcp.ProviderStore, router *ai.Router, vlt *vault.Vault) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -532,12 +563,12 @@ func ProviderTestHandler(ps *mcp.ProviderStore, router *ai.Router, vlt *vault.Va
 				}
 			}
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+		ctx, cancel := context.WithTimeout(ai.WithSessionID(r.Context(), "arcspace-test"), 90*time.Second)
 		defer cancel()
 		start := time.Now()
 		resp, err := rt.Complete(ctx, name, ai.CompletionRequest{
 			Messages:  []ai.Message{{Role: "user", Content: "ping"}},
-			MaxTokens: 1,
+			MaxTokens: 16,
 			Purpose:   "provider.test",
 		})
 		out := map[string]any{"ok": err == nil, "latencyMs": time.Since(start).Milliseconds()}

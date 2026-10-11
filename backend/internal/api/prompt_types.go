@@ -12,8 +12,6 @@ const (
 	PTSequence     PromptType = "sequence"
 	PTER           PromptType = "er"
 	PTAPIMap       PromptType = "api"
-	PTWbsExtract    PromptType = "wbsextract"
-	PTWbsSynthesize PromptType = "wbssynthesize"
 	PTWbsStories    PromptType = "wbsstories"
 	PTTasks         PromptType = "tasks"
 	PTOther        PromptType = "other"
@@ -30,10 +28,6 @@ func BuildPrompt(t PromptType, requirements, context string) string {
 	switch t {
 	case PTC1Context, PTC2Containers, PTC3Components, PTDeploy, PTSequence, PTER, PTAPIMap:
 		return C4PromptForType(t, requirements, context)
-	case PTWbsExtract:
-		return buildWbsExtractPrompt(requirements)
-	case PTWbsSynthesize:
-		return buildWbsSynthesizePrompt(requirements)
 	case PTWbsStories:
 		return buildWbsStoriesPrompt(context)
 	case PTTasks:
@@ -62,95 +56,6 @@ func baseJSONInstruction(fields ...string) string {
 }
 
 // WBS Extract: phases, epics, stories from PRD document
-func buildWbsExtractPrompt(prdText string) string {
-	return `## WBS Extraction from PRD / Извлечение WBS из PRD
-
-All text values in responses must be in Russian. Все текстовые значения — на русском языке. JSON keys in English.
-
-Given the following PRD document, extract the project structure.
-Дан следующий PRD-документ. Извлеки структуру проекта.
-
-PRD Document / PRD Документ:
-` + prdText + `
-
-Extract / Извлеки:
-- **Phases / Фазы** (1-3 phases, usually just "Прессейл")
-- **Epics / Эпики** (major feature groups from the document / крупные функциональные группы, 2-10)
-- **Stories / Сториз** (concrete user stories / конкретные user stories, min 3 per epic). Извлеки ВСЕ стори, перечисленные в PRD — каждая секция с заголовком вида EP-XX-ST-YY должна стать отдельной стори. Не объединяй и не пропускай ни одну стори.
-
-For each story, extract / Для каждой стори извлеки:
-- **name** = the story heading/title from the PRD (text after "#### US-XXX:" or "### EPIC-XXX:" or **bold heading** — whatever comes first as the title). If there is an explicit heading like "Загрузка документа", use that as name.
-  Имя стори = заголовок из PRD (текст после "#### US-XXX:" или "### EPIC-XXX:" или жирного заголовка).
-- **description** = the full As/I want/So that text combined (роль + цель + выгода, объединённые через пробел)
-- **acceptanceCriteria** = acceptance criteria / критерии приемки from the PRD (full text / полный текст)
-
-For each phase: id, projectId (empty string), name, description, orderIndex
-For each epic: id, phaseId, name (heading after "### EPIC-XXX:"), description, businessValue, orderIndex
-For each story: id, epicId, name (heading / заголовок), description (As/I want/So that / роль+цель+выгода), acceptanceCriteria (критерии приемки), constraints, complexityLabel (XS|S|M|L|XL), orderIndex
-
-IMPORTANT / ВАЖНО: 
-- Every epic MUST have at least 3 user stories / каждый эпик минимум 3 стори. Критически важно: каждый эпик должен получить минимум 3 конкретные стори.
-- Извлеки ВСЕ эпики, перечисленные в PRD — каждый EP-XX блок должен стать отдельным эпиком. Не объединяй и не пропускай эпики.
-- Извлеки ВСЕ стори из PRD — каждый блок с заголовком EP-XX-ST-YY или "User Story" должен стать отдельной стори.
-- Stories must reference their parent epic via epicId / стори ссылаются на родительский epicId.
-- Use PRD section headings to identify epics and stories / используй заголовки разделов PRD.
-- name = the EXACT heading/title from the PRD, NOT a synthesized phrase / name = заголовок ИЗ PRD, не синтезированная фраза.
-- description = the role+goal+benefit text / текст роли+цели+выгоды.
-- All text in Russian / все тексты на русском.
-
-` + baseJSONInstruction(
-		`"phases": [{"id": "PHASE-001", "projectId": "", "name": "Прессейл", "description": "Основная фаза проекта", "orderIndex": 0}]`,
-		`"epics": [{"id": "EPIC-001", "phaseId": "PHASE-001", "name": "Название эпика", "description": "Описание", "businessValue": "Высокая", "orderIndex": 0}]`,
-		`"stories": [{"id": "US-001", "epicId": "EPIC-001", "name": "Загрузка документа", "description": "Как оператор, я хочу загрузить PDF-документ через API, чтобы система присвоила ему уникальный идентификатор", "acceptanceCriteria": "1. Endpoint POST /documents. 2. Validation: format PDF, size ≤10MB...", "constraints": "", "complexityLabel": "M", "orderIndex": 0}]`,
-	) + `
-
-Return exactly three arrays: phases, epics, stories. All must be populated. All text values in Russian.`
-}
-
-
-
-// WBS Synthesize: AI invents a complete WBS structure when the PRD contains no
-// ready-made epics/stories (extraction returned empty arrays).
-func buildWbsSynthesizePrompt(prdText string) string {
-	return `## WBS Synthesis from Requirements / Синтез WBS из требований
-
-All text values in responses must be in Russian. Все текстовые значения — на русском языке. JSON keys in English.
-
-The following PRD document does NOT contain ready-made user stories or a work breakdown structure.
-Ниже приведён PRD-документ, который НЕ содержит готовых user stories и структуры работ.
-Your job is to SYNTHESIZE a complete project WBS from it: invent epics and user stories yourself,
-based strictly on what the document describes.
-Твоя задача — СИНТЕЗИРОВАТЬ полную структуру проекта: придумай эпики и user story самостоятельно,
-строго опираясь на то, что описано в документе.
-
-PRD Document / PRD Документ:
-` + prdText + `
-
-Generate / Сгенерируй:
-- **Phases / Фазы** (1-3 phases, usually just "Прессейл")
-- **Epics / Эпики** (major functional groups covering ALL described functionality, 2-10)
-- **Stories / Сториз** (concrete actionable user stories, min 3 per epic), каждая стори — отдельная фича с ролью, целью и выгодой
-
-For each phase: id, projectId (empty string), name, description, orderIndex
-For each epic: id, phaseId, name, description, businessValue, orderIndex
-For each story: id, epicId, name, description (Как <роль>, я хочу <цель>, чтобы <выгода>), acceptanceCriteria (конкретные проверяемые критерии), constraints, complexityLabel (XS|S|M|L|XL), orderIndex
-
-IMPORTANT / ВАЖНО:
-- Every epic MUST have at least 3 user stories / каждый эпик минимум 3 стори.
-- Cover ALL functionality mentioned in the PRD — nothing may be missed / покрой всю функциональность из PRD.
-- Stories must reference their parent epic via epicId / стори ссылаются на родительский epicId.
-- Use ids PHASE-001..., EPIC-001..., US-001...
-- All text in Russian / все тексты на русском.
-
-` + baseJSONInstruction(
-		`"phases": [{"id": "PHASE-001", "projectId": "", "name": "Прессейл", "description": "Основная фаза проекта", "orderIndex": 0}]`,
-		`"epics": [{"id": "EPIC-001", "phaseId": "PHASE-001", "name": "Название эпика", "description": "Описание", "businessValue": "Высокая", "orderIndex": 0}]`,
-		`"stories": [{"id": "US-001", "epicId": "EPIC-001", "name": "Загрузка документа", "description": "Как оператор, я хочу загрузить PDF-документ через API, чтобы система присвоила ему уникальный идентификатор", "acceptanceCriteria": "1. Endpoint POST /documents. 2. Валидация формата PDF, размер ≤10MB.", "constraints": "", "complexityLabel": "M", "orderIndex": 0}]`,
-	) + `
-
-Return exactly three arrays: phases, epics, stories. All must be populated. All text values in Russian.`
-}
-
 // WBS Stories: generate stories for already-known epics when the analysis found
 // epics but no stories.
 func buildWbsStoriesPrompt(epicsJSON string) string {
@@ -192,7 +97,7 @@ func buildTasksPrompt(requirements, storiesContext string) string {
 func buildTasksPromptWithNorms(requirements, storiesContext, normsContext string) string {
 	reqBlock := ""
 	if requirements != "" {
-		reqBlock = baseRequirementsBlock(requirements) + "\n\n"
+		reqBlock = "Project context / Контекст проекта (используй в обосновании оценок: стек, интеграции, нефункциональные требования, ограничения):\n" + requirements + "\n\n"
 	}
 	contextBlock := ""
 	if storiesContext != "" {
@@ -203,11 +108,14 @@ func buildTasksPromptWithNorms(requirements, storiesContext, normsContext string
 	}
 	normsBlock := ""
 	if normsContext != "" {
-		normsBlock = `Available norms from the catalog / Доступные нормативы из каталога (JSON: id, title, baseHours):
+		normsBlock = `Norms catalog / Каталог нормативов (JSON: id, title, category, baseHours — часы полной разработки, scale — описание масштаба, scales — допустимые коэффициенты k с описанием):
 ` + normsContext + `
 
-If a task directly implements one of these norms (same subject, same scope), set "normId" to the norm's id. Otherwise set "normId" to an empty string.
-Если задача напрямую реализует один из этих нормативов (та же тема, тот же объём работ) — укажи его id в поле "normId". Иначе — пустая строка.
+ESTIMATION BY NORMS / ОЦЕНКА ПО НОРМИРОВАНИЮ (обязательно):
+- Для КАЖДОЙ задачи найди в каталоге норматив, который соответствует этой работе (та же тема и тот же характер работ). Если подходит — укажи его id в "normId".
+- Выбери коэффициент масштаба "normScale": если у норматива есть "scales" — ТОЛЬКО одно из значений k (или 1, если объём совпадает с базовым); если "scales" нет — число от 0.25 до 4 по соотношению объёма задачи к нормативу. Часы считаются как baseHours × normScale — не придумывай часы в обход норматива.
+- Если ни один норматив не подходит — "normId" пустая строка, "normScale" 0, а "estimatedHours" поставь экспертно (2-12). Такая задача уйдёт в риски на подтверждение — поэтому не притягивай неподходящий норматив.
+- Обоснование выбора норматива и коэффициента — в полях обоснования (см. блок «ОБОСНОВАНИЕ ОЦЕНКИ» ниже).
 
 `
 	}
@@ -215,7 +123,18 @@ If a task directly implements one of these norms (same subject, same scope), set
 
 All text values in responses must be in Russian. Все текстовые значения — на русском языке. JSON keys in English.
 
-` + reqBlock + contextBlock + normsBlock + `Break down each user story into **concrete development tasks** for a complete WBS.
+` + reqBlock + contextBlock + normsBlock + `ОБОСНОВАНИЕ ОЦЕНКИ / ESTIMATE JUSTIFICATION (обязательно для КАЖДОЙ задачи):
+Обоснование должно позволить архитектору проверить часы, не переспрашивая. Опирайся на конкретику ЭТОЙ задачи и её user story (сущности и поля, эндпоинты, экраны и формы, интеграции и внешние системы, бизнес-правила, граничные случаи, нефункциональные требования из контекста проекта) — а не на общие слова.
+- "estimateRationale": вывод в 1-2 предложениях — чем определяется объём и (если есть) почему этот норматив и коэффициент.
+- "estimateBreakdown": декомпозиция ПОЛНОЙ оценки на 2-6 работ [{"work": "что конкретно делается", "hours": число}]; сумма hours = estimatedHours (для задачи с нормативом — baseHours × normScale). Работы — реальные этапы этой задачи (проектирование/контракт, реализация, интеграция, миграции/данные, тесты, ревью и доводка), а не повтор названия задачи.
+- "estimateDrivers": 1-4 фактора, отличающие задачу от базового объёма норматива или типичной задачи, с направлением: "+ …" увеличивает, "− …" уменьшает (например "+ 3 связанные сущности и вложения", "− без UI, только API").
+- "estimateAssumptions": границы работ — что включено и что НЕ включено (например "включены unit-тесты и OpenAPI; не включены нагрузочные тесты и UI").
+- "aiRationale": почему AI-разработка (вайбкодинг) быстрее и где она НЕ ускоряет (например "CRUD и тесты генерируются; интеграция с 1С и согласование контракта — вручную").
+- "estimateConfidence": "high" | "medium" | "low" — "low", если требований не хватает или много неизвестных (тогда назови, чего не хватает, в estimateAssumptions).
+Плохо: "Оценено экспертно", "Стандартная задача", "Средняя сложность" — без ссылки на содержание задачи.
+Хорошо: "Ресурс «Заявка» с 3 связанными сущностями и вложениями до 10 МБ: CRUD + фильтрация + валидация файлов. Норматив «REST API ресурса» (16 ч) × 1.5 — на 50% больше базового из-за связей и вложений."
+
+Break down each user story into **concrete development tasks** for a complete WBS.
 Разбей каждую user story на **конкретные задачи для разработчика**.
 
 Each user story MUST get at least 3 specific, actionable tasks (3-5). No story should be left without tasks. This is a hard requirement — every single story must have tasks.
@@ -237,16 +156,24 @@ Examples of good task names / Примеры хороших названий:
 For each task / Для каждой задачи:
 - name (string, min 15 chars, Russian / на русском)
 - description (string, Russian, 1-2 предложения — что делает задача и что ожидается на выходе)
-- estimatedHours (number, 2-12)
+- estimatedHours (number — часы полной разработки: для задачи с нормативом = baseHours × normScale, без норматива — экспертно 2-12)
 - roleName (string, REQUIRED — роль исполнителя задачи. Use EXACTLY one of this list: "Бэкенд-разработчик", "Старший бэкенд-разработчик", "Фронтенд-разработчик", "Старший фронтенд-разработчик", "QA-инженер", "DevOps-инженер", "Аналитик", "Архитектор", "Старший архитектор", "Тим лид", "ML-инженер", "Дизайнер", "Продакт-менеджер". Старшие роли — только для сложных задач, требующих senior-уровня (архитектурные решения, критичные интеграции, сложная оптимизация). Каждая задача ОБЯЗАНА иметь roleName из этого списка — по нему считается стоимость и распределяются исполнители)
 - acceptanceCriteria (string, Russian — конкретные критерии приёмки задачи: что должно быть сделано, чтобы задача считалась выполненной)
 - constraints (string, Russian — ограничения, если есть: зависимости от других задач, технические требования и т.д., иначе пустая строка)
 - storyId (string — ID of the parent story / ID родительской стори)
 - epicId (string)
-- normId (string — id норматива из каталога, если задача напрямую реализует норматив, иначе пустая строка / id of the norm from the catalog if the task directly implements it, otherwise empty string)
+- normId (string — id норматива из каталога, на котором основана оценка, иначе пустая строка / id of the catalog norm the estimate is based on, otherwise empty string)
+- normScale (number — коэффициент масштаба норматива; 0, если норматива нет)
+- archRefs (array of strings — id элементов из реестра архитектуры, которые задача создаёт или меняет: контейнеры, таблицы, пути API, внешние системы; [] — только для организационных задач и если реестра нет)
+- estimateRationale (string, Russian — вывод: чем определяется объём, выбор норматива и коэффициента)
+- estimateBreakdown (array of {"work": string, "hours": number} — декомпозиция полной оценки, сумма = estimatedHours)
+- estimateDrivers (array of strings — факторы "+ …" / "− …")
+- estimateAssumptions (string — что включено и что не включено)
+- aiRationale (string — что ускоряет AI-разработка и что остаётся ручным)
+- estimateConfidence ("high" | "medium" | "low")
 
 ` + baseJSONInstruction(
-		`"tasks": [{"name": "Разработать REST API для загрузки документов: POST /documents", "description": "Реализовать endpoint POST /documents для загрузки PDF-файлов с валидацией размера и типа", "estimatedHours": 6, "roleName": "Бэкенд-разработчик", "acceptanceCriteria": "POST /documents принимает multipart/form-data, валидирует размер ≤10MB, сохраняет файл в S3, возвращает 201 с ID документа", "constraints": "Зависит от: настройки S3-бакета, миграции таблицы documents", "storyId": "US-001", "epicId": "EPIC-001", "normId": ""}]`,
+		`"tasks": [{"name": "Разработать REST API для загрузки документов: POST /documents", "description": "Реализовать endpoint POST /documents для загрузки PDF-файлов с валидацией размера и типа", "estimatedHours": 6, "roleName": "Бэкенд-разработчик", "acceptanceCriteria": "POST /documents принимает multipart/form-data, валидирует размер ≤10MB, сохраняет файл в S3, возвращает 201 с ID документа", "constraints": "Зависит от: настройки S3-бакета, миграции таблицы documents", "storyId": "US-001", "epicId": "EPIC-001", "normId": "", "normScale": 0, "archRefs": ["document_api", "documents", "/documents"], "estimateRationale": "Подходящего норматива нет (в каталоге нет загрузки файлов в объектное хранилище): эндпоинт с потоковой загрузкой, проверкой типа и размера и сохранением в S3 — 6 ч.", "estimateBreakdown": [{"work": "Контракт POST /documents и модель метаданных", "hours": 1}, {"work": "Потоковая загрузка в S3 с проверкой типа и размера ≤10MB", "hours": 2.5}, {"work": "Обработка ошибок S3 и повторы", "hours": 1}, {"work": "Unit- и интеграционные тесты", "hours": 1.5}], "estimateDrivers": ["+ потоковая загрузка вместо буфера в памяти", "+ обработка ошибок внешнего хранилища"], "estimateAssumptions": "Включены валидация, сохранение и тесты; бакет и IAM-доступ уже настроены (DevOps), антивирусная проверка не входит.", "aiRationale": "Контроллер, валидация и тесты генерируются; настройка потоковой загрузки и ошибок S3 требует ручной проверки.", "estimateConfidence": "medium"}]`,
 	) + `
 
 REMINDER / НАПОМИНАНИЕ: Each story gets 3-5 tasks — every story must have tasks. All text in Russian / все тексты на русском.

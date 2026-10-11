@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Pencil, Trash2, Copy, ArrowRight, GripVertical } from "lucide-react";
+import { Pencil, Trash2, Copy, ArrowRight, GripVertical, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { Button } from "./ui/button";
@@ -7,6 +7,10 @@ import { formatCurrency, calculateTaskCost } from "@/domain/wbs/calculations";
 import { TaskDialog } from "./TaskDialog";
 import type { WBSTask } from "@/domain/wbs/types";
 import { wbsFetch } from "./wbs-api";
+import { EstimateHours } from "./EstimatePopover";
+import { useEstimateMode } from "./estimate-mode";
+import { useWBSReadOnly } from "./readonly";
+import { estimateTask, isPendingNorm, formatHours } from "@/domain/wbs/estimate";
 
 interface TaskRowProps {
   task: WBSTask;
@@ -28,11 +32,17 @@ const impactChipClass: Record<string, string> = {
 };
 
 export function TaskRow({ task, taskIndex, storyIndex, epicIndex, phaseIndex, currency, onRefresh, canViewFinancials }: TaskRowProps) {
+  const readOnly = useWBSReadOnly();
   const [editDialogOpen, setEditDialogOpen] = useState(false);
-  const cost = calculateTaskCost(task as Parameters<typeof calculateTaskCost>[0]);
+  const mode = useEstimateMode();
+  // Часы и стоимость — по выбранной оценке (Полная / AI, ADR-027).
+  const counted = estimateTask(task, mode);
+  const cost = calculateTaskCost(counted as Parameters<typeof calculateTaskCost>[0]);
+  const pending = isPendingNorm(task);
   const risks = task.risks ?? [];
 
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    disabled: readOnly,
     id: `task-${task.id}`,
   });
 
@@ -59,14 +69,16 @@ export function TaskRow({ task, taskIndex, storyIndex, epicIndex, phaseIndex, cu
       style={style}
       className="group flex items-center gap-2 pl-2 pr-3 py-1.5 border-t border-subtle bg-[color-mix(in_srgb,var(--text-primary)_1.5%,var(--bg-panel))] hover:bg-[var(--hover-row)] transition-colors"
     >
-      <button
-        className="text-[var(--text-muted)] opacity-30 hover:opacity-100 cursor-grab active:cursor-grabbing touch-none"
-        {...attributes}
-        {...listeners}
-        title="Перетащить"
-      >
-        <GripVertical className="h-3.5 w-3.5" />
-      </button>
+      {!readOnly && (
+        <button
+          className="text-[var(--text-muted)] opacity-30 hover:opacity-100 cursor-grab active:cursor-grabbing touch-none"
+          {...attributes}
+          {...listeners}
+          title="Перетащить"
+        >
+          <GripVertical className="h-3.5 w-3.5" />
+        </button>
+      )}
 
       <div className="w-14 shrink-0 self-stretch border-r border-subtle" /> {/* extra indent vs story */}
 
@@ -83,6 +95,22 @@ export function TaskRow({ task, taskIndex, storyIndex, epicIndex, phaseIndex, cu
               {task.predecessor.name}
             </span>
           )}
+          {pending && (
+            <span
+              className="badge badge-warning leading-none shrink-0 whitespace-nowrap"
+              title="Норматива нет: задача не входит в итоги, пока риск не подтверждён во вкладке «Риски»"
+            >
+              <AlertTriangle className="inline h-3 w-3 mr-1 align-[-2px]" />Риск: нет норматива
+            </span>
+          )}
+          {task.normRisk === "confirmed" && (
+            <span
+              className="badge badge-neutral leading-none shrink-0 whitespace-nowrap"
+              title="Работа без норматива, риск подтверждён — входит в итоги"
+            >
+              <CheckCircle2 className="inline h-3 w-3 mr-1 align-[-2px] text-success" />без норматива · подтверждено
+            </span>
+          )}
           {risks.map((r) => (
             <span
               key={r.id}
@@ -97,7 +125,9 @@ export function TaskRow({ task, taskIndex, storyIndex, epicIndex, phaseIndex, cu
 
       <div className="flex items-center gap-4 font-mono text-[12px] shrink-0">
         <span className="badge badge-neutral leading-none">{task.role.labelRu ?? task.role.name}</span>
-        <span className="text-secondary w-16 text-right">{task.estimatedHours}ч</span>
+        <span className="text-secondary w-16 text-right">
+          <EstimateHours info={task} mode={mode} label={task.name} />
+        </span>
         {canViewFinancials && (
           <span className="text-muted w-20 text-right">{cost.rate.toLocaleString("ru-RU")} ₽/ч</span>
         )}
@@ -107,17 +137,21 @@ export function TaskRow({ task, taskIndex, storyIndex, epicIndex, phaseIndex, cu
           </span>
         )}
         {canViewFinancials ? (
-          <span className="text-primary w-28 text-right">
+          <span
+            className={`w-28 text-right ${pending ? "text-muted line-through decoration-[var(--warning)]" : "text-primary"}`}
+            title={pending ? "Не входит в итоги до подтверждения риска" : undefined}
+          >
             {formatCurrency(cost.adjustedCost, currency)}
           </span>
         ) : (
-          <span className="text-muted w-28 text-right">
-            ~{Math.round(task.estimatedHours * cost.riskMultiplier)}ч
+          <span className={`text-muted w-28 text-right ${pending ? "line-through decoration-[var(--warning)]" : ""}`}>
+            ~{formatHours(counted.estimatedHours * cost.riskMultiplier)}ч
           </span>
         )}
       </div>
 
       <div className="flex items-center gap-0.5 ml-2 shrink-0 w-[150px] justify-end opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+{!readOnly && (<>
         <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => setEditDialogOpen(true)} title="Редактировать">
           <Pencil className="h-3 w-3" />
         </Button>
@@ -127,7 +161,8 @@ export function TaskRow({ task, taskIndex, storyIndex, epicIndex, phaseIndex, cu
         <Button size="icon" variant="ghost" className="h-6 w-6 hover:text-[var(--danger)] hover:bg-[var(--danger-bg)]" onClick={handleDelete} title="Удалить задачу">
           <Trash2 className="h-3 w-3" />
         </Button>
-      </div>
+      </>)}
+</div>
 
       <TaskDialog
         open={editDialogOpen}

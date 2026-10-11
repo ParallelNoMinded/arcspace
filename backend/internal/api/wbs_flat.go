@@ -9,12 +9,12 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"arcspace/backend/internal/ai"
-	"arcspace/backend/internal/db"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -23,6 +23,9 @@ import (
 type PushEstimatorReq struct {
 	EstimatorProjectName string `json:"estimatorProjectName,omitempty"`
 	DefaultRoleName      string `json:"defaultRoleName,omitempty"`
+	// EstimateMode — какая оценка уходит в часы задач: "full" (по умолчанию,
+	// полная разработка) или "ai" (через вайбкодинг) — как переключатель в WBS.
+	EstimateMode string `json:"estimateMode,omitempty"`
 }
 
 type estimatorRoleDTO struct {
@@ -58,6 +61,8 @@ type WBSFlatPayload struct {
 	Stories []WBSStory `json:"stories"`
 	Tasks   []WBSTask  `json:"tasks"`
 	Risks   []WBSRisk  `json:"risks"`
+	// Warnings — трек, который не удалось сгенерировать (другой сохранён).
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // pruneWBSRisks убирает риски, чей узел удалён (например, после перегенерации задач).
@@ -355,7 +360,7 @@ func PushWBSToEstimator(w http.ResponseWriter, r *http.Request, pool *pgxpool.Po
 		failPushEstimator(w, estimatorProjectID, mapping, err)
 		return
 	}
-	if err := pushWBSTasks(ctx, client, estimatorBaseURL, estimatorAPIKey, defaultRoleID, rolesByName, mapping, resp.WBSTasks); err != nil {
+	if err := pushWBSTasks(ctx, client, estimatorBaseURL, estimatorAPIKey, defaultRoleID, rolesByName, mapping, tasksForEstimator(resp.WBSTasks, reqBody.EstimateMode)); err != nil {
 		failPushEstimator(w, estimatorProjectID, mapping, err)
 		return
 	}
@@ -425,6 +430,25 @@ func pushWBSStories(ctx context.Context, client *http.Client, baseURL, apiKey st
 		slog.Info("story created", "arcID", story.ID, "estimatorID", id)
 	}
 	return nil
+}
+
+// tasksForEstimator — задачи для push в Долю: без работ, по которым риск «нет
+// норматива» ещё не подтверждён, с часами выбранной оценки (full | ai).
+// tasksForEstimator — задачи для «В Долю» в выбранной оценке. AI: задачи
+// AI-трека, если он сгенерирован; иначе задачи полной разработки с AI-часами.
+func tasksForEstimator(tasks []WBSTask, mode string) []WBSTask {
+	aiTrack := mode == "ai" && hasAITrack(tasks)
+	out := make([]WBSTask, 0, len(tasks))
+	for _, t := range tasks {
+		if !countableTask(t) || isAITask(t) != aiTrack {
+			continue
+		}
+		if mode == "ai" && !aiTrack && t.AIHours > 0 {
+			t.EstimatedHours = t.AIHours
+		}
+		out = append(out, t)
+	}
+	return out
 }
 
 func pushWBSTasks(ctx context.Context, client *http.Client, baseURL, apiKey, defaultRoleID string, rolesByName map[string]string, m *EstimatorMapping, tasks []WBSTask) error {
@@ -745,50 +769,6 @@ type taskStory struct {
 	Constraints        string `json:"constraints,omitempty"`
 }
 
-// normPromptEntry — компактное представление норматива для промпта генерации задач.
-type normPromptEntry struct {
-	ID        string  `json:"id"`
-	Title     string  `json:"title"`
-	Category  string  `json:"category,omitempty"`
-	BaseHours float64 `json:"baseHours"`
-}
-
-// buildNormsContext сериализует matched-нормативы в компактный JSON-блок
-// для промпта генерации задач и маппит id норматива → название.
-func buildNormsContext(tasks []db.NormTask) (string, map[string]string) {
-	if len(tasks) == 0 {
-		return "", nil
-	}
-	entries := make([]normPromptEntry, 0, len(tasks))
-	byID := make(map[string]string, len(tasks))
-	for _, t := range tasks {
-		entries = append(entries, normPromptEntry{ID: t.ID, Title: t.Title, Category: t.Category, BaseHours: t.BaseHours})
-		byID[t.ID] = t.Title
-	}
-	b, err := json.Marshal(entries)
-	if err != nil {
-		return "", byID
-	}
-	return string(b), byID
-}
-
-// buildNormsContextFromTitles — вариант buildNormsContext, когда доступны
-// только id→title (ensureTasksPerStory): без часов и категорий.
-func buildNormsContextFromTitles(byID map[string]string) string {
-	if len(byID) == 0 {
-		return ""
-	}
-	entries := make([]normPromptEntry, 0, len(byID))
-	for id, title := range byID {
-		entries = append(entries, normPromptEntry{ID: id, Title: title})
-	}
-	b, err := json.Marshal(entries)
-	if err != nil {
-		return ""
-	}
-	return string(b)
-}
-
 func toTaskStories(stories []WBSStory) []taskStory {
 	out := make([]taskStory, 0, len(stories))
 	for _, s := range stories {
@@ -796,13 +776,15 @@ func toTaskStories(stories []WBSStory) []taskStory {
 		if len([]rune(desc)) > 500 {
 			desc = string([]rune(desc)[:500]) + "..."
 		}
+		// Критерии приёмки и ограничения — основа обоснования часов, поэтому
+		// передаём их полнее, чем описание.
 		ac := s.AcceptanceCriteria
-		if len([]rune(ac)) > 300 {
-			ac = string([]rune(ac)[:300]) + "..."
+		if len([]rune(ac)) > 800 {
+			ac = string([]rune(ac)[:800]) + "..."
 		}
 		cn := s.Constraints
-		if len([]rune(cn)) > 300 {
-			cn = string([]rune(cn)[:300]) + "..."
+		if len([]rune(cn)) > 500 {
+			cn = string([]rune(cn)[:500]) + "..."
 		}
 		out = append(out, taskStory{
 			ID:                 s.ID,
@@ -824,13 +806,11 @@ func toTaskStories(stories []WBSStory) []taskStory {
 // показала её без повторного запуска анализа.
 func synthesizeMissingWBS(ctx context.Context, pool *pgxpool.Pool, projectID string, resp *AnalysisResponse, requirements string, queue *ai.RequestQueue, router *ai.Router) error {
 	if len(resp.WBSEpics) == 0 {
-		prompt := BuildPrompt(PTWbsSynthesize, requirements, "")
-		genResp, err := callAIWithChunkingPurpose(ctx, queue, router, prompt, "wbs.synthesize")
-		if err != nil || genResp == nil {
+		phases, epics, stories, _, err := analyzePrdLikeDolya(ctx, queue, router, requirements)
+		if err != nil {
 			slog.Warn("WBS synthesis fallback failed", "error", err)
 			return fmt.Errorf("no stories found and AI failed to generate WBS structure: %w", err)
 		}
-		phases, epics, stories := parseWBSStructure(genResp.Content)
 		if len(stories) == 0 {
 			return fmt.Errorf("no stories found and AI returned no usable WBS structure")
 		}
@@ -881,7 +861,11 @@ func GenerateTasks(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, p
 	ctx, cancel := context.WithTimeout(r.Context(), GenerateTasksTimeout)
 	defer cancel()
 
-	out, err := generateTasksCore(ctx, pool, projectID, queue, router)
+	var body struct {
+		Track string `json:"track"`
+	}
+	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&body)
+	out, err := generateTasksCore(ctx, pool, projectID, queue, router, body.Track)
 	if err != nil {
 		code := http.StatusInternalServerError
 		if strings.Contains(err.Error(), "not found") {
@@ -896,9 +880,11 @@ func GenerateTasks(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, p
 	json.NewEncoder(w).Encode(json.RawMessage(out))
 }
 
-// generateTasksCore выполняет генерацию задач WBS по stories проекта,
-// обновляет saved_projects и возвращает сериализованный WBSFlatPayload.
-func generateTasksCore(ctx context.Context, pool *pgxpool.Pool, projectID string, queue *ai.RequestQueue, router *ai.Router) ([]byte, error) {
+// generateTasksCore генерирует задачи WBS по stories проекта для трека
+// full | ai | both (wbs_tracks.go): задачи другого трека сохраняются. Пишет в
+// saved_projects только WBS-ключи (атомарно) и возвращает WBSFlatPayload.
+func generateTasksCore(ctx context.Context, pool *pgxpool.Pool, projectID string, queue *ai.RequestQueue, router *ai.Router, track string) ([]byte, error) {
+	track = normalizeTrack(track)
 	var resultJSON []byte
 	var requirements string
 	err := pool.QueryRow(ctx,
@@ -935,10 +921,6 @@ func generateTasksCore(ctx context.Context, pool *pgxpool.Pool, projectID string
 		storiesByEpic[s.EpicID] = append(storiesByEpic[s.EpicID], s)
 	}
 
-	type taskGroup struct {
-		storiesJSON string
-		epicNames   string
-	}
 	var taskGroups []taskGroup
 
 	for i := 0; i < len(epics); i += 4 {
@@ -975,28 +957,129 @@ func generateTasksCore(ctx context.Context, pool *pgxpool.Pool, projectID string
 		})
 	}
 
-	var mu sync.Mutex
-	var allTasks []AIGeneratedTask
+	// Оценки задач опираются на полный каталог нормативов (fallback — нормативы,
+	// сопоставленные при анализе), см. wbs_estimates.go.
+	normIdx := newNormIndex(loadNormCatalogForGeneration(ctx, resp.MatchedTasks))
+	projectContext := taskProjectContext(resp.AnalysisSummary, requirements)
+	if arch := tasksArchContext(consistencyInputFromResult(resultJSON)); arch != "" {
+		projectContext += "\n\n" + arch
+	}
+
+	tracks := []string{track}
+	if track == TrackBoth {
+		tracks = []string{TrackFull, TrackAI}
+	}
+	generated := make(map[string][]WBSTask, len(tracks))
+	var warnings []string
+	var tmu sync.Mutex
+	var twg sync.WaitGroup
+	for _, tr := range tracks {
+		twg.Add(1)
+		go func(tr string) {
+			defer twg.Done()
+			tasks, err := generateTrackTasks(ctx, queue, router, tr, taskGroups, resp.WBSStories, normIdx, projectContext)
+			tmu.Lock()
+			defer tmu.Unlock()
+			if err != nil {
+				warnings = append(warnings, fmt.Sprintf("%s: %v", trackLabel(tr), err))
+				return
+			}
+			generated[tr] = tasks
+		}(tr)
+	}
+	twg.Wait()
+	sort.Strings(warnings)
+
+	if len(generated) == 0 {
+		msg := strings.Join(warnings, "; ")
+		slog.Error("GenerateTasks produced no tasks", "track", track, "error", msg)
+		return nil, fmt.Errorf("AI failed to generate tasks: %s", msg)
+	}
+
+	merged, removed := replaceTrackTasks(resp.WBSTasks, generated)
+	resp.WBSTasks = merged
+	resp.WBSRisks = dropRisksOfTasks(resp.WBSRisks, removed)
+	pruneWBSRisks(&resp)
+	slog.Info("GenerateTasks complete", "track", track,
+		"full_tasks", len(generated[TrackFull]), "ai_tasks", len(generated[TrackAI]),
+		"total_tasks", len(resp.WBSTasks), "stories_count", len(resp.WBSStories), "warnings", len(warnings))
+
+	// Только WBS-ключи и атомарно (jsonb ||): генерация идёт минутами, и схемы
+	// или анализ, сохранённые за это время, не должны откатываться к снимку.
+	patch, err := json.Marshal(map[string]any{
+		"wbsPhases":  resp.WBSPhases,
+		"wbsEpics":   resp.WBSEpics,
+		"wbsStories": resp.WBSStories,
+		"wbsTasks":   resp.WBSTasks,
+		"wbsRisks":   resp.WBSRisks,
+	})
+	if err != nil {
+		slog.Error("marshal generated result", "error", err)
+		return nil, fmt.Errorf("serialization error")
+	}
+	if _, err = pool.Exec(ctx,
+		`UPDATE saved_projects SET result = COALESCE(result, '{}'::jsonb) || $1::jsonb, updated_at = NOW() WHERE id = $2`,
+		string(patch), projectID); err != nil {
+		slog.Error("save generated tasks", "error", err)
+		return nil, fmt.Errorf("database error")
+	}
+	slog.Info("GenerateTasks saved to DB", "projectID", projectID, "task_count", len(resp.WBSTasks))
+
+	payload := WBSFlatPayload{
+		Phases:   resp.WBSPhases,
+		Epics:    resp.WBSEpics,
+		Stories:  resp.WBSStories,
+		Tasks:    resp.WBSTasks,
+		Risks:    resp.WBSRisks,
+		Warnings: warnings,
+	}
+	return json.Marshal(payload)
+}
+
+func trackLabel(track string) string {
+	if track == TrackAI {
+		return "AI-разработка"
+	}
+	return "Полная разработка"
+}
+
+type taskGroup struct {
+	storiesJSON string
+	epicNames   string
+}
+
+// generateTrackTasks — задачи одного трека по группам эпиков (параллельно,
+// с повторами), добивка историй без задач и оценки по нормированию.
+func generateTrackTasks(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, track string, taskGroups []taskGroup, stories []WBSStory, normIdx normIndex, projectContext string) ([]WBSTask, error) {
+	normsContext := buildNormsCatalogContext(normIdx)
+	purpose := "wbs.tasks"
+	if track == TrackAI {
+		normsContext = buildNormsCatalogContextAI(normIdx)
+		purpose = "wbs.tasks.ai"
+	}
+	normTitles := normIdx.titles()
+
+	// Результаты групп — по слотам в порядке групп, а не в порядке завершения
+	// горутин: иначе id задач (T-0001…) менялись бы от прогона к прогону.
+	groupTasks := make([][]AIGeneratedTask, len(taskGroups))
 	var grp sync.WaitGroup
 	errs := make(chan error, len(taskGroups))
 
-	normsContext, normTitles := buildNormsContext(resp.MatchedTasks)
-
-	for _, group := range taskGroups {
+	for gi, group := range taskGroups {
 		grp.Add(1)
-		g := group
+		g, gi := group, gi
 		go func() {
 			defer grp.Done()
-			prompt := buildTasksPromptWithNorms("", g.storiesJSON, normsContext)
-			slog.Info("task group calling AI", "epic", g.epicNames, "prompt_chars", len(prompt))
+			prompt := buildTasksPromptForTrack(track, projectContext, g.storiesJSON, normsContext)
+			slog.Info("task group calling AI", "track", track, "epic", g.epicNames, "prompt_chars", len(prompt))
 			var resp *ai.CompletionResponse
 			var err error
 			for retry := 0; retry < 5; retry++ {
-				resp, err = callAIWithChunkingPurpose(ctx, queue, router, prompt, "wbs.tasks")
+				resp, err = callAIWithChunkingPurpose(ctx, queue, router, prompt, purpose)
 				if err == nil {
 					break
 				}
-				slog.Warn("task group retry", "epic", g.epicNames, "attempt", retry+1, "error", err)
+				slog.Warn("task group retry", "track", track, "epic", g.epicNames, "attempt", retry+1, "error", err)
 				select {
 				case <-ctx.Done():
 					errs <- ctx.Err()
@@ -1005,14 +1088,13 @@ func generateTasksCore(ctx context.Context, pool *pgxpool.Pool, projectID string
 				}
 			}
 			if err != nil || resp == nil {
-				slog.Warn("task group failed", "epic", g.epicNames, "error", err)
+				slog.Warn("task group failed", "track", track, "epic", g.epicNames, "error", err)
 				errs <- fmt.Errorf("group %q: %w", g.epicNames, err)
 				return
 			}
 			parsed := parseAITasks(resp.Content)
 			if len(parsed) == 0 {
-				slog.Warn("task group returned empty, retrying with truncated context", "epic", g.epicNames, "resp_preview", truncate(resp.Content, 500))
-				// Retry: truncate descriptions to 100 chars
+				slog.Warn("task group returned empty, retrying with truncated context", "track", track, "epic", g.epicNames, "resp_preview", truncate(resp.Content, 500))
 				var truncated []taskStory
 				json.Unmarshal([]byte(g.storiesJSON), &truncated)
 				for i := range truncated {
@@ -1022,8 +1104,8 @@ func generateTasksCore(ctx context.Context, pool *pgxpool.Pool, projectID string
 					}
 				}
 				b, _ := json.Marshal(truncated)
-				truncPrompt := buildTasksPromptWithNorms("", string(b), normsContext)
-				resp2, err2 := callAIWithChunkingPurpose(ctx, queue, router, truncPrompt, "wbs.tasks")
+				truncPrompt := buildTasksPromptForTrack(track, projectContext, string(b), normsContext)
+				resp2, err2 := callAIWithChunkingPurpose(ctx, queue, router, truncPrompt, purpose)
 				if err2 == nil && resp2 != nil {
 					parsed = parseAITasks(resp2.Content)
 					if len(parsed) > 0 {
@@ -1035,59 +1117,54 @@ func generateTasksCore(ctx context.Context, pool *pgxpool.Pool, projectID string
 					slog.Warn("task group truncated retry also failed", "epic", g.epicNames, "error", err2)
 				}
 				if len(parsed) == 0 {
+					slog.Warn("task group still empty", "track", track, "epic", g.epicNames, "error", err2)
 					return
 				}
 			}
-			mu.Lock()
-			allTasks = append(allTasks, parsed...)
-			mu.Unlock()
-			slog.Info("task group complete", "epic", g.epicNames, "count", len(parsed))
+			groupTasks[gi] = parsed
+			slog.Info("task group complete", "track", track, "epic", g.epicNames, "count", len(parsed))
 		}()
 	}
 	grp.Wait()
 	close(errs)
+	var allTasks []AIGeneratedTask
+	for _, gt := range groupTasks {
+		allTasks = append(allTasks, gt...)
+	}
 
 	var groupErrs []string
 	for e := range errs {
-		slog.Warn("generate tasks error", "error", e)
 		groupErrs = append(groupErrs, e.Error())
 	}
-
 	if len(allTasks) == 0 {
-		msg := "AI failed to generate tasks for all groups"
 		if len(groupErrs) > 0 {
-			msg = "AI failed to generate tasks: " + strings.Join(groupErrs, "; ")
+			return nil, fmt.Errorf("%s", strings.Join(groupErrs, "; "))
 		}
-		slog.Error("GenerateTasks produced no tasks", "error", msg)
-		return nil, fmt.Errorf("%s", msg)
+		return nil, fmt.Errorf("модель не вернула задач")
 	}
 
-	storiesByEpicMap := make(map[string][]string)
+	storiesByEpicMap := make(map[string][]WBSStory)
 	for _, s := range stories {
-		storiesByEpicMap[s.EpicID] = append(storiesByEpicMap[s.EpicID], s.ID)
+		storiesByEpicMap[s.EpicID] = append(storiesByEpicMap[s.EpicID], s)
 	}
-	orphanIdx := make(map[string]int)
+	prefix := taskIDPrefix(track)
 
 	var wbsTasks []WBSTask
 	nextTaskID := 1
 	for _, t := range allTasks {
 		storyID := t.StoryID
-		if storyID == "" || !storyIDExists(resp.WBSStories, storyID) {
+		if storyID == "" || !storyIDExists(stories, storyID) {
 			if epicsStories, ok := storiesByEpicMap[t.EpicID]; ok && len(epicsStories) > 0 {
-				idx := orphanIdx[t.EpicID] % len(epicsStories)
-				orphanIdx[t.EpicID]++
-				storyID = epicsStories[idx]
+				storyID = closestStory(t, epicsStories)
 			} else {
-				slog.Warn("generated task has no matching story, skipping", "taskID", t.ID, "name", t.Name)
+				slog.Warn("generated task has no matching story, skipping", "track", track, "name", t.Name)
 				continue
 			}
 		}
-
-		taskID := t.ID
-		if taskID == "" {
-			taskID = fmt.Sprintf("TSK-%04d", nextTaskID)
-			nextTaskID++
-		}
+		// id назначает сервер: id от модели могут совпадать между группами
+		// и между треками.
+		taskID := fmt.Sprintf("%s-%04d", prefix, nextTaskID)
+		nextTaskID++
 
 		dailyHours := t.DailyHours
 		riskMultiplier := t.RiskMultiplier
@@ -1110,41 +1187,19 @@ func generateTasksCore(ctx context.Context, pool *pgxpool.Pool, projectID string
 			OrderIndex:         t.OrderIndex,
 			NormID:             normID,
 			NormTitle:          normTitle,
+			NormScale:          float64(t.NormScale),
+			EstimateRationale:  string(t.EstimateRationale),
+			EstimateDetails:    t.estimateDetails(),
+			ArchRefs:           []string(t.ArchRefs),
 		})
 	}
 
-	wbsTasks = ensureTasksPerStory(ctx, queue, router, resp.WBSStories, wbsTasks, 2, normTitles)
-	resp.WBSTasks = wbsTasks
-	pruneWBSRisks(&resp)
-	slog.Info("GenerateTasks complete",
-		"allTasks_from_ai", len(allTasks),
-		"wbsTasks_total", len(wbsTasks),
-		"stories_count", len(resp.WBSStories),
-	)
-
-	updatedJSON, err := json.Marshal(resp)
-	if err != nil {
-		slog.Error("marshal generated result", "error", err)
-		return nil, fmt.Errorf("serialization error")
+	minTasks := 2
+	if track == TrackAI {
+		minTasks = 1
 	}
-
-	_, err = pool.Exec(ctx,
-		`UPDATE saved_projects SET result=$1, updated_at=NOW() WHERE id=$2`,
-		string(updatedJSON), projectID)
-	if err != nil {
-		slog.Error("save generated tasks", "error", err)
-		return nil, fmt.Errorf("database error")
-	}
-	slog.Info("GenerateTasks saved to DB", "projectID", projectID, "task_count", len(wbsTasks))
-
-	payload := WBSFlatPayload{
-		Phases:  resp.WBSPhases,
-		Epics:   resp.WBSEpics,
-		Stories: resp.WBSStories,
-		Tasks:   resp.WBSTasks,
-		Risks:   resp.WBSRisks,
-	}
-	return json.Marshal(payload)
+	wbsTasks = ensureTasksPerStoryTrack(ctx, queue, router, stories, wbsTasks, minTasks, normIdx, track)
+	return applyTrackEstimates(track, wbsTasks, normIdx), nil
 }
 
 func storyIDExists(stories []WBSStory, id string) bool {
@@ -1172,7 +1227,19 @@ func resolveNorm(id string, normTitles map[string]string) (string, string) {
 // ensureTasksPerStory guarantees every story has at least minTasks tasks.
 // Stories that fall short are topped up via a targeted AI call; if the AI
 // still fails, placeholder tasks are appended so the WBS stays complete.
-func ensureTasksPerStory(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, stories []WBSStory, tasks []WBSTask, minTasks int, normTitles map[string]string) []WBSTask {
+func ensureTasksPerStory(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, stories []WBSStory, tasks []WBSTask, minTasks int, normIdx normIndex) []WBSTask {
+	return ensureTasksPerStoryTrack(ctx, queue, router, stories, tasks, minTasks, normIdx, TrackFull)
+}
+
+// ensureTasksPerStoryTrack добивает истории, где у трека меньше minTasks задач:
+// повторный запрос к модели, затем задачи-заглушки (уходят в риски).
+func ensureTasksPerStoryTrack(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, stories []WBSStory, tasks []WBSTask, minTasks int, normIdx normIndex, track string) []WBSTask {
+	normTitles := normIdx.titles()
+	prefix := taskIDPrefix(track)
+	trackField := ""
+	if track == TrackAI {
+		trackField = TrackAI
+	}
 	counts := make(map[string]int, len(stories))
 	for _, t := range tasks {
 		counts[t.StoryID]++
@@ -1200,7 +1267,7 @@ func ensureTasksPerStory(ctx context.Context, queue *ai.RequestQueue, router *ai
 	nextTaskID := len(tasks) + 1
 	newID := func() string {
 		for {
-			id := fmt.Sprintf("TSK-%04d", nextTaskID)
+			id := fmt.Sprintf("%s-%04d", prefix, nextTaskID)
 			nextTaskID++
 			if !usedIDs[id] {
 				usedIDs[id] = true
@@ -1210,10 +1277,13 @@ func ensureTasksPerStory(ctx context.Context, queue *ai.RequestQueue, router *ai
 	}
 
 	var extra []WBSTask
-	normsContext := buildNormsContextFromTitles(normTitles)
+	normsContext := buildNormsCatalogContext(normIdx)
+	if track == TrackAI {
+		normsContext = buildNormsCatalogContextAI(normIdx)
+	}
 	for attempt := 0; attempt < 2 && len(extra) == 0; attempt++ {
 		b, _ := json.Marshal(missing)
-		prompt := buildTasksPromptWithNorms("", string(b), normsContext)
+		prompt := buildTasksPromptForTrack(track, "", string(b), normsContext)
 		resp, err := callAIWithChunkingPurpose(ctx, queue, router, prompt, "wbs.tasks")
 		if err != nil || resp == nil {
 			slog.Warn("ensureTasksPerStory AI call failed", "attempt", attempt+1, "missing", len(missing), "error", err)
@@ -1236,6 +1306,7 @@ func ensureTasksPerStory(ctx context.Context, queue *ai.RequestQueue, router *ai
 			normID, normTitle := resolveNorm(t.NormID, normTitles)
 			extra = append(extra, WBSTask{
 				ID:                 newID(),
+				Track:              trackField,
 				StoryID:            t.StoryID,
 				Name:               t.Name,
 				Description:        t.Description,
@@ -1249,6 +1320,10 @@ func ensureTasksPerStory(ctx context.Context, queue *ai.RequestQueue, router *ai
 				OrderIndex:         len(tasks) + len(extra),
 				NormID:             normID,
 				NormTitle:          normTitle,
+				NormScale:          float64(t.NormScale),
+				EstimateRationale:  string(t.EstimateRationale),
+				EstimateDetails:    t.estimateDetails(),
+				ArchRefs:           []string(t.ArchRefs),
 			})
 		}
 	}
@@ -1259,18 +1334,40 @@ func ensureTasksPerStory(ctx context.Context, queue *ai.RequestQueue, router *ai
 
 	// Structural fallback: placeholders so no story is left without tasks
 	placeholders := []string{"Разработка базовой функциональности", "Тестирование и подготовка демо"}
+	placeholderHours := 4.0
+	if track == TrackAI {
+		placeholders = []string{"Генерация и ревью функциональности", "Проверка и доводка"}
+		placeholderHours = 1
+	}
 	for _, m := range missing {
 		for counts[m.ID] < minTasks {
 			tasks = append(tasks, WBSTask{
 				ID:             newID(),
+				Track:          trackField,
 				StoryID:        m.ID,
 				Name:           placeholders[counts[m.ID]%len(placeholders)] + ": " + m.Name,
-				EstimatedHours: 4,
+				EstimatedHours: placeholderHours,
 				OrderIndex:     len(tasks),
+				// Заглушка без норматива: уйдёт в риски на подтверждение.
+				EstimateRationale: fmt.Sprintf("Задача-заглушка: модель не вернула задачи для этой истории, оценка условная (%s ч). Требует подтверждения во вкладке «Риски».", formatScale(placeholderHours)),
 			})
 			counts[m.ID]++
 		}
 	}
 	// ТЗ п.1: placeholder-задачи тоже получают роль (эвристика по названию).
 	return ensureTaskRoles(tasks)
+}
+
+// closestStory — история эпика, ближайшая к задаче без валидного storyId
+// (основы слов названия и описания; при равенстве — первая по порядку).
+// Раньше такие задачи раскладывались по историям по кругу.
+func closestStory(t AIGeneratedTask, stories []WBSStory) string {
+	ts := calibStems(t.Name + " " + t.Description)
+	best, bestSim := stories[0].ID, -1.0
+	for _, s := range stories {
+		if sim := similarity(ts, calibStems(s.Name+" "+s.Description)); sim > bestSim {
+			best, bestSim = s.ID, sim
+		}
+	}
+	return best
 }

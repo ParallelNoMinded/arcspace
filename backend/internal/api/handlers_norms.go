@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -156,131 +157,140 @@ func fetchRESTScalingItems(ctx context.Context, client *http.Client, url, apiKey
 	return m
 }
 
-func NormativeTasksHandler() http.HandlerFunc {
+// errNormCatalogNotConfigured — Supabase REST не настроен (нет URL/ключа).
+var errNormCatalogNotConfigured = errors.New("norm catalog: supabase rest credentials empty")
+
+// fetchNormCatalog загружает каталог нормативов (с DoD/DoR и коэффициентами
+// масштабирования) из Supabase REST. Используется и API каталога, и генерацией
+// задач WBS — оценки опираются на нормирование.
+func fetchNormCatalog(ctx context.Context) ([]db.NormTask, error) {
 	supabaseURL := os.Getenv("SUPABASE_URL")
 	serviceKey := os.Getenv("SUPABASE_SERVICE_ROLE_KEY")
+	if supabaseURL == "" || serviceKey == "" {
+		return nil, errNormCatalogNotConfigured
+	}
 
+	client := &http.Client{Timeout: NormsHTTPTimeout}
+
+	tasksURL := supabaseURL + `normative_tasks?select=id,title,base_hours,dor,dod,risks_blockers,scale_description,support_hours_monthly,sheet_name,categories(name),difficulty_levels(name)&order=id`
+
+	tasksReq, err := http.NewRequestWithContext(ctx, "GET", tasksURL, nil)
+	if err != nil {
+		return nil, fmt.Errorf("create tasks request: %w", err)
+	}
+	tasksReq.Header.Set("apikey", serviceKey)
+	tasksReq.Header.Set("Authorization", "Bearer "+serviceKey)
+
+	tasksResp, err := client.Do(tasksReq)
+	if err != nil {
+		return nil, fmt.Errorf("fetch tasks: %w", err)
+	}
+	defer tasksResp.Body.Close()
+
+	if tasksResp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("tasks non-200: %s", tasksResp.Status)
+	}
+
+	tasksBody, err := io.ReadAll(tasksResp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("read tasks body: %w", err)
+	}
+
+	var restTasks []restTask
+	if err := json.Unmarshal(tasksBody, &restTasks); err != nil {
+		return nil, fmt.Errorf("decode tasks: %w", err)
+	}
+
+	tasks := make([]db.NormTask, len(restTasks))
+	taskIDs := make([]string, len(restTasks))
+	for i, rt := range restTasks {
+		var cat, dl string
+		if rt.Categories != nil {
+			cat = rt.Categories.Name
+		}
+		if rt.DifficultyLevels != nil {
+			dl = rt.DifficultyLevels.Name
+		}
+
+		tasks[i] = db.NormTask{
+			ID:                  rt.ID,
+			Title:               rt.Title,
+			Category:            cat,
+			DifficultyLevel:     dl,
+			BaseHours:           rt.BaseHours,
+			VibecodingHours:     rt.BaseHours * VibecodingCoefficient,
+			DOR:                 rt.DOR,
+			DOD:                 rt.DOD,
+			RisksBlockers:       rt.RisksBlockers,
+			ScaleDescription:    rt.ScaleDescription,
+			SupportHoursMonthly: rt.SupportHoursMonthly,
+			SheetName:           rt.SheetName,
+			DODItems:            []string{},
+			DORItems:            []string{},
+			ScalingCoefficients: []db.ScalingCoefficient{},
+		}
+		taskIDs[i] = rt.ID
+	}
+
+	if len(taskIDs) > 0 {
+		var (
+			dodMap     map[string][]string
+			dorMap     map[string][]string
+			scalingMap map[string][]db.ScalingCoefficient
+			wg         sync.WaitGroup
+		)
+
+		wg.Add(3)
+
+		go func() {
+			defer wg.Done()
+			dodMap = fetchRESTDODItems(ctx, client, supabaseURL+"task_dod_items?select=task_id,description&order=task_id,item_number", serviceKey)
+		}()
+
+		go func() {
+			defer wg.Done()
+			dorMap = fetchRESTDORItems(ctx, client, supabaseURL+"task_dor_items?select=task_id,description&order=task_id,item_number", serviceKey)
+		}()
+
+		go func() {
+			defer wg.Done()
+			scalingMap = fetchRESTScalingItems(ctx, client, supabaseURL+"task_scaling_coefficients?select=task_id,multiplier,description,sort_order&order=task_id,sort_order", serviceKey)
+		}()
+
+		wg.Wait()
+
+		for i := range tasks {
+			id := tasks[i].ID
+			if items, ok := dodMap[id]; ok {
+				tasks[i].DODItems = items
+			}
+			if items, ok := dorMap[id]; ok {
+				tasks[i].DORItems = items
+			}
+			if coeffs, ok := scalingMap[id]; ok {
+				tasks[i].ScalingCoefficients = coeffs
+			}
+		}
+	}
+
+	return tasks, nil
+}
+
+func NormativeTasksHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if supabaseURL == "" || serviceKey == "" {
+		ctx, cancel := context.WithTimeout(r.Context(), NormsQueryTimeout)
+		defer cancel()
+
+		tasks, err := fetchNormCatalog(ctx)
+		if errors.Is(err, errNormCatalogNotConfigured) {
 			slog.Warn("supabase rest credentials empty")
 			JSONError(w, "server configuration error", http.StatusInternalServerError)
 			return
 		}
-
-		ctx, cancel := context.WithTimeout(r.Context(), NormsQueryTimeout)
-		defer cancel()
-
-		client := &http.Client{Timeout: NormsHTTPTimeout}
-
-		tasksURL := supabaseURL + `normative_tasks?select=id,title,base_hours,dor,dod,risks_blockers,scale_description,support_hours_monthly,sheet_name,categories(name),difficulty_levels(name)&order=id`
-
-		tasksReq, err := http.NewRequestWithContext(ctx, "GET", tasksURL, nil)
 		if err != nil {
-			slog.Warn("create tasks request error", "error", err)
+			slog.Warn("norm catalog fetch failed", "error", err)
 			JSONError(w, "database query failed", http.StatusInternalServerError)
 			return
-		}
-		tasksReq.Header.Set("apikey", serviceKey)
-		tasksReq.Header.Set("Authorization", "Bearer "+serviceKey)
-
-		tasksResp, err := client.Do(tasksReq)
-		if err != nil {
-			slog.Warn("fetch tasks error", "error", err)
-			JSONError(w, "database query failed", http.StatusInternalServerError)
-			return
-		}
-		defer tasksResp.Body.Close()
-
-		if tasksResp.StatusCode != http.StatusOK {
-			slog.Warn("tasks non-200", "status", tasksResp.Status)
-			JSONError(w, "database query failed", http.StatusInternalServerError)
-			return
-		}
-
-		tasksBody, err := io.ReadAll(tasksResp.Body)
-		if err != nil {
-			slog.Warn("read tasks body error", "error", err)
-			JSONError(w, "database query failed", http.StatusInternalServerError)
-			return
-		}
-
-		var restTasks []restTask
-		if err := json.Unmarshal(tasksBody, &restTasks); err != nil {
-			slog.Warn("decode tasks error", "error", err)
-			JSONError(w, "database query failed", http.StatusInternalServerError)
-			return
-		}
-
-		tasks := make([]db.NormTask, len(restTasks))
-		taskIDs := make([]string, len(restTasks))
-		for i, rt := range restTasks {
-			var cat, dl string
-			if rt.Categories != nil {
-				cat = rt.Categories.Name
-			}
-			if rt.DifficultyLevels != nil {
-				dl = rt.DifficultyLevels.Name
-			}
-
-			tasks[i] = db.NormTask{
-				ID:                  rt.ID,
-				Title:               rt.Title,
-				Category:            cat,
-				DifficultyLevel:     dl,
-				BaseHours:           rt.BaseHours,
-				VibecodingHours:     rt.BaseHours * VibecodingCoefficient,
-				DOR:                 rt.DOR,
-				DOD:                 rt.DOD,
-				RisksBlockers:       rt.RisksBlockers,
-				ScaleDescription:    rt.ScaleDescription,
-				SupportHoursMonthly: rt.SupportHoursMonthly,
-				SheetName:           rt.SheetName,
-				DODItems:            []string{},
-				DORItems:            []string{},
-				ScalingCoefficients: []db.ScalingCoefficient{},
-			}
-			taskIDs[i] = rt.ID
-		}
-
-		if len(taskIDs) > 0 {
-			var (
-				dodMap     map[string][]string
-				dorMap     map[string][]string
-				scalingMap map[string][]db.ScalingCoefficient
-				wg         sync.WaitGroup
-			)
-
-			wg.Add(3)
-
-			go func() {
-				defer wg.Done()
-				dodMap = fetchRESTDODItems(ctx, client, supabaseURL+"task_dod_items?select=task_id,description&order=task_id,item_number", serviceKey)
-			}()
-
-			go func() {
-				defer wg.Done()
-				dorMap = fetchRESTDORItems(ctx, client, supabaseURL+"task_dor_items?select=task_id,description&order=task_id,item_number", serviceKey)
-			}()
-
-			go func() {
-				defer wg.Done()
-				scalingMap = fetchRESTScalingItems(ctx, client, supabaseURL+"task_scaling_coefficients?select=task_id,multiplier,description,sort_order&order=task_id,sort_order", serviceKey)
-			}()
-
-			wg.Wait()
-
-			for i := range tasks {
-				id := tasks[i].ID
-				if items, ok := dodMap[id]; ok {
-					tasks[i].DODItems = items
-				}
-				if items, ok := dorMap[id]; ok {
-					tasks[i].DORItems = items
-				}
-				if coeffs, ok := scalingMap[id]; ok {
-					tasks[i].ScalingCoefficients = coeffs
-				}
-			}
 		}
 
 		w.Header().Set("Content-Type", "application/json")

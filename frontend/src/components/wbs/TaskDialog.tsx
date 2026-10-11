@@ -6,8 +6,12 @@ import { Label } from "./ui/label";
 import { Textarea } from "./ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { internalRoleRate, calculateTaskCost } from "@/domain/wbs/calculations";
+import { SHOW_FINANCIALS } from "@/domain/financials";
 import type { Task, Role } from "@/domain/wbs/types";
 import { wbsFetch } from "./wbs-api";
+import { formatHours } from "@/domain/wbs/estimate";
+import * as store from "./wbs-store";
+import { AlertTriangle, BookOpen, CheckCircle2 } from "lucide-react";
 
 // Внутренние (бюджетные) проекты Доли в arcspace не используются — всегда null.
 function useInternalEstimate(): { rates: unknown; canViewFinancials: boolean } | null {
@@ -25,6 +29,10 @@ interface TaskDialogProps {
 
 export function TaskDialog({ open, onClose, storyId, task, onSaved, nextOrderIndex }: TaskDialogProps) {
   const internal = useInternalEstimate();
+  // Задача AI-трека (своя декомпозиция AI-разработки): одна оценка — AI-часы.
+  const isAiTrack = task ? task.track === "ai" : store.getCreateTrack(store.findProjectByNodeId(storyId) ?? "") === "ai";
+  // Ставки и стоимость скрыты, если финансы выключены (domain/financials.ts).
+  const showMoney = SHOW_FINANCIALS && (!internal || internal.canViewFinancials);
   const [loading, setLoading] = useState(false);
   const [conflictMsg, setConflictMsg] = useState<string | null>(null);
   const [roles, setRoles] = useState<Role[]>([]);
@@ -35,6 +43,8 @@ export function TaskDialog({ open, onClose, storyId, task, onSaved, nextOrderInd
     constraints: "",
     roleId: "",
     estimatedHours: "8",
+    aiHours: "",
+    estimateRationale: "",
     predecessorTaskId: "",
     startDate: "",
     endDate: "",
@@ -55,18 +65,23 @@ export function TaskDialog({ open, onClose, storyId, task, onSaved, nextOrderInd
         constraints: task.constraints ?? "",
         roleId: task.roleId,
         estimatedHours: String(task.estimatedHours),
+        aiHours: typeof task.aiHours === "number" ? String(task.aiHours) : "",
+        estimateRationale: task.estimateRationale ?? "",
         predecessorTaskId: task.predecessorTaskId ?? "",
         startDate: task.startDate ? new Date(task.startDate).toISOString().split("T")[0] : "",
         endDate: task.endDate ? new Date(task.endDate).toISOString().split("T")[0] : "",
       });
     } else {
-      setForm({ name: "", description: "", acceptanceCriteria: "", constraints: "", roleId: roles[0]?.id ?? "", estimatedHours: "8", predecessorTaskId: "", startDate: "", endDate: "" });
+      setForm({ name: "", description: "", acceptanceCriteria: "", constraints: "", roleId: roles[0]?.id ?? "", estimatedHours: "8", aiHours: "", estimateRationale: "", predecessorTaskId: "", startDate: "", endDate: "" });
     }
   }, [task, open]);
 
   const selectedRole = roles.find((r) => r.id === form.roleId);
   const effectiveRate = internal ? internalRoleRate(internal.rates, form.roleId) : selectedRole?.defaultRate ?? 0;
   const hours = parseFloat(form.estimatedHours) || 0;
+  const aiHours = form.aiHours.trim() === "" ? null : parseFloat(form.aiHours);
+  const aiPreviewCost = aiHours !== null && Number.isFinite(aiHours) ? aiHours * effectiveRate : null;
+  const hasNorm = !!(task?.normId || task?.normTitle);
   const previewCost = selectedRole ? calculateTaskCost({ estimatedHours: hours, customRate: effectiveRate, riskMultiplier: 1, role: selectedRole } as Task & { role: Role }).baseCost : 0;
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -83,8 +98,13 @@ export function TaskDialog({ open, onClose, storyId, task, onSaved, nextOrderInd
         constraints: form.constraints || null,
         roleId: form.roleId,
         estimatedHours: parseFloat(form.estimatedHours),
-        customRate: null,
-        riskMultiplier: 1.0,
+        // Оценка по нормированию (ADR-027): пусто — очистить AI-часы/обоснование.
+        // У задачи AI-трека AI-часы = её часы.
+        aiHours: isAiTrack ? parseFloat(form.estimatedHours) : aiHours !== null && Number.isFinite(aiHours) ? aiHours : null,
+        estimateRationale: form.estimateRationale.trim() || null,
+        // Ставка и множитель риска не редактируются в диалоге — сохраняем как есть.
+        customRate: task?.customRate ?? null,
+        riskMultiplier: task?.riskMultiplier ?? 1.0,
         predecessorTaskId: form.predecessorTaskId || null,
         startDate: form.startDate || null,
         endDate: form.endDate || null,
@@ -115,7 +135,7 @@ export function TaskDialog({ open, onClose, storyId, task, onSaved, nextOrderInd
         <DialogHeader>
           <DialogTitle>{task ? "Редактировать задачу" : "Добавить задачу"}</DialogTitle>
           <DialogDescription>
-            {internal ? "Бюджет = Часы × Предельная ставка роли." : "Стоимость = Часы × Ставка роли."} Риски задаются в разделе «Риски».
+            {showMoney && (internal ? "Бюджет = Часы × Предельная ставка роли. " : "Стоимость = Часы × Ставка роли. ")}Риски задаются в разделе «Риски».
           </DialogDescription>
         </DialogHeader>
         {conflictMsg && (
@@ -155,7 +175,7 @@ export function TaskDialog({ open, onClose, storyId, task, onSaved, nextOrderInd
                 <SelectContent>
                   {roles.map((r) => (
                     <SelectItem key={r.id} value={r.id}>
-                      {r.labelRu ?? r.name}{(!internal || internal.canViewFinancials) && <> — {(internal ? internalRoleRate(internal.rates, r.id) : r.defaultRate).toLocaleString("ru-RU")} ₽/ч</>}
+                      {r.labelRu ?? r.name}{showMoney && <> — {(internal ? internalRoleRate(internal.rates, r.id) : r.defaultRate).toLocaleString("ru-RU")} ₽/ч</>}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -163,7 +183,7 @@ export function TaskDialog({ open, onClose, storyId, task, onSaved, nextOrderInd
             </div>
 
             <div className="space-y-1.5">
-              <Label>Часов *</Label>
+              <Label>{isAiTrack ? "Часов, AI-разработка *" : "Часов, полная *"}</Label>
               <Input
                 type="number"
                 min="0.5"
@@ -177,13 +197,91 @@ export function TaskDialog({ open, onClose, storyId, task, onSaved, nextOrderInd
             </div>
           </div>
 
+          {/* Оценка по нормированию (ADR-027): AI-часы, норматив (только чтение), обоснование */}
+          <div className="grid grid-cols-2 gap-4">
+            {isAiTrack ? (
+              <div className="space-y-1.5">
+                <Label>Набор задач</Label>
+                <p className="min-h-9 flex items-center rounded-lg border border-dashed border-[var(--border-color)] px-3 py-1.5 text-[12.5px] leading-snug text-secondary">
+                  AI-разработка — у этой задачи одна оценка
+                </p>
+              </div>
+            ) : (
+            <div className="space-y-1.5">
+              <Label htmlFor="task-ai-hours">Часов, AI-разработка</Label>
+              <Input
+                id="task-ai-hours"
+                type="number"
+                min="0"
+                step="0.1"
+                value={form.aiHours}
+                placeholder="нет оценки"
+                onChange={(e) => setForm({ ...form, aiHours: e.target.value })}
+                onWheel={(e) => e.currentTarget.blur()}
+                className="[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+              />
+            </div>
+            )}
+            <div className="space-y-1.5">
+              <Label>Норматив</Label>
+              <div
+                className="min-h-9 flex items-center rounded-lg border border-dashed border-[var(--border-color)] px-3 py-1.5 text-[12.5px] leading-snug"
+                title="Норматив и коэффициент выбираются при генерации задач"
+              >
+                {hasNorm ? (
+                  <span className="flex items-start gap-1.5 text-secondary">
+                    <BookOpen className="h-3.5 w-3.5 mt-0.5 shrink-0 text-muted" />
+                    <span className="min-w-0">
+                      <span className="text-primary">{task?.normTitle || "Без названия"}</span>
+                      <span className="font-mono text-muted text-[11.25px]">
+                        {task?.normId && <> · {task.normId}</>}
+                        {typeof task?.normScale === "number" && <> · ×{formatHours(task.normScale)}</>}
+                      </span>
+                    </span>
+                  </span>
+                ) : (
+                  <span className="text-muted">Норматива нет</span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {task?.normRisk === "pending" && (
+            <div className="rounded-lg border border-[var(--warning-border)] bg-[var(--warning-bg)] px-3 py-2 text-[12.5px] text-[var(--warning)] flex gap-2">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+              <span>Риск: нет норматива. Задача не входит в итоги, пока риск не подтверждён во вкладке «Риски».</span>
+            </div>
+          )}
+          {task?.normRisk === "confirmed" && (
+            <div className="rounded-lg border border-[var(--success-border)] bg-[var(--success-bg)] px-3 py-2 text-[12.5px] text-[var(--success)] flex gap-2">
+              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+              <span>Работа без норматива, риск подтверждён — входит в итоги.</span>
+            </div>
+          )}
+
+          <div className="space-y-1.5">
+            <Label htmlFor="task-rationale">Обоснование оценки</Label>
+            <Textarea
+              id="task-rationale"
+              value={form.estimateRationale}
+              onChange={(e) => setForm({ ...form, estimateRationale: e.target.value })}
+              rows={3}
+              placeholder="Почему столько часов: норматив, коэффициент, допущения..."
+            />
+          </div>
+
           {/* Cost preview */}
-          {(!internal || internal.canViewFinancials) && <div className="rounded-lg border border-[var(--info-border)] bg-[var(--accent-bg)] px-4 py-3">
+          {showMoney && <div className="rounded-lg border border-[var(--info-border)] bg-[var(--accent-bg)] px-4 py-3">
             <div className="flex justify-between items-baseline">
               <span className="text-[11.25px] font-mono uppercase tracking-wider text-secondary">{internal ? "Базовый бюджет" : "Базовая стоимость"}</span>
               <span className="font-mono font-bold text-heading">{previewCost.toLocaleString("ru-RU", { maximumFractionDigits: 0 })} ₽</span>
             </div>
             <p className="text-[11.25px] font-mono text-muted mt-1">{hours}ч × {effectiveRate.toLocaleString("ru-RU")} ₽/ч. Риски учитываются отдельно.</p>
+            {aiPreviewCost !== null && (
+              <p className="text-[11.25px] font-mono text-muted mt-0.5">
+                AI: {formatHours(aiHours ?? 0)}ч × {effectiveRate.toLocaleString("ru-RU")} ₽/ч = {aiPreviewCost.toLocaleString("ru-RU", { maximumFractionDigits: 0 })} ₽
+              </p>
+            )}
           </div>}
 
           <div className="grid grid-cols-2 gap-4">

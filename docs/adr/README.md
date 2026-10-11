@@ -30,6 +30,23 @@ All architectural decisions for ArcSpace are recorded as ADR files in this direc
 | [024](024-two-roles.md) | Две роли вместо четырёх: developer + admin | Accepted | 2026-09-22 |
 | [025](025-client-routing-project-links.md) | Клиентский роутинг и постоянные ссылки на проекты | Accepted | 2026-09-30 |
 | [026](026-wbs-dolya-parity.md) | WBS-редактор идентичен Доле (project-estimator) | Accepted | 2026-10-01 |
+| [027](027-norm-based-estimates.md) | Оценка задач по нормированию: две оценки, обоснование, риски без норматива | Accepted | 2026-10-07 |
+| [028](028-diagram-repair-consistency.md) | Repair-режим диаграмм и метрика дрейфа артефактов | Accepted | 2026-10-07 |
+| [029](029-wbs-task-tracks.md) | Отдельные наборы задач WBS для полной и AI-разработки | Accepted | 2026-10-08 |
+| [030](030-hermes-wbs-generation.md) | Генерация WBS агентом Hermes, ArcSpace — просмотр | Accepted | 2026-10-09 |
+| [031](031-hermes-calibration.md) | Калибровка Hermes по экспертным оценкам «Доли» | Accepted | 2026-10-09 |
+| [032](032-estimation-guide-approval.md) | Руководство по оценке с одобрением правок калибровки | Accepted | 2026-10-09 |
+| [033](033-hermes-consistency.md) | Оценка Hermes и проверка консистентности | Accepted | 2026-10-09 |
+| [034](034-hermes-llm-proxy.md) | Модель Hermes через ArcSpace с глобальным ключом OpenRouter | Accepted | 2026-10-09 |
+| [035](035-sirin-prd-sync.md) | PRD из Сирин (SalesWiki) на стартовом экране | Accepted | 2026-10-09 |
+| [036](036-task-model-routing.md) | Ключи и модели по типам задач | Accepted | 2026-10-10 |
+| [038](038-hermes-on-demand.md) | Hermes — экспериментальная генерация WBS по кнопке | Accepted | 2026-10-10 |
+| [039](039-quality-drift-metrics.md) | Мера качества Q и метрика дрейфа D | Accepted | 2026-10-10 |
+| [040](040-prompt-connectivity-determinism.md) | Реестр архитектуры в промптах и детерминированная генерация | Accepted | 2026-10-10 |
+| [041](041-arch-model.md) | Единая модель архитектуры (ArchModel) и схемы из неё | Accepted | 2026-10-10 |
+| [042](042-generation-cache-runs.md) | Кэш генерации, «с нуля» и история прогонов | Accepted | 2026-10-11 |
+| [043](043-prd-patch.md) | Новая версия PRD — патч от базового проекта | Accepted | 2026-10-11 |
+| [044](044-developer-tools-monitoring.md) | Рабочие инструменты разработчика, мониторинг и админка — только админу | Accepted | 2026-10-11 |
 
 ## ADR Lifecycle
 

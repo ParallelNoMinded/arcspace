@@ -29,7 +29,14 @@ interface ProviderForm {
   apiKey: string;
   model: string;
   baseUrl: string;
+  apiKind: string;
 }
+
+const API_KINDS = [
+  { value: "chat", label: "chat — /chat/completions" },
+  { value: "responses", label: "responses — /responses" },
+  { value: "messages", label: "messages — /messages" },
+] as const;
 
 export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props) {
   const p = useParticleAnimation(6, 4, 6);
@@ -48,7 +55,11 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
   const [testResults, setTestResults] = useState<Record<string, ProviderTestResult>>({});
   const [error, setError] = useState<string | null>(null);
   const [showCustom, setShowCustom] = useState(false);
-  const [custom, setCustom] = useState({ name: "", baseUrl: "", model: "", apiKey: "" });
+  const [custom, setCustom] = useState({ name: "", baseUrl: "", model: "", apiKey: "", apiKind: "chat" });
+  // Формат имени — как в vault (бэкенд отвечает 400 и ничего не создаёт).
+  const CUSTOM_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,79}$/;
+  const customNameOk = CUSTOM_NAME_RE.test(custom.name.trim());
+  const CUSTOM_NAME_HINT = "Только латиница, цифры и символы _ . : @ - без пробелов (так требует хранилище ключей)";
   const [forms, setForms] = useState<Record<string, ProviderForm>>({});
   // Per-user vault: мои зашифрованные ключи (приоритет выше глобальных)
   const [myKeys, setMyKeys] = useState<VaultEntry[]>([]);
@@ -79,6 +90,7 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
           apiKey: "",
           model: p.effectiveModel || p.model || "",
           baseUrl: p.baseUrl || "",
+          apiKind: p.apiKind || "chat",
         };
       }
       setForms(initialForms);
@@ -162,6 +174,9 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
         if (form.baseUrl && form.baseUrl !== prov?.baseUrl) {
           patchData.baseUrl = form.baseUrl;
         }
+        if (form.apiKind && form.apiKind !== (prov?.apiKind || "chat")) {
+          patchData.apiKind = form.apiKind;
+        }
         if (Object.keys(patchData).length > 0) {
           patchData.enabled = true;
           await updateProvider(selected, patchData);
@@ -187,6 +202,7 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
       if (f.apiKey) patch.apiKey = f.apiKey;
       if (f.model && (!cur || f.model !== cur.model)) patch.model = f.model;
       if (f.baseUrl && (!cur || f.baseUrl !== cur.baseUrl)) patch.baseUrl = f.baseUrl;
+      if (f.apiKind && (!cur || f.apiKind !== (cur.apiKind || "chat"))) patch.apiKind = f.apiKind;
       await updateProvider(name, patch);
       await loadProviders();
       setSelected(name);
@@ -223,20 +239,26 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
   };
 
   const handleAddCustom = async () => {
-    if (!custom.name || !custom.baseUrl || !custom.apiKey) return;
+    const name = custom.name.trim();
+    if (!name || !custom.baseUrl || !custom.apiKey) return;
+    if (!CUSTOM_NAME_RE.test(name)) {
+      setError(`Недопустимое название провайдера. ${CUSTOM_NAME_HINT}`);
+      return;
+    }
     setSaving(true);
     try {
       await createProvider({
-        name: custom.name,
+        name,
         baseUrl: custom.baseUrl,
         model: custom.model || "gpt-4o",
         apiKey: custom.apiKey,
         enabled: true,
+        apiKind: custom.apiKind || "chat",
       });
       setShowCustom(false);
-      setCustom({ name: "", baseUrl: "", model: "", apiKey: "" });
+      setCustom({ name: "", baseUrl: "", model: "", apiKey: "", apiKind: "chat" });
       await loadProviders();
-      setSelected(custom.name);
+      setSelected(name);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       setError(`Ошибка при добавлении провайдера: ${msg}`);
@@ -370,7 +392,7 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
               {isAdmin && providers.map((provider) => {
                 const Icon = PROVIDER_ICONS[provider.name] || Cpu;
                 const isSelected = selected === provider.name;
-                const form = forms[provider.name] || { apiKey: "", model: provider.model || "", baseUrl: provider.baseUrl || "" };
+                const form = forms[provider.name] || { apiKey: "", model: provider.model || "", baseUrl: provider.baseUrl || "", apiKind: provider.apiKind || "chat" };
                 return (
                   <div
                     key={provider.name}
@@ -389,12 +411,19 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
                     <div className="flex items-center gap-2 mb-3">
                       <Icon className={`w-4 h-4 ${isSelected ? "text-cyan-400" : "text-secondary"}`} />
                       <span className="text-sm font-mono font-semibold text-primary capitalize">{provider.name.replace(/_/g, " ")}</span>
+                      {provider.apiKind && provider.apiKind !== "chat" && (
+                        <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-full border text-violet-300 border-violet-800/30 bg-violet-950/20" title="Протокол API этого провайдера">
+                          {provider.apiKind}
+                        </span>
+                      )}
                       <span className={`ml-auto text-[9px] font-mono px-1.5 py-0.5 rounded-full border ${
                         provider.hasKey
                           ? "text-emerald-300 border-emerald-800/30 bg-emerald-950/20"
-                          : "text-amber-300 border-amber-800/30 bg-amber-950/20"
-                      }`}>
-                        {provider.hasKey ? "✅ ключ есть" : "⚠️ нет ключа"}
+                          : provider.hasPersonal
+                            ? "text-cyan-300 border-cyan-800/30 bg-cyan-950/20"
+                            : "text-amber-300 border-amber-800/30 bg-amber-950/20"
+                      }`} title={provider.hasKey ? undefined : provider.hasPersonal ? "Общего ключа нет, но у разработчиков есть личные ключи" : undefined}>
+                        {provider.hasKey ? "✅ ключ есть" : provider.hasPersonal ? "👤 ключ у разработчиков" : "⚠️ нет ключа"}
                       </span>
                     </div>
                     <div className="space-y-2" onClick={(e) => e.stopPropagation()}>
@@ -421,6 +450,20 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
                           placeholder="Модель..."
                           className="w-full bg-input border border-panel/80 rounded px-2 py-1.5 text-[11px] font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
                         />
+                      </div>
+                      <div>
+                        <label className="text-[9px] font-mono text-muted uppercase tracking-wider flex items-center gap-1 mb-0.5">
+                          <Cpu className="w-2.5 h-2.5" /> API протокол
+                        </label>
+                        <select
+                          value={form.apiKind || "chat"}
+                          onChange={(e) => setForms(f => ({ ...f, [provider.name]: { ...f[provider.name], apiKind: e.target.value } }))}
+                          className="w-full bg-input border border-panel/80 rounded px-2 py-1.5 text-[11px] font-mono text-primary focus:outline-none focus:border-cyan-500"
+                        >
+                          {API_KINDS.map(k => (
+                            <option key={k.value} value={k.value}>{k.label}</option>
+                          ))}
+                        </select>
                       </div>
                       <div className="flex gap-2">
                         <button
@@ -455,7 +498,7 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
                         )}
                       </div>
                       {testResults[provider.name] && (
-                        <div className={`text-[10.5px] font-mono text-center truncate ${testResults[provider.name].ok ? "text-emerald-400" : "text-red-400"}`} title={testResults[provider.name].ok ? undefined : testResults[provider.name].error}>
+                        <div className={`text-[10.5px] font-mono text-center ${testResults[provider.name].ok ? "truncate text-emerald-400" : "text-red-400 break-all whitespace-normal text-left"}`} title={testResults[provider.name].ok ? undefined : testResults[provider.name].error}>
                           {testResults[provider.name].ok
                             ? `✓ отвечает${testResults[provider.name].model ? ` · ${testResults[provider.name].model}` : ""}${testResults[provider.name].latencyMs != null ? ` · ${testResults[provider.name].latencyMs}мс` : ""}`
                             : `✗ ${testResults[provider.name].error ?? "нет ответа"}`}
@@ -555,7 +598,7 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
                           )}
                         </div>
                         {testResults[provider.name] && (
-                          <div className={`text-[10.5px] font-mono truncate ${testResults[provider.name].ok ? "text-emerald-400" : "text-red-400"}`} title={testResults[provider.name].ok ? undefined : testResults[provider.name].error}>
+                          <div className={`text-[10.5px] font-mono ${testResults[provider.name].ok ? "truncate text-emerald-400" : "text-red-400 break-all whitespace-normal text-left"}`} title={testResults[provider.name].ok ? undefined : testResults[provider.name].error}>
                             {testResults[provider.name].ok ? "✓ отвечает" : `✗ ${testResults[provider.name].error ?? "нет ответа"}`}
                           </div>
                         )}
@@ -600,7 +643,7 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
                         </button>
                       </div>
                       {testResults[k.provider] && (
-                        <div className={`text-[10.5px] font-mono truncate ${testResults[k.provider].ok ? "text-emerald-400" : "text-red-400"}`} title={testResults[k.provider].ok ? undefined : testResults[k.provider].error}>
+                        <div className={`text-[10.5px] font-mono ${testResults[k.provider].ok ? "truncate text-emerald-400" : "text-red-400 break-all whitespace-normal text-left"}`} title={testResults[k.provider].ok ? undefined : testResults[k.provider].error}>
                           {testResults[k.provider].ok ? "✓ отвечает" : `✗ ${testResults[k.provider].error ?? "нет ответа"}`}
                         </div>
                       )}
@@ -651,6 +694,11 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
                       placeholder="Название (например: my-llm)"
                       className="bg-input border border-panel/80 rounded px-3 py-2 text-xs font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
                     />
+                    {custom.name && !customNameOk && (
+                      <div className="text-[11px] font-mono text-amber-300/90 mt-1 col-span-1 md:col-span-2">
+                        {CUSTOM_NAME_HINT}
+                      </div>
+                    )}
                     <input
                       value={custom.baseUrl}
                       onChange={(e) => setCustom(c => ({ ...c, baseUrl: e.target.value }))}
@@ -670,11 +718,21 @@ export function ProviderSelectPage({ onStartAnalysis = () => {}, onBack }: Props
                       placeholder="API Key"
                       className="bg-input border border-panel/80 rounded px-3 py-2 text-xs font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
                     />
+                    <select
+                      value={custom.apiKind}
+                      onChange={(e) => setCustom(c => ({ ...c, apiKind: e.target.value }))}
+                      title="Протокол API: chat — /chat/completions, responses — /responses, messages — /messages"
+                      className="bg-input border border-panel/80 rounded px-3 py-2 text-xs font-mono text-primary focus:outline-none focus:border-cyan-500"
+                    >
+                      {API_KINDS.map(k => (
+                        <option key={k.value} value={k.value}>{k.label}</option>
+                      ))}
+                    </select>
                   </div>
                   <div className="flex gap-2 mt-3">
                     <button
                       onClick={handleAddCustom}
-                      disabled={saving || !custom.name || !custom.baseUrl || !custom.apiKey}
+                      disabled={saving || !custom.name || !custom.baseUrl || !custom.apiKey || !customNameOk}
                       className="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white text-xs font-mono rounded-lg transition-colors"
                     >
                       {saving ? "Сохранение..." : "Сохранить"}

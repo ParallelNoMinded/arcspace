@@ -1,9 +1,14 @@
 package ai
 
 import (
+	"bufio"
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -19,11 +24,39 @@ import (
 	"arcspace/backend/internal/observability"
 )
 
+// APIKind — протокол исходящих запросов провайдера:
+//   - chat: POST {base}/chat/completions, OpenAI-формат (дефолт);
+//   - responses: POST {base}/responses, Responses API (напр. Luna/Grok на opencode.ai/zen);
+//   - messages: POST {base}/messages, Anthropic-формат (напр. MiniMax на opencode.ai/zen).
+const (
+	APIKindChat      = "chat"
+	APIKindResponses = "responses"
+	APIKindMessages  = "messages"
+)
+
+// NormalizeAPIKind приводит значение к допустимому (пусто/мусор → chat).
+func NormalizeAPIKind(s string) string {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case APIKindResponses:
+		return APIKindResponses
+	case APIKindMessages:
+		return APIKindMessages
+	default:
+		return APIKindChat
+	}
+}
+
 type OpenAICompatibleProvider struct {
 	client  *openai.Client
+	httpClient *http.Client
 	model   string
 	baseURL string
 	name    string
+	// apiKind — протокол запросов (chat/responses/messages).
+	// apiKey хранится для сырых HTTP-вызовов не-chat протоколов
+	// (in-memory, как и внутри go-openai клиента).
+	apiKind string
+	apiKey  string
 	// hasKey — ключ задан (для Ollama всегда true: ей ключ не нужен).
 	// Без ключа запрос ушёл бы с пустым Authorization и вернулся бы
 	// невнятным 401 — лучше явная ошибка.
@@ -52,12 +85,18 @@ func newOpenAICompatibleProvider(name, baseURL, apiKey, model string) *OpenAICom
 	if label == "" {
 		label = baseURLHost(baseURL)
 	}
+	httpClient, _ := cfg.HTTPClient.(*http.Client)
+	if httpClient == nil {
+		httpClient = &http.Client{Timeout: HTTPClientTimeout}
+	}
 	return &OpenAICompatibleProvider{
-		client:  openai.NewClientWithConfig(cfg),
-		model:   model,
-		baseURL: baseURL,
-		name:    label,
-		hasKey:  apiKey != "",
+		client:     openai.NewClientWithConfig(cfg),
+		httpClient: httpClient,
+		model:      model,
+		baseURL:    baseURL,
+		name:       label,
+		hasKey:     apiKey != "",
+		apiKey:     apiKey,
 	}
 }
 
@@ -66,25 +105,65 @@ func newOpenAICompatibleProvider(name, baseURL, apiKey, model string) *OpenAICom
 // User-Agent claude-cli — без них API отвечает 401 "unauthorized client
 // detected" (анти-бот фильтр площадки, не проблема ключа).
 func httpClientForProvider(name string) *http.Client {
-	client := &http.Client{Timeout: HTTPClientTimeout}
-	if strings.EqualFold(name, "agentrouter") {
-		client.Transport = &agentrouterTransport{base: http.DefaultTransport}
+	return &http.Client{
+		Timeout:   HTTPClientTimeout,
+		Transport: &providerTransport{base: http.DefaultTransport, provider: name},
 	}
-	return client
 }
 
-// agentrouterTransport добавляет обязательные для agentrouter.org заголовки.
-type agentrouterTransport struct{ base http.RoundTripper }
+// sessionIDCtxKey — ключ session id в контексте запроса.
+// opencode.ai/zen требует стабильный x-opencode-session на диалог
+// (без него — MissingSessionID), значение прокидывается вызывающим кодом
+// через WithSessionID: job ID для джоб, session ID треда для чата.
+type sessionIDCtxKey struct{}
 
-func (t *agentrouterTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+// SessionHeader — имя заголовка сессии opencode-совместимых шлюзов.
+const SessionHeader = "x-opencode-session"
+
+// WithSessionID кладёт session id в контекст исходящего запроса.
+func WithSessionID(ctx context.Context, sid string) context.Context {
+	if sid == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, sessionIDCtxKey{}, sid)
+}
+
+func sessionIDFromContext(ctx context.Context) string {
+	if sid, ok := ctx.Value(sessionIDCtxKey{}).(string); ok {
+		return sid
+	}
+	return ""
+}
+
+// providerTransport добавляет площадко-специфичные заголовки:
+// - agentrouter: обязательные claude-cli UA/Originator;
+// - x-opencode-session из контекста (для шлюзов вроде opencode.ai/zen,
+//   которые без него отвечают MissingSessionID).
+type providerTransport struct {
+	base     http.RoundTripper
+	provider string
+}
+
+func (t *providerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	clone := req.Clone(req.Context())
-	clone.Header.Set("User-Agent", "claude-cli/2.1.158 (external, sdk-cli)")
-	clone.Header.Set("Originator", "claude-cli")
+	if strings.EqualFold(t.provider, "agentrouter") {
+		clone.Header.Set("User-Agent", "claude-cli/2.1.158 (external, sdk-cli)")
+		clone.Header.Set("Originator", "claude-cli")
+	}
+	if sid := sessionIDFromContext(req.Context()); sid != "" {
+		clone.Header.Set(SessionHeader, sid)
+	}
 	base := t.base
 	if base == nil {
 		base = http.DefaultTransport
 	}
 	return base.RoundTrip(clone)
+}
+
+// requiresSessionID — шлюзам на opencode.ai нужен x-opencode-session,
+// без него они отвечают MissingSessionID вместо результата.
+func (p *OpenAICompatibleProvider) requiresSessionID() bool {
+	return strings.Contains(baseURLHost(p.baseURL), "opencode.ai")
 }
 
 // providerLabel — человекочитаемый идентификатор провайдера для метрик:
@@ -302,6 +381,9 @@ func (p *OpenAICompatibleProvider) Complete(ctx context.Context, req CompletionR
 		}
 		return nil, fmt.Errorf("openai-compatible provider not configured")
 	}
+	if p.requiresSessionID() && sessionIDFromContext(ctx) == "" {
+		return nil, fmt.Errorf("openai-compatible provider %q: x-opencode-session required", p.name)
+	}
 
 	start := time.Now()
 	spanCtx, span := p.genaiSpan(ctx, req)
@@ -342,7 +424,19 @@ func (p *OpenAICompatibleProvider) Complete(ctx context.Context, req CompletionR
 }
 
 // completeOnce — тело запроса к провайдеру (вынесено для обвязки спаном).
+// Протокол выбирается полем apiKind (chat/responses/messages).
 func (p *OpenAICompatibleProvider) completeOnce(ctx context.Context, req CompletionRequest) (*CompletionResponse, error) {
+	switch p.apiKind {
+	case APIKindResponses:
+		return p.completeResponses(ctx, req)
+	case APIKindMessages:
+		return p.completeAnthropic(ctx, req)
+	default:
+		return p.completeChat(ctx, req)
+	}
+}
+
+func (p *OpenAICompatibleProvider) completeChat(ctx context.Context, req CompletionRequest) (*CompletionResponse, error) {
 	msgs := truncateCompletionMessages(req.Messages, MaxContextBytes)
 	openaiMsgs := make([]openai.ChatCompletionMessage, len(msgs))
 	for i, m := range msgs {
@@ -352,7 +446,7 @@ func (p *OpenAICompatibleProvider) completeOnce(ctx context.Context, req Complet
 	resp, err := p.client.CreateChatCompletion(ctx, openai.ChatCompletionRequest{
 		Model:          p.model,
 		Messages:       openaiMsgs,
-		Temperature:    req.Temperature,
+		Temperature:    chatTemperature(req),
 		MaxTokens:      effectiveMaxTokens(req.MaxTokens, messagesByteSize(msgs)),
 		ResponseFormat: responseFormatToOpenAI(req.ResponseFormat),
 	})
@@ -375,6 +469,552 @@ func (p *OpenAICompatibleProvider) completeOnce(ctx context.Context, req Complet
 	}, nil
 }
 
+// --- Не-chat протоколы: Responses API и Anthropic Messages API ---
+
+// postUpstream выполняет сырой JSON POST к {baseURL}{path} с Authorization
+// и возвращает тело ответа. Заголовки площадки (UA/session) добавляет
+// транспорт p.httpClient. Не-2xx превращает в ошибку с обрезанным телом.
+func (p *OpenAICompatibleProvider) postUpstream(ctx context.Context, path string, payload any, extraHeaders map[string]string) (body []byte, status int, err error) {
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return nil, 0, fmt.Errorf("marshal request: %w", err)
+	}
+	url := strings.TrimRight(p.baseURL, "/") + path
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(raw))
+	if err != nil {
+		return nil, 0, fmt.Errorf("build request: %w", err)
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Authorization", "Bearer "+p.apiKey)
+	for k, v := range extraHeaders {
+		httpReq.Header.Set(k, v)
+	}
+	httpResp, err := p.httpClient.Do(httpReq)
+	if err != nil {
+		return nil, 0, fmt.Errorf("do request: %w", err)
+	}
+	defer httpResp.Body.Close()
+	body, err = io.ReadAll(io.LimitReader(httpResp.Body, 4<<20))
+	if err != nil {
+		return nil, httpResp.StatusCode, fmt.Errorf("read response: %w", err)
+	}
+	if httpResp.StatusCode < 200 || httpResp.StatusCode >= 300 {
+		msg := truncateForSpan(strings.TrimSpace(string(body)), 500)
+		if msg == "" {
+			msg = httpResp.Status
+		}
+		return nil, httpResp.StatusCode, fmt.Errorf("upstream %d: %s", httpResp.StatusCode, msg)
+	}
+	return body, httpResp.StatusCode, nil
+}
+
+func upstreamModel(respModel, fallback string) string {
+	if respModel != "" {
+		return respModel
+	}
+	return fallback
+}
+
+// completeResponses — Responses API: POST {base}/responses,
+// тело {model, input, max_output_tokens?}, ответ разбирается из output[].
+func (p *OpenAICompatibleProvider) completeResponses(ctx context.Context, req CompletionRequest) (*CompletionResponse, error) {
+	msgs := truncateCompletionMessages(req.Messages, MaxContextBytes)
+	items := make([]map[string]string, 0, len(msgs))
+	for _, m := range msgs {
+		items = append(items, map[string]string{"role": m.Role, "content": m.Content})
+	}
+	payload := map[string]any{
+		"model":       p.model,
+		"input":       items,
+		"temperature": req.Temperature,
+	}
+	if req.MaxTokens > 0 {
+		payload["max_output_tokens"] = req.MaxTokens
+	}
+	body, _, err := p.postUpstream(ctx, "/responses", payload, nil)
+	if err != nil {
+		return nil, fmt.Errorf("complete: %w", err)
+	}
+	var resp struct {
+		ID    string `json:"id"`
+		Model string `json:"model"`
+		Output []struct {
+			Type    string `json:"type"`
+			Content []struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"output"`
+		Usage struct {
+			InputTokens  int `json:"input_tokens"`
+			OutputTokens int `json:"output_tokens"`
+			TotalTokens  int `json:"total_tokens"`
+		} `json:"usage"`
+		Error *struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(body, &resp); err != nil {
+		return nil, fmt.Errorf("complete: decode responses body: %w", err)
+	}
+	if resp.Error != nil && resp.Error.Message != "" {
+		return nil, fmt.Errorf("complete: upstream error: %s", resp.Error.Message)
+	}
+	var sb strings.Builder
+	for _, o := range resp.Output {
+		for _, c := range o.Content {
+			if c.Type == "output_text" && c.Text != "" {
+				sb.WriteString(c.Text)
+			}
+		}
+	}
+	if sb.Len() == 0 {
+		return nil, fmt.Errorf("empty response")
+	}
+	return &CompletionResponse{
+		Content: sb.String(),
+		Model:   upstreamModel(resp.Model, p.model),
+		Usage: Usage{
+			PromptTokens:     resp.Usage.InputTokens,
+			CompletionTokens: resp.Usage.OutputTokens,
+			TotalTokens:      resp.Usage.TotalTokens,
+		},
+	}, nil
+}
+
+// chatTemperature — temperature для Chat Completions. go-openai опускает 0
+// (omitempty), и upstream берёт свою по умолчанию (часто 1.0); для
+// детерминированной генерации шлём малое положительное значение (практически
+// greedy; не денормал — его шлюзы на float32 могут обнулить и отвергнуть).
+const deterministicChatTemperature float32 = 0.001
+
+func chatTemperature(req CompletionRequest) float32 {
+	if req.Deterministic && req.Temperature == 0 {
+		return deterministicChatTemperature
+	}
+	return req.Temperature
+}
+
+// completeAnthropic — Anthropic Messages API: POST {base}/messages,
+// тело {model, max_tokens, system?, messages}. Системные сообщения
+// выносятся в поле system, остальные роли маппятся user/assistant.
+// temperatureUnsupported сообщает, отверг ли upstream параметр temperature
+// (новые модели: 400 "temperature is deprecated ..."). Такие модели молча
+// работают без него, поэтому вызывающий повторяет запрос без temperature.
+func temperatureUnsupported(status int, text string) bool {
+	if status != http.StatusBadRequest {
+		return false
+	}
+	lb := strings.ToLower(text)
+	return strings.Contains(lb, "temperature") &&
+		(strings.Contains(lb, "deprecat") || strings.Contains(lb, "not supported") || strings.Contains(lb, "unsupported"))
+}
+
+func (p *OpenAICompatibleProvider) completeAnthropic(ctx context.Context, req CompletionRequest) (*CompletionResponse, error) {
+	msgs := truncateCompletionMessages(req.Messages, MaxContextBytes)
+	var system []string
+	out := make([]map[string]string, 0, len(msgs))
+	for _, m := range msgs {
+		switch strings.ToLower(m.Role) {
+		case "system":
+			system = append(system, m.Content)
+		case "assistant":
+			out = append(out, map[string]string{"role": "assistant", "content": m.Content})
+		default:
+			out = append(out, map[string]string{"role": "user", "content": m.Content})
+		}
+	}
+	mt := req.MaxTokens
+	if mt <= 0 {
+		mt = 1024
+	}
+	payload := map[string]any{
+		"model":      p.model,
+		"max_tokens": mt,
+		"messages":   out,
+	}
+	// temperature шлём только если задан: новые модели (напр. Haiku 5.5
+	// на zen) отвергают сам факт параметра — 400 "temperature is deprecated".
+	// Deterministic с нулём — тоже шлём (ниже есть повтор без параметра).
+	if req.Temperature > 0 || req.Deterministic {
+		payload["temperature"] = req.Temperature
+	}
+	if len(system) > 0 {
+		payload["system"] = strings.Join(system, "\n\n")
+	}
+	body, status, err := p.postUpstream(ctx, "/messages", payload, map[string]string{
+		"x-api-key":         p.apiKey,
+		"anthropic-version": "2023-06-01",
+	})
+	if err != nil {
+		if _, hasTemp := payload["temperature"]; hasTemp && temperatureUnsupported(status, err.Error()) {
+			slog.Info("messages temperature rejected, retrying without", "provider", p.name)
+			delete(payload, "temperature")
+			body, _, err = p.postUpstream(ctx, "/messages", payload, map[string]string{
+				"x-api-key":         p.apiKey,
+				"anthropic-version": "2023-06-01",
+			})
+		}
+		if err != nil {
+			return nil, fmt.Errorf("complete: %w", err)
+		}
+	}
+	var resp struct {
+		ID      string `json:"id"`
+		Type    string `json:"type"`
+		Model   string `json:"model"`
+		Content []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
+		Usage struct {
+			InputTokens  int `json:"input_tokens"`
+			OutputTokens int `json:"output_tokens"`
+		} `json:"usage"`
+		Error *struct {
+			Type    string `json:"type"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(body, &resp); err != nil {
+		return nil, fmt.Errorf("complete: decode messages body: %w", err)
+	}
+	if resp.Type == "error" || resp.Error != nil {
+		msg := ""
+		if resp.Error != nil {
+			msg = resp.Error.Message
+		}
+		if msg == "" {
+			msg = truncateForSpan(strings.TrimSpace(string(body)), 300)
+		}
+		return nil, fmt.Errorf("complete: upstream error: %s", msg)
+	}
+	var sb strings.Builder
+	for _, c := range resp.Content {
+		if c.Type == "text" && c.Text != "" {
+			sb.WriteString(c.Text)
+		}
+	}
+	if sb.Len() == 0 {
+		return nil, fmt.Errorf("empty response")
+	}
+	total := resp.Usage.InputTokens + resp.Usage.OutputTokens
+	return &CompletionResponse{
+		Content: sb.String(),
+		Model:   upstreamModel(resp.Model, p.model),
+		Usage: Usage{
+			PromptTokens:     resp.Usage.InputTokens,
+			CompletionTokens: resp.Usage.OutputTokens,
+			TotalTokens:      total,
+		},
+	}, nil
+}
+
+// ssePump качает SSE-поток, отдавая текстовые дельты в канал.
+// extract разбирает пару (event, data): возвращает текст, признак конца,
+// текст фатальной ошибки (пусто — всё штатно).
+// Конец потока (EOF) всегда закрывает канал Done.
+func (p *OpenAICompatibleProvider) ssePump(
+	ctx context.Context,
+	httpResp *http.Response,
+	start time.Time,
+	span trace.Span,
+	purpose string,
+	extract func(event, data string) (text string, done bool, failed string),
+	ch chan<- StreamChunk,
+) {
+	defer close(ch)
+	defer httpResp.Body.Close()
+	if span != nil {
+		defer span.End()
+	}
+	scanner := bufio.NewScanner(httpResp.Body)
+	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
+	var event, data string
+	var completionLen int
+	var firstToken bool
+	flush := func() bool {
+		if event == "" && data == "" {
+			return false
+		}
+		defer func() { event, data = "", "" }()
+		if data == "[DONE]" {
+			return true
+		}
+		text, done, failed := extract(event, data)
+		if failed != "" {
+			p.recordAIMetrics(time.Since(start), Usage{CompletionTokens: completionLen}, errors.New(failed), purpose)
+			ch <- StreamChunk{Done: true, Error: p.wrapUpstream("complete stream", errors.New(failed))}
+			return true
+		}
+		if text != "" {
+			if span != nil && !firstToken {
+				firstToken = true
+				span.AddEvent("gen_ai.first_token", trace.WithAttributes(
+					attribute.Int("ttf_ms", int(time.Since(start).Milliseconds())),
+				))
+			}
+			completionLen += len(text)
+			ch <- StreamChunk{Content: text}
+		}
+		return done
+	}
+	for scanner.Scan() {
+		select {
+		case <-ctx.Done():
+			p.recordAIMetrics(time.Since(start), Usage{CompletionTokens: completionLen}, ctx.Err(), purpose)
+			ch <- StreamChunk{Done: true, Error: ctx.Err()}
+			return
+		default:
+		}
+		line := scanner.Text()
+		if line == "" {
+			if flush() {
+				p.recordAIMetrics(time.Since(start), Usage{CompletionTokens: completionLen}, nil, purpose)
+				ch <- StreamChunk{Done: true}
+				return
+			}
+			continue
+		}
+		if strings.HasPrefix(line, ":") {
+			continue
+		}
+		if v, ok := strings.CutPrefix(line, "event:"); ok {
+			event = strings.TrimSpace(v)
+			continue
+		}
+		if v, ok := strings.CutPrefix(line, "data:"); ok {
+			d := strings.TrimSpace(v)
+			if data != "" {
+				data += "\n" + d
+			} else {
+				data = d
+			}
+		}
+	}
+	flush()
+	p.recordAIMetrics(time.Since(start), Usage{CompletionTokens: completionLen}, nil, purpose)
+	ch <- StreamChunk{Done: true}
+}
+
+// streamResponses — SSE-вариант Responses API.
+func (p *OpenAICompatibleProvider) streamResponses(ctx context.Context, req CompletionRequest, start time.Time, span trace.Span, ch chan<- StreamChunk) {
+	msgs := truncateCompletionMessages(req.Messages, MaxContextBytes)
+	items := make([]map[string]string, 0, len(msgs))
+	for _, m := range msgs {
+		items = append(items, map[string]string{"role": m.Role, "content": m.Content})
+	}
+	payload := map[string]any{
+		"model":       p.model,
+		"input":       items,
+		"temperature": req.Temperature,
+		"stream":      true,
+	}
+	if req.MaxTokens > 0 {
+		payload["max_output_tokens"] = req.MaxTokens
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		ch <- StreamChunk{Done: true, Error: fmt.Errorf("marshal request: %w", err)}
+		close(ch)
+		return
+	}
+	url := strings.TrimRight(p.baseURL, "/") + "/responses"
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(raw))
+	if err != nil {
+		ch <- StreamChunk{Done: true, Error: fmt.Errorf("build request: %w", err)}
+		close(ch)
+		return
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Authorization", "Bearer "+p.apiKey)
+	httpReq.Header.Set("Accept", "text/event-stream")
+	httpResp, err := p.httpClient.Do(httpReq)
+	if err != nil {
+		if span != nil {
+			span.End()
+		}
+		p.recordAIMetrics(time.Since(start), Usage{}, err, req.Purpose)
+		ch <- StreamChunk{Done: true, Error: p.wrapUpstream("complete stream", err)}
+		close(ch)
+		return
+	}
+	if httpResp.StatusCode < 200 || httpResp.StatusCode >= 300 {
+		defer httpResp.Body.Close()
+		rawBody, _ := io.ReadAll(io.LimitReader(httpResp.Body, 8192))
+	 msg := strings.TrimSpace(string(rawBody))
+		if msg == "" {
+			msg = httpResp.Status
+		}
+		if span != nil {
+			span.End()
+		}
+		p.recordAIMetrics(time.Since(start), Usage{}, fmt.Errorf("upstream %d", httpResp.StatusCode), req.Purpose)
+		ch <- StreamChunk{Done: true, Error: fmt.Errorf("complete stream %s: upstream %d: %s", p.name, httpResp.StatusCode, truncateForSpan(msg, 500))}
+		close(ch)
+		return
+	}
+	p.ssePump(ctx, httpResp, start, span, req.Purpose, func(event, data string) (string, bool, string) {
+		var ev struct {
+			Type  string `json:"type"`
+			Delta string `json:"delta"`
+			Error *struct {
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal([]byte(data), &ev); err != nil {
+			return "", false, ""
+		}
+		if ev.Error != nil && ev.Error.Message != "" {
+			return "", true, ev.Error.Message
+		}
+		switch ev.Type {
+		case "response.output_text.delta":
+			return ev.Delta, false, ""
+		case "response.completed":
+			return "", true, ""
+		case "response.failed", "response.incomplete":
+			msg := ev.Type
+			if ev.Error != nil && ev.Error.Message != "" {
+				msg += ": " + ev.Error.Message
+			}
+			return "", true, msg
+		default:
+			return "", false, ""
+		}
+	}, ch)
+}
+
+// streamAnthropic — SSE-вариант Anthropic Messages API.
+func (p *OpenAICompatibleProvider) streamAnthropic(ctx context.Context, req CompletionRequest, start time.Time, span trace.Span, ch chan<- StreamChunk) {
+	msgs := truncateCompletionMessages(req.Messages, MaxContextBytes)
+	var system []string
+	out := make([]map[string]string, 0, len(msgs))
+	for _, m := range msgs {
+		switch strings.ToLower(m.Role) {
+		case "system":
+			system = append(system, m.Content)
+		case "assistant":
+			out = append(out, map[string]string{"role": "assistant", "content": m.Content})
+		default:
+			out = append(out, map[string]string{"role": "user", "content": m.Content})
+		}
+	}
+	mt := req.MaxTokens
+	if mt <= 0 {
+		mt = 1024
+	}
+	payload := map[string]any{
+		"model":      p.model,
+		"max_tokens": mt,
+		"messages":   out,
+		"stream":     true,
+	}
+	// См. completeAnthropic: temperature только если задан.
+	if req.Temperature > 0 {
+		payload["temperature"] = req.Temperature
+	}
+	if len(system) > 0 {
+		payload["system"] = strings.Join(system, "\n\n")
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		ch <- StreamChunk{Done: true, Error: fmt.Errorf("marshal request: %w", err)}
+		close(ch)
+		return
+	}
+	httpResp, status, msg, transportErr := p.doAnthropicStreamRequest(ctx, raw)
+	if transportErr != nil {
+		if span != nil {
+			span.End()
+		}
+		p.recordAIMetrics(time.Since(start), Usage{}, transportErr, req.Purpose)
+		ch <- StreamChunk{Done: true, Error: p.wrapUpstream("complete stream", transportErr)}
+		close(ch)
+		return
+	}
+	if httpResp == nil {
+		if _, hasTemp := payload["temperature"]; hasTemp && temperatureUnsupported(status, msg) {
+			slog.Info("messages stream temperature rejected, retrying without", "provider", p.name)
+			delete(payload, "temperature")
+			if raw2, merr := json.Marshal(payload); merr == nil {
+				httpResp, status, msg, transportErr = p.doAnthropicStreamRequest(ctx, raw2)
+				if transportErr != nil {
+					if span != nil {
+						span.End()
+					}
+					p.recordAIMetrics(time.Since(start), Usage{}, transportErr, req.Purpose)
+					ch <- StreamChunk{Done: true, Error: p.wrapUpstream("complete stream", transportErr)}
+					close(ch)
+					return
+				}
+			}
+		}
+	}
+	if httpResp == nil {
+		if span != nil {
+			span.End()
+		}
+		p.recordAIMetrics(time.Since(start), Usage{}, fmt.Errorf("upstream %d", status), req.Purpose)
+		ch <- StreamChunk{Done: true, Error: fmt.Errorf("complete stream %s: upstream %d: %s", p.name, status, truncateForSpan(msg, 500))}
+		close(ch)
+		return
+	}
+	p.ssePump(ctx, httpResp, start, span, req.Purpose, func(event, data string) (string, bool, string) {
+		if event == "message_stop" {
+			return "", true, ""
+		}
+		var ev struct {
+			Type  string `json:"type"`
+			Delta *struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"delta"`
+			Error *struct {
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal([]byte(data), &ev); err != nil {
+			return "", false, ""
+		}
+		if ev.Error != nil && ev.Error.Message != "" {
+			return "", true, ev.Error.Message
+		}
+		if ev.Type == "content_block_delta" && ev.Delta != nil && ev.Delta.Type == "text_delta" {
+			return ev.Delta.Text, false, ""
+		}
+		return "", false, ""
+	}, ch)
+}
+
+// doAnthropicStreamRequest шлёт POST /messages для стрима. При не-2xx тело
+// уже закрыто; возвращаются статус и текст ошибки (transportErr — только
+// сетевые/построения запроса).
+func (p *OpenAICompatibleProvider) doAnthropicStreamRequest(ctx context.Context, raw []byte) (httpResp *http.Response, status int, msg string, transportErr error) {
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(p.baseURL, "/")+"/messages", bytes.NewReader(raw))
+	if err != nil {
+		return nil, 0, "", err
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("x-api-key", p.apiKey)
+	httpReq.Header.Set("anthropic-version", "2023-06-01")
+	httpReq.Header.Set("Accept", "text/event-stream")
+	httpResp, err = p.httpClient.Do(httpReq)
+	if err != nil {
+		return nil, 0, "", err
+	}
+	if httpResp.StatusCode < 200 || httpResp.StatusCode >= 300 {
+		rawBody, _ := io.ReadAll(io.LimitReader(httpResp.Body, 8192))
+		httpResp.Body.Close()
+		msg = strings.TrimSpace(string(rawBody))
+		if msg == "" {
+			msg = httpResp.Status
+		}
+		return nil, httpResp.StatusCode, msg, nil
+	}
+	return httpResp, httpResp.StatusCode, "", nil
+}
+
 func (p *OpenAICompatibleProvider) CompleteStream(ctx context.Context, req CompletionRequest) (<-chan StreamChunk, error) {
 	if !p.IsConfigured() {
 		if p.baseURL == "" {
@@ -385,9 +1025,26 @@ func (p *OpenAICompatibleProvider) CompleteStream(ctx context.Context, req Compl
 		}
 		return nil, fmt.Errorf("openai-compatible provider not configured")
 	}
+	if p.requiresSessionID() && sessionIDFromContext(ctx) == "" {
+		return nil, fmt.Errorf("openai-compatible provider %q: x-opencode-session required", p.name)
+	}
 
 	start := time.Now()
 	spanCtx, span := p.genaiSpan(ctx, req)
+
+	// Не-chat протоколы идут своими SSE-путями (форматы ответов разные).
+	if p.apiKind == APIKindResponses || p.apiKind == APIKindMessages {
+		ch := make(chan StreamChunk, 64)
+		go func() {
+			if p.apiKind == APIKindResponses {
+				p.streamResponses(spanCtx, req, start, span, ch)
+			} else {
+				p.streamAnthropic(spanCtx, req, start, span, ch)
+			}
+		}()
+		return ch, nil
+	}
+
 	msgs := truncateCompletionMessages(req.Messages, MaxContextBytes)
 	openaiMsgs := make([]openai.ChatCompletionMessage, len(msgs))
 	for i, m := range msgs {

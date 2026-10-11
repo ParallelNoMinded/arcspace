@@ -63,6 +63,19 @@ WBS в ArcSpace (`WBSTreeEditor`) был упрощённым деревом с 
    (`components/wbs/outline/*`) удалён; сохранённое в `localStorage`
    (`wbs-view-mode`) значение `outline` мигрирует в `tree`.
 
+9. **Генерация WBS из PRD — как в Доле.** Двухшаговое «извлечь, иначе синтезировать»
+   с плоской схемой (`phases`/`epics`/`stories` со ссылками по id) и подсказкой
+   «фазы: обычно просто «Прессейл»» заменено одним вызовом по промпту Доли
+   (`prd-analysis.service.ts` → `analyzePrd`), перенесённому побайтово
+   (`backend/internal/api/wbs_prd_dolya.go`, `dolyaPrdSystemPrompt`). Как в Доле:
+   модель сама определяет, есть ли в PRD структура (`mode: extracted|generated`),
+   переносит фазы/эпики/истории с исходными названиями и все критерии приёмки
+   дословно; PRD — до 60 000 символов **без предварительного сжатия**,
+   temperature 0.3, `response_format: json_object` (при отказе провайдера —
+   повтор без него). Ответ — вложенная схема `phases → epics → stories` без id;
+   id и связи проставляет код, поэтому эпик не может оказаться не в своей фазе.
+   Тот же вызов используется, когда при генерации задач в проекте нет структуры.
+
 ## Consequences
 
 - WBS в ArcSpace и Доле считаются одинаково, но выглядят по-разному: WBS
@@ -97,3 +110,4 @@ WBS в ArcSpace (`WBSTreeEditor`) был упрощённым деревом с 
 - `frontend/src/types.ts`, `frontend/src/index.css`, `frontend/src/pages/DashboardPage.tsx`
 - удалены: `frontend/src/components/wbs/WBSTreeEditor.tsx`, `frontend/src/domain/{calculations,tree-builder}.ts`
 - `backend/internal/api/{types,wbs_flat}.go`
+- `backend/internal/api/wbs_prd_dolya.go` (промпт и разбор PRD как в Доле), `analyze_orchestrator.go`, `prompt_types.go`

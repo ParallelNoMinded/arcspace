@@ -12,6 +12,9 @@ import { StoryDialog } from "./StoryDialog";
 import { RiskMultiplierBadge } from "./RiskMultiplierBadge";
 import type { WBSStory } from "@/domain/wbs/types";
 import { wbsFetch } from "./wbs-api";
+import { useEstimateMode } from "./estimate-mode";
+import { useWBSReadOnly } from "./readonly";
+import { estimateStory, formatHours } from "@/domain/wbs/estimate";
 
 interface StoryRowProps {
   story: WBSStory;
@@ -33,14 +36,18 @@ const complexityColors: Record<string, string> = {
 };
 
 export function StoryRow({ story, storyIndex, epicIndex, phaseIndex, currency, onRefresh, canViewFinancials }: StoryRowProps) {
+  const readOnly = useWBSReadOnly();
   const [expanded, setExpanded] = useState(true);
   const [taskDialogOpen, setTaskDialogOpen] = useState(false);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
 
-  const totals = calculateStoryTotals(story as Parameters<typeof calculateStoryTotals>[0]);
+  // Итоги — по выбранной оценке, без задач, ждущих решения по риску (ADR-027).
+  const estimateMode = useEstimateMode();
+  const totals = calculateStoryTotals(estimateStory(story, estimateMode) as Parameters<typeof calculateStoryTotals>[0]);
   const tasks = [...(story.tasks ?? [])].sort((a, b) => a.orderIndex - b.orderIndex);
 
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    disabled: readOnly,
     id: `story-${story.id}`,
   });
 
@@ -69,14 +76,16 @@ export function StoryRow({ story, storyIndex, epicIndex, phaseIndex, currency, o
     <div ref={setNodeRef} style={style} className="border-t border-subtle">
       {/* Story row */}
       <div className="group flex items-center gap-2 pl-2 pr-3 py-1.5 hover:bg-[var(--hover-row)] transition-colors">
-        <button
-          className="text-[var(--text-muted)] opacity-30 hover:opacity-100 cursor-grab active:cursor-grabbing touch-none"
-          {...attributes}
-          {...listeners}
-          title="Перетащить"
-        >
-          <GripVertical className="h-3.5 w-3.5" />
-        </button>
+        {!readOnly && (
+          <button
+            className="text-[var(--text-muted)] opacity-30 hover:opacity-100 cursor-grab active:cursor-grabbing touch-none"
+            {...attributes}
+            {...listeners}
+            title="Перетащить"
+          >
+            <GripVertical className="h-3.5 w-3.5" />
+          </button>
+        )}
 
         <div className="w-7 shrink-0" />
         <button onClick={() => setExpanded(!expanded)} className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer">
@@ -105,11 +114,12 @@ export function StoryRow({ story, storyIndex, epicIndex, phaseIndex, currency, o
         </button>
 
         <div className="flex items-center gap-5 font-mono text-[12px] shrink-0">
-          <span className="text-muted w-16 text-right">{totals.totalHours}ч</span>
+          <span className="text-muted w-16 text-right">{formatHours(totals.totalHours)}ч</span>
           {canViewFinancials && <span className="text-secondary w-28 text-right">{formatCurrency(totals.totalCost, currency)}</span>}
         </div>
 
         <div className="flex items-center gap-0.5 ml-2 shrink-0 w-[150px] justify-end opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+{!readOnly && (<>
           <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => setTaskDialogOpen(true)} title="Добавить задачу">
             <Plus className="h-3 w-3" />
           </Button>
@@ -122,7 +132,8 @@ export function StoryRow({ story, storyIndex, epicIndex, phaseIndex, currency, o
           <Button size="icon" variant="ghost" className="h-6 w-6 hover:text-[var(--danger)] hover:bg-[var(--danger-bg)]" onClick={handleDelete} title="Удалить историю">
             <Trash2 className="h-3 w-3" />
           </Button>
-        </div>
+        </>)}
+</div>
       </div>
 
       {/* Tasks */}

@@ -20,6 +20,8 @@ Permanent rules for the ArcSpace project. This skill is auto-loaded at the start
 
 3. **README.md index** — keep `docs/adr/README.md` in sync (add new row for each ADR).
 
+4. **Sync before start (mandatory)** — at the beginning of every work session, BEFORE reading code or planning: `git fetch origin` and check whether local `main`/working branch diverged from `origin/main` (new commits, merged MRs, colleagues' branches). If the working base moved, rebase the plan on fresh `origin/main`: re-verify assumptions that depend on repo state (who changed what, what is already merged/deployed). Never diagnose production behavior against stale local code.
+
 ## What counts as a "notable architectural decision"
 
 - New dependency, library, or service

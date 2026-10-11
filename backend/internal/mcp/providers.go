@@ -21,6 +21,8 @@ type AIProvider struct {
 	APIKey  string `json:"-"`
 	Enabled bool   `json:"enabled"`
 	BuiltIn bool   `json:"builtIn"`
+	// APIKind — протокол запросов: chat (дефолт), responses, messages.
+	APIKind string `json:"apiKind,omitempty"`
 }
 
 type SafeProvider struct {
@@ -29,8 +31,14 @@ type SafeProvider struct {
 	Model         string `json:"model"`
 	EffectiveModel string `json:"effectiveModel,omitempty"`
 	HasKey        bool   `json:"hasKey"`
+	// HasPersonal — у провайдера есть личные ключи разработчиков в vault.
+	// Нужно админу, чтобы отличать «ключа нет ни у кого» от
+	// «ключ есть только у разработчиков» (их ключи ему не видны).
+	HasPersonal   bool   `json:"hasPersonal"`
 	Enabled       bool   `json:"enabled"`
 	BuiltIn       bool   `json:"builtIn"`
+	// APIKind — протокол запросов: chat (дефолт), responses, messages.
+	APIKind       string `json:"apiKind,omitempty"`
 	KeyHint       string `json:"keyHint,omitempty"`
 }
 
@@ -40,6 +48,7 @@ type ProviderInput struct {
 	Model   string `json:"model"`
 	APIKey  string `json:"apiKey,omitempty"`
 	Enabled bool   `json:"enabled"`
+	APIKind string `json:"apiKind,omitempty"`
 }
 
 type ProviderStore struct {
@@ -174,6 +183,7 @@ func ToSafe(p AIProvider) SafeProvider {
 		HasKey:  p.APIKey != "",
 		Enabled: p.Enabled,
 		BuiltIn: p.BuiltIn,
+		APIKind: p.APIKind,
 	}
 	if len(p.APIKey) > 4 {
 		s.KeyHint = p.APIKey[:4] + "..." + p.APIKey[len(p.APIKey)-4:]
@@ -196,9 +206,18 @@ func (ps *ProviderStore) ListSafe() []SafeProvider {
 func (ps *ProviderStore) ListSafeWithEffective(ctx context.Context, email string, vlt *vault.Vault) []SafeProvider {
 	ps.mu.RLock()
 	defer ps.mu.RUnlock()
+	personal := map[string]bool{}
+	if vlt != nil && vlt.Enabled() {
+		for _, e := range vlt.ListAll(ctx) {
+			if e.Owner != "" && e.Owner != vault.GlobalOwner {
+				personal[strings.ToLower(e.Provider)] = true
+			}
+		}
+	}
 	out := make([]SafeProvider, len(ps.Providers))
 	for i, p := range ps.Providers {
 		s := ToSafe(p)
+		s.HasPersonal = personal[strings.ToLower(p.Name)]
 		if vlt != nil && vlt.Enabled() && email != "" {
 			if _, m := vlt.ResolveEffective(ctx, email, p.Name); m != "" {
 				s.EffectiveModel = m

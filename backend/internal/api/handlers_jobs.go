@@ -29,9 +29,24 @@ type EnqueueAnalysisReq struct {
 	ProjectID    string            `json:"projectId,omitempty"`
 	Provider     string            `json:"provider,omitempty"`
 	ProjectName  string            `json:"projectName,omitempty"`
+	// PrdFileName — имя загруженного файла PRD (если PRD загружен файлом).
+	PrdFileName string `json:"prdFileName,omitempty"`
+	// PrdSource — PRD из Сирин: документ и зафиксированная ревизия (ADR-035).
+	PrdSource *PrdSource `json:"prdSource,omitempty"`
 	Type         string            `json:"type,omitempty"` // для diagram
 	Context      string            `json:"context,omitempty"`
 	TechMappings []TechMappingItem `json:"techMappings,omitempty"`
+	// Repair-режим для diagram: чинить currentCode по renderError.
+	Mode             string `json:"mode,omitempty"`
+	CurrentCode      string `json:"currentCode,omitempty"`
+	RenderError      string `json:"renderError,omitempty"`
+	CurrentSpec      string `json:"currentSpec,omitempty"`
+	ValidationErrors string `json:"validationErrors,omitempty"`
+	// Fresh — «Сгенерировать с нуля»: вызовы модели в обход кэша генерации (ADR-042).
+	Fresh bool `json:"fresh,omitempty"`
+	// BaseProjectID — проект прошлой версии PRD: анализ патчит его архитектуру и WBS
+	// (ADR-043). Для PRD из Сирина находится сам по документу.
+	BaseProjectID string `json:"baseProjectId,omitempty"`
 }
 
 // enqueue — общий конвейер: Create → 202 + позиция в очереди.

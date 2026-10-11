@@ -1,11 +1,16 @@
 import { createContext, useContext, type ReactNode } from "react";
 import type { SectionTab } from "../types";
+import type { PrdSource } from "../domain/prd";
 
 export interface UIState {
   activeSection: SectionTab;
   dashboardTab: "schema" | "wbs" | "risks";
   projectId: string;
+  /** Название открытого проекта. */
+  projectName: string;
   requirementsInput: string;
+  /** Источник PRD открытого проекта (файл, дата загрузки). */
+  prdSource: PrdSource | null;
   isProductView: boolean;
   showHelp: boolean;
   isRegenerating: boolean;
@@ -36,6 +41,8 @@ export interface UIActions {
   onSetSwaggerErrors: (e: string | null) => void;
   onSetSwaggerSpec: (yaml: string) => void;
   onSetActiveModel: (m: string | null) => void;
+  /** Переименовать открытый проект. */
+  onRenameProject: (title: string) => Promise<void>;
 }
 
 const StateCtx = createContext<UIState | null>(null);

@@ -76,6 +76,10 @@ func VaultKeyItemHandler(v *vault.Vault) http.HandlerFunc {
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "apiKey required"})
 				return
 			}
+			if !vault.ValidName(provider) {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid provider name: " + vault.ValidNameHint})
+				return
+			}
 			l4, err := v.Set(ctx, email, email, provider, strings.TrimSpace(body.APIKey), body.Model)
 			if err != nil {
 				vaultErr(w, err)

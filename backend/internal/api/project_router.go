@@ -66,6 +66,15 @@ func (h *ProjectHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if len(parts) == 2 && parts[1] == "copy" {
+		if r.Method != http.MethodPost {
+			JSONError(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		CopyProjectHandler(h.Pool)(w, r, projectID)
+		return
+	}
+
 	if len(parts) > 1 {
 		JSONError(w, "invalid path", http.StatusBadRequest)
 		return
@@ -86,6 +95,10 @@ func (h *ProjectHandler) handleWBSFlat(w http.ResponseWriter, r *http.Request, p
 		case http.MethodGet:
 			GetWBSFlat(w, r, h.Pool, projectID)
 		case http.MethodPut:
+			if WBSReadOnlyFromEnv() {
+				JSONError(w, "WBS только для просмотра: правки вносятся в Доле", http.StatusForbidden)
+				return
+			}
 			PutWBSFlat(w, r, h.Pool, projectID)
 		default:
 			JSONError(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -108,6 +121,19 @@ func (h *ProjectHandler) handleWBSFlat(w http.ResponseWriter, r *http.Request, p
 			return
 		}
 		ExportToGitLab(w, r, h.Pool, projectID, h.GitLabURL, h.GitLabToken)
+	case "hermes-job":
+		// Идущая генерация WBS Hermes — чтобы вкладка WBS подключилась к ней.
+		if r.Method != http.MethodGet {
+			JSONError(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"jobId": activeHermesWBSJob(r.Context(), h.Pool, projectID)})
+	case "generate-hermes":
+		if r.Method != http.MethodPost {
+			JSONError(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		h.enqueueHermesWBS(w, r, projectID)
 	case "generate-tasks":
 		if r.Method != http.MethodPost {
 			JSONError(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -139,7 +165,12 @@ func (h *ProjectHandler) handleProjectCRUD(w http.ResponseWriter, r *http.Reques
 
 // enqueueGenerateTasks ставит генерацию задач WBS в очередь и возвращает 202.
 func (h *ProjectHandler) enqueueGenerateTasks(w http.ResponseWriter, r *http.Request, projectID string) {
-	payload, _ := json.Marshal(map[string]string{"projectId": projectID})
+	var body struct {
+		Track string `json:"track"`
+		Fresh bool   `json:"fresh,omitempty"`
+	}
+	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&body)
+	payload, _ := json.Marshal(map[string]any{"projectId": projectID, "track": normalizeTrack(body.Track), "fresh": body.Fresh})
 	author := auth.ContextEmail(r.Context())
 	job, err := h.JobManager.Enqueue(r.Context(), jobs.JobWBSTasks, author, "", payload)
 	if err != nil {
@@ -154,4 +185,37 @@ func (h *ProjectHandler) enqueueGenerateTasks(w http.ResponseWriter, r *http.Req
 		"position": job.Position,
 		"status":   job.Status,
 	})
+}
+
+// enqueueHermesWBS ставит генерацию WBS агентом Hermes в очередь (ADR-030).
+func (h *ProjectHandler) enqueueHermesWBS(w http.ResponseWriter, r *http.Request, projectID string) {
+	if h.JobManager == nil {
+		JSONError(w, "очередь задач недоступна", http.StatusServiceUnavailable)
+		return
+	}
+	if !HermesConfigFromEnv().Enabled() {
+		JSONError(w, "Hermes не настроен на сервере", http.StatusServiceUnavailable)
+		return
+	}
+	job, _, err := enqueueHermesWBSJob(r.Context(), h.JobManager, h.Pool, projectID, auth.ContextEmail(r.Context()), "")
+	if err != nil {
+		slog.Error("enqueue hermes wbs", "project", projectID, "error", err)
+		JSONError(w, "failed to create job", http.StatusServiceUnavailable)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusAccepted)
+	json.NewEncoder(w).Encode(map[string]interface{}{"jobId": job.ID, "position": job.Position, "status": job.Status})
+}
+
+// WBSConfigHandler — GET /api/wbs/config: режим WBS для интерфейса.
+func WBSConfigHandler() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{
+			"generator":        "builtin",
+			"readOnly":         WBSReadOnlyFromEnv(),
+			"hermesConfigured": HermesConfigFromEnv().Enabled(),
+		})
+	}
 }

@@ -26,7 +26,7 @@ const FIELDS: Record<NodeType, string[]> = {
   task: [
     "name", "description", "acceptanceCriteria", "constraints", "roleId", "estimatedHours",
     "dailyHours", "customRate", "riskMultiplier", "startDate", "endDate", "predecessorTaskId",
-    "normId", "normTitle",
+    "normId", "normTitle", "aiHours", "normScale", "estimateRationale", "normRisk", "estimateDetails", "track",
   ],
 };
 
@@ -76,7 +76,8 @@ async function route(method: string, path: string, query: URLSearchParams, body:
   }
 
   if (parts[0] === "projects" && parts[2] === "wbs" && method === "GET") {
-    return json(await store.getTree(parts[1], ""));
+    // ?mode=ai — дерево с задачами AI-трека (domain/wbs/tracks.ts).
+    return json(await store.getTree(parts[1], "", false, query.get("mode") === "ai" ? "ai" : "full"));
   }
 
   if (parts[0] === "risks") {

@@ -12,7 +12,10 @@ const (
 	NormsQueryTimeout = 30 * time.Second
 	NormsHTTPTimeout  = 15 * time.Second
 
-	DefaultTemperature    = 0.3
+	DefaultTemperature = 0.3
+	// GenerationTemperature — генерация схем, WBS и задач: жадное декодирование
+	// ради повторяемости (ADR-040); уходит провайдеру с ai.Deterministic.
+	GenerationTemperature = 0
 	VibecodingCoefficient = 0.125
 
 	DefaultMaxTokens = 16384

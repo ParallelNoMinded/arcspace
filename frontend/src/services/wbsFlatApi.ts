@@ -1,5 +1,5 @@
 import type { WBSFlatData } from "../types";
-import { waitForJobResult } from "./api";
+import { streamJob, waitForJobResult } from "./api";
 
 const BASE = "/api/projects";
 
@@ -46,7 +46,7 @@ export interface PushEstimatorResult {
   error?: string;
 }
 
-export async function pushWBSToEstimator(projectId: string, body?: { estimatorProjectName?: string; defaultRoleName?: string }): Promise<PushEstimatorResult> {
+export async function pushWBSToEstimator(projectId: string, body?: { estimatorProjectName?: string; defaultRoleName?: string; estimateMode?: "full" | "ai" }): Promise<PushEstimatorResult> {
   return request<PushEstimatorResult>(`${BASE}/${projectId}/wbs-flat/push-to-estimator`, {
     method: "POST",
     body: body ? JSON.stringify(body) : undefined,
@@ -69,10 +69,14 @@ export async function exportToGitLab(projectId: string, body?: { projectName?: s
   });
 }
 
-export async function generateTasks(projectId: string): Promise<WBSFlatData> {
+/** Трек генерации задач: полная разработка, AI-разработка или оба (ADR-029). */
+export type GenerateTrack = "full" | "ai" | "both";
+
+export async function generateTasks(projectId: string, track: GenerateTrack = "full"): Promise<WBSFlatData & { warnings?: string[] }> {
   const res = await fetch(`${BASE}/${projectId}/wbs-flat/generate-tasks`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ track }),
   });
   if (!res.ok) {
     const text = await res.text().catch(() => "");
@@ -82,5 +86,53 @@ export async function generateTasks(projectId: string): Promise<WBSFlatData> {
   if (!created.jobId) {
     throw new Error("no jobId returned");
   }
-  return waitForJobResult<WBSFlatData>(created.jobId);
+  return waitForJobResult<WBSFlatData & { warnings?: string[] }>(created.jobId);
+}
+
+// ─── Генерация WBS агентом Hermes (ADR-030) ──────────────────────────────────
+
+/**
+ * Генерация WBS агентом Hermes: задача в очереди, ход работы — onProgress
+ * (сообщения Hermes и ArcSpace), результат — WBS проекта после приёмки.
+ */
+export async function generateWithHermes(projectId: string, onProgress?: (message: string) => void): Promise<WBSFlatData> {
+  const res = await fetch(`${BASE}/${projectId}/wbs-flat/generate-hermes`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error || `HTTP ${res.status}`);
+  }
+  const { jobId } = (await res.json()) as { jobId?: string };
+  if (!jobId) throw new Error("no jobId returned");
+  return followHermesJob(jobId, onProgress);
+}
+
+/** Идущая генерация WBS Hermes проекта (после анализа она ставится сама) или null. */
+export async function getActiveHermesJob(projectId: string): Promise<string | null> {
+  const res = await fetch(`${BASE}/${projectId}/wbs-flat/hermes-job`);
+  if (!res.ok) return null;
+  const { jobId } = (await res.json()) as { jobId?: string };
+  return jobId || null;
+}
+
+/** Ход генерации Hermes и её результат — WBS проекта. */
+export async function followHermesJob(jobId: string, onProgress?: (message: string) => void): Promise<WBSFlatData> {
+  let failure: Error | null = null;
+  try {
+    for await (const msg of streamJob(jobId)) {
+      const data = (msg.data ?? {}) as { message?: string; error?: string; result?: WBSFlatData };
+      if (msg.event === "progress" && data.message) onProgress?.(data.message);
+      if (msg.event === "done" && data.result) return data.result;
+      if (msg.event === "failed" || msg.event === "canceled") {
+        failure = new Error(data.error || "генерация не удалась");
+        break;
+      }
+    }
+  } catch {
+    // Поток оборвался (прокси, сеть) — задача продолжается на сервере: дождёмся опросом.
+  }
+  if (failure) throw failure;
+  return waitForJobResult<WBSFlatData>(jobId);
 }

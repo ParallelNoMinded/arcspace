@@ -15,6 +15,8 @@ import * as wbsFlatApi from "../../services/wbsFlatApi";
 import { DEFAULT_ROLES, ROLE_MAP } from "../../domain/roles";
 import { calculateProjectSummary } from "@/domain/wbs/calculations";
 import type { Role, Risk, WBSTree, WBSPhase, WBSEpic, WBSStory, WBSTask, ComplexityLabel } from "@/domain/wbs/types";
+import type { EstimateMode } from "@/domain/wbs/estimate";
+import { isAiTask, tasksForMode, type TaskTrack } from "@/domain/wbs/tracks";
 
 export type NodeType = "phase" | "epic" | "story" | "task";
 
@@ -189,7 +191,11 @@ async function flush(projectId: string, e: Entry): Promise<void> {
  */
 async function mutate<T>(projectId: string, fn: (d: Flat) => T): Promise<T> {
   const e = entry(projectId);
-  const d = await load(projectId);
+  await load(projectId);
+  // Берём актуальные данные ПОСЛЕ await: при параллельных правках каждая
+  // получает результат предыдущей (иначе все клонировали бы один старый снимок
+  // и выживала только последняя правка). Дальше всё синхронно до записи e.data.
+  const d = e.data!;
   const next: Flat = {
     phases: d.phases.map((x) => ({ ...x })),
     epics: d.epics.map((x) => ({ ...x })),
@@ -238,7 +244,12 @@ function toRisk(r: FlatRisk): Risk {
   };
 }
 
-export function buildTree(projectId: string, projectName: string, d: Flat): WBSTree {
+/**
+ * Дерево WBS для показа. mode — режим оценки: в «AI» видны задачи AI-трека
+ * (если он сгенерирован), иначе — задачи полной разработки (domain/wbs/tracks.ts).
+ */
+export function buildTree(projectId: string, projectName: string, d: Flat, mode: EstimateMode = "full"): WBSTree {
+  const visibleTasks = tasksForMode(d.tasks, mode);
   const risksBy = (key: "phaseId" | "epicId" | "storyId" | "taskId", id: string) =>
     d.risks.filter((r) => r[key] === id).map(toRisk);
   const taskNames = new Map(d.tasks.map((t) => [t.id, t.name]));
@@ -264,6 +275,13 @@ export function buildTree(projectId: string, projectName: string, d: Flat): WBST
     orderIndex: t.orderIndex,
     normId: nn(t.normId),
     normTitle: nn(t.normTitle),
+    // У задачи AI-трека её часы и есть AI-оценка.
+    aiHours: isAiTask(t) ? (t.aiHours ?? t.estimatedHours ?? null) : (t.aiHours ?? null),
+    track: t.track ?? null,
+    normScale: t.normScale ?? null,
+    estimateRationale: nn(t.estimateRationale),
+    normRisk: t.normRisk ?? null,
+    estimateDetails: t.estimateDetails ?? null,
     role: resolveRole(t),
     risks: risksBy("taskId", t.id),
   });
@@ -277,7 +295,7 @@ export function buildTree(projectId: string, projectName: string, d: Flat): WBST
     constraints: nn(s.constraints),
     complexityLabel: (nn(s.complexityLabel) as ComplexityLabel | null),
     orderIndex: s.orderIndex,
-    tasks: d.tasks.filter((t) => t.storyId === s.id).sort(byOrder).map(toTask),
+    tasks: visibleTasks.filter((t) => t.storyId === s.id).sort(byOrder).map(toTask),
     risks: risksBy("storyId", s.id),
   });
 
@@ -315,8 +333,26 @@ export function buildTree(projectId: string, projectName: string, d: Flat): WBST
   return { project, summary: calculateProjectSummary(project) };
 }
 
-export async function getTree(projectId: string, projectName: string, force = false): Promise<WBSTree> {
-  return buildTree(projectId, projectName, await load(projectId, force));
+export async function getTree(projectId: string, projectName: string, force = false, mode: EstimateMode = "full"): Promise<WBSTree> {
+  return buildTree(projectId, projectName, await load(projectId, force), mode);
+}
+
+// Трек, в который попадают новые задачи (по режиму, открытому в редакторе WBS).
+const createTracks = new Map<string, TaskTrack>();
+
+export function setCreateTrack(projectId: string, track: TaskTrack) {
+  createTracks.set(projectId, track);
+}
+
+export function getCreateTrack(projectId: string): TaskTrack {
+  return createTracks.get(projectId) ?? "full";
+}
+
+/** У задачи AI-трека estimatedHours и aiHours — одно и то же число. */
+function syncTrackHours(t: FlatTask, patch: Record<string, unknown>) {
+  if (!isAiTask(t)) return;
+  if ("estimatedHours" in patch && typeof t.estimatedHours === "number") t.aiHours = t.estimatedHours;
+  else if ("aiHours" in patch && typeof t.aiHours === "number") t.estimatedHours = t.aiHours;
 }
 
 // ─── Write: create / update / delete / reorder / clone ───────────────────────
@@ -387,7 +423,9 @@ export function createNode(projectId: string, type: NodeType, payload: CreatePay
       d.stories.push(s);
     } else {
       const t: FlatTask = { id, storyId: parentId!, name: payload.name, estimatedHours: 1, riskMultiplier: 1, orderIndex: oi };
+      if (!("track" in fields) && getCreateTrack(projectId) === "ai") t.track = "ai";
       applyPatch(t, taskPatch(fields));
+      syncTrackHours(t, { estimatedHours: t.estimatedHours });
       d.tasks.push(t);
     }
     return { id };
@@ -399,6 +437,19 @@ export function updateNode(projectId: string, type: NodeType, id: string, patch:
     const item = listOf(d, type).find((x) => x.id === id);
     if (!item) throw new Error(`${type} ${id} не найден`);
     applyPatch(item, type === "task" ? taskPatch(patch) : patch);
+    if (type === "task") syncTrackHours(item as FlatTask, patch);
+  });
+}
+
+/** Один и тот же patch для нескольких узлов — одной правкой (параллельные updateNode теряют изменения). */
+export function updateNodes(projectId: string, type: NodeType, ids: string[], patch: Record<string, unknown>): Promise<void> {
+  return mutate(projectId, (d) => {
+    const set = new Set(ids);
+    for (const item of listOf(d, type)) {
+      if (!set.has(item.id)) continue;
+      applyPatch(item, type === "task" ? taskPatch(patch) : patch);
+      if (type === "task") syncTrackHours(item as FlatTask, patch);
+    }
   });
 }
 
@@ -424,6 +475,24 @@ export function deleteNode(projectId: string, type: NodeType, id: string): Promi
       !(r.epicId && epicIds.has(r.epicId)) &&
       !(r.storyId && storyIds.has(r.storyId)) &&
       !(r.taskId && taskIds.has(r.taskId)));
+  });
+}
+
+/** Удалить несколько узлов одного типа (с поддеревьями) одной правкой (параллельные deleteNode теряют изменения). */
+export function deleteNodes(projectId: string, type: NodeType, ids: string[]): Promise<void> {
+  return mutate(projectId, (d) => {
+    const sets = ids.map((id) => collectSubtree(d, type, id));
+    const has = (key: "phaseIds" | "epicIds" | "storyIds" | "taskIds", id: string | undefined) =>
+      !!id && sets.some((x) => x[key].has(id));
+    d.phases = d.phases.filter((x) => !has("phaseIds", x.id));
+    d.epics = d.epics.filter((x) => !has("epicIds", x.id));
+    d.stories = d.stories.filter((x) => !has("storyIds", x.id));
+    d.tasks = d.tasks
+      .filter((x) => !has("taskIds", x.id))
+      .map((t) => (has("taskIds", t.predecessorTaskId) ? { ...t, predecessorTaskId: undefined } : t));
+    d.risks = d.risks.filter((r) =>
+      !has("phaseIds", r.phaseId) && !has("epicIds", r.epicId) &&
+      !has("storyIds", r.storyId) && !has("taskIds", r.taskId));
   });
 }
 

@@ -57,7 +57,7 @@ func coerceWBSJSON(raw string) string {
 			}
 			for _, f := range wbsTextFields {
 				if v, ok := it[f]; ok {
-					it[f] = flexText(v)
+					it[f] = flexTextJoin(v)
 				}
 			}
 			for _, f := range wbsFloatFields {
@@ -99,7 +99,7 @@ func flexString(v any) string {
 	}
 }
 
-func flexText(v any) string {
+func flexTextJoin(v any) string {
 	if arr, ok := v.([]any); ok {
 		parts := make([]string, 0, len(arr))
 		for _, x := range arr {

@@ -176,21 +176,31 @@ func NewServer() (*Server, error) {
 		defaultProvider = parts[0]
 	}
 	router.Configure(cfg.ProviderStrict, defaultProvider)
+	// Ключи и модели по группам задач — из администрирования (ADR-036).
+	if dbConn != nil {
+		router.SetTaskRouting(ai.NewTaskRouting(dbConn.Pool, providers, vlt))
+		// Кэш ответов LLM для генерации артефактов (ADR-042).
+		api.SetGenerationCache(dbConn.Pool)
+	}
 
 	// Очередь AI-заданий (jobs): воркеры фоново выполняют analyze/reanalyze/
 	// diagram/WBS, авто-сохраняют результат в saved_projects.
 	var jobManager *jobs.Manager
 	if dbConn != nil {
 		jobStore := jobs.NewPgStore(dbConn.Pool)
-		processors := (&api.JobProcessorSet{
+		processorSet := &api.JobProcessorSet{
 			Router: router,
 			Queue:  queue,
 			DB:     dbConn,
 			Pool:   dbConn.Pool,
 			Vault:  vlt,
-		}).Processors()
+		}
+		processors := processorSet.Processors()
 		jobManager = jobs.NewManager(jobStore, processors,
 			jobs.WithMaxJobDuration(time.Duration(cfg.GetIntEnv("AI_JOB_MAX_DURATION", 600))*time.Second),
+			// Генерация WBS агентом Hermes идёт десятки минут (ADR-030).
+			jobs.WithJobTypeMaxDuration(jobs.JobWBSHermes, api.HermesJobMaxDuration()),
+			jobs.WithJobTypeMaxDuration(jobs.JobHermesCalibrate, api.HermesJobMaxDuration()),
 		)
 		jobManager.Start(context.Background(), cfg.GetIntEnv("AI_JOB_WORKERS", 4))
 		slog.Info("job queue started", "workers", cfg.GetIntEnv("AI_JOB_WORKERS", 4))
@@ -306,6 +316,8 @@ func (s *Server) runHealthChecks(ctx context.Context) {
 			timeout = ai.HealthCheckSlowTimeout
 		}
 		testCtx, cancel := context.WithTimeout(ctx, timeout)
+		// Health-пинг тоже обязан нести session для шлюзов вроде opencode.ai/zen.
+		testCtx = ai.WithSessionID(testCtx, "arcspace-health")
 		_, err := p.Complete(testCtx, ai.CompletionRequest{
 			Messages:    []ai.Message{{Role: "user", Content: "test"}},
 			Temperature: ai.HealthCheckTemperature,

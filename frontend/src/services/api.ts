@@ -1,4 +1,5 @@
 import { AnalysisData, TechMapping, C4Diagram, FrictionConfig, MonitoringStatus, RecentJob } from "../types";
+import type { PrdSource } from "../domain/prd";
 
 export interface FCCMessageResponse {
   id?: string;
@@ -27,6 +28,8 @@ export interface NormativeTask {
   sheetName: string;
   dodItems: string[];
   dorItems: string[];
+  /** Коэффициенты масштабирования норматива (часы = baseHours × multiplier). */
+  scalingCoefficients?: { multiplier: number; description: string; sortOrder: number }[];
 }
 export interface AIProvider {
   name: string;
@@ -57,7 +60,9 @@ export interface ProviderInfo {
   hasKey: boolean;
   enabled: boolean;
   builtIn: boolean;
+  hasPersonal?: boolean;
   keyHint?: string;
+  apiKind?: string;
 }
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
@@ -248,9 +253,18 @@ export async function* streamJob(jobId: string): AsyncGenerator<SSEEvent> {
   }
 }
 
-export async function* streamAnalyze(requirements: string, provider?: string): AsyncGenerator<SSEEvent> {
+export async function* streamAnalyze(
+  requirements: string,
+  provider?: string,
+  extra?: { projectName?: string; prdFileName?: string; prdSource?: PrdSource },
+): AsyncGenerator<SSEEvent> {
   const body: Record<string, unknown> = { requirements };
   if (provider) body.provider = provider;
+  // Название проекта и имя файла PRD — сервер сохраняет их в проект при анализе.
+  if (extra?.projectName?.trim()) body.projectName = extra.projectName.trim();
+  if (extra?.prdFileName?.trim()) body.prdFileName = extra.prdFileName.trim();
+  // PRD из Сирин — документ и зафиксированная ревизия (ADR-035).
+  if (extra?.prdSource?.system === "sirin") body.prdSource = extra.prdSource;
   const job = await createAnalysisJob("analyze", body);
   yield { event: "queued", data: { jobId: job.jobId, position: job.position } };
   for await (const msg of streamJob(job.jobId)) {
@@ -258,17 +272,41 @@ export async function* streamAnalyze(requirements: string, provider?: string): A
   }
 }
 
-export async function reAnalyze(requirements: string, techMappings: TechMapping[], projectId?: string): Promise<AnalysisData> {
-  const job = await createAnalysisJob("reanalyze", { requirements, techMappings, projectId });
+export async function reAnalyze(requirements: string, techMappings: TechMapping[], projectId?: string, fresh?: boolean): Promise<AnalysisData> {
+  const job = await createAnalysisJob("reanalyze", { requirements, techMappings, projectId, fresh });
   const raw = await waitForJobResult<AnalysisData>(job.jobId);
   return normalizeAnalysisData(raw);
 }
 
-export async function fetchDiagram(type: string, requirements: string, context?: string, projectId?: string): Promise<C4Diagram> {
-  const job = await createAnalysisJob("diagram", { type, requirements, context, projectId });
+export interface FetchDiagramOptions {
+  context?: string;
+  projectId?: string;
+  // Repair-режим: чинить текущий код по ошибке, а не генерировать заново.
+  mode?: "generate" | "repair";
+  currentCode?: string;
+  renderError?: string;
+  currentSpec?: string;
+  validationErrors?: string;
+  // «С нуля»: в обход кэша генерации и прежней модели архитектуры (ADR-042).
+  fresh?: boolean;
+}
+
+export async function fetchDiagram(type: string, requirements: string, opts?: FetchDiagramOptions | string, projectId?: string): Promise<C4Diagram> {
+  const o: FetchDiagramOptions = typeof opts === "string" ? { context: opts, projectId } : (opts ?? {});
+  const job = await createAnalysisJob("diagram", {
+    type, requirements,
+    context: o.context,
+    projectId: o.projectId,
+    mode: o.mode,
+    currentCode: o.currentCode,
+    renderError: o.renderError,
+    currentSpec: o.currentSpec,
+    validationErrors: o.validationErrors,
+    fresh: o.fresh,
+  });
   const raw = await waitForJobResult<C4Diagram>(job.jobId);
   return raw
-    ? { pumlCode: raw.pumlCode || "", openapiSpec: raw.openapiSpec || "", summary: raw.summary || "" }
+    ? { pumlCode: raw.pumlCode || "", openapiSpec: raw.openapiSpec || "", summary: raw.summary || "", source: raw.source }
     : { pumlCode: "", openapiSpec: "", summary: "" };
 }
 
@@ -585,14 +623,14 @@ export async function toggleProvider(name: string, enabled: boolean): Promise<vo
   });
 }
 
-export async function updateProvider(name: string, data: { apiKey?: string; model?: string; baseUrl?: string; enabled?: boolean }): Promise<void> {
+export async function updateProvider(name: string, data: { apiKey?: string; model?: string; baseUrl?: string; enabled?: boolean; apiKind?: string }): Promise<void> {
   await request(`/api/fcc/providers/${name}`, {
     method: "PATCH",
     body: JSON.stringify(data),
   });
 }
 
-export async function createProvider(data: { name: string; baseUrl: string; model: string; apiKey: string; enabled: boolean }): Promise<void> {
+export async function createProvider(data: { name: string; baseUrl: string; model: string; apiKey: string; enabled: boolean; apiKind?: string }): Promise<void> {
   await request("/api/fcc/providers", {
     method: "POST",
     body: JSON.stringify(data),
@@ -633,10 +671,43 @@ export interface AdminUserInfo {
   email: string;
   role: string;
   created_at?: string;
+  last_login_at?: string | null;
 }
 
 export async function fetchAdminUsers(): Promise<AdminUserInfo[]> {
   return request<AdminUserInfo[]>("/api/admin/users");
+}
+
+export async function addUsersToWhitelist(emails: string[], role?: string): Promise<{ added: number; total: number }> {
+  return request<{ added: number; total: number }>("/api/admin/users", {
+    method: "POST",
+    body: JSON.stringify({ emails, role }),
+  });
+}
+
+export async function setUserRole(email: string, role: string): Promise<void> {
+  await request(`/api/admin/users/${encodeURIComponent(email)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ role }),
+  });
+}
+
+export async function deleteUserAccess(email: string): Promise<void> {
+  await request(`/api/admin/users/${encodeURIComponent(email)}`, {
+    method: "DELETE",
+  });
+}
+
+export interface RoleJournalEntry {
+  actor: string;
+  email: string;
+  old_role: string;
+  new_role: string;
+  created_at: string;
+}
+
+export async function fetchRoleJournal(): Promise<RoleJournalEntry[]> {
+  return request<RoleJournalEntry[]>("/api/admin/roles/journal");
 }
 
 export async function fetchMyVaultKeys(): Promise<VaultEntry[]> {
@@ -886,6 +957,44 @@ export async function fetchRecentJobs(limit = 50): Promise<RecentJob[]> {
   return request<RecentJob[]>(`/api/admin/jobs/recent?limit=${limit}`);
 }
 
+export interface ConsistencyFinding {
+  category: string;
+  severity: string;
+  message: string;
+  location?: string;
+  suggestion?: string;
+}
+
+export interface ConsistencyReport {
+  score: number;
+  verdict: string;
+  findings: ConsistencyFinding[];
+}
+
+export interface ConsistencyHistoryItem {
+  id: string;
+  score: number;
+  verdict: string;
+  findings: ConsistencyFinding[];
+  createdAt: string;
+}
+
+/** Проверка консистентности артефактов проекта (метрика дрейфа). */
+export async function checkConsistency(projectId?: string): Promise<ConsistencyReport> {
+  return request<ConsistencyReport>("/api/consistency/check", {
+    method: "POST",
+    body: JSON.stringify({ projectId: projectId ?? "" }),
+  });
+}
+
+/** История отчётов консистентности проекта (новые сверху). */
+export async function fetchConsistencyHistory(projectId: string): Promise<ConsistencyHistoryItem[]> {
+  const res = await request<{ reports: ConsistencyHistoryItem[] }>(
+    `/api/consistency/history?projectId=${encodeURIComponent(projectId)}`
+  );
+  return res.reports ?? [];
+}
+
 // --- Projects ---
 
 export interface ProjectListItem {
@@ -921,6 +1030,12 @@ export async function updateProject(id: string, title: string, requirements: str
     method: "PUT",
     body: JSON.stringify({ title, requirements, result }),
   });
+}
+
+// Копия проекта на сервере: требования, анализ, схемы и WBS; без связей с Долей
+// и GitLab. Название — «Копия — …», автор — текущий пользователь.
+export async function copyProject(id: string): Promise<{ id: string; title: string }> {
+  return request<{ id: string; title: string }>(`/api/projects/${id}/copy`, { method: "POST" });
 }
 
 export async function deleteProject(id: string): Promise<void> {

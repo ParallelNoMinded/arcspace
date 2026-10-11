@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Header } from "../components/Header";
 import { DiagramEditor } from "../components/DiagramEditor";
 import { SVGCanvas } from "../components/SVGCanvas";
@@ -6,8 +6,10 @@ import { SwaggerEditorPane } from "../components/SwaggerEditorPane";
 import { PresentationModal } from "../components/PresentationModal";
 import { Footer } from "../components/Footer";
 import { RiskPanel } from "../components/RiskPanel";
+import { NormRiskPanel } from "../components/NormRiskPanel";
 import { RegenerateModal } from "../components/RegenerateModal";
-import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, ExternalLink, Wrench, Link as LinkIcon, MessageSquare, RefreshCw, Activity, Gauge, KeyRound } from "lucide-react";
+import { EditableProjectTitle } from "../components/EditableProjectTitle";
+import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, Wrench, Link as LinkIcon, MessageSquare, RefreshCw, Activity, Gauge, ShieldCheck, GraduationCap, ListTree, AlertTriangle, Users, KeyRound, BookOpen, Sparkles } from "lucide-react";
 import { useUIState, useUIActions } from "../context/DashboardContext";
 import { useDiagramState, useDiagramActions } from "../context/DiagramContext";
 import { useNormsState, useNormsActions } from "../context/NormsContext";
@@ -15,21 +17,25 @@ import type { C4Tab } from "../types";
 import type { Slide } from "../types";
 import { WBSEditor } from "../components/wbs/WBSEditor";
 import { GpuCalcPage } from "./GpuCalcPage";
+import { CalibrationPage } from "./CalibrationPage";
 import { AgentPage } from "./AgentPage";
 import { AgentChatProvider } from "../context/AgentChatContext";
 import { NormsPage } from "./NormsPage";
 import { SkillsPage } from "./SkillsPage";
-import { MonitoringPage } from "./MonitoringPage";
+import { MonitoringPage, type MonitorTab } from "./MonitoringPage";
 import { MCPPage } from "./MCPPage";
 import { ClaudeMdPage } from "./ClaudeMdPage";
 import { ProviderSelectPage } from "./ProviderSelectPage";
 import { AdminVaultPage } from "./AdminVaultPage";
+import { AdminModelRoutingPage } from "./AdminModelRoutingPage";
+import { AccessModal } from "../components/AccessModal";
+import { PrdModal } from "../components/PrdModal";
 import { NavDropdown } from "../components/NavDropdown";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../hooks/useAuth";
 import { useSlidesWithDiagrams } from "../hooks/useSlidesWithDiagrams";
 
-const C4_TABS: { id: C4Tab; label: string; description: string }[] = [
+export const C4_TABS: { id: C4Tab; label: string; description: string }[] = [
   { id: "c1", label: "C1", description: "System Context" },
   { id: "c2", label: "C2", description: "Containers" },
   { id: "c3", label: "C3", description: "Components" },
@@ -59,49 +65,57 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
   const { theme } = useTheme();
   const { isAdmin, auth } = useAuth();
   const canEditMd = auth?.role === "admin" || auth?.role === "developer";
-  const presentationSlides = s.presentationSlides ?? [];
-  const costSlide: Slide | null = s.totalTraditional > 0 ? {
-    title: "Стоимость внедрения",
-    points: [
-      `Традиционная разработка: ${s.totalTraditional} ч`,
-      `Vibe-конфигураторы: ${s.totalVibecoding} ч`,
-      `Экономия бюджета: ${s.savingsPercent}%`,
-      `Сроки внедрения: в ${s.speedMultiplier} раза быстрее`,
-    ],
-  } : null;
+  // Стабильные ссылки: эти значения уходят в useSlidesWithDiagrams, где эффект
+  // пересобирает слайды по изменению зависимостей. Без мемоизации costSlide и
+  // пустой presentationSlides были бы новыми объектами на каждый рендер, эффект
+  // звал бы setSlides бесконечно → React #185 «Maximum update depth exceeded»
+  // (воспроизводилось, когда нормативы загружены и totalTraditional > 0).
+  const presentationSlides = useMemo(() => s.presentationSlides ?? [], [s.presentationSlides]);
+  const costSlide: Slide | null = useMemo(
+    () => s.totalTraditional > 0 ? {
+      title: "Трудоёмкость внедрения",
+      points: [
+        `Традиционная разработка: ${s.totalTraditional} ч`,
+        `Vibe-конфигураторы: ${s.totalVibecoding} ч`,
+        `Экономия трудозатрат: ${s.savingsPercent}%`,
+        `Сроки внедрения: в ${s.speedMultiplier} раза быстрее`,
+      ],
+    } : null,
+    [s.totalTraditional, s.totalVibecoding, s.savingsPercent, s.speedMultiplier],
+  );
   const { slides: slideDeck, ensureSvg } = useSlidesWithDiagrams(presentationSlides, s.diagrams, theme, costSlide);
   const [isCodeCollapsed, setIsCodeCollapsed] = useState(false);
   const [showRegenerateApi, setShowRegenerateApi] = useState(false);
+  const [monitorTab, setMonitorTab] = useState<MonitorTab | null>(null);
+  const [accessOpen, setAccessOpen] = useState(false);
+  const [prdModalOpen, setPrdModalOpen] = useState(false);
 
   return (
     <div className="flex-1 flex flex-col min-h-0">
       <Header
-        recognizedNorms={s.recognizedNorms}
         projectId={s.projectId}
-        onOpenSlides={() => {
-          a.onSetCurrentSlideIdx(0);
-          a.onSetIsSlidesOpen(true);
-        }}
         onGoToLanding={a.onGoToLanding}
       />
 
       <div className="flex flex-col border-b border-panel bg-panel/80">
         <div className="flex gap-1 px-4">
-          <button
-            onClick={() => a.onSetActiveSection("architecture")}
-            className={`px-5 py-3 text-xs font-mono uppercase tracking-wider transition-colors border-b-2 flex items-center gap-1.5 ${
-              s.activeSection === "architecture"
-                ? "border-cyan-400 text-cyan-300 bg-cyan-950/20"
-                : "border-transparent text-secondary hover:text-primary"
-            }`}
-          >
-            <Layers className="w-3.5 h-3.5" />
-            Архитектура
-          </button>
           <NavDropdown
-            label="Агенты"
+            label="Архитектура"
+            icon={<Layers className="w-3.5 h-3.5" />}
+            active={s.activeSection === "architecture"}
+            activeClass="border-cyan-400 text-cyan-300 bg-cyan-950/20"
+            items={C4_TABS.map((tab) => ({
+              id: `schema-${tab.id}`,
+              label: tab.label,
+              title: `${tab.label} — ${tab.description}`,
+              onClick: () => { a.onSetActiveSection("architecture"); a.onSetActiveC4Tab(tab.id); a.onSetDashboardTab("schema"); },
+              active: s.activeSection === "architecture" && s.activeC4Tab === tab.id,
+            }))}
+          />
+          <NavDropdown
+            label="Чат"
             icon={<Bot className="w-3.5 h-3.5" />}
-            active={["agents", "skills", "mcp", "providers", "admin-vault"].includes(s.activeSection)}
+            active={["agents", "skills", "mcp", "providers"].includes(s.activeSection)}
             activeClass="border-purple-400 text-purple-300 bg-purple-950/20"
             items={[
               {
@@ -111,48 +125,65 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 onClick: () => a.onSetActiveSection("agents"),
                 active: s.activeSection === "agents",
               },
-              ...(isAdmin
-                ? [
-                    {
-                      id: "agents-skills",
-                      label: "Skills",
-                      icon: <Wrench className="w-3.5 h-3.5 text-amber-400" />,
-                      onClick: () => a.onSetActiveSection("skills"),
-                      active: s.activeSection === "skills",
-                    },
-                    {
-                      id: "agents-mcp",
-                      label: "MCP",
-                      icon: <LinkIcon className="w-3.5 h-3.5 text-cyan-400" />,
-                      onClick: () => a.onSetActiveSection("mcp"),
-                      active: s.activeSection === "mcp",
-                    },
-                    {
-                      id: "agents-providers",
-                      label: "Providers",
-                      icon: <Cpu className="w-3.5 h-3.5 text-cyan-400" />,
-                      onClick: () => a.onSetActiveSection("providers"),
-                      active: s.activeSection === "providers",
-                    },
-                    {
-                      id: "agents-vault",
-                      label: "Ключи пользователей",
-                      icon: <KeyRound className="w-3.5 h-3.5 text-amber-400" />,
-                      onClick: () => a.onSetActiveSection("admin-vault"),
-                      active: s.activeSection === "admin-vault",
-                    },
-                  ]
-                : []),
+              {
+                id: "agents-skills",
+                label: "Skills",
+                icon: <Wrench className="w-3.5 h-3.5 text-amber-400" />,
+                onClick: () => a.onSetActiveSection("skills"),
+                active: s.activeSection === "skills",
+              },
+              {
+                id: "agents-mcp",
+                label: "MCP",
+                icon: <LinkIcon className="w-3.5 h-3.5 text-cyan-400" />,
+                onClick: () => a.onSetActiveSection("mcp"),
+                active: s.activeSection === "mcp",
+              },
+              {
+                id: "agents-providers",
+                label: "Providers",
+                icon: <Cpu className="w-3.5 h-3.5 text-cyan-400" />,
+                onClick: () => a.onSetActiveSection("providers"),
+                active: s.activeSection === "providers",
+              },
             ]}
           />
           <NavDropdown
-            label="Инструменты"
+            label="Расчет"
             icon={<Calculator className="w-3.5 h-3.5" />}
-            active={s.activeSection === "gpucalc"}
+            active={s.activeSection === "gpucalc" || s.activeSection === "norms" || s.activeSection === "wbs" || s.activeSection === "risks" || ((s.activeSection === "architecture") && (s.dashboardTab === "wbs" || s.dashboardTab === "risks"))}
             activeClass="border-emerald-400 text-emerald-300 bg-emerald-950/20"
             items={[
               {
-                id: "tools-gpucalc",
+                id: "calc-wbs",
+                label: "WBS",
+                icon: <ListTree className="w-3.5 h-3.5 text-emerald-400" />,
+                onClick: () => a.onSetActiveSection("wbs"),
+                active: s.activeSection === "wbs",
+              },
+              {
+                id: "calc-risks",
+                label: "Риски",
+                icon: <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />,
+                onClick: () => a.onSetActiveSection("risks"),
+                active: s.activeSection === "risks",
+              },
+              {
+                id: "calc-friction",
+                label: "Friction",
+                icon: <SettingsIcon className="w-3.5 h-3.5 text-cyan-400" />,
+                onClick: a.onOpenFriction,
+                title: "Enterprise Friction Matrix",
+              },
+              {
+                id: "calc-norms",
+                label: "Нормативы",
+                icon: <FileText className="w-3.5 h-3.5 text-amber-400" />,
+                onClick: () => a.onSetActiveSection("norms"),
+                active: s.activeSection === "norms",
+              },
+              {
+                id: "calc-gpucalc",
                 label: "GPU калькулятор",
                 icon: <Calculator className="w-3.5 h-3.5 text-emerald-400" />,
                 onClick: () => a.onSetActiveSection("gpucalc"),
@@ -163,7 +194,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
           <NavDropdown
             label="Проекты"
             icon={<FolderOpen className="w-3.5 h-3.5" />}
-            active={s.activeSection === "norms"}
+            active={s.activeSection === "norms" || s.activeSection === "calibration"}
             activeClass="border-amber-400 text-amber-300 bg-amber-950/20"
             items={[
               {
@@ -174,31 +205,38 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 title: "Открыть список проектов",
               },
               {
-                id: "projects-norms",
-                label: "Нормативы",
-                icon: <FileText className="w-3.5 h-3.5 text-amber-400" />,
-                onClick: () => a.onSetActiveSection("norms"),
-                active: s.activeSection === "norms",
+                id: "projects-calibration",
+                label: "Калибровка Hermes",
+                icon: <GraduationCap className="w-3.5 h-3.5 text-[var(--accent)]" />,
+                onClick: () => a.onSetActiveSection("calibration"),
+                active: s.activeSection === "calibration",
+                title: "Сравнить WBS проекта с оценкой «Доли» и обучить Hermes",
               },
-              ...(isAdmin
-                ? [
-                    {
-                      id: "projects-friction",
-                      label: "Friction",
-                      icon: <SettingsIcon className="w-3.5 h-3.5 text-cyan-400" />,
-                      onClick: a.onOpenFriction,
-                      title: "Enterprise Friction Matrix",
-                    },
-                  ]
-                : []),
               {
-                id: "projects-landing",
-                label: "Изменить требования",
-                icon: <ExternalLink className="w-3.5 h-3.5 text-secondary" />,
-                onClick: a.onGoToLanding,
+                id: "projects-consistency",
+                label: "Консистентность",
+                icon: <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />,
+                onClick: () => { setMonitorTab("consistency"); a.onSetActiveSection("monitoring"); },
+                active: s.activeSection === "monitoring",
+                title: "Дрейф артефактов проекта",
+              },
+              {
+                id: "projects-prd",
+                label: "PRD",
+                icon: <BookOpen className="w-3.5 h-3.5 text-cyan-400" />,
+                onClick: () => setPrdModalOpen(true),
+                title: "Требования проекта в отдельном окне",
+              },
+              {
+                id: "projects-slides",
+                label: "Защита (Слайды)",
+                icon: <Sparkles className="w-3.5 h-3.5 text-amber-400" />,
+                onClick: () => { a.onSetCurrentSlideIdx(0); a.onSetIsSlidesOpen(true); },
+                title: "Открыть защиту проекта",
               },
             ]}
           />
+          {isAdmin && (
           <NavDropdown
             label="Мониторинг"
             icon={<Activity className="w-3.5 h-3.5" />}
@@ -209,76 +247,90 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 id: "monitoring-dashboards",
                 label: "Дашборды",
                 icon: <Gauge className="w-3.5 h-3.5 text-cyan-400" />,
-                onClick: () => a.onSetActiveSection("monitoring"),
+                onClick: () => { setMonitorTab("overview"); a.onSetActiveSection("monitoring"); },
                 active: s.activeSection === "monitoring",
               },
               {
                 id: "monitoring-jobs",
                 label: "AI Jobs",
                 icon: <RefreshCw className="w-3.5 h-3.5 text-emerald-400" />,
-                onClick: () => a.onSetActiveSection("monitoring"),
+                onClick: () => { setMonitorTab("jobs"); a.onSetActiveSection("monitoring"); },
                 active: s.activeSection === "monitoring",
               },
             ]}
           />
+          )}
+          {isAdmin && (
+          <NavDropdown
+            label="Администрирование"
+            icon={<ShieldCheck className="w-3.5 h-3.5" />}
+            active={s.activeSection === "admin-vault" || s.activeSection === "admin-models"}
+            activeClass="border-red-400 text-red-300 bg-red-950/20"
+            items={[
+              {
+                id: "admin-access",
+                label: "Доступы",
+                icon: <Users className="w-3.5 h-3.5 text-cyan-400" />,
+                onClick: () => setAccessOpen(true),
+                title: "Управление доступами",
+              },
+              {
+                id: "admin-keys",
+                label: "Ключи пользователей",
+                icon: <KeyRound className="w-3.5 h-3.5 text-amber-400" />,
+                onClick: () => a.onSetActiveSection("admin-vault"),
+                active: s.activeSection === "admin-vault",
+              },
+              {
+                id: "admin-models",
+                label: "Модели для задач",
+                icon: <Cpu className="w-3.5 h-3.5 text-cyan-400" />,
+                onClick: () => a.onSetActiveSection("admin-models"),
+                active: s.activeSection === "admin-models",
+                title: "Ключ и модель для генерации схем, анализа, WBS, Hermes и чата",
+              },
+            ]}
+          />
+          )}
         </div>
 
         {s.activeSection === "architecture" && (
           <div className="flex flex-col gap-1 px-4 pt-1.5 pb-1.5">
-            <div className="flex gap-1">
-            {C4_TABS.map((tab) => {
-              const isLoaded = tab.id === "c1" || tab.id === "c2" || !!s.diagrams[tab.id];
-              const isActive = s.activeC4Tab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  onClick={() => a.onSetActiveC4Tab(tab.id)}
-                  title={tab.description}
-                  className={`px-3 py-1.5 text-[12.5px] font-mono rounded transition-colors ${
-                    isActive
-                      ? "accent-bg text-accent border border-accent/30"
-                      : isLoaded
-                        ? "text-secondary hover:text-accent border border-transparent hover:border-border-color"
-                        : "text-muted border border-dashed border-panel hover:border-border-color hover:text-secondary"
-                  }`}
-                >
-                  {s.generatingTabs.has(tab.id) ? "◌" : tab.label}
-                </button>
-              );
-            })}
-            </div>
+            {s.projectId && (
+              <div className="flex items-center gap-2 min-w-0 pb-1" data-testid="project-title">
+                <FolderOpen className="w-4 h-4 text-cyan-400 shrink-0" aria-hidden />
+                <EditableProjectTitle
+                  title={s.projectName}
+                  onRename={a.onRenameProject}
+                  disabled={s.projectId === "saving..."}
+                  disabledHint="Проект ещё сохраняется"
+                />
+              </div>
+            )}
             <div className="text-[12.5px] font-mono text-muted">
               {s.activeC4Tab === "c1" && "C1 — System Context: система и её внешние зависимости."}
               {s.activeC4Tab === "c2" && "C2 — Container: высокоуровневые модули/сервисы."}
+              {s.activeC4Tab === "c3" && "C3 — Component: компоненты внутри контейнера."}
               {s.activeC4Tab === "deploy" && "Deployment: физическое развёртывание (ноды, окружения)."}
               {s.activeC4Tab === "sequence" && "Sequence: временной поток взаимодействия между компонентами."}
               {s.activeC4Tab === "er" && "ER: сущности и связи между ними."}
               {s.activeC4Tab === "api" && "API: контракты внешних интеграций."}
             </div>
+            {s.generatingTabs.has(s.activeC4Tab) && (
+              <div role="status" className="text-[12.5px] font-mono text-warning">
+                ◌ Схема генерируется — на большом PRD это может занять до 10–15 минут.
+                Результат сохранится в проект, даже если уйти со страницы.
+              </div>
+            )}
           </div>
         )}
       </div>
 
       {s.activeSection === "architecture" && (
         <div className="flex gap-0 border-b border-panel bg-panel/40 px-4">
-          {(["schema", "wbs", "risks"] as const).map((tab) => (
-            <button
-              key={tab}
-              onClick={() => a.onSetDashboardTab(tab)}
-              className={`px-5 py-2.5 text-xs font-mono uppercase tracking-wider transition-colors border-b-2 ${
-                s.dashboardTab === tab
-                  ? "border-cyan-400 text-cyan-300 bg-cyan-950/20"
-
-                  : "border-transparent text-secondary hover:text-primary"
-              }`}
-            >
-              {tab === "schema" ? "Схема" : tab === "wbs" ? "WBS" : "Риски"}
-            </button>
-          ))}
           {s.activeC4Tab && (
-            <div className="flex items-center px-2 text-[12.5px] font-mono text-muted">
-              <Cpu className="w-2.5 h-2.5 mr-1" />
-              {C4_DESC[s.activeC4Tab]}
+            <div className="flex items-center px-2 py-2 text-[12.5px] font-mono text-muted">
+              <><Cpu className="w-2.5 h-2.5 mr-1" />{C4_DESC[s.activeC4Tab]}</>
             </div>
           )}
         </div>
@@ -348,9 +400,9 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 <RegenerateModal
                   open={showRegenerateApi}
                   onClose={() => setShowRegenerateApi(false)}
-                  onRegenerate={(feedback) => {
+                  onRegenerate={(feedback, fresh) => {
                     setShowRegenerateApi(false);
-                    a.onRegenerateTab?.("api", feedback);
+                    a.onRegenerateTab?.("api", feedback, fresh);
                   }}
                   isRegenerating={s.isRegenerating}
                   initialError={s.swaggerErrors}
@@ -360,9 +412,11 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
               <SVGCanvas
                 backendSvg={s.backendSvg}
                 activeC4Tab={s.activeC4Tab}
-                renderError={s.renderError}
+                renderError={s.renderErrors?.[s.activeC4Tab] ?? s.renderError}
                 onRegenerateFeedback={a.onRegenerateFeedback}
                 onRegenerateTab={a.onRegenerateTab}
+                onRollbackTab={a.onRollbackTab}
+                canRollback={!!s.canRollback}
                 isRegenerating={s.isRegenerating}
                 isRendering={s.isRendering}
               />
@@ -377,31 +431,66 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
         )}
 
         {s.activeSection === "architecture" && s.dashboardTab === "risks" && (
-          <div className="h-full">
-            <RiskPanel
-              risks={s.risks}
-              unrecognizedTech={s.unrecognizedTech}
-              onRegenerate={a.onRegenerate}
-              isRegenerating={s.isRegenerating}
-              renderError={s.renderError}
-            />
+          <div className="h-full overflow-y-auto flex flex-col">
+            <div className="shrink-0">
+              <NormRiskPanel projectId={s.projectId} norms={s.allNorms} />
+            </div>
+            <div className="flex-1 min-h-[320px]">
+              <RiskPanel
+                risks={s.risks}
+                unrecognizedTech={s.unrecognizedTech}
+                onRegenerate={a.onRegenerate}
+                isRegenerating={s.isRegenerating}
+                renderError={s.renderError}
+              />
+            </div>
           </div>
         )}
 
-        {s.activeSection === "monitoring" && <MonitoringPage />}
+        {s.activeSection === "wbs" && (
+          <div className="h-full overflow-auto">
+            <WBSEditor projectId={s.projectId} projectName={projectName} />
+          </div>
+        )}
+
+        {s.activeSection === "risks" && (
+          <div className="h-full overflow-y-auto flex flex-col">
+            <div className="shrink-0">
+              <NormRiskPanel projectId={s.projectId} norms={s.allNorms} />
+            </div>
+            <div className="flex-1 min-h-[320px]">
+              <RiskPanel
+                risks={s.risks}
+                unrecognizedTech={s.unrecognizedTech}
+                onRegenerate={a.onRegenerate}
+                isRegenerating={s.isRegenerating}
+                renderError={s.renderError}
+              />
+            </div>
+          </div>
+        )}
+
+        {accessOpen && <AccessModal onClose={() => setAccessOpen(false)} />}
+        {prdModalOpen && <PrdModal onClose={() => setPrdModalOpen(false)} />}
+
+        {s.activeSection === "monitoring" && <MonitoringPage key={monitorTab ?? "default"} initialTab={monitorTab ?? undefined} />}
 
         {s.activeSection === "gpucalc" && <GpuCalcPage />}
+        {s.activeSection === "calibration" && <CalibrationPage />}
 
-        {isAdmin && s.activeSection === "skills" && (
+        {s.activeSection === "skills" && (
           <SkillsPage onBack={() => a.onSetActiveSection("agents")} />
         )}
 
-        {isAdmin && s.activeSection === "mcp" && (
+        {s.activeSection === "mcp" && (
           <MCPPage onBack={() => a.onSetActiveSection("agents")} />
         )}
 
         {isAdmin && s.activeSection === "admin-vault" && (
-          <AdminVaultPage onBack={() => a.onSetActiveSection("agents")} />
+          <AdminVaultPage onBack={() => a.onSetActiveSection("architecture")} />
+        )}
+        {isAdmin && s.activeSection === "admin-models" && (
+          <AdminModelRoutingPage onBack={() => a.onSetActiveSection("architecture")} />
         )}
 
         {s.activeSection === "agents" && (
