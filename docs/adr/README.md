@@ -48,6 +48,7 @@ All architectural decisions for ArcSpace are recorded as ADR files in this direc
 | [043](043-prd-patch.md) | Новая версия PRD — патч от базового проекта | Accepted | 2026-10-11 |
 | [044](044-developer-tools-monitoring.md) | Рабочие инструменты разработчика, мониторинг и админка — только админу | Accepted | 2026-10-11 |
 | [045](045-hermes-user-runtime.md) | Личный рантайм Hermes — своя подписка Claude или ChatGPT | Accepted | 2026-10-10 |
+| [046](046-analysis-presets.md) | Плашки моделей для запуска анализа (RnD / MVP / Production) | Accepted | 2026-10-11 |
 
 ## ADR Lifecycle
 

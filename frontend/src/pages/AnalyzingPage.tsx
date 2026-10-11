@@ -5,15 +5,17 @@ interface Props {
   activeThoughtIdx: number;
   thoughtProgress: number;
   loadingError: string | null;
+  onStop?: () => void;
 }
 
-export function AnalyzingPage({ thoughts, activeThoughtIdx, thoughtProgress, loadingError }: Props) {
+export function AnalyzingPage({ thoughts, activeThoughtIdx, thoughtProgress, loadingError, onStop }: Props) {
   return (
     <AnalyzerOverlay
       thoughts={thoughts}
       activeThoughtIdx={activeThoughtIdx}
       thoughtProgress={thoughtProgress}
       loadingError={loadingError}
+      onStop={onStop}
     />
   );
 }

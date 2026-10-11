@@ -52,6 +52,8 @@ export function Landing({
   const [srcOpen, setSrcOpen] = useState(false);
   const [accessOpen, setAccessOpen] = useState(false);
   const [prdModalOpen, setPrdModalOpen] = useState(false);
+  // Подсказка вместо молчаливого disabled: пусто или переполнение лимита.
+  const [notice, setNotice] = useState<string | null>(null);
   const srcRef = useRef<HTMLDivElement>(null);
   const MAX_REQ_LENGTH = 100000;
   const isOverLimit = requirementsInput.length > MAX_REQ_LENGTH;
@@ -119,9 +121,19 @@ export function Landing({
     }
   };
 
+  const isEmpty = requirementsInput.trim() === "";
+
   const handleAnalyze = () => {
-    // Кнопка работает всегда: пустой ввод — демо-промпт бэкенда,
-    // провайдер — дефолтный; переход сразу на экран анализа.
+    // Пусто — окно-подсказка вместо запуска; переполнение — тоже окно.
+    // Валидный ввод — сразу на выбор модели для анализа.
+    if (isEmpty) {
+      setNotice("Загрузите PRD или вставьте текст");
+      return;
+    }
+    if (isOverLimit) {
+      setNotice(`PRD превышает лимит ${MAX_REQ_LENGTH.toLocaleString()} символов — сократите текст или разбейте на части`);
+      return;
+    }
     onAnalyze(requirementsInput);
   };
 
@@ -297,7 +309,7 @@ export function Landing({
                 id="submit_requirements_btn"
                 onClick={handleAnalyze}
                 title="Запустить анализ и перейти в рабочую область"
-                className="ml-auto px-5 py-2.5 rounded-lg text-xs font-bold tracking-wider uppercase shadow-lg transition-all flex items-center justify-center gap-1.5 group border whitespace-nowrap bg-accent/50 hover:opacity-80 dark:text-white text-heading border-accent/30 cursor-pointer"
+                className="ml-auto px-5 py-2.5 rounded-lg text-xs font-bold tracking-wider uppercase shadow-lg transition-all flex items-center justify-center gap-1.5 group border whitespace-nowrap bg-accent/50 hover:opacity-80 dark:text-white text-heading border-accent/30 cursor-pointer focus:outline-none focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/50"
               >
                 Анализировать PRD
                 <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
@@ -309,6 +321,39 @@ export function Landing({
       </div>
 
       {accessOpen && <AccessModal onClose={() => setAccessOpen(false)} />}
+      {notice && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm px-4"
+          onClick={() => setNotice(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-xl border-2 border-panel bg-elevated p-5 shadow-2xl flex flex-col gap-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="text-sm font-mono text-primary text-center">{notice}</div>
+            <div className="flex flex-col gap-2">
+              <button
+                onClick={() => { setNotice(null); fileInputRef.current?.click(); }}
+                className="w-full flex items-center justify-center gap-2 px-3 py-2 text-[12.5px] font-mono rounded-lg bg-accent/50 hover:opacity-80 dark:text-white text-heading border border-accent/30 transition-all cursor-pointer"
+              >
+                <Upload className="w-3.5 h-3.5" /> Выбрать .md файл
+              </button>
+              <button
+                onClick={() => { setNotice(null); setSirinOpen(true); }}
+                className="w-full flex items-center justify-center gap-2 px-3 py-2 text-[12.5px] font-mono rounded-lg bg-elevated border border-panel hover:border-cyan-500/60 text-primary transition-colors cursor-pointer"
+              >
+                <BookOpen className="w-3.5 h-3.5 text-cyan-400" /> Из Сирин
+              </button>
+              <button
+                onClick={() => setNotice(null)}
+                className="w-full px-3 py-1.5 text-[12px] font-mono text-secondary hover:text-primary transition-colors cursor-pointer"
+              >
+                Закрыть
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {prdModalOpen && (
         <PrdModalView
           data={{ requirements: requirementsInput, source: prdSource, projectName }}

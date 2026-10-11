@@ -172,6 +172,7 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		{"038_llm_cache", llmCacheSQL},
 		{"039_generation_runs", generationRunsSQL},
 		{"040_hermes_runtimes", hermesRuntimesSQL},
+		{"041_analysis_presets", analysisPresetsSQL},
 	}
 
 	for _, m := range migrations {
@@ -397,6 +398,18 @@ CREATE TABLE IF NOT EXISTS hermes_runtimes (
     model TEXT NOT NULL,
     profile TEXT NOT NULL,
     connected_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+`
+
+// analysisPresetsSQL — пресеты моделей для запуска анализа (ADR-046): слот
+// ('rnd' | 'mvp' | 'prod') → провайдер + модель. Настраивает админ, видят все.
+const analysisPresetsSQL = `
+CREATE TABLE IF NOT EXISTS analysis_presets (
+    slot TEXT PRIMARY KEY,
+    provider TEXT NOT NULL,
+    model TEXT NOT NULL,
+    updated_by TEXT NOT NULL DEFAULT '',
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 `

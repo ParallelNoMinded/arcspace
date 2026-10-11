@@ -1,4 +1,4 @@
-import { Check, RefreshCw } from "lucide-react";
+import { Check, RefreshCw, Square } from "lucide-react";
 import { useParticleAnimation } from "../hooks/useParticleAnimation";
 
 interface AnalyzerOverlayProps {
@@ -6,6 +6,7 @@ interface AnalyzerOverlayProps {
   activeThoughtIdx: number;
   thoughtProgress: number;
   loadingError: string | null;
+  onStop?: () => void;
 }
 
 export function AnalyzerOverlay({
@@ -13,6 +14,7 @@ export function AnalyzerOverlay({
   activeThoughtIdx,
   thoughtProgress,
   loadingError,
+  onStop,
 }: AnalyzerOverlayProps) {
   const p = useParticleAnimation(10, 8);
   const containerSpin = 72 / p.speedMultiplier;
@@ -177,6 +179,19 @@ export function AnalyzerOverlay({
             </div>
           )}
         </div>
+
+        {onStop && (
+          <div className="z-10 flex justify-center">
+            <button
+              onClick={onStop}
+              title="Остановить анализ: job отменяется на сервере, проект в базу не пишется"
+              className="px-7 py-3 rounded-2xl border-2 border-white/70 bg-black/40 text-white text-sm font-bold tracking-wide hover:bg-black/60 transition-all flex items-center gap-2 cursor-pointer focus:outline-none focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/50"
+            >
+              <Square className="w-4 h-4 fill-current" />
+              Остановить анализ
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
