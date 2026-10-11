@@ -212,6 +212,64 @@ func (r *Router) CloneWithUserKeys(userKeys map[string]string) (*Router, bool) {
 	return clone, true
 }
 
+// CloneWithKeysAndModel — как CloneWithUserKeys, плюс подмена модели у одного
+// провайдера (name — регистронезависимо, пустое — первый/дефолтный провайдер).
+// Используется запуском анализа с плашки-пресета (ADR-046): модель пресета
+// действует только на этот job, глобальный стор не меняется.
+// matched=false — не к кому применить (можно использовать исходный роутер).
+func (r *Router) CloneWithKeysAndModel(userKeys map[string]string, provider, model string) (*Router, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if len(r.providers) == 0 || (len(userKeys) == 0 && model == "") {
+		return nil, false
+	}
+	target := strings.ToLower(strings.TrimSpace(provider))
+	clone := &Router{
+		store:           r.store,
+		skipProvider:    make(map[string]bool),
+		strict:          r.strict,
+		defaultProvider: r.defaultProvider,
+		routing:         r.routing,
+	}
+	matched := false
+	for i, e := range r.providers {
+		k, ok := userKeys[strings.ToLower(e.name)]
+		personal := ok && k != ""
+		isTarget := model != "" && (target == "" && i == 0 || target != "" && strings.EqualFold(e.name, target))
+		if !personal && !isTarget {
+			clone.providers = append(clone.providers, e)
+			continue
+		}
+		p := r.store.Get(e.name)
+		if p == nil {
+			clone.providers = append(clone.providers, e)
+			continue
+		}
+		key := p.APIKey
+		if personal {
+			key = k
+		}
+		useModel := p.Model
+		if isTarget {
+			useModel = model
+		}
+		prov := newOpenAICompatibleProvider(e.name, p.BaseURL, key, useModel)
+		prov.apiKind = NormalizeAPIKind(p.APIKind)
+		entry := providerEntry{name: e.name, p: prov}
+		if p.Model2 != "" && p.Model2 != useModel {
+			fb := newOpenAICompatibleProvider(e.name, p.BaseURL, key, p.Model2)
+			fb.apiKind = NormalizeAPIKind(p.APIKind)
+			entry.fallback = fb
+		}
+		clone.providers = append(clone.providers, entry)
+		matched = true
+	}
+	if !matched {
+		return nil, false
+	}
+	return clone, true
+}
+
 func (r *Router) Complete(ctx context.Context, providerName string, req CompletionRequest) (*CompletionResponse, error) {
 	entry, err := r.findEntry(providerName)
 	if err != nil {

@@ -47,6 +47,22 @@ func (s *JobProcessorSet) jobRouter(ctx context.Context, author string) *ai.Rout
 	return cloned
 }
 
+// jobRouterWithModel — как jobRouter, плюс подмена модели у провайдера
+// (плашка-пресет запуска анализа, ADR-046). Действует только на этот job.
+func (s *JobProcessorSet) jobRouterWithModel(ctx context.Context, author, provider, model string) *ai.Router {
+	if model != "" {
+		var userKeys map[string]string
+		if s.Vault != nil && strings.TrimSpace(author) != "" {
+			userKeys = s.Vault.HydrateUser(ctx, author)
+		}
+		if cloned, ok := s.Router.CloneWithKeysAndModel(userKeys, provider, model); ok {
+			slog.Info("job uses preset model override", "author", author, "provider", provider, "model", model)
+			return cloned
+		}
+	}
+	return s.jobRouter(ctx, author)
+}
+
 // Processors возвращает map процессоров для jobs.Manager.
 func (s *JobProcessorSet) Processors() map[jobs.JobType]jobs.Processor {
 	return map[jobs.JobType]jobs.Processor{
@@ -109,7 +125,7 @@ func (s *JobProcessorSet) analyzeProcessor(ctx context.Context, job *jobs.Job, e
 		return true
 	}
 
-	router := s.jobRouter(ctx, job.Author)
+	router := s.jobRouterWithModel(ctx, job.Author, req.Provider, req.Model)
 	runPipeline(ctx, s.Queue, router, req.Requirements, pr, sink, req.Provider)
 	if b := pr.baseline; b != nil {
 		// Задачи неизменённых историй — из базового проекта (до постобработки:

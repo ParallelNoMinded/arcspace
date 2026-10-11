@@ -104,7 +104,7 @@ it("logo click returns to landing", async () => {
   unmount();
 });
 
-it("analyze PRD goes directly to analyzing without provider step", async () => {
+it("analyze PRD with text goes to model tiles", async () => {
   const { unmount } = renderAt("/");
   fireEvent.click(screen.getByRole("button", { name: "СТАРТ" }));
   const area = await screen.findByPlaceholderText(/Вставьте PRD/, {}, { timeout: 5000 });
@@ -115,23 +115,58 @@ it("analyze PRD goes directly to analyzing without provider step", async () => {
   expect(submit).toBeEnabled();
 
   fireEvent.click(submit);
-  // Переход на /analyzing — сразу, без экрана выбора провайдера.
+  // Переход на страницу выбора модели (4 плашки).
   await waitFor(() => {
-    expect(location()).toBe("/analyzing");
+    expect(location()).toBe("/model-presets");
   });
+  await screen.findByText("Для RnD / POC", {}, { timeout: 5000 });
+  await screen.findByText("Для MVP", {}, { timeout: 5000 });
+  await screen.findByText("Для Production", {}, { timeout: 5000 });
+  await screen.findByText("Выбери свою модель", {}, { timeout: 5000 });
   unmount();
 });
 
-it("analyze works with empty input (backend demo prompt)", async () => {
+it("empty PRD shows notice modal instead of navigation", async () => {
   const { unmount } = renderAt("/");
   fireEvent.click(screen.getByRole("button", { name: "СТАРТ" }));
   await screen.findByPlaceholderText(/Вставьте PRD/, {}, { timeout: 5000 });
 
-  // Пустое поле — кнопка всё равно активна.
+  // Пустое поле — кнопка активна, но показывает окно-подсказку.
   const submit = screen.getByRole("button", { name: /Анализировать PRD/ });
   expect(submit).toBeEnabled();
 
   fireEvent.click(submit);
+  await screen.findByText("Загрузите PRD или вставьте текст", {}, { timeout: 5000 });
+  expect(location()).toBe("/");
+  unmount();
+});
+
+it("preset tile starts analysis directly", async () => {
+  global.fetch = (async (url: unknown) => {
+    const u = String(url);
+    const body = (v: unknown) => {
+      const s = JSON.stringify(v);
+      return { ok: true, status: 200, json: async () => v, text: async () => s };
+    };
+    if (u.includes("/api/me")) return body({ email: "a@b.c", role: "admin" });
+    if (u.includes("/api/analysis-presets")) {
+      return body({ presets: [{ slot: "rnd", provider: "zen", model: "m" }] });
+    }
+    return body([]);
+  }) as typeof fetch;
+
+  const { unmount } = renderAt("/");
+  fireEvent.click(screen.getByRole("button", { name: "СТАРТ" }));
+  const area = await screen.findByPlaceholderText(/Вставьте PRD/, {}, { timeout: 5000 });
+  fireEvent.change(area, { target: { value: "# Presale: CRM для риелторов" } });
+  fireEvent.click(screen.getByRole("button", { name: /Анализировать PRD/ }));
+  await waitFor(() => {
+    expect(location()).toBe("/model-presets");
+  });
+  await screen.findByText("Для RnD / POC", {}, { timeout: 5000 });
+
+  fireEvent.click(screen.getByText("Для RnD / POC"));
+  // Навигация на /analyzing происходит синхронно до первого ответа стрима.
   await waitFor(() => {
     expect(location()).toBe("/analyzing");
   });

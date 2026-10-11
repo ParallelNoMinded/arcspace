@@ -28,6 +28,8 @@ type EnqueueAnalysisReq struct {
 	Requirements string            `json:"requirements"`
 	ProjectID    string            `json:"projectId,omitempty"`
 	Provider     string            `json:"provider,omitempty"`
+	// Model — оверрайд модели провайдера на этот запуск (плашка-пресет, ADR-046).
+	Model        string            `json:"model,omitempty"`
 	ProjectName  string            `json:"projectName,omitempty"`
 	// PrdFileName — имя загруженного файла PRD (если PRD загружен файлом).
 	PrdFileName string `json:"prdFileName,omitempty"`

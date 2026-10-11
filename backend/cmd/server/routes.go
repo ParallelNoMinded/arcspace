@@ -180,6 +180,11 @@ func registerRoutes(
 	modelRouting := api.ModelRoutingHandler(router.TaskRouting(), providers, vlt)
 	mux.HandleFunc("/api/admin/model-routing", gate(auth.RoleAdmin, modelRouting))
 	mux.HandleFunc("/api/admin/model-routing/", gate(auth.RoleAdmin, modelRouting))
+	// Пресеты моделей для запуска анализа (ADR-046): чтение — developer+,
+	// назначение — admin.
+	analysisPresets := api.AnalysisPresetsHandler(pool, providers)
+	mux.HandleFunc("/api/analysis-presets", gateRW(auth.RoleDeveloper, auth.RoleAdmin, analysisPresets))
+	mux.HandleFunc("/api/analysis-presets/", gateRW(auth.RoleDeveloper, auth.RoleAdmin, analysisPresets))
 	mux.HandleFunc("/api/admin/vault/", gate(auth.RoleAdmin, api.AdminVaultItemHandler(vlt, providers, router)))
 	mux.HandleFunc("/api/vault/share", gateRW(auth.RoleDeveloper, auth.RoleAdmin, api.VaultShareHandler(vlt)))
 	mux.HandleFunc("/api/vault/unshare", gateRW(auth.RoleDeveloper, auth.RoleAdmin, api.VaultUnshareHandler(vlt)))

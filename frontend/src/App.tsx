@@ -7,6 +7,7 @@ import { AnalyzingPage } from "./pages/AnalyzingPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { FrictionPage } from "./pages/FrictionPage";
 import { ProviderSelectPage } from "./pages/ProviderSelectPage";
+import { ModelTilesPage } from "./pages/ModelTilesPage";
 import { useAIStatus } from "./hooks/useAIStatus";
 import { useNorms } from "./hooks/useNorms";
 import { useAnalyze } from "./hooks/useAnalyze";
@@ -16,7 +17,7 @@ import { UIProvider } from "./context/DashboardContext";
 import { DiagramProvider } from "./context/DiagramContext";
 import { NormsProvider } from "./context/NormsContext";
 import { TechMapping, SectionTab, C4Tab, C4Diagram, AnalysisData } from "./types";
-import { reAnalyze as apiReAnalyze, fetchDiagram, renderPuml as renderPumlStrict, streamAnalyze as apiStreamAnalyze, getProject, saveProject, updateProject } from "./services/api";
+import { reAnalyze as apiReAnalyze, fetchDiagram, renderPuml as renderPumlStrict, streamAnalyze as apiStreamAnalyze, getProject, saveProject, updateProject, cancelJob } from "./services/api";
 
 import { ProjectTabs } from "./components/ProjectTabs";
 import { MAX_PROJECT_TITLE } from "./components/EditableProjectTitle";
@@ -94,6 +95,13 @@ export default function App() {
   const [architectName, setArchitectName] = useState(() => localStorage.getItem("arcspace_architect_name") ?? "");
   const [openProjects, setOpenProjects] = useState<OpenProjectEntry[]>([]);
   const [activeTabProjectId, setActiveTabProjectId] = useState<string | null>(null);
+  // Остановка анализа (кнопка на /analyzing): id job для DELETE /api/jobs,
+  // флаг отмены (глушит ошибку оборванного стрима), таймер прогресса,
+  // временный id вкладки проекта (убирается из списка без записи в БД).
+  const analysisJobIdRef = useRef<string | null>(null);
+  const analysisCancelledRef = useRef(false);
+  const analysisTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const analysisTempIdRef = useRef<string | null>(null);
 
   // Требования активного проекта. requirementsInput — поле стартовой страницы:
   // при открытии проекта из списка, по ссылке /p/:id или при переключении
@@ -207,10 +215,13 @@ export default function App() {
     };
   }, [currentPumlCode, theme, renderPuml, setBackendSvg]);
 
-  const triggerAnalysis = useCallback(async (inputText: string, provider?: string) => {
+  const triggerAnalysis = useCallback(async (inputText: string, provider?: string, model?: string) => {
     const prompt = inputText.trim() || "Быстрый умный бот с JWT авторизацией и вектором pgvector";
     setLoadingError(null);
     setAnalysisActive(true);
+    analysisCancelledRef.current = false;
+    analysisJobIdRef.current = null;
+    analysisTempIdRef.current = null;
     navigate("/analyzing");
     setActiveThoughtIdx(0);
     setThoughtProgress(10);
@@ -231,9 +242,10 @@ export default function App() {
         return old + 12;
       });
     }, 180);
+    analysisTimerRef.current = progressInterval;
 
     try {
-      for await (const msg of apiStreamAnalyze(prompt, provider, { projectName, prdFileName: prdFileName ?? undefined, prdSource: prdSirinSource ?? undefined })) {
+      for await (const msg of apiStreamAnalyze(prompt, provider, { projectName, prdFileName: prdFileName ?? undefined, prdSource: prdSirinSource ?? undefined, model })) {
         switch (msg.event) {
           case "c1": {
             const d = msg.data as C4Diagram | null;
@@ -256,7 +268,8 @@ export default function App() {
             break;
           }
           case "queued": {
-            const d = msg.data as { position?: number };
+            const d = msg.data as { position?: number; jobId?: string };
+            if (d?.jobId) analysisJobIdRef.current = d.jobId;
             if (d?.position && d.position > 1) {
               setState(prev => ({ ...prev, thoughts: [...(prev.thoughts || []), `⏳ Очередь: позиция ${d.position}`] }));
             }
@@ -276,7 +289,10 @@ export default function App() {
             setActiveSection("architecture");
 setActiveC4Tab("c1");
 			clearInterval(progressInterval);
+            analysisTimerRef.current = null;
+            analysisJobIdRef.current = null;
             const tempId = doneData?.projectId || "saving...";
+            analysisTempIdRef.current = tempId;
             setActiveTabProjectId(tempId);
             setOpenProjects(prev => [...prev, { id: tempId, projectName, requirements: prompt, data: resData }]);
             setAnalysisActive(false);
@@ -298,7 +314,9 @@ setActiveC4Tab("c1");
             const d = msg.data as { error?: string };
             setLoadingError(d?.error || "AI job failed");
             setAnalysisActive(false);
+            analysisJobIdRef.current = null;
             clearInterval(progressInterval);
+            analysisTimerRef.current = null;
             break;
           }
         }
@@ -306,11 +324,43 @@ setActiveC4Tab("c1");
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       console.error("[triggerAnalysis]", msg);
-      setLoadingError(msg);
+      // Остановка пользователем — не ошибка: тихо гасим стрим без записи проекта.
+      if (!analysisCancelledRef.current) {
+        setLoadingError(msg);
+      }
       setAnalysisActive(false);
+      analysisJobIdRef.current = null;
       clearInterval(progressInterval);
+      analysisTimerRef.current = null;
     }
   }, [thoughts, updateFromAnalysis, renderPuml, extractNormId, setState, setLoadingError, setDiagram, navigate, projectName, prdFileName, prdSirinSource]);
+
+  // Остановка анализа с /analyzing: отмена job на сервере (прерывает процессор),
+  // тишина в журнале (без ошибки), временная вкладка убирается, проект в БД
+  // не пишется (сохранение происходит только в ветке done). Назад на лендинг.
+  const stopAnalysis = useCallback(() => {
+    analysisCancelledRef.current = true;
+    if (analysisTimerRef.current) {
+      clearInterval(analysisTimerRef.current);
+      analysisTimerRef.current = null;
+    }
+    const id = analysisJobIdRef.current;
+    analysisJobIdRef.current = null;
+    if (id) {
+      cancelJob(id).catch((e) => console.error("[stopAnalysis] cancel", e));
+    }
+    const tempId = analysisTempIdRef.current;
+    analysisTempIdRef.current = null;
+    setAnalysisActive(false);
+    setLoadingError(null);
+    setActiveThoughtIdx(0);
+    setThoughtProgress(0);
+    if (tempId) {
+      setOpenProjects((prev) => prev.filter((p) => p.id !== tempId));
+      setActiveTabProjectId((cur) => (cur === tempId ? null : cur));
+    }
+    navigate("/");
+  }, [navigate, setLoadingError]);
 
   const saveCurrentProjectData = useCallback((overrides?: { apiDiagram?: C4Diagram }) => {
     if (!activeTabProjectId) return;
@@ -948,7 +998,7 @@ setActiveC4Tab("c1");
             <LandingPage
               requirementsInput={requirementsInput}
               onRequirementsChange={setRequirementsInput}
-              onAnalyze={(text) => triggerAnalysis(text)}
+              onAnalyze={() => navigate("/model-presets")}
               onFileNameChange={setPrdFileName}
               onPrdSourceChange={setPrdSirinSource}
               prdSource={prdSirinSource}
@@ -960,6 +1010,21 @@ setActiveC4Tab("c1");
               onOpenFriction={() => navigate("/friction")}
               onGoToProjects={() => navigate("/projects")}
             />
+          }
+        />
+
+        <Route
+          path="/model-presets"
+          element={
+            requirementsInput.trim() ? (
+              <ModelTilesPage
+                onSelect={(providerName, model) => triggerAnalysis(requirementsInput, providerName, model)}
+                onCustom={() => navigate("/provider-select")}
+                onBack={() => navigate("/")}
+              />
+            ) : (
+              <Navigate to="/" replace />
+            )
           }
         />
 
@@ -1006,6 +1071,7 @@ setActiveC4Tab("c1");
                 activeThoughtIdx={activeThoughtIdx}
                 thoughtProgress={thoughtProgress}
                 loadingError={loadingError}
+                onStop={analysisActive && !loadingError ? stopAnalysis : undefined}
               />
             ) : (
               <Navigate to="/" replace />

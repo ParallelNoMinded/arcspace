@@ -45,7 +45,7 @@ export function Splash({ onStart }: SplashProps) {
         <button
           id="splash_start_btn"
           onClick={onStart}
-          className="px-7 py-3 rounded-2xl border border-accent/40 bg-accent dark:text-white text-heading text-sm font-semibold tracking-wide shadow-[0_0_30px_rgba(6,182,212,0.25)] hover:shadow-[0_0_40px_rgba(6,182,212,0.4)] hover:opacity-80 transition-all flex items-center gap-2 group cursor-pointer"
+          className="px-7 py-3 rounded-2xl border border-accent/40 bg-accent dark:text-white text-heading text-sm font-semibold tracking-wide shadow-[0_0_30px_rgba(6,182,212,0.25)] hover:shadow-[0_0_40px_rgba(6,182,212,0.4)] hover:opacity-80 transition-all flex items-center gap-2 group cursor-pointer focus:outline-none focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/50"
         >
           СТАРТ
           <ArrowRight className="w-5 h-5 transition-transform group-hover:translate-x-1" />
