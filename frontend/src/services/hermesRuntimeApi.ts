@@ -1,4 +1,4 @@
-// Личный кабинет → «Рантайм Hermes» (ADR-039): своя подписка Claude или Codex.
+// Личный кабинет → «Рантайм Hermes» (ADR-045): своя подписка Claude или Codex.
 
 export type RuntimeKind = "claude" | "codex" | "dev-proxy";
 

@@ -103,7 +103,7 @@ export async function generateWithHermes(projectId: string, onProgress?: (messag
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     const err = new Error(body.error || `HTTP ${res.status}`) as Error & { code?: string };
-    // Нет личного рантайма Hermes (ADR-039) — интерфейс откроет личный кабинет.
+    // Нет личного рантайма Hermes (ADR-045) — интерфейс откроет личный кабинет.
     err.code = body.code;
     throw err;
   }

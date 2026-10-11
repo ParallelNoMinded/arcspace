@@ -25,7 +25,7 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// Личный рантайм Hermes (ADR-039). Общего рантайма нет: каждый пользователь
+// Личный рантайм Hermes (ADR-045). Общего рантайма нет: каждый пользователь
 // подключает свою подписку (Claude Pro/Max или ChatGPT/Codex) в личном
 // кабинете, ArcSpace проводит вход OAuth и пишет личный профиль Hermes на его
 // том (profiles/<id>/: config.yaml, .env, токены). Hermes обслуживает профили
@@ -183,7 +183,7 @@ func profileConfig(dataDir, kind, model string) ([]byte, error) {
 }
 
 func profileEnv(profile string) []byte {
-	return []byte(fmt.Sprintf("# Профиль ArcSpace (ADR-039) — пишет ArcSpace, не редактировать.\nAPI_SERVER_KEY=%s\nARCSPACE_MCP_TOKEN=%s\n",
+	return []byte(fmt.Sprintf("# Профиль ArcSpace (ADR-045) — пишет ArcSpace, не редактировать.\nAPI_SERVER_KEY=%s\nARCSPACE_MCP_TOKEN=%s\n",
 		runtimeProfileKey(profile), MCPTokenFromEnv()))
 }
 

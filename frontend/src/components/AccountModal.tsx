@@ -16,7 +16,7 @@ import {
   type RuntimeStatus,
 } from "../services/hermesRuntimeApi";
 
-// Личный кабинет (ADR-039): свой рантайм Hermes — подписка Claude или
+// Личный кабинет (ADR-045): свой рантайм Hermes — подписка Claude или
 // ChatGPT/Codex. Общего рантайма нет: без подключения генерация через Hermes
 // недоступна.
 

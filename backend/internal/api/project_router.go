@@ -196,7 +196,7 @@ func (h *ProjectHandler) enqueueHermesWBS(w http.ResponseWriter, r *http.Request
 		JSONError(w, "Hermes не настроен на сервере", http.StatusServiceUnavailable)
 		return
 	}
-	// Только личный рантайм пользователя (ADR-039).
+	// Только личный рантайм пользователя (ADR-045).
 	if _, _, err := runtimeTarget(r.Context(), h.Pool, auth.ContextEmail(r.Context())); err != nil {
 		writeRuntimeRequired(w, err)
 		return

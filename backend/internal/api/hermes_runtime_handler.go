@@ -15,7 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Личный кабинет → «Рантайм Hermes» (ADR-039): /api/me/hermes-runtime
+// Личный кабинет → «Рантайм Hermes» (ADR-045): /api/me/hermes-runtime
 //   GET                  статус, модели подписок
 //   POST /claude/start   ссылка входа claude.ai
 //   POST /claude/finish  {code, model?} — код со страницы Anthropic

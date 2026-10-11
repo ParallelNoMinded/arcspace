@@ -93,7 +93,7 @@ services:
       # «Сгенерировать через Hermes»; основной флоу WBS — встроенный конвейер.
       - HERMES_API_URL=${HERMES_API_URL:-http://hermes:8642}
       - HERMES_API_KEY=${HERMES_API_KEY:-}
-      # Личные рантаймы Hermes: том профилей (ADR-039).
+      # Личные рантаймы Hermes: том профилей (ADR-045).
       - HERMES_DATA_DIR=${HERMES_DATA_DIR:-/hermes-data}
       - HERMES_MODEL=${HERMES_MODEL:-anthropic/claude-opus-5.5}
       # Провайдер модели задаёт config.yaml Hermes (прокси ArcSpace, ADR-034).
@@ -113,7 +113,7 @@ services:
       # содержимым образа при первом монтировании.
       - skilldata:/skills
       # Том Hermes: ArcSpace пишет личные профили пользователей profiles/<id>/
-      # (подписка Claude/Codex, ADR-039). Содержит токены подписок — только сюда.
+      # (подписка Claude/Codex, ADR-045). Содержит токены подписок — только сюда.
       - hermesdata:/hermes-data
     restart: unless-stopped
     healthcheck:
@@ -168,7 +168,7 @@ services:
     volumes:
       - hermesdata:/opt/data
       - ./deploy/hermes:/seed:ro
-    # При включённых профилях (ADR-039) Hermes читает ключ API-сервера и токен
+    # При включённых профилях (ADR-045) Hermes читает ключ API-сервера и токен
     # MCP профиля по умолчанию из /opt/data/.env, а не из окружения контейнера:
     # без них слушатель :8642 не стартует.
     environment:

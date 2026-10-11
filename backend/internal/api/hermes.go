@@ -211,7 +211,7 @@ func (s *JobProcessorSet) wbsHermesProcessor(ctx context.Context, job *jobs.Job,
 	if payload.ProjectID == "" {
 		return nil, "", fmt.Errorf("projectId required")
 	}
-	// Только личный рантайм автора (ADR-039): общего нет.
+	// Только личный рантайм автора (ADR-045): общего нет.
 	cfg, _, err := runtimeTarget(ctx, s.Pool, job.Author)
 	if err != nil {
 		return nil, "", err

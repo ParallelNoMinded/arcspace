@@ -166,7 +166,7 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		{"033_calibration_usage", calibrationUsageSQL},
 		{"034_sirin_documents", sirinDocumentsSQL},
 		{"035_access_audit", accessAuditSQL},
-		{"036_hermes_runtimes", hermesRuntimesSQL},
+		{"040_hermes_runtimes", hermesRuntimesSQL},
 	}
 
 	for _, m := range migrations {
@@ -383,7 +383,7 @@ CREATE INDEX IF NOT EXISTS idx_calibration_runs_project
     ON calibration_runs (project_id, created_at DESC);
 `
 
-// hermesRuntimesSQL — личные рантаймы Hermes (ADR-039): подписка и модель
+// hermesRuntimesSQL — личные рантаймы Hermes (ADR-045): подписка и модель
 // пользователя; токены — в его профиле на томе Hermes, не здесь.
 const hermesRuntimesSQL = `
 CREATE TABLE IF NOT EXISTS hermes_runtimes (
