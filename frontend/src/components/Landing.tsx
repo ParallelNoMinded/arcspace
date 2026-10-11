@@ -1,8 +1,7 @@
 import React, { useState, useRef, useEffect } from "react";
-import { FileCode, ArrowRight, Upload, FileText, Sun, Moon, BookOpen, ChevronDown } from "lucide-react";
+import { FileCode, ArrowRight, Upload, FileText, BookOpen, ChevronDown } from "lucide-react";
 import { SirinPicker, type SirinPick } from "./SirinPicker";
 import type { PrdSource } from "../domain/prd";
-import { useTheme } from "../context/ThemeContext";
 import { Splash } from "./Splash";
 import { DotSwarm } from "./DotSwarm";
 import { LandingNav, type LandingNavTarget } from "./LandingNav";
@@ -55,7 +54,7 @@ export function Landing({
   const MAX_REQ_LENGTH = 100000;
   const isOverLimit = requirementsInput.length > MAX_REQ_LENGTH;
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const { theme, toggleTheme } = useTheme();
+  // Лендинг живёт только в тёмной теме (data-theme ниже), переключатель не нужен.
   // Сплит лендинга: сначала сплэш (анимация + логотип + «СТАРТ»),
   // затем этот блок загрузки PRD.
   const [started, setStarted] = useState(false);
@@ -133,18 +132,10 @@ export function Landing({
     <div
       className="h-dvh flex flex-col px-6 relative overflow-hidden bg-page"
       style={{ backgroundColor: "var(--bg-page)" }}
+      data-theme="dark"
     >
       {/* вихри точек на фоне страницы */}
       <DotSwarm variant="vortex" className="absolute inset-0 pointer-events-none" />
-
-      {/* тема — правый верхний угол */}
-      <button
-        onClick={toggleTheme}
-        title={theme === "dark" ? "Светлая тема" : "Тёмная тема"}
-        className="absolute top-4 right-4 z-20 px-3 py-2 bg-elevated border-2 border-panel rounded text-xs text-primary font-mono hover:bg-elevated/80 hover:border-accent transition-colors cursor-pointer flex items-center gap-1.5"
-      >
-        {theme === "dark" ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-accent" />}
-      </button>
 
       {/* верхняя панель: лого | меню | отступ — выше карточки, чтобы
           дропдауны меню открывались поверх неё */}
