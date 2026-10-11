@@ -89,6 +89,20 @@ func (s *JobProcessorSet) analyzeProcessor(ctx context.Context, job *jobs.Job, e
 	}
 	result.RequirementsDigest = findDigestByHash(ctx, s.Pool, req.Requirements)
 	pr := newPhaseResult(&result)
+	// Новая версия PRD базового проекта — патч его архитектуры и WBS (ADR-043).
+	// «С нуля» (fresh) — без опоры на базовый проект.
+	var baseline *prdBaseline
+	if !req.Fresh {
+		baseline = findPrdBaseline(ctx, s.Pool, req)
+	}
+	if b := baseline; b != nil {
+		pr.baseline, pr.diff = b, diffRequirements(b.PRD, req.Requirements)
+		result.PrdPatch = &PrdPatch{BaseProjectID: b.ProjectID, Added: capList(pr.diff.Added, 100),
+			Removed: capList(pr.diff.Removed, 100), Unchanged: pr.diff.empty(),
+			AddedCount: len(pr.diff.Added), RemovedCount: len(pr.diff.Removed)}
+		pr.appendThought(fmt.Sprintf("Новая версия PRD проекта-основы: добавлено строк %d, удалено %d — архитектура и WBS обновляются от неё",
+			len(pr.diff.Added), len(pr.diff.Removed)))
+	}
 
 	sink := func(event string, data interface{}) bool {
 		emit(event, data)
@@ -97,7 +111,20 @@ func (s *JobProcessorSet) analyzeProcessor(ctx context.Context, job *jobs.Job, e
 
 	router := s.jobRouter(ctx, job.Author)
 	runPipeline(ctx, s.Queue, router, req.Requirements, pr, sink, req.Provider)
+	if b := pr.baseline; b != nil {
+		// Задачи неизменённых историй — из базового проекта (до постобработки:
+		// иначе она сгенерировала бы все задачи заново).
+		result.WBSTasks, result.PrdPatch.KeptStories = carryTasks(b.Stories, b.Tasks, result.WBSStories)
+		result.PrdPatch.KeptTasks = len(result.WBSTasks)
+		if pr.diff.empty() && b.Model != nil { // модель — копия базы, её Sequence и API актуальны
+			result.Sequence, result.API = b.Sequence, b.API
+		}
+	}
 	runPostProcessing(ctx, s.DB, s.Queue, router, pr, req.Provider)
+	if pr.baseline != nil && len(result.WBSTasks) > 0 {
+		result.WBSTasks = completeCarriedTasks(ctx, s.Queue, router, result.WBSStories, result.WBSTasks,
+			newNormIndex(loadNormCatalogForGeneration(ctx, result.MatchedTasks)))
+	}
 	result.PrdSource = &PrdSource{FileName: strings.TrimSpace(req.PrdFileName), UploadedAt: time.Now().UTC()}
 	if src := req.PrdSource; src != nil && src.System == "sirin" && src.DocumentID != "" {
 		sirin := *src

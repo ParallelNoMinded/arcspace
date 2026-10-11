@@ -45,6 +45,7 @@ All architectural decisions for ArcSpace are recorded as ADR files in this direc
 | [040](040-prompt-connectivity-determinism.md) | Реестр архитектуры в промптах и детерминированная генерация | Accepted | 2026-10-10 |
 | [041](041-arch-model.md) | Единая модель архитектуры (ArchModel) и схемы из неё | Accepted | 2026-10-10 |
 | [042](042-generation-cache-runs.md) | Кэш генерации, «с нуля» и история прогонов | Accepted | 2026-10-11 |
+| [043](043-prd-patch.md) | Новая версия PRD — патч от базового проекта | Accepted | 2026-10-11 |
 
 ## ADR Lifecycle
 

@@ -155,6 +155,8 @@ type AnalysisResponse struct {
 	// (ADR-041); ArchModelError — почему модель не построена (схемы — LLM).
 	ArchModel      *ArchModel `json:"archModel,omitempty"`
 	ArchModelError string     `json:"archModelError,omitempty"`
+	// PrdPatch — анализ новой версии PRD от базового проекта (ADR-043).
+	PrdPatch *PrdPatch `json:"prdPatch,omitempty"`
 
 	C1Context    *C4Diagram `json:"c1Context,omitempty"`
 	C2Containers *C4Diagram `json:"c2Containers,omitempty"`
