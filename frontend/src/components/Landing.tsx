@@ -221,11 +221,10 @@ export function Landing({
 
         <div
           id="requirements_dropzone"
-          style={{ backgroundColor: "transparent", borderColor: "var(--border-color)" }}
-          className={`w-full bg-transparent backdrop-blur-md border-2 rounded-xl p-6 transition-all duration-300 ${
+          className={`w-full backdrop-blur-md border rounded-xl p-6 transition-all duration-300 ${
             dragActive
-              ? "border-cyan-400 bg-cyan-950/20 shadow-[0_0_30px_rgba(6,182,212,0.15)] scale-[1.01]"
-              : "border-panel hover:border-cyan-500/60 hover:shadow-[0_0_20px_rgba(6,182,212,0.1)]"
+              ? "border-cyan-400 bg-cyan-950/25 shadow-[0_0_30px_rgba(6,182,212,0.15)] scale-[1.01]"
+              : "border-cyan-500/30 bg-cyan-950/10 hover:border-cyan-500/60 hover:shadow-[0_0_20px_rgba(6,182,212,0.1)]"
           }`}
           onDragEnter={handleDrag}
           onDragOver={handleDrag}

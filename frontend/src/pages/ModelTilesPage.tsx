@@ -1,20 +1,19 @@
 import { useState, useEffect } from "react";
-import { FlaskConical, Package, Rocket, UserCog, Check, ArrowLeft, ArrowRight, ChevronDown } from "lucide-react";
+import { FlaskConical, Package, Rocket, UserCog, ArrowLeft, ArrowRight } from "lucide-react";
 import { useAuth } from "../hooks/useAuth";
 import {
   PRESET_SLOTS,
   fetchAnalysisPresets,
-  saveAnalysisPreset,
   type AnalysisPreset,
   type PresetSlot,
 } from "../services/analysisPresetsApi";
 import { fetchFCCProviders, type ProviderInfo } from "../services/api";
 import type { ModelPick } from "../domain/modelPick";
 import { PickMark } from "../components/PickMark";
-import { AdminModelRoutingPage } from "./AdminModelRoutingPage";
 
-// «Подбор модели» (ADR-046): плашки RnD/MVP/Prod ссылаются на карточки
-// «Моих моделей». Клик выбирает плашку (галочка), запуск — кнопкой «Анализировать».
+// «Подбор модели» (ADR-046): плашки RnD/MVP/Prod — карточки «Моих моделей»,
+// назначенные на слот (назначает админ на карточке). Клик выбирает плашку
+// (галочка), запуск — кнопкой «Анализировать».
 
 interface Props {
   pick: ModelPick | null;
@@ -41,61 +40,27 @@ export function ModelTilesPage({ pick, onPick, canAnalyze, onAnalyze, onMyModels
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
-  const [editing, setEditing] = useState<PresetSlot | null>(null);
-  const [editProvider, setEditProvider] = useState("");
-  const [editModel, setEditModel] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [showRouting, setShowRouting] = useState(false);
 
   useEffect(() => {
-    load();
-    // Карточки — для подписи модели плашки; разработчику без прав список не нужен.
+    fetchAnalysisPresets()
+      .then((list) => {
+        setPresets(list);
+        setError(null);
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : String(e)))
+      .finally(() => setLoading(false));
+    // Карточки — для подписи модели плашки; без прав список просто пуст.
     fetchFCCProviders().then(setProviders).catch(() => setProviders([]));
   }, []);
 
-  const load = async () => {
-    try {
-      setLoading(true);
-      setPresets(await fetchAnalysisPresets());
-      setError(null);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const startEdit = (slot: PresetSlot) => {
-    setEditing(slot);
-    const cur = presets.find((p) => p.slot === slot);
-    setEditProvider(cur ? findProvider(providers, cur.provider)?.name ?? cur.provider : "");
-    setEditModel(cur?.model ?? "");
-  };
-
-  const saveEdit = async (slot: PresetSlot) => {
-    if (!editProvider.trim()) return;
-    setSaving(true);
-    try {
-      await saveAnalysisPreset(slot, editProvider.trim(), editModel.trim());
-      setEditing(null);
-      await load();
-      // Выбранная плашка сразу берёт новое назначение.
-      if (pick?.slot === slot) onPick({ provider: editProvider.trim(), model: editModel.trim(), slot });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setSaving(false);
-    }
-  };
-
   const presetOf = (slot: PresetSlot) => presets.find((p) => p.slot === slot);
-  // Модель плашки: своя, иначе модель карточки (синхронно с «Моими моделями»).
+  // Модель плашки — модель карточки (синхронно с «Моими моделями»); старая
+  // модель пресета — только если карточка недоступна (нет прав на список).
   const cardModel = (provider: string) => {
     const card = findProvider(providers, provider);
     return card?.effectiveModel || card?.model || "";
   };
-  const editCardModel = cardModel(editProvider);
-  const customPicked = !!pick && !pick.slot;
+  const customPick = pick && !pick.slot ? pick : null;
 
   const analyzeHint = !pick
     ? "Выберите плашку или модель"
@@ -119,7 +84,7 @@ export function ModelTilesPage({ pick, onPick, canAnalyze, onAnalyze, onMyModels
           </div>
         )}
 
-        <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-4">
+        <div className="flex-1 min-h-0 overflow-y-auto">
           {loading ? (
             <div className="flex items-center justify-center py-20">
               <div className="w-6 h-6 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin"></div>
@@ -130,20 +95,19 @@ export function ModelTilesPage({ pick, onPick, canAnalyze, onAnalyze, onMyModels
               {PRESET_SLOTS.map((slot) => {
                 const Icon = TILE_ICONS[slot.id];
                 const cur = presetOf(slot.id);
-                const ready = !!cur;
-                const isEditing = editing === slot.id;
                 const isPicked = pick?.slot === slot.id;
-                const model = cur ? cur.model || cardModel(cur.provider) : "";
+                const hasCard = !!cur && !!findProvider(providers, cur.provider);
+                const model = cur ? (hasCard ? cardModel(cur.provider) : cur.model) : "";
                 return (
                   <div
                     key={slot.id}
                     onClick={() => {
-                      if (!isEditing && cur) onPick({ provider: cur.provider, model: cur.model, slot: slot.id });
+                      if (cur) onPick({ provider: cur.provider, model: hasCard ? "" : cur.model, slot: slot.id });
                     }}
                     className={`relative p-5 rounded-xl border-2 transition-all duration-200 ${
                       isPicked
                         ? "border-cyan-400 bg-cyan-950/20 shadow-[0_0_20px_rgba(6,182,212,0.15)] cursor-pointer"
-                        : ready && !isEditing
+                        : cur
                           ? "border-panel bg-card/80 hover:border-cyan-400/60 cursor-pointer"
                           : "border-panel bg-card/80"
                     }`}
@@ -155,70 +119,25 @@ export function ModelTilesPage({ pick, onPick, canAnalyze, onAnalyze, onMyModels
                       {isPicked && <PickMark />}
                     </div>
                     <div className="text-[11px] font-mono text-muted mb-3">{slot.description}</div>
-                    {isEditing ? (
-                      <div className="space-y-2" onClick={(e) => e.stopPropagation()}>
-                        <select
-                          value={editProvider}
-                          onChange={(e) => setEditProvider(e.target.value)}
-                          aria-label="Карточка модели"
-                          className="w-full bg-input border border-panel/80 rounded px-2 py-1.5 text-[11px] font-mono text-primary focus:outline-none focus:border-cyan-500"
-                        >
-                          <option value="">Карточка из «Моих моделей»...</option>
-                          {providers.map((p) => (
-                            <option key={p.name} value={p.name}>
-                              {p.name} — {p.effectiveModel || p.model || "без модели"}
-                              {p.hasKey ? "" : " (нет ключа)"}
-                            </option>
-                          ))}
-                        </select>
-                        <input
-                          type="text"
-                          value={editModel}
-                          onChange={(e) => setEditModel(e.target.value)}
-                          placeholder={editCardModel ? `Модель карточки: ${editCardModel}` : "Модель (необязательно)"}
-                          title="Пусто — модель карточки: правка карточки в «Моих моделях» сразу меняет плашку"
-                          className="w-full bg-input border border-panel/80 rounded px-2 py-1.5 text-[11px] font-mono text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
-                        />
-                        <div className="flex gap-2">
-                          <button
-                            onClick={() => saveEdit(slot.id)}
-                            disabled={saving || !editProvider.trim()}
-                            className="flex-1 px-3 py-1.5 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 text-white text-[11px] font-mono rounded-lg cursor-pointer flex items-center justify-center gap-1"
-                          >
-                            <Check className="w-3 h-3" /> {saving ? "..." : "Сохранить"}
-                          </button>
-                          <button
-                            onClick={() => setEditing(null)}
-                            className="px-3 py-1.5 text-[11px] font-mono text-secondary hover:text-primary"
-                          >
-                            Отмена
-                          </button>
-                        </div>
-                      </div>
+                    <div className="text-[12.5px] font-mono text-primary break-all">
+                      {cur ? (
+                        <>
+                          {cur.provider} · <span className="text-cyan-300">{model || "модель не задана"}</span>
+                        </>
+                      ) : (
+                        <span className="text-amber-300/80">Модель не назначена</span>
+                      )}
+                    </div>
+                    {isAdmin ? (
+                      <button
+                        onClick={(e) => { e.stopPropagation(); onMyModels(); }}
+                        className="mt-2 text-[11px] font-mono text-secondary hover:text-cyan-300 underline underline-offset-2 cursor-pointer"
+                        title="Плашка назначается на карточке модели в «Моих моделях»"
+                      >
+                        {cur ? "Изменить в «Моих моделях»" : "Назначить в «Моих моделях»"}
+                      </button>
                     ) : (
-                      <>
-                        <div className="text-[12.5px] font-mono text-primary break-all">
-                          {cur ? (
-                            <>
-                              {cur.provider} · <span className="text-cyan-300">{model || "модель не задана"}</span>
-                              {!cur.model && model && <span className="text-muted"> (модель карточки)</span>}
-                            </>
-                          ) : (
-                            <span className="text-amber-300/80">Модель не назначена</span>
-                          )}
-                        </div>
-                        {isAdmin && (
-                          <button
-                            onClick={(e) => { e.stopPropagation(); startEdit(slot.id); }}
-                            className="mt-2 text-[11px] font-mono text-secondary hover:text-cyan-300 underline underline-offset-2 cursor-pointer"
-                          >
-                            {cur ? "Изменить" : "Назначить модель"}
-                          </button>
-                        )}
-                        {!ready && !isAdmin && (
-                          <div className="mt-1 text-[11px] font-mono text-muted">Попросите администратора назначить модель</div>
-                        )}
-                      </>
+                      !cur && <div className="mt-1 text-[11px] font-mono text-muted">Попросите администратора назначить модель</div>
                     )}
                   </div>
                 );
@@ -227,7 +146,7 @@ export function ModelTilesPage({ pick, onPick, canAnalyze, onAnalyze, onMyModels
               <div
                 onClick={onMyModels}
                 className={`relative p-5 rounded-xl border-2 border-dashed transition-all cursor-pointer ${
-                  customPicked
+                  customPick
                     ? "border-cyan-400 bg-cyan-950/20"
                     : "border-panel bg-card/40 hover:border-cyan-500/40 hover:bg-cyan-950/5"
                 }`}
@@ -236,38 +155,18 @@ export function ModelTilesPage({ pick, onPick, canAnalyze, onAnalyze, onMyModels
                   <UserCog className="w-4 h-4 text-secondary shrink-0" />
                   <span className="text-sm font-mono font-semibold text-primary">Мои модели</span>
                   <span className="ml-auto" />
-                  {customPicked && <PickMark />}
+                  {customPick && <PickMark />}
                 </div>
                 <div className="text-[11px] font-mono text-muted">
-                  {customPicked ? (
+                  {customPick ? (
                     <span className="text-cyan-300 break-all">
-                      {pick.provider}
-                      {pick.model ? ` · ${pick.model}` : ""}
+                      {customPick.provider} · {customPick.model || cardModel(customPick.provider) || "модель карточки"}
                     </span>
                   ) : (
                     "Провайдеры, ключи и модели — выбрать свою"
                   )}
                 </div>
               </div>
-            </div>
-          )}
-
-          {isAdmin && (
-            <div className="rounded-xl border border-panel bg-card/40 px-1">
-              <button
-                onClick={() => setShowRouting((s) => !s)}
-                className="w-full flex items-center gap-2 px-4 py-3 text-left text-xs font-mono text-secondary hover:text-primary cursor-pointer"
-                aria-expanded={showRouting}
-              >
-                <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showRouting ? "rotate-180" : ""}`} />
-                Модели для задач
-                <span className="text-muted">— назначение для всех, важнее плашек</span>
-              </button>
-              {showRouting && (
-                <div className="h-[60vh] border-t border-panel">
-                  <AdminModelRoutingPage />
-                </div>
-              )}
             </div>
           )}
         </div>
@@ -280,7 +179,7 @@ export function ModelTilesPage({ pick, onPick, canAnalyze, onAnalyze, onMyModels
             <ArrowLeft className="w-3.5 h-3.5" /> Назад
           </button>
           <div className="flex items-center gap-3 min-w-0">
-            {analyzeHint && <span className="text-[11px] font-mono text-muted truncate">{analyzeHint}</span>}
+            {analyzeHint && <span className="hidden sm:inline text-[11px] font-mono text-muted truncate">{analyzeHint}</span>}
             <button
               onClick={onAnalyze}
               disabled={!!analyzeHint}

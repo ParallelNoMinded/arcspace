@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { ArrowRight, ArrowLeft, Plus, Check, Key, Cpu, Trash2, Link2, ShieldCheck, ChevronDown } from "lucide-react";
+import { ArrowRight, ArrowLeft, Plus, Check, Key, Cpu, Trash2, Link2, LayoutGrid, ChevronDown } from "lucide-react";
 import { useParticleAnimation } from "../hooks/useParticleAnimation";
 import {
   fetchFCCProviders,
@@ -20,6 +20,14 @@ import {
 import { PROVIDER_ICONS } from "../domain/providers";
 import { useAuth } from "../hooks/useAuth";
 import type { ModelPick } from "../domain/modelPick";
+import {
+  PRESET_SLOTS,
+  fetchAnalysisPresets,
+  saveAnalysisPreset,
+  deleteAnalysisPreset,
+  type AnalysisPreset,
+  type PresetSlot,
+} from "../services/analysisPresetsApi";
 import { PickMark } from "../components/PickMark";
 import { AdminVaultPage } from "./AdminVaultPage";
 
@@ -87,6 +95,8 @@ export function ProviderSelectPage({ mode = "analysis", pick = null, onPick, can
   // Админ: глобальные записи vault по провайдеру — флаг shared на карточке.
   const [globalKeys, setGlobalKeys] = useState<VaultEntry[]>([]);
   const [sharingCards, setSharingCards] = useState<Record<string, boolean>>({});
+  // Плашки RnD/MVP/Prod: карточка, назначенная на слот, — общая (shared) модель.
+  const [presets, setPresets] = useState<AnalysisPreset[]>([]);
   const [showAllKeysPanel, setShowAllKeysPanel] = useState(showAllKeys);
 
   // Выбор карточки — общий с «Подбором модели»: модель пусто = модель карточки.
@@ -102,11 +112,15 @@ export function ProviderSelectPage({ mode = "analysis", pick = null, onPick, can
   }, []);
 
   // Роль приходит асинхронно — глобальные ключи грузим, когда известно, что админ.
-  useEffect(() => {
-    if (!isAdmin) return;
+  const loadAdminState = () => {
     fetchAdminVault()
       .then(r => setGlobalKeys((r.entries ?? []).filter(e => !e.owner)))
       .catch(() => setGlobalKeys([]));
+    fetchAnalysisPresets().then(setPresets).catch(() => setPresets([]));
+  };
+
+  useEffect(() => {
+    if (isAdmin) loadAdminState();
   }, [isAdmin]);
 
   // Имя записи стора по имени из vault (регистронезависимо): запись
@@ -280,17 +294,41 @@ export function ProviderSelectPage({ mode = "analysis", pick = null, onPick, can
 
   const globalEntry = (name: string) => globalKeys.find(e => e.provider.toLowerCase() === name.toLowerCase());
 
-  const toggleShared = async (provider: ProviderInfo) => {
-    const e = globalEntry(provider.name);
-    const model = e?.model || provider.effectiveModel || provider.model;
-    if (!e || !model) return;
+  const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const slotOf = (name: string): PresetSlot | "" => presets.find(p => sameName(p.provider, name))?.slot ?? "";
+
+  // shared общего ключа карточки — только вместе с плашкой.
+  const setShared = async (name: string, on: boolean) => {
+    const e = globalEntry(name);
+    if (!e?.model || !!e.shared === on) return;
+    await adminSetVaultShared("", e.provider, e.model, on);
+  };
+
+  // Назначить карточку на плашку (или снять): модель плашки — модель карточки,
+  // ключ карточки становится shared; карточка, вытесненная со слота, — личной.
+  const assignSlot = async (provider: ProviderInfo, slot: PresetSlot | "") => {
     setSharingCards(s => ({ ...s, [provider.name]: true }));
+    setError(null);
     try {
-      await adminSetVaultShared("", e.provider, model, !e.shared);
-      setGlobalKeys(ks => ks.map(k => (k === e ? { ...k, shared: !e.shared } : k)));
+      for (const p of presets.filter(p => sameName(p.provider, provider.name) && p.slot !== slot)) {
+        await deleteAnalysisPreset(p.slot);
+      }
+      if (slot) {
+        const prev = presets.find(p => p.slot === slot);
+        if (!prev || !sameName(prev.provider, provider.name) || prev.model) {
+          await saveAnalysisPreset(slot, provider.name, "");
+        }
+        await setShared(provider.name, true);
+        if (prev && !sameName(prev.provider, provider.name) && !presets.some(p => p.slot !== slot && sameName(p.provider, prev.provider))) {
+          await setShared(prev.provider, false);
+        }
+      } else {
+        await setShared(provider.name, false);
+      }
     } catch (err) {
-      setError(`Не удалось изменить shared для «${provider.name}»: ${err instanceof Error ? err.message : String(err)}`);
+      setError(`Не удалось назначить плашку для «${provider.name}»: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
+      loadAdminState();
       setSharingCards(s => ({ ...s, [provider.name]: false }));
     }
   };
@@ -577,26 +615,33 @@ export function ProviderSelectPage({ mode = "analysis", pick = null, onPick, can
                       )}
                       {(() => {
                         const ge = globalEntry(provider.name);
+                        const slot = slotOf(provider.name);
                         return (
-                          <button
-                            onClick={() => toggleShared(provider)}
-                            disabled={!ge || sharingCards[provider.name]}
+                          <label
+                            className={`flex items-center gap-2 px-2 py-1 rounded-lg border text-[10.5px] font-mono ${
+                              slot ? "border-amber-500/40 text-amber-300 bg-amber-950/20" : "border-panel/70 text-muted"
+                            }`}
                             title={
                               !ge
                                 ? "Сначала сохраните общий ключ карточки"
-                                : ge.shared
-                                  ? "Модель видна всем пользователям — нажмите, чтобы скрыть"
-                                  : "Открыть модель всем пользователям (shared)"
+                                : "Shared: модель доступна всем через плашку в «Подборе модели»"
                             }
-                            className={`w-full flex items-center justify-center gap-1.5 px-2 py-1 text-[10.5px] font-mono rounded-lg border transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${
-                              ge?.shared
-                                ? "border-amber-500/40 text-amber-300 bg-amber-950/20"
-                                : "border-panel/70 text-muted hover:text-primary"
-                            }`}
                           >
-                            <ShieldCheck className="w-3 h-3" />
-                            {sharingCards[provider.name] ? "..." : ge?.shared ? "shared — доступна всем" : "личная — открыть всем"}
-                          </button>
+                            <LayoutGrid className="w-3 h-3 shrink-0" />
+                            <span className="whitespace-nowrap">{slot ? "shared в плашку" : "личная"}</span>
+                            <select
+                              value={slot}
+                              disabled={!ge || sharingCards[provider.name]}
+                              onChange={(e) => assignSlot(provider, e.target.value as PresetSlot | "")}
+                              aria-label={`Плашка для ${provider.name}`}
+                              className="ml-auto min-w-0 bg-input border border-panel/80 rounded px-1.5 py-0.5 text-[10.5px] font-mono text-primary focus:outline-none focus:border-cyan-500 disabled:opacity-40"
+                            >
+                              <option value="">—</option>
+                              {PRESET_SLOTS.map(ps => (
+                                <option key={ps.id} value={ps.id}>{ps.title.replace(/^Для /, "")}</option>
+                              ))}
+                            </select>
+                          </label>
                         );
                       })()}
                     </div>
@@ -606,7 +651,8 @@ export function ProviderSelectPage({ mode = "analysis", pick = null, onPick, can
 
               {/* Мои ключи (per-user vault): приоритет выше глобальных;
                   привязаны к аккаунту; свёрнуто по умолчанию. */}
-              {vaultAvailable && canVault && (
+              {/* Админ ведёт общие модели карточками и плашками — блок только разработчику. */}
+              {vaultAvailable && canVault && !isAdmin && (
               <div className="col-span-1 md:col-span-2 lg:col-span-3 rounded-xl border border-cyan-500/30 bg-cyan-950/10 p-4">
                 <button
                   onClick={() => setShowMyKeys(s => !s)}
@@ -738,31 +784,6 @@ export function ProviderSelectPage({ mode = "analysis", pick = null, onPick, can
                   ))}
                   </div>
                   </>
-                  )}
-                  {sharedKeys.length > 0 && (
-                    <div className="mt-2 pt-3 border-t border-panel/60">
-                      <h4 className="text-[11px] font-mono font-semibold text-muted mb-2">
-                        Общие модели (доступны всем ролям)
-                      </h4>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                        {sharedKeys.map((sk) => (
-                          <div
-                            key={`shared-${sk.provider}-${sk.model}`}
-                            onClick={() => choose(resolveRecordName(sk.provider))}
-                            className={`relative rounded-lg border p-3 cursor-pointer transition-colors ${resolveRecordName(sk.provider) === selected ? "border-cyan-400/70 bg-cyan-950/10" : "border-cyan-500/20 bg-cyan-950/5"}`}
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-mono text-[12.5px] text-primary truncate">{sk.provider}</span>
-                              <span className="ml-auto text-[10px] font-mono text-cyan-400" title="Общий ключ администратора">shared</span>
-                              {resolveRecordName(sk.provider) === selected && <PickMark />}
-                            </div>
-                            <div className="mt-1 text-[11px] font-mono text-muted">
-                              {sk.model}{sk.last4 ? ` · ••••${sk.last4}` : ""}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
                   )}
                 </div>
                 )}

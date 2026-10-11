@@ -83,4 +83,19 @@ func TestAnalysisPresets_RoundTrip(t *testing.T) {
 	if len(list.Presets) != 1 || list.Presets[0].Model != "anthropic/claude-opus-5-5" {
 		t.Fatalf("GET: unexpected list: %+v", list.Presets)
 	}
+
+	rec = httptest.NewRecorder()
+	h(rec, httptest.NewRequest(http.MethodDelete, "/api/analysis-presets/rnd", nil))
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("DELETE rnd: status = %d: %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	h(rec, httptest.NewRequest(http.MethodGet, "/api/analysis-presets", nil))
+	list.Presets = nil
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Presets) != 0 {
+		t.Fatalf("after DELETE: unexpected list: %+v", list.Presets)
+	}
 }

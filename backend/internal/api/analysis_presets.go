@@ -15,6 +15,7 @@ import (
 //
 //	GET /api/analysis-presets      — все настроенные слоты (developer+)
 //	PUT /api/analysis-presets/{slot} — назначить провайдер (+ модель, пусто — модель карточки) (admin)
+//	DELETE /api/analysis-presets/{slot} — снять назначение со слота (admin)
 //
 // Слоты фиксированы: rnd (RnD/POC), mvp (MVP), prod (Production).
 // Четвёртая плашка «Выбери свою модель» ведёт на старый /provider-select
@@ -60,6 +61,16 @@ func AnalysisPresetsHandler(pool *pgxpool.Pool, ps *mcp.ProviderStore) http.Hand
 				return
 			}
 			putPreset(w, r, pool, ps, slot)
+		case http.MethodDelete:
+			if !validPresetSlot(slot) {
+				JSONError(w, "unknown preset slot (rnd|mvp|prod)", http.StatusBadRequest)
+				return
+			}
+			if _, err := pool.Exec(r.Context(), `DELETE FROM analysis_presets WHERE slot = $1`, slot); err != nil {
+				JSONError(w, "database error", http.StatusInternalServerError)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
 		default:
 			JSONError(w, "method not allowed", http.StatusMethodNotAllowed)
 		}
