@@ -69,7 +69,7 @@ export function NavDropdown({ label, icon, items, active, activeClass, large }: 
       <button
         ref={btnRef}
         onClick={toggle}
-        className={`${large ? "px-3 py-2 text-[11px]" : "px-5 py-3 text-xs"} font-mono uppercase tracking-wider transition-colors border-b-2 flex items-center gap-1.5 ${
+        className={`${large ? "px-3 py-2 text-xs" : "px-5 py-3 text-xs"} font-mono uppercase tracking-wider transition-colors border-b-2 flex items-center gap-1.5 ${
           active
             ? activeClass
             : "border-transparent text-secondary hover:text-primary"

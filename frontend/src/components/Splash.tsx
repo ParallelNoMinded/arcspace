@@ -13,6 +13,7 @@ export function Splash({ onStart }: SplashProps) {
     <div
       className="h-dvh flex flex-col relative overflow-hidden bg-page"
       style={{ backgroundColor: "var(--bg-page)" }}
+      data-theme="dark"
     >
       <div className="relative flex-1 min-h-0">
         {/* шар: вписан в зону без обрезки сверху/снизу */}
@@ -26,8 +27,8 @@ export function Splash({ onStart }: SplashProps) {
 
         {/* логотип в шаре */}
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-10 text-center flex flex-col items-center gap-4 animate-fade-in px-6">
-        <div className="w-11 h-11 rounded-2xl bg-transparent border border-cyan-400/50 shadow-[0_0_20px_rgba(6,182,212,0.3)] flex items-center justify-center">
-          <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-blue-600 font-black text-xl tracking-tighter">
+        <div className="w-14 h-14 rounded-2xl bg-transparent border border-cyan-400/50 shadow-[0_0_20px_rgba(6,182,212,0.3)] flex items-center justify-center">
+          <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-blue-600 font-black text-2xl tracking-tighter">
             AS
           </span>
         </div>
