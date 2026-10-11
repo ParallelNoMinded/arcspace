@@ -113,7 +113,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
             }))}
           />
           <NavDropdown
-            label="Помощник"
+            label="Чат"
             icon={<Bot className="w-3.5 h-3.5" />}
             active={["agents", "skills", "mcp", "providers"].includes(s.activeSection)}
             activeClass="border-purple-400 text-purple-300 bg-purple-950/20"
@@ -125,31 +125,27 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 onClick: () => a.onSetActiveSection("agents"),
                 active: s.activeSection === "agents",
               },
-              ...(isAdmin
-                ? [
-                    {
-                      id: "agents-skills",
-                      label: "Skills",
-                      icon: <Wrench className="w-3.5 h-3.5 text-amber-400" />,
-                      onClick: () => a.onSetActiveSection("skills"),
-                      active: s.activeSection === "skills",
-                    },
-                    {
-                      id: "agents-mcp",
-                      label: "MCP",
-                      icon: <LinkIcon className="w-3.5 h-3.5 text-cyan-400" />,
-                      onClick: () => a.onSetActiveSection("mcp"),
-                      active: s.activeSection === "mcp",
-                    },
-                    {
-                      id: "agents-providers",
-                      label: "Providers",
-                      icon: <Cpu className="w-3.5 h-3.5 text-cyan-400" />,
-                      onClick: () => a.onSetActiveSection("providers"),
-                      active: s.activeSection === "providers",
-                    },
-                  ]
-                : []),
+              {
+                id: "agents-skills",
+                label: "Skills",
+                icon: <Wrench className="w-3.5 h-3.5 text-amber-400" />,
+                onClick: () => a.onSetActiveSection("skills"),
+                active: s.activeSection === "skills",
+              },
+              {
+                id: "agents-mcp",
+                label: "MCP",
+                icon: <LinkIcon className="w-3.5 h-3.5 text-cyan-400" />,
+                onClick: () => a.onSetActiveSection("mcp"),
+                active: s.activeSection === "mcp",
+              },
+              {
+                id: "agents-providers",
+                label: "Providers",
+                icon: <Cpu className="w-3.5 h-3.5 text-cyan-400" />,
+                onClick: () => a.onSetActiveSection("providers"),
+                active: s.activeSection === "providers",
+              },
             ]}
           />
           <NavDropdown
@@ -172,17 +168,13 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 onClick: () => a.onSetActiveSection("risks"),
                 active: s.activeSection === "risks",
               },
-              ...(isAdmin
-                ? [
-                    {
-                      id: "calc-friction",
-                      label: "Friction",
-                      icon: <SettingsIcon className="w-3.5 h-3.5 text-cyan-400" />,
-                      onClick: a.onOpenFriction,
-                      title: "Enterprise Friction Matrix",
-                    },
-                  ]
-                : []),
+              {
+                id: "calc-friction",
+                label: "Friction",
+                icon: <SettingsIcon className="w-3.5 h-3.5 text-cyan-400" />,
+                onClick: a.onOpenFriction,
+                title: "Enterprise Friction Matrix",
+              },
               {
                 id: "calc-norms",
                 label: "Нормативы",
@@ -212,19 +204,22 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 onClick: a.onGoToProjects,
                 title: "Открыть список проектов",
               },
-              // Hermes — только для администраторов.
-              ...(isAdmin
-                ? [
-                    {
-                      id: "projects-calibration",
-                      label: "Калибровка Hermes",
-                      icon: <GraduationCap className="w-3.5 h-3.5 text-[var(--accent)]" />,
-                      onClick: () => a.onSetActiveSection("calibration"),
-                      active: s.activeSection === "calibration",
-                      title: "Сравнить WBS проекта с оценкой «Доли» и обучить Hermes",
-                    },
-                  ]
-                : []),
+              {
+                id: "projects-calibration",
+                label: "Калибровка Hermes",
+                icon: <GraduationCap className="w-3.5 h-3.5 text-[var(--accent)]" />,
+                onClick: () => a.onSetActiveSection("calibration"),
+                active: s.activeSection === "calibration",
+                title: "Сравнить WBS проекта с оценкой «Доли» и обучить Hermes",
+              },
+              {
+                id: "projects-consistency",
+                label: "Консистентность",
+                icon: <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />,
+                onClick: () => { setMonitorTab("consistency"); a.onSetActiveSection("monitoring"); },
+                active: s.activeSection === "monitoring",
+                title: "Дрейф артефактов проекта",
+              },
               {
                 id: "projects-prd",
                 label: "PRD",
@@ -241,6 +236,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
               },
             ]}
           />
+          {isAdmin && (
           <NavDropdown
             label="Мониторинг"
             icon={<Activity className="w-3.5 h-3.5" />}
@@ -261,15 +257,9 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 onClick: () => { setMonitorTab("jobs"); a.onSetActiveSection("monitoring"); },
                 active: s.activeSection === "monitoring",
               },
-              {
-                id: "monitoring-consistency",
-                label: "Консистентность",
-                icon: <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />,
-                onClick: () => { setMonitorTab("consistency"); a.onSetActiveSection("monitoring"); },
-                active: s.activeSection === "monitoring",
-              },
             ]}
           />
+          )}
           {isAdmin && (
           <NavDropdown
             label="Администрирование"
@@ -486,13 +476,13 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
         {s.activeSection === "monitoring" && <MonitoringPage key={monitorTab ?? "default"} initialTab={monitorTab ?? undefined} />}
 
         {s.activeSection === "gpucalc" && <GpuCalcPage />}
-        {isAdmin && s.activeSection === "calibration" && <CalibrationPage />}
+        {s.activeSection === "calibration" && <CalibrationPage />}
 
-        {isAdmin && s.activeSection === "skills" && (
+        {s.activeSection === "skills" && (
           <SkillsPage onBack={() => a.onSetActiveSection("agents")} />
         )}
 
-        {isAdmin && s.activeSection === "mcp" && (
+        {s.activeSection === "mcp" && (
           <MCPPage onBack={() => a.onSetActiveSection("agents")} />
         )}
 

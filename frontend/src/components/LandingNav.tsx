@@ -59,17 +59,13 @@ export function LandingNav({ onNavigateSection, onOpenAccess, onOpenPrd, onOpenF
             icon: <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />,
             onClick: go("risks"),
           },
-          ...(isAdmin
-            ? [
-                {
-                  id: "nav-calc-friction",
-                  label: "Friction",
-                  icon: <SettingsIcon className="w-3.5 h-3.5 text-cyan-400" />,
-                  onClick: onOpenFriction,
-                  title: "Enterprise Friction Matrix",
-                },
-              ]
-            : []),
+          {
+            id: "nav-calc-friction",
+            label: "Friction",
+            icon: <SettingsIcon className="w-3.5 h-3.5 text-cyan-400" />,
+            onClick: onOpenFriction,
+            title: "Enterprise Friction Matrix",
+          },
           {
             id: "nav-calc-norms",
             label: "Нормативы",
@@ -97,28 +93,24 @@ export function LandingNav({ onNavigateSection, onOpenAccess, onOpenPrd, onOpenF
             icon: <MessageSquare className="w-3.5 h-3.5 text-purple-400" />,
             onClick: go("agents"),
           },
-          ...(isAdmin
-            ? [
-                {
-                  id: "agents-skills",
-                  label: "Skills",
-                  icon: <Wrench className="w-3.5 h-3.5 text-amber-400" />,
-                  onClick: go("skills"),
-                },
-                {
-                  id: "agents-mcp",
-                  label: "MCP",
-                  icon: <LinkIcon className="w-3.5 h-3.5 text-cyan-400" />,
-                  onClick: go("mcp"),
-                },
-                {
-                  id: "agents-providers",
-                  label: "Providers",
-                  icon: <Cpu className="w-3.5 h-3.5 text-cyan-400" />,
-                  onClick: go("providers"),
-                },
-              ]
-            : []),
+          {
+            id: "agents-skills",
+            label: "Skills",
+            icon: <Wrench className="w-3.5 h-3.5 text-amber-400" />,
+            onClick: go("skills"),
+          },
+          {
+            id: "agents-mcp",
+            label: "MCP",
+            icon: <LinkIcon className="w-3.5 h-3.5 text-cyan-400" />,
+            onClick: go("mcp"),
+          },
+          {
+            id: "agents-providers",
+            label: "Providers",
+            icon: <Cpu className="w-3.5 h-3.5 text-cyan-400" />,
+            onClick: go("providers"),
+          },
         ]}
       />
       <NavDropdown
@@ -135,17 +127,20 @@ export function LandingNav({ onNavigateSection, onOpenAccess, onOpenPrd, onOpenF
             onClick: onGoToProjects,
             title: "Открыть список проектов",
           },
-          ...(isAdmin
-            ? [
-                {
-                  id: "nav-projects-calibration",
-                  label: "Калибровка Hermes",
-                  icon: <GraduationCap className="w-3.5 h-3.5 text-[var(--accent)]" />,
-                  onClick: go("calibration"),
-                  title: "Сравнить WBS проекта с оценкой «Доли» и обучить Hermes",
-                },
-              ]
-            : []),
+          {
+            id: "nav-projects-calibration",
+            label: "Калибровка Hermes",
+            icon: <GraduationCap className="w-3.5 h-3.5 text-[var(--accent)]" />,
+            onClick: go("calibration"),
+            title: "Сравнить WBS проекта с оценкой «Доли» и обучить Hermes",
+          },
+          {
+            id: "nav-projects-consistency",
+            label: "Консистентность",
+            icon: <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />,
+            onClick: go("monitoring"),
+            title: "Дрейф артефактов проекта",
+          },
           {
             id: "nav-projects-prd",
             label: "PRD",
@@ -155,33 +150,29 @@ export function LandingNav({ onNavigateSection, onOpenAccess, onOpenPrd, onOpenF
           },
         ]}
       />
-      <NavDropdown
-        label="Мониторинг"
-        large
-        icon={<Activity className="w-3.5 h-3.5" />}
-        active={false}
-        activeClass="border-cyan-400 text-cyan-300 bg-cyan-950/20"
-        items={[
-          {
-            id: "nav-monitoring-dashboards",
-            label: "Дашборды",
-            icon: <Gauge className="w-3.5 h-3.5 text-cyan-400" />,
-            onClick: go("monitoring"),
-          },
-          {
-            id: "nav-monitoring-jobs",
-            label: "AI Jobs",
-            icon: <RefreshCw className="w-3.5 h-3.5 text-emerald-400" />,
-            onClick: go("monitoring"),
-          },
-          {
-            id: "nav-monitoring-consistency",
-            label: "Консистентность",
-            icon: <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />,
-            onClick: go("monitoring"),
-          },
-        ]}
-      />
+      {isAdmin && (
+        <NavDropdown
+          label="Мониторинг"
+          large
+          icon={<Activity className="w-3.5 h-3.5" />}
+          active={false}
+          activeClass="border-cyan-400 text-cyan-300 bg-cyan-950/20"
+          items={[
+            {
+              id: "nav-monitoring-dashboards",
+              label: "Дашборды",
+              icon: <Gauge className="w-3.5 h-3.5 text-cyan-400" />,
+              onClick: go("monitoring"),
+            },
+            {
+              id: "nav-monitoring-jobs",
+              label: "AI Jobs",
+              icon: <RefreshCw className="w-3.5 h-3.5 text-emerald-400" />,
+              onClick: go("monitoring"),
+            },
+          ]}
+        />
+      )}
       {isAdmin && (
         <NavDropdown
           label="Администрирование"
