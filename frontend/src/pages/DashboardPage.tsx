@@ -6,10 +6,10 @@ import { SwaggerEditorPane } from "../components/SwaggerEditorPane";
 import { PresentationModal } from "../components/PresentationModal";
 import { Footer } from "../components/Footer";
 import { RiskPanel } from "../components/RiskPanel";
-import { NormRiskPanel, usePendingNormRiskCount } from "../components/NormRiskPanel";
+import { NormRiskPanel } from "../components/NormRiskPanel";
 import { RegenerateModal } from "../components/RegenerateModal";
 import { EditableProjectTitle } from "../components/EditableProjectTitle";
-import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, ExternalLink, Wrench, Link as LinkIcon, MessageSquare, RefreshCw, Activity, Gauge, ShieldCheck, GraduationCap, ListTree, AlertTriangle, Users, KeyRound, BookOpen, Sparkles } from "lucide-react";
+import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, Wrench, Link as LinkIcon, MessageSquare, RefreshCw, Activity, Gauge, ShieldCheck, GraduationCap, ListTree, AlertTriangle, Users, KeyRound, BookOpen, Sparkles } from "lucide-react";
 import { useUIState, useUIActions } from "../context/DashboardContext";
 import { useDiagramState, useDiagramActions } from "../context/DiagramContext";
 import { useNormsState, useNormsActions } from "../context/NormsContext";
@@ -35,7 +35,7 @@ import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../hooks/useAuth";
 import { useSlidesWithDiagrams } from "../hooks/useSlidesWithDiagrams";
 
-const C4_TABS: { id: C4Tab; label: string; description: string }[] = [
+export const C4_TABS: { id: C4Tab; label: string; description: string }[] = [
   { id: "c1", label: "C1", description: "System Context" },
   { id: "c2", label: "C2", description: "Containers" },
   { id: "c3", label: "C3", description: "Components" },
@@ -64,7 +64,6 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
   const a = { ...useUIActions(), ...useDiagramActions(), ...useNormsActions() };
   const { theme } = useTheme();
   const { isAdmin, auth } = useAuth();
-  const pendingNormRisks = usePendingNormRiskCount(s.projectId);
   const canEditMd = auth?.role === "admin" || auth?.role === "developer";
   // Стабильные ссылки: эти значения уходят в useSlidesWithDiagrams, где эффект
   // пересобирает слайды по изменению зависимостей. Без мемоизации costSlide и
@@ -114,7 +113,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
             }))}
           />
           <NavDropdown
-            label="Помощник"
+            label="Чат"
             icon={<Bot className="w-3.5 h-3.5" />}
             active={["agents", "skills", "mcp", "providers"].includes(s.activeSection)}
             activeClass="border-purple-400 text-purple-300 bg-purple-950/20"
@@ -126,31 +125,27 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 onClick: () => a.onSetActiveSection("agents"),
                 active: s.activeSection === "agents",
               },
-              ...(isAdmin
-                ? [
-                    {
-                      id: "agents-skills",
-                      label: "Skills",
-                      icon: <Wrench className="w-3.5 h-3.5 text-amber-400" />,
-                      onClick: () => a.onSetActiveSection("skills"),
-                      active: s.activeSection === "skills",
-                    },
-                    {
-                      id: "agents-mcp",
-                      label: "MCP",
-                      icon: <LinkIcon className="w-3.5 h-3.5 text-cyan-400" />,
-                      onClick: () => a.onSetActiveSection("mcp"),
-                      active: s.activeSection === "mcp",
-                    },
-                    {
-                      id: "agents-providers",
-                      label: "Providers",
-                      icon: <Cpu className="w-3.5 h-3.5 text-cyan-400" />,
-                      onClick: () => a.onSetActiveSection("providers"),
-                      active: s.activeSection === "providers",
-                    },
-                  ]
-                : []),
+              {
+                id: "agents-skills",
+                label: "Skills",
+                icon: <Wrench className="w-3.5 h-3.5 text-amber-400" />,
+                onClick: () => a.onSetActiveSection("skills"),
+                active: s.activeSection === "skills",
+              },
+              {
+                id: "agents-mcp",
+                label: "MCP",
+                icon: <LinkIcon className="w-3.5 h-3.5 text-cyan-400" />,
+                onClick: () => a.onSetActiveSection("mcp"),
+                active: s.activeSection === "mcp",
+              },
+              {
+                id: "agents-providers",
+                label: "Providers",
+                icon: <Cpu className="w-3.5 h-3.5 text-cyan-400" />,
+                onClick: () => a.onSetActiveSection("providers"),
+                active: s.activeSection === "providers",
+              },
             ]}
           />
           <NavDropdown
@@ -173,17 +168,13 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 onClick: () => a.onSetActiveSection("risks"),
                 active: s.activeSection === "risks",
               },
-              ...(isAdmin
-                ? [
-                    {
-                      id: "calc-friction",
-                      label: "Friction",
-                      icon: <SettingsIcon className="w-3.5 h-3.5 text-cyan-400" />,
-                      onClick: a.onOpenFriction,
-                      title: "Enterprise Friction Matrix",
-                    },
-                  ]
-                : []),
+              {
+                id: "calc-friction",
+                label: "Friction",
+                icon: <SettingsIcon className="w-3.5 h-3.5 text-cyan-400" />,
+                onClick: a.onOpenFriction,
+                title: "Enterprise Friction Matrix",
+              },
               {
                 id: "calc-norms",
                 label: "Нормативы",
@@ -213,19 +204,22 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 onClick: a.onGoToProjects,
                 title: "Открыть список проектов",
               },
-              // Hermes — только для администраторов.
-              ...(isAdmin
-                ? [
-                    {
-                      id: "projects-calibration",
-                      label: "Калибровка Hermes",
-                      icon: <GraduationCap className="w-3.5 h-3.5 text-[var(--accent)]" />,
-                      onClick: () => a.onSetActiveSection("calibration"),
-                      active: s.activeSection === "calibration",
-                      title: "Сравнить WBS проекта с оценкой «Доли» и обучить Hermes",
-                    },
-                  ]
-                : []),
+              {
+                id: "projects-calibration",
+                label: "Калибровка Hermes",
+                icon: <GraduationCap className="w-3.5 h-3.5 text-[var(--accent)]" />,
+                onClick: () => a.onSetActiveSection("calibration"),
+                active: s.activeSection === "calibration",
+                title: "Сравнить WBS проекта с оценкой «Доли» и обучить Hermes",
+              },
+              {
+                id: "projects-consistency",
+                label: "Консистентность",
+                icon: <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />,
+                onClick: () => { setMonitorTab("consistency"); a.onSetActiveSection("monitoring"); },
+                active: s.activeSection === "monitoring",
+                title: "Дрейф артефактов проекта",
+              },
               {
                 id: "projects-prd",
                 label: "PRD",
@@ -240,14 +234,9 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 onClick: () => { a.onSetCurrentSlideIdx(0); a.onSetIsSlidesOpen(true); },
                 title: "Открыть защиту проекта",
               },
-              {
-                id: "projects-landing",
-                label: "Изменить требования",
-                icon: <ExternalLink className="w-3.5 h-3.5 text-secondary" />,
-                onClick: a.onGoToLanding,
-              },
             ]}
           />
+          {isAdmin && (
           <NavDropdown
             label="Мониторинг"
             icon={<Activity className="w-3.5 h-3.5" />}
@@ -268,15 +257,9 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 onClick: () => { setMonitorTab("jobs"); a.onSetActiveSection("monitoring"); },
                 active: s.activeSection === "monitoring",
               },
-              {
-                id: "monitoring-consistency",
-                label: "Консистентность",
-                icon: <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />,
-                onClick: () => { setMonitorTab("consistency"); a.onSetActiveSection("monitoring"); },
-                active: s.activeSection === "monitoring",
-              },
             ]}
           />
+          )}
           {isAdmin && (
           <NavDropdown
             label="Администрирование"
@@ -345,30 +328,8 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
 
       {s.activeSection === "architecture" && (
         <div className="flex gap-0 border-b border-panel bg-panel/40 px-4">
-          {(["schema", "wbs", "risks"] as const).map((tab) => (
-            <button
-              key={tab}
-              onClick={() => a.onSetDashboardTab(tab)}
-              className={`px-5 py-2.5 text-xs font-mono uppercase tracking-wider transition-colors border-b-2 ${
-                s.dashboardTab === tab
-                  ? "border-cyan-400 text-cyan-300 bg-cyan-950/20"
-
-                  : "border-transparent text-secondary hover:text-primary"
-              }`}
-            >
-              {tab === "schema" ? "Схема" : tab === "wbs" ? "WBS" : "Риски"}
-              {tab === "risks" && pendingNormRisks > 0 && (
-                <span
-                  className="badge badge-warning ml-1.5 !px-1.5 !py-0 normal-case tracking-normal"
-                  title={`Работ без норматива ждут решения: ${pendingNormRisks}`}
-                >
-                  {pendingNormRisks}
-                </span>
-              )}
-            </button>
-          ))}
           {s.activeC4Tab && (
-            <div className="flex items-center px-2 text-[12.5px] font-mono text-muted">
+            <div className="flex items-center px-2 py-2 text-[12.5px] font-mono text-muted">
               <><Cpu className="w-2.5 h-2.5 mr-1" />{C4_DESC[s.activeC4Tab]}</>
             </div>
           )}
@@ -439,9 +400,9 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 <RegenerateModal
                   open={showRegenerateApi}
                   onClose={() => setShowRegenerateApi(false)}
-                  onRegenerate={(feedback) => {
+                  onRegenerate={(feedback, fresh) => {
                     setShowRegenerateApi(false);
-                    a.onRegenerateTab?.("api", feedback);
+                    a.onRegenerateTab?.("api", feedback, fresh);
                   }}
                   isRegenerating={s.isRegenerating}
                   initialError={s.swaggerErrors}
@@ -515,13 +476,13 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
         {s.activeSection === "monitoring" && <MonitoringPage key={monitorTab ?? "default"} initialTab={monitorTab ?? undefined} />}
 
         {s.activeSection === "gpucalc" && <GpuCalcPage />}
-        {isAdmin && s.activeSection === "calibration" && <CalibrationPage />}
+        {s.activeSection === "calibration" && <CalibrationPage />}
 
-        {isAdmin && s.activeSection === "skills" && (
+        {s.activeSection === "skills" && (
           <SkillsPage onBack={() => a.onSetActiveSection("agents")} />
         )}
 
-        {isAdmin && s.activeSection === "mcp" && (
+        {s.activeSection === "mcp" && (
           <MCPPage onBack={() => a.onSetActiveSection("agents")} />
         )}
 

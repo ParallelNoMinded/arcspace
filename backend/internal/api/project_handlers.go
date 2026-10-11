@@ -281,10 +281,12 @@ func DeleteProjectHandler(pool *pgxpool.Pool) http.HandlerFunc {
 			JSONError(w, "database error", http.StatusInternalServerError)
 			return
 		}
+		// История генераций (снимки артефактов) удаляется вместе с проектом (ADR-042).
+		if _, err := pool.Exec(ctx, `DELETE FROM generation_runs WHERE project_id=$1`, id); err != nil {
+			slog.Warn("delete project generation runs", "project", id, "error", err)
+		}
 
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
 	}
 }
-
-

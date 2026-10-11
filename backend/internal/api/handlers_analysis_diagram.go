@@ -276,10 +276,8 @@ func ConsistencyCheckHandler(pool *pgxpool.Pool) http.HandlerFunc {
 		in.WBS.Phases, in.WBS.Epics, in.WBS.Stories, in.WBS.Tasks =
 			req.WBS.Phases, req.WBS.Epics, req.WBS.Stories, req.WBS.Tasks
 		if req.ProjectID != "" && len(in.Diagrams) == 0 && pool != nil {
-			var resultJSON []byte
-			if err := pool.QueryRow(r.Context(),
-				`SELECT result FROM saved_projects WHERE id=$1`, req.ProjectID).Scan(&resultJSON); err == nil {
-				in = consistencyInputFromResult(resultJSON)
+			if loaded, err := loadQualityInput(r.Context(), pool, req.ProjectID, qualityNorms(r.Context())); err == nil {
+				in = loaded
 			}
 		}
 		rep := CheckConsistency(in)
@@ -299,9 +297,16 @@ func saveConsistencyReport(ctx context.Context, pool *pgxpool.Pool, projectID st
 	if fj == nil {
 		fj = []byte("[]")
 	}
+	var qj *string
+	if rep.Quality != nil {
+		if b, err := json.Marshal(rep.Quality); err == nil {
+			s := string(b)
+			qj = &s
+		}
+	}
 	_, err := pool.Exec(ctx,
-		`INSERT INTO consistency_reports (project_id, score, verdict, findings)
-		 VALUES ($1,$2,$3,$4::jsonb)`, projectID, rep.Score, rep.Verdict, string(fj))
+		`INSERT INTO consistency_reports (project_id, score, verdict, findings, quality)
+		 VALUES ($1,$2,$3,$4::jsonb,$5::jsonb)`, projectID, rep.Score, rep.Verdict, string(fj), qj)
 	return err
 }
 
@@ -321,22 +326,26 @@ func ConsistencyHistoryHandler(pool *pgxpool.Pool) http.HandlerFunc {
 				return
 			}
 			rs, err := pool.Query(r.Context(),
-				`SELECT id, score, verdict, findings, created_at FROM consistency_reports
+				`SELECT id, score, verdict, findings, COALESCE(quality, 'null'::jsonb), created_at::text FROM consistency_reports
 				 WHERE project_id=$1 ORDER BY created_at DESC LIMIT 50`, projectID)
 			if err == nil {
 				defer rs.Close()
 				for rs.Next() {
 					var id, verdict string
 					var score int
-					var findings json.RawMessage
+					var findings, quality json.RawMessage
 					var ts string
-					if err := rs.Scan(&id, &score, &verdict, &findings, &ts); err != nil {
+					if err := rs.Scan(&id, &score, &verdict, &findings, &quality, &ts); err != nil {
 						continue
 					}
-					rows = append(rows, map[string]any{
+					row := map[string]any{
 						"id": id, "score": score, "verdict": verdict,
 						"findings": findings, "createdAt": ts,
-					})
+					}
+					if len(quality) > 0 && string(quality) != "null" {
+						row["quality"] = quality
+					}
+					rows = append(rows, row)
 				}
 			}
 		}
@@ -344,4 +353,3 @@ func ConsistencyHistoryHandler(pool *pgxpool.Pool) http.HandlerFunc {
 		json.NewEncoder(w).Encode(map[string]any{"reports": rows})
 	}
 }
-

@@ -42,6 +42,11 @@ type EnqueueAnalysisReq struct {
 	RenderError      string `json:"renderError,omitempty"`
 	CurrentSpec      string `json:"currentSpec,omitempty"`
 	ValidationErrors string `json:"validationErrors,omitempty"`
+	// Fresh — «Сгенерировать с нуля»: вызовы модели в обход кэша генерации (ADR-042).
+	Fresh bool `json:"fresh,omitempty"`
+	// BaseProjectID — проект прошлой версии PRD: анализ патчит его архитектуру и WBS
+	// (ADR-043). Для PRD из Сирина находится сам по документу.
+	BaseProjectID string `json:"baseProjectId,omitempty"`
 }
 
 // enqueue — общий конвейер: Create → 202 + позиция в очереди.

@@ -36,6 +36,9 @@ type ConsistencyReport struct {
 	Score    int                  `json:"score"`
 	Verdict  string               `json:"verdict"` // pass|fail
 	Findings []ConsistencyFinding `json:"findings"`
+	// Quality — мера качества и связности Q (quality_metric.go); score и
+	// verdict выше её не учитывают.
+	Quality *QualityReport `json:"quality,omitempty"`
 }
 
 // Веса категорий метрики дрейфа (сумма 100). Порог приёмки: >=85 без блокеров.
@@ -196,16 +199,36 @@ type CheckInput struct {
 	// обоих треков с обоснованиями.
 	WBSSource   string    `json:"-"`
 	TaskDetails []WBSTask `json:"-"`
+	// PRD — требования проекта (трассируемость PRD → WBS в мере Q); Norms —
+	// каталог нормативов (законность оценок в Q), nil — не проверяется.
+	PRD   string    `json:"-"`
+	Norms normIndex `json:"-"`
+}
+
+var severityRank = map[string]int{string(SevBlocker): 0, string(SevMajor): 1, string(SevMinor): 2}
+
+// sortFindings — стабильный порядок находок, чтобы обрезка до maxFindings
+// не зависела от порядка обхода map.
+func sortFindings(fs []ConsistencyFinding) {
+	sort.SliceStable(fs, func(i, j int) bool {
+		a, b := fs[i], fs[j]
+		if severityRank[a.Severity] != severityRank[b.Severity] {
+			return severityRank[a.Severity] < severityRank[b.Severity]
+		}
+		if a.Category != b.Category {
+			return a.Category < b.Category
+		}
+		if a.Location != b.Location {
+			return a.Location < b.Location
+		}
+		return a.Message < b.Message
+	})
 }
 
 // CheckConsistency выполняет все детерминированные проверки и считает скор.
 func CheckConsistency(in CheckInput) ConsistencyReport {
 	var out []ConsistencyFinding
-	add := func(f ConsistencyFinding) {
-		if len(out) < maxFindings {
-			out = append(out, f)
-		}
-	}
+	add := func(f ConsistencyFinding) { out = append(out, f) }
 
 	c1 := in.Diagrams["c1"]
 	c2 := in.Diagrams["c2"]
@@ -215,7 +238,8 @@ func CheckConsistency(in CheckInput) ConsistencyReport {
 	erd := in.Diagrams["er"]
 
 	// --- security: UI напрямую в БД ---
-	for tab, code := range map[string]string{"c3": c3, "deploy": deploy, "c2": c2} {
+	for _, tc := range [][2]string{{"c2", c2}, {"c3", c3}, {"deploy", deploy}} {
+		tab, code := tc[0], tc[1]
 		if strings.TrimSpace(code) == "" {
 			continue
 		}
@@ -307,7 +331,7 @@ func CheckConsistency(in CheckInput) ConsistencyReport {
 		bounds := namesOf(c3, c4BoundRe)
 		conts := namesOf(c2, c4ContRe)
 		miss := 0
-		for b := range bounds {
+		for _, b := range sortedKeys(bounds) {
 			if !conts[b] {
 				miss++
 				if miss <= 5 {
@@ -325,7 +349,7 @@ func CheckConsistency(in CheckInput) ConsistencyReport {
 		conts := namesOf(c2, c4ContRe)
 		dep := namesOf(deploy, c4ContRe)
 		miss := 0
-		for c := range conts {
+		for _, c := range sortedKeys(conts) {
 			if !dep[c] {
 				miss++
 				if miss <= 5 {
@@ -347,7 +371,7 @@ func CheckConsistency(in CheckInput) ConsistencyReport {
 			low[k] = v
 		}
 		miss := 0
-		for e := range ext1 {
+		for _, e := range sortedKeys(ext1) {
 			if !low[e] {
 				miss++
 				if miss <= 5 {
@@ -446,7 +470,7 @@ func CheckConsistency(in CheckInput) ConsistencyReport {
 			}
 		}
 		miss := 0
-		for v := range specVals {
+		for _, v := range sortedKeys(specVals) {
 			if !erdVals[v] {
 				miss++
 				if miss <= 5 {
@@ -464,8 +488,11 @@ func CheckConsistency(in CheckInput) ConsistencyReport {
 	// --- data: таблицы, FK, висячие сущности ---
 	if strings.TrimSpace(erd) != "" {
 		tables := map[string]bool{}
+		// Таблица известна и по label, и по alias: FK пишут по alias,
+		// а label бывает русским ("Кампания" as campaign).
 		for _, m := range tableDeclRe.FindAllStringSubmatch(erd, -1) {
 			tables[strings.ToLower(m[1])] = true
+			tables[strings.ToLower(m[2])] = true
 		}
 		stem := func(fk string) string {
 			s := strings.ToLower(strings.TrimSuffix(fk, "_id"))
@@ -602,7 +629,14 @@ func CheckConsistency(in CheckInput) ConsistencyReport {
 		}
 	}
 
-	return ScoreReport(out)
+	sortFindings(out)
+	if len(out) > maxFindings {
+		out = out[:maxFindings]
+	}
+	rep := ScoreReport(out)
+	q := ComputeQuality(in, rep)
+	rep.Quality = &q
+	return rep
 }
 
 func isRounded2(f float64) bool {

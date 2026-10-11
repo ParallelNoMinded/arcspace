@@ -36,6 +36,9 @@ const DIAGRAM_RESULT_KEYS: Record<C4Tab, string> = {
   sequence: "_sequence", er: "_er", api: "_api",
 };
 
+// Вкладки, которые сервер рисует из модели архитектуры (ADR-041).
+const MODEL_TABS: C4Tab[] = ["c1", "c2", "c3", "deploy", "er"];
+
 // Заглушки OpenAPI: если в сохранённом проекте поле _api не похоже на OpenAPI (пустое,
 // содержит дефолтную заглушку вида «юридический переводчик» и т.п.) — трактуем его
 // как отсутствующее, чтобы вкладка генерировалась заново.
@@ -116,10 +119,6 @@ export default function App() {
     setArchitectName(name);
     localStorage.setItem("arcspace_architect_name", name);
   }, []);
-
-  const handleOpenProjects = useCallback(() => {
-    navigate("/projects");
-  }, [navigate]);
 
   const { allNorms, isDbLoading } = useNorms();
 
@@ -373,6 +372,23 @@ setActiveC4Tab("c1");
     return true;
   }, [persistDiagram, setDiagram]);
 
+  // Схема из модели архитектуры (ADR-041): сервер перерисовал и сохранил все
+  // схемы модели — подтягиваем их в состояние, иначе автосохранение проекта
+  // записало бы обратно устаревшие вкладки.
+  const syncModelTabs = useCallback(async (projectId: string | null, except: C4Tab) => {
+    if (!projectId || projectId === "saving...") return;
+    const fresh = await getProject(projectId).catch(() => null);
+    const res = fresh?.result as Record<string, unknown> | null | undefined;
+    if (!res) return;
+    for (const tab of MODEL_TABS) {
+      if (tab === except) continue;
+      const stored = res[DIAGRAM_RESULT_KEYS[tab]] as C4Diagram | null | undefined;
+      if (stored?.pumlCode) applyGeneratedDiagram(projectId, tab, stored, false);
+      // C3 сервер очищает, когда у нового целевого контейнера ещё нет компонентов.
+      else if (tab === "c3") applyGeneratedDiagram(projectId, tab, { pumlCode: "", summary: "" }, false);
+    }
+  }, [applyGeneratedDiagram]);
+
   // Автосохранение правок OpenAPI-спеки из Swagger-редактора (аналогично PUML):
   // дебаунс 800 мс → обновляем diagrams.api.openapiSpec и пишем проект в БД.
   const swaggerSaveTimerRef = useRef<number | null>(null);
@@ -429,11 +445,11 @@ setActiveC4Tab("c1");
     return parts.join("\n\n");
   }, []);
 
-  const handleRegenerateWithFeedback = useCallback(async (feedback: string) => {
+  const handleRegenerateWithFeedback = useCallback(async (feedback: string, fresh = false) => {
     setIsRegenerating(true);
     try {
       const augmentedReq = buildRegenPrompt(activeRequirements, feedback, loadingError, null, false);
-      const resData = await apiReAnalyze(augmentedReq, [], activeTabProjectId ?? undefined);
+      const resData = await apiReAnalyze(augmentedReq, [], activeTabProjectId ?? undefined, fresh);
       if (!resData) {
         setLoadingError("Пустой ответ от сервера");
         setIsRegenerating(false);
@@ -539,7 +555,7 @@ setActiveC4Tab("c1");
       .catch(() => setIsRendering(false));
   }, [prevDiagrams, applyGeneratedDiagram, activeTabProjectId, renderPuml, theme]);
 
-  const handleRegenerateTab = useCallback(async (tab: C4Tab, feedback?: string) => {
+  const handleRegenerateTab = useCallback(async (tab: C4Tab, feedback?: string, fresh = false) => {
     const projectId = activeTabProjectId;
     const reqs = activeRequirements;
     if (!reqs) {
@@ -550,6 +566,7 @@ setActiveC4Tab("c1");
     const finish = (done: { diagram: C4Diagram; svg: string }) => {
       const prev = diagramsRef.current[tab];
       if (!applyGeneratedDiagram(projectId, tab, done.diagram)) return;
+      if (done.diagram.source === "model") void syncModelTabs(projectId, tab);
       setPrevDiagrams(p => ({ ...p, [tab]: prev }));
       delete failedResults.current[tab];
       setRenderErrors(s => ({ ...s, [tab]: null }));
@@ -565,7 +582,8 @@ setActiveC4Tab("c1");
       // чиним его (плюс фидбек), а не генерируем с нуля.
       const failed = failedResults.current[tab];
       const tabError = renderErrors[tab];
-      if ((failed?.pumlCode || tabError) && tab !== "api") {
+      // «С нуля» не чинит, а генерирует заново.
+      if ((failed?.pumlCode || tabError) && tab !== "api" && !fresh) {
         const base = failed?.pumlCode ?? diagrams[tab]?.pumlCode ?? "";
         const parts = [reqs];
         if (feedback && feedback.trim()) parts.push(`Фидбек пользователя:\n${feedback}`);
@@ -578,7 +596,7 @@ setActiveC4Tab("c1");
         finish(await renderOrRepair(tab, rep, reqs));
         return;
       }
-      if (tab === "api" && (tabError || failed || swaggerErrors)) {
+      if (tab === "api" && (tabError || failed || swaggerErrors) && !fresh) {
         const curSpec = failed?.openapiSpec
           ?? diagramsRef.current.api?.openapiSpec
           ?? "";
@@ -598,7 +616,7 @@ setActiveC4Tab("c1");
         tab === "api",
         tab === "api" ? diagramsRef.current.api?.openapiSpec : undefined
       );
-      const result = await fetchDiagram(tab, prompt, context, projectId ?? undefined);
+      const result = await fetchDiagram(tab, prompt, { context, projectId: projectId ?? undefined, fresh });
       if (tab === "api") {
         // Для API-вкладки контент — это OpenAPI YAML (openapiSpec), а не PlantUML.
         // Защитно извлекаем YAML из pumlCode — модели иногда кладут его туда.
@@ -629,7 +647,7 @@ setActiveC4Tab("c1");
     } finally {
       setIsRegenerating(false);
     }
-  }, [diagrams, activeRequirements, activeTabProjectId, setBackendSvg, setLoadingError, setSwaggerErrors, loadingError, swaggerErrors, buildRegenPrompt, renderOrRepair, applyGeneratedDiagram, renderErrors]);
+  }, [diagrams, activeRequirements, activeTabProjectId, setBackendSvg, setLoadingError, setSwaggerErrors, loadingError, swaggerErrors, buildRegenPrompt, renderOrRepair, applyGeneratedDiagram, renderErrors, syncModelTabs]);
 
   const handleC4TabChange = useCallback(async (tab: C4Tab) => {
     setActiveC4Tab(tab);
@@ -665,6 +683,7 @@ setActiveC4Tab("c1");
       try {
         const done = await renderOrRepair(tab, result, reqs);
         if (applyGeneratedDiagram(projectId, tab, done.diagram)) {
+          if (done.diagram.source === "model") void syncModelTabs(projectId, tab);
           delete failedResults.current[tab];
           setRenderErrors(s => ({ ...s, [tab]: null }));
           if (tab === "api") setSwaggerErrors(null);
@@ -684,7 +703,7 @@ setActiveC4Tab("c1");
     } finally {
       setGeneratingTabs(prev => { const n = new Set(prev); n.delete(tab); return n; });
     }
-  }, [diagrams, activeRequirements, activeTabProjectId, setBackendSvg, setLoadingError, generatingTabs, renderOrRepair, applyGeneratedDiagram]);
+  }, [diagrams, activeRequirements, activeTabProjectId, setBackendSvg, setLoadingError, generatingTabs, renderOrRepair, applyGeneratedDiagram, syncModelTabs]);
 
   const handleOpenProject = useCallback(async (id: string) => {
     try {
@@ -838,8 +857,11 @@ setActiveC4Tab("c1");
     setTimeout(() => setCopiedRecipe(false), 2000);
   }, []);
 
-  const handleOpenAgent = useCallback(() => {
-    setActiveSection("agents");
+  // Переход из меню лендинга в дашборд: секция + опционально таб/подвкладка.
+  const handleLandingNavigate = useCallback((section: SectionTab, opts?: { dashboardTab?: "schema" | "wbs" | "risks"; c4Tab?: C4Tab }) => {
+    setActiveSection(section);
+    if (opts?.dashboardTab) setDashboardTab(opts.dashboardTab);
+    if (opts?.c4Tab) setActiveC4Tab(opts.c4Tab);
     navigate("/workspace");
   }, [navigate]);
 
@@ -929,12 +951,14 @@ setActiveC4Tab("c1");
               onAnalyze={() => navigate("/provider-select")}
               onFileNameChange={setPrdFileName}
               onPrdSourceChange={setPrdSirinSource}
-              onOpenAgent={handleOpenAgent}
+              prdSource={prdSirinSource}
               projectName={projectName}
               onProjectNameChange={storeProjectName}
-              onOpenProjects={handleOpenProjects}
               architectName={architectName}
               onArchitectNameChange={storeArchitectName}
+              onNavigateSection={handleLandingNavigate}
+              onOpenFriction={() => navigate("/friction")}
+              onGoToProjects={() => navigate("/projects")}
             />
           }
         />

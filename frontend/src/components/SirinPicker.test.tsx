@@ -41,11 +41,14 @@ describe("Из Сирин", () => {
     const onFileNameChange = vi.fn();
     render(
       <ThemeProvider>
-        <Landing requirementsInput="" onRequirementsChange={onRequirementsChange} onAnalyze={() => {}} onOpenAgent={() => {}}
-          onPrdSourceChange={onPrdSourceChange} onProjectNameChange={onProjectNameChange} onFileNameChange={onFileNameChange} />
+        <Landing requirementsInput="" onRequirementsChange={onRequirementsChange} onAnalyze={() => {}}
+          onPrdSourceChange={onPrdSourceChange} onProjectNameChange={onProjectNameChange} onFileNameChange={onFileNameChange}
+          onNavigateSection={() => {}} onOpenFriction={() => {}} onGoToProjects={() => {}} />
       </ThemeProvider>,
     );
 
+    fireEvent.click(screen.getByRole("button", { name: "СТАРТ" }));
+    fireEvent.click(screen.getByRole("button", { name: /Загрузите PRD/ }));
     fireEvent.click(screen.getByRole("button", { name: /Из Сирин/ }));
     const picker = await screen.findByTestId("sirin-picker");
     await waitFor(() => expect(picker.textContent).toContain("нажмите «Обновить»"));

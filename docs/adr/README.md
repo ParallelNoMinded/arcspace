@@ -41,6 +41,12 @@ All architectural decisions for ArcSpace are recorded as ADR files in this direc
 | [035](035-sirin-prd-sync.md) | PRD из Сирин (SalesWiki) на стартовом экране | Accepted | 2026-10-09 |
 | [036](036-task-model-routing.md) | Ключи и модели по типам задач | Accepted | 2026-10-10 |
 | [038](038-hermes-on-demand.md) | Hermes — экспериментальная генерация WBS по кнопке | Accepted | 2026-10-10 |
+| [039](039-quality-drift-metrics.md) | Мера качества Q и метрика дрейфа D | Accepted | 2026-10-10 |
+| [040](040-prompt-connectivity-determinism.md) | Реестр архитектуры в промптах и детерминированная генерация | Accepted | 2026-10-10 |
+| [041](041-arch-model.md) | Единая модель архитектуры (ArchModel) и схемы из неё | Accepted | 2026-10-10 |
+| [042](042-generation-cache-runs.md) | Кэш генерации, «с нуля» и история прогонов | Accepted | 2026-10-11 |
+| [043](043-prd-patch.md) | Новая версия PRD — патч от базового проекта | Accepted | 2026-10-11 |
+| [044](044-developer-tools-monitoring.md) | Рабочие инструменты разработчика, мониторинг и админка — только админу | Accepted | 2026-10-11 |
 | [045](045-hermes-user-runtime.md) | Личный рантайм Hermes — своя подписка Claude или ChatGPT | Accepted | 2026-10-10 |
 
 ## ADR Lifecycle

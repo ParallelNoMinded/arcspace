@@ -55,7 +55,8 @@ var TaskGroups = []TaskGroupInfo{
 func GroupForPurpose(purpose string) (TaskGroup, bool) {
 	p := strings.TrimSpace(purpose)
 	switch {
-	case strings.HasPrefix(p, "diagram."):
+	case strings.HasPrefix(p, "diagram."), strings.HasPrefix(p, "arch."):
+		// arch.* — модель архитектуры, из которой рисуются схемы (ADR-041).
 		return GroupDiagrams, true
 	case p == "summarize" || p == "analyze" || strings.HasPrefix(p, "analyze."):
 		return GroupAnalysis, true

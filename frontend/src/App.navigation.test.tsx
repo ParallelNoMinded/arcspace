@@ -97,6 +97,8 @@ it("logo click returns to landing", async () => {
   await waitFor(() => {
     expect(location()).toBe("/");
   });
+  // Сплит лендинга: сначала сплэш, затем форма PRD.
+  fireEvent.click(screen.getByRole("button", { name: "СТАРТ" }));
   // Лендинг виден по характерному плейсхолдеру
   await screen.findByPlaceholderText(/Вставьте PRD/, {}, { timeout: 5000 });
   unmount();
