@@ -12,7 +12,7 @@ import (
 	"strings"
 )
 
-const driftMetricVersion = "d1"
+const driftMetricVersion = "d2"
 
 // Пороги вердикта дрейфа (при одинаковых вводных).
 const (
@@ -205,15 +205,22 @@ type archKind struct {
 }
 
 var driftArchKinds = []archKind{
-	{"containers", "Контейнеры C2", 0.20},
-	{"externals", "Внешние системы", 0.10},
+	{"containers", "Контейнеры C2", 0.15},
+	{"externals", "Внешние системы", 0.05},
 	{"actors", "Акторы", 0.05},
 	{"systems", "Системы (C1)", 0},
 	{"components", "Компоненты C3", 0.10},
 	{"tables", "Таблицы ERD", 0.15},
-	{"endpoints", "Эндпоинты OpenAPI", 0.15},
+	{"endpoints", "Эндпоинты OpenAPI", 0.10},
 	{"deploy_nodes", "Узлы развёртывания", 0.05},
 }
+
+// Веса компонент архитектуры вне driftArchKinds (сумма всех — 1).
+const (
+	driftWeightRelations  = 0.25
+	driftWeightDiagrams   = 0.05
+	driftWeightAttributes = 0.05
+)
 
 func uniqElems(es []archElem) []archElem {
 	seen := map[string]bool{}
@@ -275,11 +282,35 @@ func newArchRun(in CheckInput) archRun {
 	return r
 }
 
-func (r archRun) rels() [][2]string {
-	var out [][2]string
-	for _, d := range []pumlDiagram{r.facts.C1, r.facts.C2, r.facts.C3, r.facts.Deploy} {
-		for _, rel := range d.Rels {
-			out = append(out, [2]string{canonID(rel[0]), canonID(rel[1])})
+// archRel — связь схемы: вкладка и канонические id концов. Вкладка входит в
+// ключ: та же пара на другой схеме не заменяет пропавшую связь этой схемы.
+type archRel struct{ tab, from, to string }
+
+func (r archRun) rels() []archRel {
+	var out []archRel
+	for _, d := range []struct {
+		tab  string
+		rels [][2]string
+	}{{"c1", r.facts.C1.Rels}, {"c2", r.facts.C2.Rels}, {"c3", r.facts.C3.Rels},
+		{"deploy", r.facts.Deploy.Rels}, {"sequence", r.facts.Seq.Msgs}} {
+		for _, rel := range d.rels {
+			out = append(out, archRel{d.tab, canonID(rel[0]), canonID(rel[1])})
+		}
+	}
+	return out
+}
+
+// presentTabs — какие из 7 артефактов есть.
+func (r archRun) presentTabs() []driftItem {
+	var out []driftItem
+	f := r.facts
+	for _, t := range []struct {
+		tab string
+		ok  bool
+	}{{"c1", f.C1.Present}, {"c2", f.C2.Present}, {"c3", f.C3.Present}, {"deploy", f.Deploy.Present},
+		{"sequence", f.Seq.Present}, {"er", f.ER.Present}, {"api", f.API.Present}} {
+		if t.ok {
+			out = append(out, driftItem{Key: t.tab, Label: t.tab})
 		}
 	}
 	return out
@@ -302,10 +333,12 @@ func driftArch(a, b archRun) DriftSection {
 	}
 
 	// Связи: концы B переводятся в id A через сопоставление элементов.
-	relSet := func(rels [][2]string, tr func(string) string) map[string]bool {
+	relSet := func(rels []archRel, tr func(string) string) map[string]bool {
 		s := map[string]bool{}
 		for _, r := range rels {
-			s[tr(r[0])+" -> "+tr(r[1])] = true
+			if r.from != r.to { // вызов самого себя в Sequence — не связь
+				s[r.tab+": "+tr(r.from)+" -> "+tr(r.to)] = true
+			}
 		}
 		return s
 	}
@@ -325,7 +358,9 @@ func driftArch(a, b archRun) DriftSection {
 	for _, k := range sortedKeys(rb) {
 		ib = append(ib, driftItem{Key: k, Label: k})
 	}
-	cs = append(cs, jaccardComponent("relations", "Связи между элементами", 0.15, ia, ib, matchItems(ia, ib, 0, true, nil)))
+	cs = append(cs, jaccardComponent("relations", "Связи между элементами (по схемам)", driftWeightRelations, ia, ib, matchItems(ia, ib, 0, true, nil)))
+	ta0, tb0 := a.presentTabs(), b.presentTabs()
+	cs = append(cs, jaccardComponent("diagrams", "Состав схем", driftWeightDiagrams, ta0, tb0, matchItems(ta0, tb0, 0, true, nil)))
 
 	// Атрибуты сопоставленных: технология контейнера, поля таблицы.
 	attrSum, attrN := 0.0, 0
@@ -364,7 +399,7 @@ func driftArch(a, b archRun) DriftSection {
 			changed = append(changed, "erd "+ta[i].ID+": поля")
 		}
 	}
-	attr := DriftComponent{Key: "attributes", Title: "Технологии контейнеров и поля таблиц", Weight: 0.05,
+	attr := DriftComponent{Key: "attributes", Title: "Технологии контейнеров и поля таблиц", Weight: driftWeightAttributes,
 		Applicable: attrN > 0, Matched: attrN}
 	if attrN > 0 {
 		attr.Similarity = round3(attrSum / float64(attrN))
@@ -552,10 +587,12 @@ func ComputeDrift(a, b CheckInput) DriftReport {
 		rep.HoursDeltaPct = math.Round(1000*math.Abs(rep.HoursA-rep.HoursB)/mx) / 10
 	}
 
-	sum, n := 0.0, 0
+	// Итог — худшая из частей: неизменная WBS не должна вдвое занижать
+	// дрейф архитектуры (и наоборот).
+	worst, n := 0.0, 0
 	for _, s := range []DriftSection{rep.Arch, rep.WBS} {
 		if s.Applicable {
-			sum += s.Drift
+			worst = math.Max(worst, s.Drift)
 			n++
 		}
 	}
@@ -563,7 +600,7 @@ func ComputeDrift(a, b CheckInput) DriftReport {
 		rep.Verdict = "insufficient"
 		return rep
 	}
-	rep.Drift = round3(sum / float64(n))
+	rep.Drift = round3(worst)
 	rep.Stability = math.Round(1000*(1-rep.Drift)) / 10
 	switch {
 	case rep.Drift <= driftExcellent:

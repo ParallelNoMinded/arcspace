@@ -1,0 +1,720 @@
+openapi: 3.0.3
+info:
+  title: API образовательной платформы с ИИ-агентами
+  version: 1.1.0
+  description: >
+    API оркестратора «Приёмная студента», ассистента по материалам и автопроверки заданий.
+    Роль и пользователь берутся из токена (JWT) или сервисного ключа, а не из тела запроса.
+servers:
+  - url: https://demo.example.com/api/v1
+    description: Демо-стенд Cloud.ru (адрес уточнить)
+  - url: http://localhost:8080/api/v1
+    description: Локальный сервис для пилота
+security:
+  - bearerAuth: []
+  - serviceKey: []
+tags:
+  - name: Аутентификация
+  - name: Чат
+  - name: Материалы
+  - name: Автопроверка
+  - name: Администрирование
+
+paths:
+  /auth/login:
+    post:
+      tags: [Аутентификация]
+      summary: Вход по логину и паролю
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [login, password]
+              properties:
+                login:
+                  type: string
+                password:
+                  type: string
+                  format: password
+      responses:
+        '200':
+          description: Токен выдан
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          $ref: '#/components/responses/Error'
+
+  /courses:
+    get:
+      tags: [Чат]
+      summary: Курсы, доступные пользователю
+      operationId: listCourses
+      responses:
+        '200':
+          description: Список курсов
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Course'
+        '401':
+          $ref: '#/components/responses/Error'
+
+  /chat:
+    post:
+      tags: [Чат]
+      summary: Сообщение студента оркестратору (с вложениями или без)
+      operationId: sendStudentMessage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatRequest'
+          multipart/form-data:
+            schema:
+              type: object
+              required: [message, courseId]
+              properties:
+                message:
+                  type: string
+                courseId:
+                  type: string
+                sessionId:
+                  type: string
+                files:
+                  type: array
+                  maxItems: 3
+                  description: До 3 файлов (DOCX, PY, IPYNB, SQL) или изображения PNG/JPG, всего до 100 МБ
+                  items:
+                    type: string
+                    format: binary
+      responses:
+        '200':
+          description: Ответ агента. При Accept text/event-stream отдаётся потоком
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatResponse'
+            text/event-stream:
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+
+  /submit-assignment:
+    post:
+      tags: [Автопроверка]
+      summary: Отправка работы на автопроверку
+      operationId: submitAssignmentForReview
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [assignments, courseId, assignmentId]
+              properties:
+                assignments:
+                  type: array
+                  maxItems: 3
+                  items:
+                    type: string
+                    format: binary
+                courseId:
+                  type: string
+                assignmentId:
+                  type: string
+                studentId:
+                  type: string
+                  description: Только для преподавателя. Для студента берётся из токена
+      responses:
+        '200':
+          description: Работа проверена, возвращается предварительная оценка
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssignmentReviewResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+
+  /submissions/{submissionId}:
+    get:
+      tags: [Автопроверка]
+      summary: Результат проверки (студент видит только свою работу)
+      operationId: getSubmission
+      parameters:
+        - $ref: '#/components/parameters/SubmissionId'
+      responses:
+        '200':
+          description: Результат проверки и статус утверждения
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssignmentReviewResponse'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+
+  /approve-grade:
+    post:
+      tags: [Автопроверка]
+      summary: Утверждение или изменение предварительной оценки (роль teacher)
+      operationId: approveGrade
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApproveGradeRequest'
+      responses:
+        '200':
+          description: Оценка утверждена
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovedGradeResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+
+  /grades/export:
+    get:
+      tags: [Автопроверка]
+      summary: Выгрузка оценок в XLSX (роль teacher)
+      operationId: exportGrades
+      parameters:
+        - name: courseId
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: from
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Файл XLSX
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+
+  /materials:
+    post:
+      tags: [Материалы]
+      summary: Загрузка материала курса (роль methodist)
+      operationId: uploadMaterial
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, courseId, moduleNo, lessonNo]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                courseId:
+                  type: string
+                moduleNo:
+                  type: integer
+                lessonNo:
+                  type: integer
+      responses:
+        '202':
+          description: Материал принят, индексация запущена
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MaterialStatus'
+        '400':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+
+  /materials/{materialId}:
+    get:
+      tags: [Материалы]
+      summary: Статус индексации материала
+      operationId: getMaterialStatus
+      parameters:
+        - name: materialId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Статус
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MaterialStatus'
+        '404':
+          $ref: '#/components/responses/Error'
+
+  /rubrics:
+    post:
+      tags: [Материалы]
+      summary: Загрузка рубрики XLSX (роль methodist)
+      operationId: uploadRubric
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, courseId]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                courseId:
+                  type: string
+                assignmentIds:
+                  type: array
+                  maxItems: 5
+                  items:
+                    type: string
+      responses:
+        '201':
+          description: Рубрика загружена
+        '400':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+
+  /assignments/{assignmentId}/reference:
+    post:
+      tags: [Материалы]
+      summary: Загрузка эталонного решения (роль methodist)
+      operationId: uploadReference
+      parameters:
+        - $ref: '#/components/parameters/AssignmentId'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '201':
+          description: Эталон загружен
+        '403':
+          $ref: '#/components/responses/Error'
+
+  /assignments/{assignmentId}/tests:
+    post:
+      tags: [Материалы]
+      summary: Загрузка тестов задания и схемы SQL (роль methodist)
+      operationId: uploadTests
+      parameters:
+        - $ref: '#/components/parameters/AssignmentId'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, kind]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                kind:
+                  type: string
+                  enum: [pytest, sql_expected, sql_schema, sql_data]
+      responses:
+        '201':
+          description: Тесты загружены
+        '403':
+          $ref: '#/components/responses/Error'
+
+  /audit-log:
+    get:
+      tags: [Администрирование]
+      summary: Журнал действий за 30 дней (роль admin)
+      operationId: getAuditLog
+      parameters:
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Записи журнала
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AuditRecord'
+        '403':
+          $ref: '#/components/responses/Error'
+
+  /users:
+    get:
+      tags: [Администрирование]
+      summary: Список тестовых пользователей (роль admin)
+      operationId: listUsers
+      responses:
+        '200':
+          description: Пользователи
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/User'
+        '403':
+          $ref: '#/components/responses/Error'
+    post:
+      tags: [Администрирование]
+      summary: Создание тестового пользователя (роль admin)
+      operationId: createUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [login, password, role]
+              properties:
+                login:
+                  type: string
+                password:
+                  type: string
+                  format: password
+                role:
+                  $ref: '#/components/schemas/Role'
+      responses:
+        '201':
+          description: Пользователь создан
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '403':
+          $ref: '#/components/responses/Error'
+
+x-webhooks:
+  submission.checked:
+    post:
+      summary: Проверка завершена (отправка включается при интеграции с LMS)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                submissionId:
+                  type: string
+                preliminaryGrade:
+                  type: number
+                checkedAt:
+                  type: string
+                  format: date-time
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Веб-интерфейс
+    serviceKey:
+      type: apiKey
+      in: header
+      name: X-Service-Key
+      description: Внешние системы
+
+  parameters:
+    SubmissionId:
+      name: submissionId
+      in: path
+      required: true
+      schema:
+        type: string
+    AssignmentId:
+      name: assignmentId
+      in: path
+      required: true
+      schema:
+        type: string
+
+  responses:
+    Error:
+      description: Ошибка
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+  schemas:
+    Role:
+      type: string
+      enum: [student, teacher, methodist, admin]
+
+    LoginResponse:
+      type: object
+      required: [accessToken, role]
+      properties:
+        accessToken:
+          type: string
+        role:
+          $ref: '#/components/schemas/Role'
+
+    Course:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+        login:
+          type: string
+        role:
+          $ref: '#/components/schemas/Role'
+        isActive:
+          type: boolean
+
+    ChatRequest:
+      type: object
+      required: [message, courseId]
+      properties:
+        message:
+          type: string
+          description: Текст сообщения
+        courseId:
+          type: string
+        sessionId:
+          type: string
+          description: Идентификатор сессии. Если не передан, создаётся новая
+
+    ChatResponse:
+      type: object
+      required: [response, sessionId]
+      properties:
+        response:
+          type: string
+        sessionId:
+          type: string
+        agentType:
+          type: string
+          enum: [student_receptionist, course_assistant, auto_checker]
+          description: Для автотестов маршрутизации, в интерфейсе не показывается
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/Source'
+        submissionId:
+          type: string
+          description: Есть, если запрос привёл к проверке работы
+
+    Source:
+      type: object
+      properties:
+        module:
+          type: string
+        lesson:
+          type: string
+
+    CriterionResult:
+      type: object
+      required: [criterion, level, score, justification]
+      properties:
+        criterion:
+          type: string
+        level:
+          type: string
+          enum: [fully_complies, partially_complies, does_not_comply]
+        score:
+          type: number
+        justification:
+          type: string
+
+    TestResults:
+      type: object
+      properties:
+        passed:
+          type: integer
+        total:
+          type: integer
+        failed:
+          type: array
+          items:
+            type: string
+        timedOut:
+          type: boolean
+
+    AssignmentReviewResponse:
+      type: object
+      required: [submissionId, preliminaryGrade, isPreliminary, feedback, criteria]
+      properties:
+        submissionId:
+          type: string
+        preliminaryGrade:
+          type: number
+        isPreliminary:
+          type: boolean
+          enum: [true]
+        feedback:
+          type: string
+        criteria:
+          type: array
+          items:
+            $ref: '#/components/schemas/CriterionResult'
+        testResults:
+          $ref: '#/components/schemas/TestResults'
+        approvalStatus:
+          type: string
+          enum: [pending, approved, changed]
+        plagiarismFlag:
+          type: boolean
+          description: Только для преподавателя
+        suspiciousFlag:
+          type: boolean
+          description: Только для преподавателя
+
+    ApproveGradeRequest:
+      type: object
+      required: [submissionId, finalGrade]
+      properties:
+        submissionId:
+          type: string
+        finalGrade:
+          type: number
+        comments:
+          type: string
+
+    ApprovedGradeResponse:
+      type: object
+      required: [submissionId, preliminaryGrade, finalGrade, status, approvedBy, approvedAt]
+      properties:
+        submissionId:
+          type: string
+        preliminaryGrade:
+          type: number
+        finalGrade:
+          type: number
+        status:
+          type: string
+          enum: [approved, changed]
+        approvedBy:
+          type: string
+        approvedAt:
+          type: string
+          format: date-time
+
+    MaterialStatus:
+      type: object
+      required: [id, status]
+      properties:
+        id:
+          type: string
+        status:
+          type: string
+          enum: [pending, indexing, ready, failed, scan_unsupported]
+        version:
+          type: integer
+
+    AuditRecord:
+      type: object
+      properties:
+        requestId:
+          type: string
+        userId:
+          type: string
+        eventType:
+          type: string
+        agentType:
+          type: string
+        submissionId:
+          type: string
+        preliminaryGrade:
+          type: number
+        finalGrade:
+          type: number
+        flags:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    ErrorResponse:
+      type: object
+      required: [error, message]
+      properties:
+        error:
+          type: string
+        message:
+          type: string

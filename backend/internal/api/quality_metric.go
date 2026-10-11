@@ -18,15 +18,18 @@ import (
 	"strings"
 )
 
-const qualityMetricVersion = "q1"
+const qualityMetricVersion = "q2"
 
 // Пороги вердикта Q.
 const (
-	qualityPass      = 85.0
-	qualityFail      = 70.0
-	qualityDimPass   = 0.75
-	qualityDimFail   = 0.60
-	qualityFloor     = 0.01 // нижняя граница M_i, чтобы log(0) не обнулял Q
+	qualityPass    = 85.0
+	qualityFail    = 70.0
+	qualityDimPass = 0.75
+	qualityDimFail = 0.60
+	qualityFloor   = 0.01 // нижняя граница M_i, чтобы log(0) не обнулял Q
+	// qualitySevere — компонента ниже порог·qualitySevere — грубое нарушение,
+	// вердикт fail (схема без связей, WBS без стори), а не warn.
+	qualitySevere    = 0.8
 	qualityMaxMisses = 10
 )
 
@@ -55,7 +58,8 @@ type QualityReport struct {
 	Q          float64            `json:"q"`
 	Verdict    string             `json:"verdict"` // pass|warn|fail|blocked|insufficient
 	Dimensions []QualityDimension `json:"dimensions"`
-	// Violations — нарушенные жёсткие пороги компонент (вердикт pass невозможен).
+	// Violations — нарушенные жёсткие пороги компонент (вердикт pass невозможен;
+	// ниже порог·qualitySevere — fail).
 	Violations []string `json:"violations,omitempty"`
 }
 
@@ -75,7 +79,8 @@ var qualityWeights = []struct {
 
 // qualityThresholds — жёсткие пороги компонент: "измерение.компонента" → минимум.
 var qualityThresholds = map[string]float64{
-	"k_arch.c2_deploy":        1.0,
+	"k_arch.c2_deploy":        0.9,
+	"k_arch.completeness":     1.0,
 	"k_arch.c3_c2":            1.0,
 	"k_arch.seq_api":          0.9,
 	"t_prd.requirements":      0.9,
@@ -166,6 +171,19 @@ func qualityWBSFrom(in CheckInput) qualityWBS {
 
 var nonDBTechRe = regexp.MustCompile(`(?i)redis|memcache|kafka|rabbit|nats|queue|очеред|кэш|cache`)
 
+// apiServiceSegRe — сегменты путей API, которые не ресурсы предметной области.
+var apiServiceSegRe = regexp.MustCompile(`^(auth|login|logout|token|refresh|me|health|healthz|ready|readyz|live|metrics|docs|openapi|swagger|version|export|import|search|status|webhooks?|callback)$`)
+
+// resourceStem — грубая основа слова ресурса: без мн. числа, первые 5 букв
+// (approve ~ approvals, submit ~ submissions).
+func resourceStem(w string) string {
+	w = identStem(w)
+	if len(w) > 5 {
+		return w[:5]
+	}
+	return w
+}
+
 func qualityKArch(f archFacts) QualityDimension {
 	d := QualityDimension{Key: "k_arch"}
 	var cs []QualityComponent
@@ -214,51 +232,47 @@ func qualityKArch(f archFacts) QualityDimension {
 		}
 		cs = append(cs, comp("seq_api", "Эндпоинты Sequence есть в OpenAPI", 0.15, n, len(f.Seq.Endpoints), miss))
 	}
-	// 6. Ресурсы OpenAPI ↔ таблицы ERD (среднее двух направлений).
+	// 6. Ресурсы OpenAPI → таблицы ERD. Только в одну сторону: служебные
+	// таблицы (чанки, уровни, связи многие-ко-многим) своего API не имеют.
 	if f.API.Present && len(f.ER.Tables) > 0 {
-		// Ресурс — каждый статический сегмент пути: /calls/{id}/scores → calls, scores.
+		// Ресурс — каждый статический сегмент пути: /calls/{id}/scores → calls, scores;
+		// сегменты входа и служебные (auth, login, health, export…) не ресурсы.
 		res := map[string]bool{}
 		for _, p := range f.API.Paths {
 			for _, seg := range strings.Split(p, "/") {
-				if seg != "" && seg != "{}" {
-					res[identStem(canonID(seg))] = true
+				if c := canonID(seg); c != "" && seg != "{}" && !apiServiceSegRe.MatchString(c) {
+					res[c] = true
 				}
 			}
 		}
-		tableStems := map[string]bool{}
+		// Слова имён таблиц: chat_sessions → chat, session; reference_solutions → reference, solution.
+		tableWords := map[string]bool{}
 		for _, t := range f.ER.Tables {
-			for _, k := range erTableKeys(t) {
-				tableStems[k] = true
+			for _, s := range []string{t.ID, t.Label} {
+				for _, w := range strings.Split(canonID(s), "_") {
+					if len(w) >= 3 {
+						tableWords[resourceStem(w)] = true
+					}
+				}
 			}
 		}
 		if len(res) > 0 {
-			fwd, back := 0, 0
+			n := 0
 			var miss []string
 			for _, r := range sortedKeys(res) {
-				if tableStems[r] {
-					fwd++
-				} else {
-					miss = append(miss, "api /"+r)
-				}
-			}
-			for _, t := range f.ER.Tables {
 				hit := false
-				for _, k := range erTableKeys(t) {
-					if res[k] {
+				for _, w := range strings.Split(r, "_") {
+					if len(w) >= 3 && tableWords[resourceStem(w)] {
 						hit = true
 					}
 				}
 				if hit {
-					back++
+					n++
 				} else {
-					miss = append(miss, "erd "+t.ID)
+					miss = append(miss, "api /"+r)
 				}
 			}
-			sort.Strings(miss)
-			v := (ratio(fwd, len(res)) + ratio(back, len(f.ER.Tables))) / 2
-			c := compValue("api_er", "Ресурсы API ↔ таблицы ERD", 0.10, v)
-			c.Num, c.Den, c.Misses = fwd+back, len(res)+len(f.ER.Tables), capMisses(miss)
-			cs = append(cs, c)
+			cs = append(cs, comp("api_er", "Ресурсы API есть в ERD", 0.10, n, len(res), miss))
 		}
 	}
 	// 7. БД в C2 → ERD не пуст.
@@ -442,11 +456,39 @@ func qualityCGraph(f archFacts) QualityDimension {
 
 	var vals []float64
 	if len(nodes) > 0 {
-		lcc, of, n, orph := graphStats(nodes, edges)
+		lcc, _, n, _ := graphStats(nodes, edges)
 		c1 := compValue("arch_lcc", "Доля наибольшей компоненты (C4 + Sequence)", 0.5, lcc)
 		c1.Den = n
-		c2 := compValue("arch_no_orphans", "Доля элементов со связями", 0.5, of)
-		c2.Den, c2.Misses = n, capMisses(orph)
+		// Висячие элементы — на каждой схеме отдельно: связи элемента на
+		// другой схеме не делают его связанным на этой.
+		linked, total := 0, 0
+		var orph []string
+		for _, dg := range []struct {
+			tab string
+			d   pumlDiagram
+		}{{"c1", f.C1}, {"c2", f.C2}, {"c3", f.C3}, {"deploy", f.Deploy}} {
+			ends := map[string]bool{}
+			for _, r := range dg.d.Rels {
+				ends[r[0]], ends[r[1]] = true, true
+			}
+			for _, e := range dg.d.Elems {
+				switch e.Kind {
+				case kindActor, kindExternal, kindSystem, kindContainer, kindComponent:
+					total++
+					if ends[e.ID] {
+						linked++
+					} else {
+						orph = append(orph, dg.tab+": "+elemName(e))
+					}
+				}
+			}
+		}
+		of := 1.0
+		if total > 0 {
+			of = ratio(linked, total)
+		}
+		c2 := compValue("arch_no_orphans", "Доля элементов со связями на своей схеме", 0.5, of)
+		c2.Num, c2.Den, c2.Misses = linked, total, capMisses(orph)
 		d.Components = append(d.Components, c1, c2)
 		vals = append(vals, lcc*of)
 	}
@@ -498,6 +540,14 @@ var (
 	latinTermRe   = regexp.MustCompile(`\b[A-Za-z][A-Za-z0-9+#.\-]{2,}\b`)
 	quotedTermRe  = regexp.MustCompile(`«([^»]{2,60})»|"([^"]{2,60})"`)
 	mdHeadingRe   = regexp.MustCompile(`^\s*#+\s`)
+	// Разделы PRD, из которых не берутся требования к WBS: контекст и
+	// обоснование, исключённое из пилота, допущения, вопросы и NFR (NFR
+	// реализуются архитектурой, а не отдельными стори).
+	reqSkipSectionRe = regexp.MustCompile(`(?i)out of scope|вне (рамок|скоуп)|backlog|бэклог|следующ\p{L}* фаз|проблем|контекст|\broi\b|метрик|цел[ьи] проекта|опци|guardrail|assumption|допущени|constraint|ограничени|уточня|вопрос|non-functional|\bnfr\b|нефункц|среда развёртыв|инфраструктур|контракт|on-premise|команда|риск|глоссар|обозначени`)
+	// Строки-обоснования внутри эпиков и стори.
+	reqSkipLineRe = regexp.MustCompile(`(?i)^(бизнес-ценность|не входит|definition of ready|опция\.)`)
+	// Пометки в скобках: «(Допущение: …)», «(см. …)» — не суть требования.
+	reqRemarkRe = regexp.MustCompile(`\s*\([^()]*\)`)
 )
 
 // reqStop — служебные слова требований (основы calibStems), не несущие предмета.
@@ -508,7 +558,18 @@ var reqStop = map[string]bool{"долж": true, "необ": true, "треб": tr
 var latinStop = map[string]bool{"the": true, "and": true, "for": true, "with": true, "from": true,
 	"this": true, "that": true, "are": true, "not": true, "can": true, "will": true, "should": true,
 	"must": true, "may": true, "all": true, "any": true, "via": true, "per": true, "etc": true, "www": true,
-	"http": true, "https": true, "com": true}
+	"http": true, "https": true, "com": true,
+	// Слова шаблона PRD и BDD-критериев.
+	"given": true, "when": true, "then": true, "user": true, "story": true, "epic": true,
+	"definition": true, "ready": true, "done": true, "acceptance": true, "criteria": true,
+	"draft": true, "baseline": true, "scope": true, "backlog": true, "important": true,
+	"critical": true, "nice": true, "have": true, "out": true, "in": true}
+
+var (
+	mdTableSepRe = regexp.MustCompile(`^\s*\|?\s*:?-{3,}`)
+	// termIDRe — идентификаторы пунктов документа: ep-01, ep-01-st-02, ac1, us-003.
+	termIDRe = regexp.MustCompile(`^[a-z]{1,3}-?\d+(?:-[a-z]{1,3}-?\d+)*$`)
+)
 
 func reqStems(s string) map[string]bool {
 	st := calibStems(s)
@@ -536,11 +597,24 @@ func extractRequirements(prd string) []string {
 			out = append(out, s)
 		}
 	}
+	skip, skipLevel := false, 0
 	for _, line := range strings.Split(prd, "\n") {
 		line = strings.TrimSpace(strings.TrimRight(line, "\r"))
-		if line == "" || mdHeadingRe.MatchString(line) {
+		if line == "" {
 			continue
 		}
+		if mdHeadingRe.MatchString(line) {
+			level := len(line) - len(strings.TrimLeft(line, "#"))
+			if skip && level > skipLevel {
+				continue
+			}
+			skip, skipLevel = reqSkipSectionRe.MatchString(line), level
+			continue
+		}
+		if skip || reqSkipLineRe.MatchString(line) {
+			continue
+		}
+		line = reqRemarkRe.ReplaceAllString(line, "")
 		if m := reqListRe.FindStringSubmatch(line); m != nil {
 			add(m[1])
 			continue
@@ -558,10 +632,19 @@ func extractRequirements(prd string) []string {
 // аббревиатуры) и термины в кавычках.
 func prdKeyTerms(prd string) (latin []string, quoted []string) {
 	l, q := map[string]bool{}, map[string]bool{}
-	for _, m := range latinTermRe.FindAllString(prd, -1) {
-		w := strings.ToLower(strings.TrimRight(m, ".-"))
-		if len(w) >= 3 && !latinStop[w] {
-			l[w] = true
+	// Латинские термины — из текста, без заголовков и шапок таблиц шаблона PRD
+	// ("Business Frame", "| Метрика | Baseline |"), без id (EP-01-ST-02, AC1).
+	lines := strings.Split(prd, "\n")
+	for i, line := range lines {
+		if mdHeadingRe.MatchString(line) || mdTableSepRe.MatchString(line) ||
+			(i+1 < len(lines) && mdTableSepRe.MatchString(lines[i+1])) {
+			continue
+		}
+		for _, m := range latinTermRe.FindAllString(line, -1) {
+			w := strings.ToLower(strings.TrimRight(m, ".-"))
+			if len(w) >= 3 && !latinStop[w] && !termIDRe.MatchString(w) {
+				l[w] = true
+			}
 		}
 	}
 	for _, m := range quotedTermRe.FindAllStringSubmatch(prd, -1) {
@@ -600,11 +683,27 @@ func taskText(t WBSTask) string {
 func qualityTPRD(prd string, w qualityWBS, artifactsText string) QualityDimension {
 	d := QualityDimension{Key: "t_prd"}
 	var cs []QualityComponent
+	if len(w.Stories) == 0 && len(w.Epics)+len(w.Phases) > 0 {
+		// Структура WBS есть, а стори нет: требования PRD не покрыты ничем.
+		if reqs := extractRequirements(prd); len(reqs) > 0 {
+			cs = append(cs, comp("requirements", "Требования PRD покрыты стори", 0.4, 0, len(reqs), []string{"в WBS нет стори"}))
+		}
+	}
 	if len(w.Stories) > 0 {
 		if reqs := extractRequirements(prd); len(reqs) > 0 {
-			stems := make([]map[string]bool, len(w.Stories))
-			for i, s := range w.Stories {
-				stems[i] = calibStems(storyText(s))
+			// Требование покрывает одна стори или эпик целиком (пункт скоупа
+			// часто раскладывается на несколько стори одного эпика).
+			stems := make([]map[string]bool, 0, len(w.Stories)+len(w.Epics))
+			epicText := map[string]string{}
+			for _, e := range w.Epics {
+				epicText[e.ID] = e.Name + "\n" + e.Description
+			}
+			for _, s := range w.Stories {
+				stems = append(stems, calibStems(storyText(s)))
+				epicText[s.EpicID] += "\n" + storyText(s)
+			}
+			for _, t := range epicText { // порядок не важен: берётся максимум
+				stems = append(stems, calibStems(t))
 			}
 			n := 0
 			var miss []string
@@ -1046,7 +1145,7 @@ func ComputeQuality(in CheckInput, rep ConsistencyReport) QualityReport {
 	out := QualityReport{Version: qualityMetricVersion}
 	logSum, wsum := 0.0, 0.0
 	minDim := 1.0
-	substantive := false
+	substantive, severe := false, false
 	for _, qw := range qualityWeights {
 		dim := dims[qw.key]
 		dim.Title, dim.Weight = qw.title, qw.w
@@ -1066,6 +1165,9 @@ func ComputeQuality(in CheckInput, rep ConsistencyReport) QualityReport {
 		for _, c := range dim.Components {
 			if min, ok := qualityThresholds[qw.key+"."+c.Key]; ok && c.Applicable && c.Value < min {
 				out.Violations = append(out.Violations, fmt.Sprintf("%s.%s = %.3f < %.2f", qw.key, c.Key, c.Value, min))
+				if c.Value < min*qualitySevere {
+					severe = true
+				}
 			}
 		}
 		out.Dimensions = append(out.Dimensions, dim)
@@ -1085,7 +1187,7 @@ func ComputeQuality(in CheckInput, rep ConsistencyReport) QualityReport {
 	default:
 		out.Q = math.Round(1000*math.Exp(logSum/wsum)) / 10
 		switch {
-		case out.Q < qualityFail || minDim < qualityDimFail:
+		case out.Q < qualityFail || minDim < qualityDimFail || severe:
 			out.Verdict = "fail"
 		case out.Q >= qualityPass && minDim >= qualityDimPass && len(out.Violations) == 0:
 			out.Verdict = "pass"

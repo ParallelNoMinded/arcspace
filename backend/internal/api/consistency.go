@@ -174,6 +174,9 @@ var (
 	specEnumDash = regexp.MustCompile(`(?m)^(\s*)enum:\s*$\n((?:\s*-\s*.+\n?)+)`)
 	httpVerbRe   = regexp.MustCompile(`(?m)\b(GET|POST|PUT|PATCH|DELETE)\s+(/[A-Za-z0-9_\-{}/.:]+)`)
 	specPathRe   = regexp.MustCompile(`(?m)^\s*(/[A-Za-z0-9_\-{}/.]*):\s*$`)
+	// erdPipeEnumRe — перечисление значений в типе поля ERD: a|b|c.
+	erdPipeEnumRe = regexp.MustCompile(`\b[a-z][a-z0-9_]*(?:\|[a-z][a-z0-9_]*)+\b`)
+	serverURLRe   = regexp.MustCompile(`(?m)^\s*-?\s*url:\s*['"]?(\S+?)['"]?\s*$`)
 	c4BoundRe    = regexp.MustCompile(`(?m)^\s*(?:Container_Boundary|System_Boundary)\(\s*([A-Za-z0-9_]+)`)
 	c4ContRe     = regexp.MustCompile(`(?m)^\s*(?:Container|ContainerDb|ContainerQueue|System|Component)\(\s*([A-Za-z0-9_]+)`)
 	c4ExtRe      = regexp.MustCompile(`(?m)^\s*System_Ext\(\s*([A-Za-z0-9_]+)`)
@@ -387,16 +390,18 @@ func CheckConsistency(in CheckInput) ConsistencyReport {
 
 	// --- api: endpoints Sequence ⊆ OpenAPI paths; localhost; enum sync ---
 	if strings.TrimSpace(seq) != "" && strings.TrimSpace(in.Spec) != "" {
+		// Пути сравниваются нормализованными: базовый путь из servers
+		// (/api/v1) в Sequence и параметры {id} не считаются расхождением.
 		paths := map[string]bool{}
 		for _, m := range specPathRe.FindAllStringSubmatch(in.Spec, -1) {
 			p := strings.TrimSpace(m[1])
 			if strings.HasPrefix(p, "/") && len(p) > 1 {
-				paths[strings.ToLower(p)] = true
+				paths[normEndpointPath(p)] = true
 			}
 		}
 		seen := map[string]bool{}
 		for _, m := range httpVerbRe.FindAllStringSubmatch(seq, -1) {
-			ep := strings.ToLower(strings.TrimSpace(m[2]))
+			ep := normEndpointPath(m[2])
 			if seen[ep] {
 				continue
 			}
@@ -411,7 +416,7 @@ func CheckConsistency(in CheckInput) ConsistencyReport {
 			}
 		}
 	}
-	if strings.Contains(strings.ToLower(in.Spec), "localhost") || strings.Contains(in.Spec, "127.0.0.1") {
+	if specOnlyLocalServers(in.Spec) {
 		add(ConsistencyFinding{
 			Category: "api", Severity: string(SevMajor),
 			Message:   "localhost в servers OpenAPI-спеки",
@@ -448,6 +453,12 @@ func CheckConsistency(in CheckInput) ConsistencyReport {
 				}
 			}
 		}
+		// Значения в типе поля: "status : VARCHAR(20) pending|ready|failed".
+		for _, m := range erdPipeEnumRe.FindAllString(erd, -1) {
+			for _, tok := range strings.Split(m, "|") {
+				erdVals[strings.ToLower(tok)] = true
+			}
+		}
 		specVals := map[string]bool{}
 		for _, m := range specEnumBrRe.FindAllStringSubmatch(in.Spec, -1) {
 			for _, tok := range strings.Split(m[1], ",") {
@@ -469,19 +480,20 @@ func CheckConsistency(in CheckInput) ConsistencyReport {
 				}
 			}
 		}
-		miss := 0
+		// Одна находка на все расхождения: причина одна — enum'ы не сверены.
+		var miss []string
 		for _, v := range sortedKeys(specVals) {
-			if !erdVals[v] {
-				miss++
-				if miss <= 5 {
-					add(ConsistencyFinding{
-						Category: "data", Severity: string(SevMajor),
-						Message:   "Значение enum из спеки отсутствует в ERD",
-						Location:  "openapi vs erd: " + v,
-						Suggestion: "Синхронизируйте enum'ы.",
-					})
-				}
+			if !erdVals[v] && v != "true" && v != "false" {
+				miss = append(miss, v)
 			}
+		}
+		if len(miss) > 0 {
+			add(ConsistencyFinding{
+				Category: "data", Severity: string(SevMajor),
+				Message:   "Значения enum из спеки отсутствуют в ERD",
+				Location:  "openapi vs erd: " + strings.Join(capMisses(miss), ", "),
+				Suggestion: "Синхронизируйте enum'ы.",
+			})
 		}
 	}
 
@@ -682,4 +694,20 @@ func nearestSpecPath(spec string, idx int) string {
 		}
 	}
 	return best
+}
+
+// specOnlyLocalServers — в спеке упомянут localhost, и нет ни одного другого
+// сервера (localhost рядом с demo/prod — локальная среда, а не ошибка).
+func specOnlyLocalServers(spec string) bool {
+	low := strings.ToLower(spec)
+	if !strings.Contains(low, "localhost") && !strings.Contains(low, "127.0.0.1") {
+		return false
+	}
+	for _, m := range serverURLRe.FindAllStringSubmatch(spec, -1) {
+		u := strings.ToLower(m[1])
+		if !strings.Contains(u, "localhost") && !strings.Contains(u, "127.0.0.1") {
+			return false
+		}
+	}
+	return true
 }

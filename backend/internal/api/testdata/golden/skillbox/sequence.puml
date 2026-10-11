@@ -1,0 +1,70 @@
+@startuml
+title Сквозной сценарий пилота: вопрос по материалам → проверка решения → утверждение
+autonumber
+actor "Студент" as student
+actor "Преподаватель" as teacher
+participant "Веб-интерфейс" as web
+participant "API Gateway\n(auth, guardrails, журнал)" as api_gateway
+participant "Оркестратор" as orchestrator
+participant "Ассистент\nпо материалам" as assistant
+database "База знаний\n(pgvector)" as kb
+participant "Автопроверка" as autocheck
+participant "Песочница\n(без сети)" as sandbox
+database "PostgreSQL\n(рубрики, эталоны, тесты, оценки)" as postgres
+participant "Cloud.ru LLM" as llm
+
+== 1. Вопрос по материалам ==
+student -> web : Выбирает курс, пишет «Объясни, что такое переобучение»
+web -> api_gateway : POST /api/v1/chat (courseId, message)
+api_gateway -> api_gateway : Роль из токена, фильтр токсичности и injection, request_id
+api_gateway -> orchestrator : Запрос + контекст сессии (5-10 сообщений)
+orchestrator -> llm : Классифицировать запрос
+llm --> orchestrator : «вопрос по материалам»
+orchestrator -> assistant : Вопрос + courseId + контекст
+assistant -> kb : Поиск фрагментов курса
+kb --> assistant : Фрагменты + метаданные (модуль, урок)
+alt Ответ найден в материалах
+  assistant -> llm : Ответить только по фрагментам
+  llm --> assistant : Текст ответа
+  assistant -> assistant : Добавить источник «Модуль X, урок Y» из метаданных (код, не модель)
+else Ответа нет
+  assistant -> assistant : «В материалах курса этого нет», предложить куратора
+end
+assistant --> orchestrator : Ответ
+orchestrator --> api_gateway : Ответ как есть, без деталей маршрутизации
+api_gateway -> api_gateway : Запись в журнал
+api_gateway --> web : Поток ответа (SSE)
+web --> student : Объяснение с источником
+
+== 2. Проверка решения (тот же диалог) ==
+student -> web : Прикладывает solution.py, «Проверь, пожалуйста»
+web -> api_gateway : POST /api/v1/chat (multipart, файлы)
+api_gateway -> api_gateway : ≤ 3 файла, формат, размер, guardrails
+api_gateway -> orchestrator : Запрос + файлы
+orchestrator -> llm : Классифицировать запрос
+llm --> orchestrator : «проверка задания»
+alt Нет файла или не ясно, какое задание
+  orchestrator --> web : Один уточняющий вопрос
+else Данных достаточно
+  orchestrator -> autocheck : Файлы, courseId, assignmentId, userId
+  autocheck -> postgres : Рубрика, эталон, тесты задания
+  autocheck -> sandbox : Код + pytest (лимит 60 с, 2 ГБ)
+  sandbox --> autocheck : Пройдено N из M / «превышен лимит времени»
+  autocheck -> llm : Оценка по каждому критерию (код как данные)
+  llm --> autocheck : Уровень, балл, обоснование
+  autocheck -> autocheck : Итог по весам, «предварительно», сходство с эталоном, флаги для преподавателя
+  autocheck -> postgres : Сохранить запуск проверки и результаты
+  autocheck --> orchestrator : Таблица «критерий → уровень → балл → обоснование»
+end
+orchestrator --> api_gateway : Результат
+api_gateway --> web : Результат (флаги студенту не показываются)
+web --> student : Предварительная оценка и обратная связь
+note over autocheck, postgres : Для .sql вместо песочницы: чистая копия тестовой БД,\nвыполнение запроса, сравнение вывода с ожидаемым
+
+== 3. Утверждение оценки ==
+teacher -> web : Открывает результат, «Утвердить» или меняет балл
+web -> api_gateway : POST /api/v1/approve-grade
+api_gateway -> postgres : Сохранить предварительный и итоговый балл, преподавателя, время
+api_gateway -> api_gateway : Запись в журнал
+api_gateway --> web : Статус «утверждена»
+@enduml
