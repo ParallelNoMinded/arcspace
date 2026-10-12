@@ -14,8 +14,8 @@ import (
 )
 
 var (
-	ErrQueueFull      = errors.New("request queue is full, try again later")
-	ErrQueueTimeout   = errors.New("request queue wait timed out")
+	ErrQueueFull    = errors.New("request queue is full, try again later")
+	ErrQueueTimeout = errors.New("request queue wait timed out")
 )
 
 type RequestQueue struct {
@@ -80,11 +80,6 @@ func (q *RequestQueue) logDepth() {
 // Cap возвращает максимальное количество одновременных запросов.
 func (q *RequestQueue) Cap() int {
 	return cap(q.sem)
-}
-
-// Rejected возвращает количество отклонённых запросов (HTTP 429).
-func (q *RequestQueue) Rejected() int64 {
-	return q.rejected.Load()
 }
 
 // IsFull возвращает true, если все слоты заняты.

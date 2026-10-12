@@ -10,6 +10,7 @@ import {
 import { fetchFCCProviders, type ProviderInfo } from "../services/api";
 import type { ModelPick } from "../domain/modelPick";
 import { PickMark } from "../components/PickMark";
+import { OrbitBackdrop } from "../components/OrbitBackdrop";
 
 // «Подбор модели» (ADR-046): плашки RnD/MVP/Prod — карточки «Моих моделей»,
 // назначенные на слот (назначает админ на карточке). Клик выбирает плашку
@@ -69,8 +70,9 @@ export function ModelTilesPage({ pick, onPick, canAnalyze, onAnalyze, onMyModels
       : undefined;
 
   return (
-    <div className="h-dvh flex flex-col items-center px-6 py-6 relative overflow-hidden">
-      <div className="w-full max-w-4xl z-10 flex flex-col gap-4 min-h-0 flex-1 animate-fade-in">
+    <div className="h-dvh flex flex-col items-center justify-center px-6 py-6 relative overflow-hidden">
+      <OrbitBackdrop />
+      <div className="w-full max-w-4xl z-10 flex flex-col gap-4 min-h-0 animate-fade-in pt-[6vh]" style={{ maxHeight: "92vh" }}>
         <div className="flex flex-col items-center gap-2 shrink-0">
           <h1 className="text-2xl font-bold tracking-tight text-heading font-sans">
             Подбор <span className="text-cyan-400">модели</span>
@@ -104,12 +106,12 @@ export function ModelTilesPage({ pick, onPick, canAnalyze, onAnalyze, onMyModels
                     onClick={() => {
                       if (cur) onPick({ provider: cur.provider, model: hasCard ? "" : cur.model, slot: slot.id });
                     }}
-                    className={`relative p-5 rounded-xl border-2 transition-all duration-200 ${
+                    className={`relative p-5 rounded-xl border-2 backdrop-blur-[2px] transition-all duration-200 ${
                       isPicked
-                        ? "border-cyan-400 bg-cyan-950/20 shadow-[0_0_20px_rgba(6,182,212,0.15)] cursor-pointer"
+                        ? "border-cyan-400 bg-cyan-950/25 shadow-[0_0_20px_rgba(6,182,212,0.15)] cursor-pointer"
                         : cur
-                          ? "border-panel bg-card/80 hover:border-cyan-400/60 cursor-pointer"
-                          : "border-panel bg-card/80"
+                          ? "border-panel bg-card/30 hover:border-cyan-400/60 cursor-pointer"
+                          : "border-panel bg-card/30"
                     }`}
                   >
                     <div className="flex items-center gap-2 mb-1">
@@ -145,10 +147,10 @@ export function ModelTilesPage({ pick, onPick, canAnalyze, onAnalyze, onMyModels
 
               <div
                 onClick={onMyModels}
-                className={`relative p-5 rounded-xl border-2 border-dashed transition-all cursor-pointer ${
+                className={`relative p-5 rounded-xl border-2 border-dashed backdrop-blur-[2px] transition-all cursor-pointer ${
                   customPick
                     ? "border-cyan-400 bg-cyan-950/20"
-                    : "border-panel bg-card/40 hover:border-cyan-500/40 hover:bg-cyan-950/5"
+                    : "border-panel bg-card/20 hover:border-cyan-500/40 hover:bg-cyan-950/10"
                 }`}
               >
                 <div className="flex items-center gap-2 mb-1">

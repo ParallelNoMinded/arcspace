@@ -26,12 +26,6 @@ export async function putWBSFlat(projectId: string, data: WBSFlatData): Promise<
   });
 }
 
-export async function syncWBSFromAnalysis(projectId: string): Promise<WBSFlatData> {
-  return request<WBSFlatData>(`${BASE}/${projectId}/wbs-flat/sync-from-analysis`, {
-    method: "POST",
-  });
-}
-
 export interface PushEstimatorResult {
   status: string;
   estimatorProjectId?: string;

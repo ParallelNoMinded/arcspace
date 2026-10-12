@@ -4,14 +4,34 @@ stages:
   - build
   - deploy
 
+# Go-джобы: proxy.golang.org иногда не резолвится с раннеров (DNS "server
+# misbehaving"). Модули кэшируем между прогонами, скачивание повторяем.
+.go-job:
+  image: golang:1.25-alpine
+  variables:
+    GOPATH: $CI_PROJECT_DIR/.go
+  cache:
+    key:
+      files: [backend/go.sum]
+    paths: [.go/pkg/mod/]
+  retry:
+    max: 2
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
+      - script_failure
+  before_script:
+    - cd backend
+    - for i in 1 2 3 4; do go mod download && break; echo "go mod download failed, retry $i"; sleep $((i * 5)); done
+
 # ==============================================================================
 # Lint
 # ==============================================================================
 lint-backend:
+  extends: .go-job
   stage: lint
-  image: golang:1.25-alpine
   script:
-    - cd backend && go vet ./...
+    - go vet ./...
 
 lint-frontend:
   stage: lint
@@ -32,10 +52,10 @@ lint-frontend:
 # Test
 # ==============================================================================
 test-backend:
+  extends: .go-job
   stage: test
-  image: golang:1.25-alpine
   script:
-    - cd backend && go test -v -count=1 ./...
+    - go test -v -count=1 ./...
 
 test-frontend:
   stage: test

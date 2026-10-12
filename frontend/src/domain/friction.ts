@@ -4,29 +4,7 @@ export const FRICTION_CATEGORIES = ["Backend", "Frontend", "DevOps", "Data", "Se
 
 export type FrictionCategory = (typeof FRICTION_CATEGORIES)[number];
 
-const ROLE_TO_CATEGORY: Record<string, FrictionCategory> = {
-  "Бэкенд-разработчик": "Backend",
-  "QA-инженер": "Backend",
-  "Аналитик": "Backend",
-  "Тим лид": "Backend",
-  "Архитектор": "Backend",
-  "Продакт-менеджер": "Backend",
-  "Фронтенд-разработчик": "Frontend",
-  "Дизайнер": "Frontend",
-  "DevOps-инженер": "DevOps",
-  "ML-инженер": "Data",
-  "Старший архитектор": "Backend",
-  "Старший бэкенд-разработчик": "Backend",
-  "Старший фронтенд-разработчик": "Frontend",
-  "Head of PMs": "Backend",
-};
-
 export const DEFAULT_FRICTION_CATEGORY: FrictionCategory = "Backend";
-
-export function categoryForRole(roleName?: string): FrictionCategory {
-  if (roleName && ROLE_TO_CATEGORY[roleName]) return ROLE_TO_CATEGORY[roleName];
-  return DEFAULT_FRICTION_CATEGORY;
-}
 
 export function icorpForCategory(config: FrictionConfig, category: string): number {
   let sum = 0;

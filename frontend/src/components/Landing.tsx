@@ -221,10 +221,10 @@ export function Landing({
 
         <div
           id="requirements_dropzone"
-          className={`w-full backdrop-blur-md border rounded-xl p-6 transition-all duration-300 ${
+          className={`w-full backdrop-blur-[1.5px] border rounded-xl p-6 transition-all duration-300 ${
             dragActive
               ? "border-cyan-400 bg-cyan-950/25 shadow-[0_0_30px_rgba(6,182,212,0.15)] scale-[1.01]"
-              : "border-cyan-500/30 bg-cyan-950/10 hover:border-cyan-500/60 hover:shadow-[0_0_20px_rgba(6,182,212,0.1)]"
+              : "border-cyan-500/30 bg-cyan-950/5 hover:border-cyan-500/60 hover:shadow-[0_0_20px_rgba(6,182,212,0.1)]"
           }`}
           onDragEnter={handleDrag}
           onDragOver={handleDrag}
@@ -294,7 +294,7 @@ export function Landing({
                   value={baseProjectId ?? ""}
                   onChange={(e) => pickBaseProject(e.target.value)}
                   disabled={projects === null}
-                  style={{ backgroundColor: "color-mix(in srgb, var(--bg-input) 50%, transparent)" }}
+                  style={{ backgroundColor: "color-mix(in srgb, var(--bg-input) 22%, transparent)" }}
                   className="flex-1 min-w-0 border-2 border-panel rounded-lg px-2 py-1.5 text-xs text-primary focus:outline-none focus:border-cyan-500 font-mono"
                   title="Анализ обновит выбранный проект по разнице PRD, а не построит архитектуру и WBS с нуля"
                 >
@@ -315,7 +315,7 @@ export function Landing({
               value={requirementsInput}
               onChange={(e) => onRequirementsChange(e.target.value)}
               placeholder={fileName ? "PRD загружен, можно отредактировать..." : "Вставьте PRD (markdown) или опишите требования... Например: '# Presale: CRM для риелторов'"}
-              style={{ backgroundColor: "color-mix(in srgb, var(--bg-input) 50%, transparent)" }}              className={`w-full h-28 border-2 rounded-xl p-3 text-sm text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500/20 resize-none transition-all font-mono ${
+              style={{ backgroundColor: "color-mix(in srgb, var(--bg-input) 22%, transparent)" }}              className={`w-full h-28 border-2 rounded-xl p-3 text-sm text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500/20 resize-none transition-all font-mono ${
                 isOverLimit ? "border-red-500" : "border-panel"
               }`}
             />
@@ -335,7 +335,7 @@ export function Landing({
                   onChange={(e) => onProjectNameChange(e.target.value)}
                   placeholder="Название проекта"
                   maxLength={60}
-                  style={{ backgroundColor: "color-mix(in srgb, var(--bg-input) 50%, transparent)" }}
+                  style={{ backgroundColor: "color-mix(in srgb, var(--bg-input) 22%, transparent)" }}
                   className="w-44 border-2 border-panel rounded-lg px-3 py-2.5 text-xs text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500 font-mono"
                   title="Название проекта для сохранения"
                 />
@@ -347,7 +347,7 @@ export function Landing({
                   onChange={(e) => onArchitectNameChange(e.target.value)}
                   placeholder="Имя архитектора"
                   maxLength={60}
-                  style={{ backgroundColor: "color-mix(in srgb, var(--bg-input) 50%, transparent)" }}
+                  style={{ backgroundColor: "color-mix(in srgb, var(--bg-input) 22%, transparent)" }}
                   className="w-44 border-2 border-panel rounded-lg px-3 py-2.5 text-xs text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500 font-mono"
                   title="Имя архитектора"
                 />

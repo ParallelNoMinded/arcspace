@@ -345,12 +345,6 @@ export interface WBSFlatData {
 
 
 
-export interface WBSPhaseTree extends WBSPhase {
-
-  epics: WBSEpicTree[];
-
-}
-
 
 
 export interface WBSEpicTree extends WBSEpic {

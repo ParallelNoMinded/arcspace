@@ -619,13 +619,6 @@ export async function fetchFCCModels(): Promise<FCCModelEntry[]> {
   return res.data || [];
 }
 
-export async function toggleProvider(name: string, enabled: boolean): Promise<void> {
-  await request(`/api/fcc/providers/${name}`, {
-    method: "PATCH",
-    body: JSON.stringify({ enabled }),
-  });
-}
-
 export async function updateProvider(name: string, data: { apiKey?: string; model?: string; baseUrl?: string; enabled?: boolean; apiKind?: string }): Promise<void> {
   await request(`/api/fcc/providers/${name}`, {
     method: "PATCH",
@@ -1186,65 +1179,5 @@ export async function deleteFile(path: string): Promise<void> {
     method: "POST",
     body: JSON.stringify({ path }),
   });
-}
-
-// enqueueDiagramAll — batch-генерация всех 7 архитектурных диаграмм.
-export async function enqueueDiagramAll(
-  requirements: string,
-  context?: string,
-  projectId?: string
-): Promise<JobCreated> {
-  const payload = { requirements, context, projectId };
-  const res = await fetch("/api/diagram/all", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  if (!res.ok) {
-    const b = await res.json().catch(() => ({}));
-    throw new Error(b.error || `HTTP ${res.status}`);
-  }
-  return res.json();
-}
-
-// waitForDiagramAll — ожидает результат batch-генерации диаграмм.
-export interface DiagramAllResult {
-  _c1?: C4Diagram;
-  _c2?: C4Diagram;
-  _c3?: C4Diagram;
-  _deploy?: C4Diagram;
-  _sequence?: C4Diagram;
-  _er?: C4Diagram;
-  _api?: C4Diagram;
-  [key: string]: unknown;
-}
-
-export async function waitForDiagramAllResult(
-  jobId: string,
-  onProgress?: (progress: { current: number; total: number; type: string }) => void
-): Promise<DiagramAllResult> {
-  const deadline = Date.now() + JOB_TIMEOUT_MS;
-  while (Date.now() < deadline) {
-    const job = await getJob(jobId);
-    if (job.status === "done") return job.result as DiagramAllResult;
-    if (job.status === "failed") throw new Error(job.error || "job failed");
-    if (job.status === "canceled") throw new Error("job canceled");
-    
-    // Проверяем events на прогресс
-    if (onProgress) {
-      try {
-        const events = await fetch(`/api/jobs/${jobId}/events`).then(r => r.json());
-        const progressEvent = events?.find((e: { event: string; data: unknown }) => e.event === "progress");
-        if (progressEvent?.data) {
-          onProgress(progressEvent.data as { current: number; total: number; type: string });
-        }
-      } catch {
-        // Ignore events fetch errors
-      }
-    }
-    
-    await new Promise((resolve) => setTimeout(resolve, JOB_POLL_MS));
-  }
-  throw new Error("job timeout");
 }
 

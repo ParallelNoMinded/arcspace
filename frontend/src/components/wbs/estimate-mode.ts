@@ -22,5 +22,3 @@ export const EstimateModeContext = createContext<EstimateMode>("full");
 export function useEstimateMode(): EstimateMode {
   return useContext(EstimateModeContext);
 }
-
-export const ESTIMATE_MODE_LABEL: Record<EstimateMode, string> = { full: "Полная", ai: "AI" };

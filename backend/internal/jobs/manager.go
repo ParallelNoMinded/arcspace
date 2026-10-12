@@ -48,24 +48,20 @@ func (ec *EventChannel) unsubscribe() {
 
 // Manager — воркер-менеджер очереди AI job.
 type Manager struct {
-	store           Store
-	processors      map[JobType]Processor
-	heartbeatTTL    time.Duration
-	maxJobDuration  time.Duration
+	store          Store
+	processors     map[JobType]Processor
+	heartbeatTTL   time.Duration
+	maxJobDuration time.Duration
 	// typeDurations — свой дедлайн для долгих типов (например, wbs_hermes).
 	typeDurations map[JobType]time.Duration
 
-	mu      sync.RWMutex
-	subs    map[string]map[*EventChannel]struct{}
-	cancels map[string]context.CancelFunc
+	mu       sync.RWMutex
+	subs     map[string]map[*EventChannel]struct{}
+	cancels  map[string]context.CancelFunc
 	canceled map[string]bool
 }
 
 type Option func(*Manager)
-
-func WithHeartbeatTTL(d time.Duration) Option {
-	return func(m *Manager) { m.heartbeatTTL = d }
-}
 
 // WithMaxJobDuration задаёт жёсткий дедлайн выполнения job. По истечении
 // job завершается со статусом failed и ошибкой "job timeout".
@@ -94,13 +90,13 @@ func (m *Manager) maxDurationFor(t JobType) time.Duration {
 // NewManager создаёт менеджер. store — персистентное хранилище.
 func NewManager(store Store, processors map[JobType]Processor, opts ...Option) *Manager {
 	m := &Manager{
-		store:           store,
-		processors:      processors,
-		heartbeatTTL:    3 * time.Minute,
-		maxJobDuration:  10 * time.Minute,
-		subs:            make(map[string]map[*EventChannel]struct{}),
-		cancels:         make(map[string]context.CancelFunc),
-		canceled:        make(map[string]bool),
+		store:          store,
+		processors:     processors,
+		heartbeatTTL:   3 * time.Minute,
+		maxJobDuration: 10 * time.Minute,
+		subs:           make(map[string]map[*EventChannel]struct{}),
+		cancels:        make(map[string]context.CancelFunc),
+		canceled:       make(map[string]bool),
 	}
 	for _, o := range opts {
 		o(m)
@@ -115,9 +111,6 @@ func (m *Manager) Store() Store { return m.store }
 func IsTerminal(s Status) bool {
 	return s == StatusDone || s == StatusFailed || s == StatusCanceled
 }
-
-// IsCanceled сообщает, был ли job отменён пользователем.
-func IsCanceled(s Status) bool { return s == StatusCanceled }
 
 // Enqueue создаёт job в очереди и возвращает его с позицией.
 func (m *Manager) Enqueue(ctx context.Context, jt JobType, author, projectName string, payload []byte) (*Job, error) {

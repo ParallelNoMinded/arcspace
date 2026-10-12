@@ -23,7 +23,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
-    "encoding/json"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -265,27 +265,6 @@ func (v *Vault) Set(ctx context.Context, actor, owner, provider, apiKey, model s
 	return l4, nil
 }
 
-// Delete удаляет ровно одну запись (владелец, провайдер, модель).
-func (v *Vault) Delete(ctx context.Context, actor, owner, provider, model string) error {
-	if !v.Enabled() {
-		return ErrNotConfigured
-	}
-	provider = strings.TrimSpace(provider)
-	if !validName(provider) {
-		return errInvalidName
-	}
-	tag, err := v.pool.Exec(ctx,
-		`DELETE FROM vault_secrets WHERE owner_email=$1 AND provider=$2 AND model=$3`, owner, provider, model)
-	if err != nil {
-		return err
-	}
-	v.invalidate(owner, provider, model)
-	if tag.RowsAffected() > 0 {
-		v.audit(ctx, actor, "delete", owner, provider, "")
-	}
-	return nil
-}
-
 // DeleteProvider удаляет все записи (владелец, провайдер) — для отзыва глобального
 // ключа кастомного провайдера через PATCH провайдеров.
 func (v *Vault) DeleteProvider(ctx context.Context, actor, owner, provider string) error {
@@ -474,7 +453,6 @@ func isUniqueViolation(err error) bool {
 	return errors.As(err, &pg) && pg.Code == "23505"
 }
 
-
 // ResolveShared - поиск ключа общих (shared=true) записей для (provider, model).
 // Возвращает (owner, key, model): последняя подходящая общая запись.
 func (v *Vault) ResolveShared(ctx context.Context, provider, model string) (string, string, string) {
@@ -605,7 +583,7 @@ func (v *Vault) list(ctx context.Context, owner string, all bool) ([]Entry, erro
 	return out, rows.Err()
 }
 
-// HydrateGlobal расшифровывает глобальные ключи (owner='') для заливки в
+// HydrateGlobal расшифровывает глобальные ключи (owner="") для заливки в
 // ProviderStore при старте: перезапуск контейнера ничего не теряет.
 func (v *Vault) HydrateGlobal(ctx context.Context) map[string]string {
 	res := map[string]string{}
@@ -719,4 +697,3 @@ func Allow(identity string) bool {
 	st.count++
 	return st.count <= rateLimitPerMinute
 }
-
