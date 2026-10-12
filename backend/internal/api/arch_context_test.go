@@ -28,7 +28,7 @@ func TestDiagramContextRegistry(t *testing.T) {
 		"c2":       {registryHeader, "- crm «Внешняя CRM»", "- platform «Платформа голосовых кампаний»"},
 		"c3":       {"Container_Boundary(voice_engine, \"Голосовой движок\")", "- telephony «SIP-телефония»"},
 		"deploy":   {"- scoring_svc «Сервис оценки» [Python / LLM]"},
-		"er":       {"- pg_db «БД кампаний» [PostgreSQL 16]", "- US-001 Запуск кампании обзвона"},
+		"er":       {"- pg_db «БД кампаний» [PostgreSQL]", "- US-001 Запуск кампании обзвона"},
 		"api":      {"- call: id, campaign_id, phone, duration, created_at"},
 		"sequence": {"История US-001", "- GET /calls/{}/scores", "- manager «Менеджер кампаний»"},
 	}

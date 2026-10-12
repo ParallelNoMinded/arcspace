@@ -36,7 +36,7 @@ C4-библиотека подключается через !include <C4/C4_...>
   ContainerDb(id, "Название", "Технология", "Описание")    — базы данных
   ContainerQueue(id, "Название", "Технология", "Описание") — очереди и кэши
   # пример: Container(api, "API Gateway", "Kong", "Routes requests")
-  # пример: ContainerDb(pg, "Primary DB", "PostgreSQL 16", "Stores data")
+  # пример: ContainerDb(pg, "Primary DB", "PostgreSQL", "Stores data")
 
 ### Компоненты (для C3)
   Component(id, "Название", "Технология", "Обязанность")
@@ -102,13 +102,7 @@ If missing from normative catalog, also list:
 func glmSystemHeader(typeName string) string {
 	return `## Diagram: ` + typeName + `
 
-## Язык: Все текстовые значения в ответе — ТОЛЬКО на русском. JSON-ключи на английском.
-
-## Связность со схемами проекта
-- Все схемы проекта описывают ОДНУ архитектуру. Если ниже дан реестр архитектуры — id, названия и технологии элементов из него переносятся 1-в-1.
-- id элементов: lowercase snake_case латиницей (api_gateway, document_db); label — по-русски в кавычках.
-- Технологии реальные и конкретные ("PostgreSQL 16", "FastAPI", "Redis 7").
-- Направление потоков данных совпадает со связанными схемами.
+## Связность: направление потоков данных совпадает со связанными схемами; label — по-русски в кавычках.
 `
 }
 
@@ -155,12 +149,12 @@ func c3Instructions() string {
 func deployInstructions() string {
 	return `
  ## Deploy — что включить
-- Вложенные Deployment_Node(): Region → AZ → Cluster → Node Pool → Pod.
-- **Инфраструктура ТОЛЬКО российского рынка: Yandex Cloud (зоны ru-central1-a/b/c) или Cloud.ru.**
-- **СТРОГО ЗАПРЕЩЕНЫ AWS / GCP / Azure и их регионы** (никаких Deployment_Node с AWS, eu-west-1, us-east-1 и т.п. — такая диаграмма будет отклонена).
+- Вложенные Deployment_Node(): облако → среда → кластер → пул узлов.
+- Облако, регион и среды — ТОЛЬКО из паспорта или PRD. Нет в источниках — Deployment_Node(cloud, "Облако не задано в PRD", "Облако").
+- Код пользователей (песочница) — в отдельном изолированном пуле, если PRD требует изоляции.
 - Container() / ContainerDb() / ContainerQueue() на самом глубоком уровне: КАЖДЫЙ контейнер C2 из реестра ровно один раз, с тем же id; новые — только инфраструктурные (балансировщик, ingress).
 - **Rel_D / Rel_R / Rel_L для связей** (направленные — сверху вниз, вправо для внешних систем).
-- **Спецификация ресурсов в метках**: CPU, RAM, GPU (например "8vCPU, 32GB, 1xT4").
+- Размеры узлов (CPU, RAM, GPU) — только если они есть в PRD.
 - **Security**: протоколы соединений (HTTPS, mTLS, gRPC, SQL over TLS, Redis AUTH).
 - **Подписи стрелок — кратко**: "gRPC:50051", "SQL:5432", "Redis:6379". Без слов "port", "Port", "—".
 - LAYOUT_TOP_DOWN().
@@ -449,7 +443,7 @@ func c4FewShot(diagramType PromptType) string {
 }
 
 // Few-shot примеры — один связный проект: одни и те же id на всех уровнях,
-// Deploy в Yandex Cloud, эндпоинты Sequence есть в OpenAPI, ресурсы API —
+// Deploy в облаке из PRD, эндпоинты Sequence есть в OpenAPI, ресурсы API —
 // таблицы ERD (тест TestFewShotExamplesConnected).
 
 func c1Example() string {
@@ -485,8 +479,8 @@ System_Boundary(platform, "Платформа голосовых кампани�
     Container(api_gw, "API-шлюз", "FastAPI / Python", "Маршрутизация, аутентификация, лимиты")
     Container(voice_engine, "Голосовой движок", "Python", "Оркестрация звонков, TTS")
     Container(scoring_svc, "Сервис оценки", "Python / LLM", "AI-оценка качества звонков")
-    ContainerDb(pg_db, "БД кампаний", "PostgreSQL 16", "Кампании, звонки, оценки")
-    ContainerQueue(redis, "Кэш сессий", "Redis 7", "Состояние активных звонков")
+    ContainerDb(pg_db, "БД кампаний", "PostgreSQL", "Кампании, звонки, оценки")
+    ContainerQueue(redis, "Кэш сессий", "Redis", "Состояние активных звонков")
 }
 
 Rel(manager, api_gw, "Управляет кампаниями", "HTTPS")
@@ -519,8 +513,8 @@ Container_Boundary(voice_engine, "Голосовой движок") {
 }
 
 Container(scoring_svc, "Сервис оценки", "Python / LLM", "AI-оценка качества звонков")
-ContainerDb(pg_db, "БД кампаний", "PostgreSQL 16", "Кампании, звонки, оценки")
-ContainerQueue(redis, "Кэш сессий", "Redis 7", "Состояние активных звонков")
+ContainerDb(pg_db, "БД кампаний", "PostgreSQL", "Кампании, звонки, оценки")
+ContainerQueue(redis, "Кэш сессий", "Redis", "Состояние активных звонков")
 
 Rel(api_gw, call_router, "Запускает обзвон", "gRPC")
 Rel(call_router, tts_engine, "Запрашивает синтез", "in-process")
@@ -539,22 +533,22 @@ func deployExample() string {
 !include <C4/C4_Deployment>
 LAYOUT_TOP_DOWN()
 
-Deployment_Node(region, "Yandex Cloud ru-central1", "Регион") {
-    Deployment_Node(zone_a, "ru-central1-a", "Зона доступности") {
-        Deployment_Node(k8s, "Managed Kubernetes", "Kubernetes 1.30") {
-            Deployment_Node(app_pool, "Пул приложений", "4vCPU, 16GB") {
+Deployment_Node(region, "Облако из PRD", "Облако") {
+    Deployment_Node(env_prod, "Среда prod", "Среда") {
+        Deployment_Node(k8s, "Managed Kubernetes", "Кластер") {
+            Deployment_Node(app_pool, "Пул приложений", "Узлы приложений") {
                 Container(api_gw, "API-шлюз", "FastAPI / Python")
                 Container(voice_engine, "Голосовой движок", "Python")
             }
-            Deployment_Node(gpu_pool, "GPU-пул", "8vCPU, 32GB, 1xT4") {
+            Deployment_Node(gpu_pool, "GPU-пул", "Узлы с GPU") {
                 Container(scoring_svc, "Сервис оценки", "Python / LLM")
             }
         }
-        Deployment_Node(managed_db, "Managed PostgreSQL", "s3-c4-m16") {
-            ContainerDb(pg_db, "БД кампаний", "PostgreSQL 16")
+        Deployment_Node(managed_db, "Managed PostgreSQL", "Управляемый сервис") {
+            ContainerDb(pg_db, "БД кампаний", "PostgreSQL")
         }
-        Deployment_Node(managed_redis, "Managed Redis", "hm3-c2-m8") {
-            ContainerQueue(redis, "Кэш сессий", "Redis 7")
+        Deployment_Node(managed_redis, "Managed Redis", "Управляемый сервис") {
+            ContainerQueue(redis, "Кэш сессий", "Redis")
         }
     }
 }

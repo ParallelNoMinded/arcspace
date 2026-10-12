@@ -191,3 +191,19 @@ func TestUpdateProjectDoesNotOverwriteWBS(t *testing.T) {
 		t.Fatalf("WBS overwritten: phases=%d tasks=%d", len(resp.WBSPhases), len(resp.WBSTasks))
 	}
 }
+
+// Паспорт PRD меняется только своим API: снимок из браузера его не затирает.
+func TestWithoutWBSKeys_KeepsPassport(t *testing.T) {
+	existing := []byte(`{"passport":{"version":1,"decisions":[{"id":"ADR-P1"}]}}`)
+	patch, err := withoutWBSKeys(json.RawMessage(`{"passport":{"version":1,"decisions":[]},"pumlCode":"x"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	merged, err := mergeResultJSON(existing, patch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(merged, []byte("ADR-P1")) {
+		t.Fatalf("passport overwritten: %s", merged)
+	}
+}
