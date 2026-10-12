@@ -88,6 +88,8 @@ type ArchModel struct {
 	Components         []ArchComponent `json:"components,omitempty"`
 	ComponentRelations []ArchRel       `json:"componentRelations,omitempty"`
 	Tables             []ArchTable     `json:"tables,omitempty"`
+	// Platform — из паспорта PRD (arch_platform.go), не от LLM.
+	Platform *ArchPlatform `json:"platform,omitempty"`
 }
 
 var (
@@ -399,10 +401,11 @@ const archModelSchema = `{
 const archModelRules = `Правила модели:
 - id — lowercase snake_case латиницей, уникальны во всей модели; name и description — по-русски.
 - actors — все роли пользователей из PRD; externals — все внешние системы и интеграции из PRD.
-- containers — развёртываемые единицы системы: сервисы (service), интерфейсы (ui), базы данных (db), очереди (queue), кэши (cache). tech — реальная и конкретная технология с версией, где уместно ("PostgreSQL 16", "Redis 7").
+- containers — развёртываемые единицы системы: сервисы (service), интерфейсы (ui), базы данных (db), очереди (queue), кэши (cache). tech — реальная технология ("PostgreSQL", "Redis", "FastAPI / Python"); версию указывай, только если она есть в PRD.
+- Код, присланный пользователями (автопроверка, запуск SQL/скриптов), исполняет отдельный контейнер-песочница — не сервис API и не БД.
 - relations — между actors, externals и containers (не с system): у каждого контейнера хотя бы одна связь; интерфейс ходит в БД только через сервис; label — бизнес-действие, protocol — HTTPS, gRPC, SQL, AMQP и т.п.
 - tables — таблицы основной БД для сущностей PRD (до 12): поля с SQL-типами, первичный ключ, внешние ключи (fk — id таблицы; поле <таблица>_id), enum — значения статусов.
-- Инфраструктура — только российские облака (Yandex Cloud, Cloud.ru); AWS/GCP/Azure не упоминать.
+- Облако, регион и среды в модель не пиши: их берёт из PRD код.
 - Не придумывай того, чего нет в PRD; пустые массивы допустимы.`
 
 func buildArchModelPrompt(requirements, registry string) string {
@@ -455,6 +458,7 @@ func buildComponentsPrompt(m *ArchModel, target ArchContainer, requirements stri
 	b.WriteString("## Requirements (PRD)\n" + truncate(requirements, 20000) + "\n\n")
 	b.WriteString(`Разложи контейнер на 3-10 компонентов (контроллеры, сервисы, репозитории, клиенты интеграций).
 - id компонентов — lowercase snake_case латиницей, не совпадают с id соседей; name и description — по-русски; tech — технология.
+- Компонент — часть ЭТОГО контейнера. Другие контейнеры и внешние системы — не компоненты: к ним идут связи.
 - relations: между компонентами и от компонентов к соседям из списка выше; каждый сосед связан хотя бы с одним компонентом.
 
 Return ONLY valid JSON without markdown fences:
@@ -495,6 +499,7 @@ func generateArchModel(ctx context.Context, queue *ai.RequestQueue, router *ai.R
 		}
 		m, err := parseArchModel(raw)
 		if err == nil {
+			attachPlatform(m, requirements)
 			return m, nil
 		}
 		lastErr = err
@@ -520,6 +525,9 @@ func updateArchModel(ctx context.Context, queue *ai.RequestQueue, router *ai.Rou
 		if m, err = parseArchModel(raw); err != nil {
 			return nil, err
 		}
+	}
+	if m.Platform == nil {
+		m.Platform = cur.Platform // платформу ставит код, LLM её не возвращает
 	}
 	if len(m.Components) == 0 && len(cur.Components) > 0 {
 		m.Components, m.ComponentRelations = cur.Components, cur.ComponentRelations
@@ -553,6 +561,9 @@ func ensureComponents(ctx context.Context, queue *ai.RequestQueue, router *ai.Ro
 		}
 		out.Components, out.Relations = nil, nil
 		err = json.Unmarshal([]byte(cleanAIJSON(raw)), &out)
+		if err == nil {
+			out.Components, out.Relations = dropContainerClones(m, target, out.Components, out.Relations)
+		}
 		if err == nil && len(out.Components) > 0 {
 			break
 		}
@@ -573,6 +584,62 @@ func ensureComponents(ctx context.Context, queue *ai.RequestQueue, router *ai.Ro
 		return false, fmt.Errorf("модель не вернула компонентов")
 	}
 	return true, nil
+}
+
+var compNameKeyRe = regexp.MustCompile(`[^\p{L}\p{N}]+`)
+
+func compNameKey(s string) string { return compNameKeyRe.ReplaceAllString(strings.ToLower(s), "") }
+
+// dropContainerClones убирает «компоненты», которые на деле — другие
+// контейнеры или внешние системы модели (совпадение id или названия): C3
+// декомпозирует один контейнер, а не перерисовывает C2. Связи с таким
+// компонентом переводятся на настоящий контейнер.
+func dropContainerClones(m *ArchModel, target ArchContainer, comps []ArchComponent, rels []ArchRel) ([]ArchComponent, []ArchRel) {
+	byID, byName := map[string]string{}, map[string]string{}
+	add := func(id, name string) {
+		if id == target.ID {
+			return
+		}
+		byID[id] = id
+		if k := compNameKey(name); k != "" {
+			byName[k] = id
+		}
+	}
+	for _, c := range m.Containers {
+		add(c.ID, c.Name)
+	}
+	for _, e := range m.Externals {
+		add(e.ID, e.Name)
+	}
+	remap := map[string]string{}
+	var kept []ArchComponent
+	for _, c := range comps {
+		id := canonID(c.ID)
+		if real, ok := byID[id]; ok {
+			remap[id] = real
+			continue
+		}
+		if real, ok := byName[compNameKey(c.Name)]; ok {
+			remap[id] = real
+			continue
+		}
+		kept = append(kept, c)
+	}
+	if len(remap) == 0 {
+		return comps, rels
+	}
+	slog.Warn("arch components: dropped C2 elements returned as components", "container", target.ID, "dropped", len(remap))
+	out := make([]ArchRel, 0, len(rels))
+	for _, r := range rels {
+		if to, ok := remap[canonID(r.From)]; ok {
+			r.From = to
+		}
+		if to, ok := remap[canonID(r.To)]; ok {
+			r.To = to
+		}
+		out = append(out, r)
+	}
+	return kept, out
 }
 
 // ─── Ручные правки PlantUML → модель ─────────────────────────────────────────

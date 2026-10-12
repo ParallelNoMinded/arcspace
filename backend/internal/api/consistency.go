@@ -641,6 +641,9 @@ func CheckConsistency(in CheckInput) ConsistencyReport {
 		}
 	}
 
+	out = append(out, prdConformanceFindings(in)...)
+	out = append(out, crossArtifactFindings(in)...)
+
 	sortFindings(out)
 	if len(out) > maxFindings {
 		out = out[:maxFindings]

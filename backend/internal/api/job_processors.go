@@ -458,6 +458,9 @@ func (s *JobProcessorSet) diagramProcessor(ctx context.Context, job *jobs.Job, e
 			return nil, "", fmt.Errorf("repair failed validation: result is not OpenAPI YAML")
 		}
 	}
+	if req.Mode != "repair" {
+		d = s.gateGeneratedTab(ctx, router, req.ProjectID, req.Type, req.Requirements, withoutFeedback(rawRequirements), d)
+	}
 
 	// Сохраняем в проект на сервере: генерация идёт минутами, и браузер
 	// пользователя к её концу может быть уже на другой странице.
@@ -749,48 +752,89 @@ func (s *JobProcessorSet) consistencyAutofix(ctx context.Context, router *ai.Rou
 		if cur == "" {
 			continue
 		}
-		violation := "Проверка консистентности нашла нарушения:\n- " + strings.Join(msgsByTab[tab], "\n- ")
-		var prompt string
-		if isSpec {
-			prompt = buildRepairSpecPrompt(cur, violation, "")
-		} else {
-			prompt = buildRepairPrompt(tab, req.Requirements, cur, violation)
-		}
-		resp, err := callAIWithChunkingPurpose(ctx, s.Queue, router, prompt, "diagram."+tab+".autofix")
-		if err != nil {
-			slog.Warn("consistency autofix call failed", "tab", tab, "error", err)
-			continue
-		}
-		d := parseC4Response(ctx, resp.Content)
-		if d == nil {
-			continue
-		}
-		if isSpec {
-			if !looksLikeOpenAPIYAML(d.OpenAPISpec) {
-				continue
-			}
-			results["_api"] = d
+		if d := s.repairTab(ctx, router, req.Requirements, tab, cur, isSpec, msgsByTab[tab], "autofix"); d != nil {
+			results["_"+tab] = d
 			fixed++
-			continue
 		}
-		if strings.TrimSpace(d.PumlCode) == "" {
-			continue
-		}
-		if _, err := plantumlLib.Render(ctx, d.PumlCode); err != nil {
-			slog.Warn("consistency autofix rejected: not rendering", "tab", tab)
-			continue
-		}
-		if entityLossRatio(pumlEntityNames(cur), pumlEntityNames(d.PumlCode)) > 0.30 {
-			slog.Warn("consistency autofix rejected: entities rewritten", "tab", tab)
-			continue
-		}
-		results["_"+tab] = d
-		fixed++
 	}
 	if fixed > 0 {
 		slog.Info("consistency autofix applied", "fixed", fixed)
 	}
 	return fixed
+}
+
+// repairTab — один вызов модели на починку вкладки по находкам проверки.
+// nil — починка не прошла проверки (не рендерится, переписаны сущности, не YAML).
+func (s *JobProcessorSet) repairTab(ctx context.Context, router *ai.Router, requirements, tab, cur string, isSpec bool, msgs []string, kind string) *C4Diagram {
+	violation := "Проверка консистентности нашла нарушения:\n- " + strings.Join(msgs, "\n- ")
+	var prompt string
+	if isSpec {
+		prompt = buildRepairSpecPrompt(cur, violation, "")
+	} else {
+		prompt = buildRepairPrompt(tab, requirements, cur, violation)
+	}
+	resp, err := callAIWithChunkingPurpose(ctx, s.Queue, router, prompt, "diagram."+tab+"."+kind)
+	if err != nil {
+		slog.Warn("consistency repair call failed", "tab", tab, "error", err)
+		return nil
+	}
+	d := parseC4Response(ctx, resp.Content)
+	if d == nil {
+		return nil
+	}
+	if isSpec {
+		if !looksLikeOpenAPIYAML(d.OpenAPISpec) {
+			return nil
+		}
+		return d
+	}
+	if strings.TrimSpace(d.PumlCode) == "" {
+		return nil
+	}
+	if _, err := plantumlLib.Render(ctx, d.PumlCode); err != nil {
+		slog.Warn("consistency repair rejected: not rendering", "tab", tab)
+		return nil
+	}
+	if entityLossRatio(pumlEntityNames(cur), pumlEntityNames(d.PumlCode)) > 0.30 {
+		slog.Warn("consistency repair rejected: entities rewritten", "tab", tab)
+		return nil
+	}
+	return d
+}
+
+// gateGeneratedTab — гейт схемы, сгенерированной по клику: проверка против
+// уже сохранённых артефактов проекта и PRD; находки по этой вкладке — одна
+// адресная починка. Не починилось — остаётся исходная схема (находки видны
+// в отчёте консистентности).
+func (s *JobProcessorSet) gateGeneratedTab(ctx context.Context, router *ai.Router, projectID, tab, requirements, prd string, d *C4Diagram) *C4Diagram {
+	in, _, ok := s.projectArtifacts(ctx, projectID)
+	if !ok {
+		return d
+	}
+	if in.Diagrams == nil {
+		in.Diagrams = map[string]string{}
+	}
+	cur, isSpec := d.PumlCode, tab == "api"
+	if isSpec {
+		in.Spec, cur = d.OpenAPISpec, d.OpenAPISpec
+	} else {
+		in.Diagrams[tab] = d.PumlCode
+	}
+	in.PRD = prd
+	var msgs []string
+	for _, f := range CheckConsistency(in).Findings {
+		if findingTab(f.Location) == tab {
+			msgs = append(msgs, f.Message+" ("+f.Location+")")
+		}
+	}
+	if len(msgs) == 0 || strings.TrimSpace(cur) == "" {
+		return d
+	}
+	slog.Info("generated tab failed consistency gate, repairing", "tab", tab, "findings", len(msgs))
+	if fixed := s.repairTab(ctx, router, requirements, tab, cur, isSpec, msgs, "gate"); fixed != nil {
+		return fixed
+	}
+	return d
 }
 
 // checkInputFromResults собирает CheckInput из result-карты batch-процессора.

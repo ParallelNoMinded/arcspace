@@ -7,6 +7,7 @@ package api
 
 import (
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 )
@@ -105,13 +106,62 @@ func neighbours(d pumlDiagram, id string) []archElem {
 	return out
 }
 
-// sequenceStory — история для Sequence: первая история первого эпика
-// (порядок WBS), иначе пусто.
-func sequenceStory(stories []WBSStory) (WBSStory, bool) {
+var (
+	// supportStoryRe — служебные истории (вход, среды, документация): не
+	// ключевой сценарий системы.
+	supportStoryRe = regexp.MustCompile(`(?i)вход|логин|авториз|аутентиф|регистрац|\bрол[иья]\b|login|auth|sign.?in|сред[аыу]?\b|инфраструкт|документац|обучени|передач|журнал|аудит`)
+	optionStoryRe  = regexp.MustCompile(`(?i)опци|option`)
+)
+
+// sequenceStory — история для Sequence: ключевой сценарий, а не первая по
+// порядку WBS. Балл — сколько элементов архитектуры (vocab: названия и id
+// контейнеров, таблицы) история задействует; служебные истории и опции —
+// в конце. При равенстве — порядок WBS.
+func sequenceStory(stories []WBSStory, vocab []string) (WBSStory, bool) {
 	if len(stories) == 0 {
 		return WBSStory{}, false
 	}
-	return stories[0], true
+	keys := map[string]bool{}
+	for _, v := range vocab {
+		if k := strings.ToLower(strings.TrimSpace(v)); len([]rune(k)) >= 3 {
+			keys[k] = true
+		}
+	}
+	score := func(s WBSStory) int {
+		text := strings.ToLower(s.Name + " " + s.Description + " " + s.AcceptanceCriteria)
+		n := 0
+		for k := range keys {
+			if strings.Contains(text, k) {
+				n++
+			}
+		}
+		if supportStoryRe.MatchString(s.Name) {
+			n -= 100
+		}
+		if optionStoryRe.MatchString(s.Name + " " + s.ComplexityLabel) {
+			n -= 50
+		}
+		return n
+	}
+	best, bestScore := stories[0], score(stories[0])
+	for _, s := range stories[1:] {
+		if sc := score(s); sc > bestScore {
+			best, bestScore = s, sc
+		}
+	}
+	return best, true
+}
+
+// sequenceVocab — названия и id контейнеров C2 и таблиц ERD для выбора сценария.
+func sequenceVocab(f archFacts) []string {
+	var out []string
+	for _, e := range elemsOfKind(f.C2.Elems, kindContainer) {
+		out = append(out, e.Label, strings.ReplaceAll(e.ID, "_", " "))
+	}
+	for _, t := range f.ER.Tables {
+		out = append(out, t.ID)
+	}
+	return out
 }
 
 const registryStoriesLimit = 40
@@ -149,7 +199,7 @@ func diagramContextFor(tab string, in CheckInput, stories []WBSStory) string {
 		b.WriteString(storiesSection(stories))
 	case "api":
 		if len(f.ER.Tables) > 0 {
-			b.WriteString("\nТаблицы ERD (ресурс API — на каждую таблицу, к которой обращаются истории; путь — /<таблица во множественном числе>; поля схем — из полей таблиц):\n")
+			b.WriteString("\nТаблицы ERD (имена ресурсов и поля схем — из них; операции — по историям ниже, у каждой x-stories):\n")
 			for _, t := range f.ER.Tables {
 				line := "- " + t.ID
 				if len(t.Fields) > 0 {
@@ -161,7 +211,7 @@ func diagramContextFor(tab string, in CheckInput, stories []WBSStory) string {
 		b.WriteString(registrySection("Контейнеры C2 (API реализует сервис из этого списка)", elemsOfKind(f.C2.Elems, kindContainer)))
 		b.WriteString(storiesSection(stories))
 	case "sequence":
-		if s, ok := sequenceStory(stories); ok {
+		if s, ok := sequenceStory(stories, sequenceVocab(f)); ok {
 			b.WriteString(fmt.Sprintf("\nСценарий: история %s «%s».\n%s\n", s.ID, s.Name, truncate(s.Description+" "+s.AcceptanceCriteria, 600)))
 		}
 		b.WriteString(registrySection("Участники — только из этого списка (participant/actor/database с теми же id, label — в кавычках)",

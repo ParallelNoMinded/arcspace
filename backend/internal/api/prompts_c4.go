@@ -220,9 +220,10 @@ ONLY: OpenAPI 3.0 YAML in the openapiSpec field.
 - info.title - name from the requirements
 - info.version - 1.0.0
 - servers: one entry, url "{baseUrl}" with variables.baseUrl.default "https://api.example.ru/v1" (no localhost).
-- One resource per ERD table from the registry that the stories use (path /<table in plural>, /<table in plural>/{id}); without a registry — resources of the main scenario. At most 10 resources.
-- Per resource only the methods the stories need (usually 2-4).
-- Each endpoint: summary, operationId, tags, responses (200/201, 400, 500).
+- Operations come from the stories, not from tables: every story where a user or an external system acts gets at least one operation (business actions such as approve, export, upload are their own operations, e.g. POST /grades/{id}/approve). Resources are named after ERD tables from the registry.
+- Every operation has "x-stories: [<story id>, ...]" listing the registry story ids it serves.
+- Auth: if the requirements name a service key or token, declare it in components.securitySchemes and apply it globally; login/roles stories get their own operations.
+- Each endpoint: summary, operationId, tags, x-stories, responses (200/201, 400, 500).
 - NO pagination, filters, sorting, or optional query params.
 - File upload: multipart/form-data, never binary in application/json.
 - components/schemas: one model per resource, fields taken from the ERD table, enum values identical to the ERD.

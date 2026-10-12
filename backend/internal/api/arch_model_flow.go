@@ -160,7 +160,7 @@ func (s *JobProcessorSet) refreshProjectModel(ctx context.Context, router *ai.Ro
 // applyModelChanges — фидбек и компоненты C3 к модели, все схемы из неё.
 // changed — модель изменилась (её нужно сохранить вместе со схемами).
 func (s *JobProcessorSet) applyModelChanges(ctx context.Context, router *ai.Router, m *ArchModel, requirements, feedback string, needC3 bool) (*ArchModel, map[string]*C4Diagram, bool, error) {
-	changed := false
+	changed := attachPlatform(m, requirements)
 	if feedback != "" {
 		upd, err := updateArchModel(ctx, s.Queue, router, m, feedback, requirements)
 		if err != nil {
