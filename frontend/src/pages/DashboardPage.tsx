@@ -10,7 +10,7 @@ import { RiskPanel } from "../components/RiskPanel";
 import { NormRiskPanel } from "../components/NormRiskPanel";
 import { RegenerateModal } from "../components/RegenerateModal";
 import { EditableProjectTitle } from "../components/EditableProjectTitle";
-import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, Wrench, Link as LinkIcon, MessageSquare, RefreshCw, Activity, Gauge, ShieldCheck, GraduationCap, ListTree, AlertTriangle, Users, SlidersHorizontal, BookOpen, Sparkles, Waves } from "lucide-react";
+import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, Wrench, Link as LinkIcon, MessageSquare, RefreshCw, Activity, Gauge, ShieldCheck, GraduationCap, ListTree, AlertTriangle, Users, SlidersHorizontal, BookOpen, Sparkles, Waves, Package } from "lucide-react";
 import { useUIState, useUIActions } from "../context/DashboardContext";
 import { useDiagramState, useDiagramActions } from "../context/DiagramContext";
 import { useNormsState, useNormsActions } from "../context/NormsContext";
@@ -31,6 +31,8 @@ import { AccessModal } from "../components/AccessModal";
 import { PrdModal } from "../components/PrdModal";
 import { PrdPatchBadge } from "../components/PrdPatchSummary";
 import { NavDropdown } from "../components/NavDropdown";
+import { PackageDialog } from "../components/PackageDialog";
+import { DOC_PACKAGES, type DocPackage } from "../domain/docPackages";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../hooks/useAuth";
 import { useSlidesWithDiagrams } from "../hooks/useSlidesWithDiagrams";
@@ -81,9 +83,9 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
   const isProjectMonitorTab = monitorTab === "consistency" || monitorTab === "stability";
   const [accessOpen, setAccessOpen] = useState(false);
   const [prdModalOpen, setPrdModalOpen] = useState(false);
+  const [packageOpen, setPackageOpen] = useState<DocPackage | null>(null);
   // Анализ строит C1, C2 и WBS; остальные схемы — по клику на вкладку.
   const isTabReady = (tab: C4Tab) => !!(s.diagrams[tab]?.pumlCode || s.diagrams[tab]?.openapiSpec);
-  const readyTabs = C4_TABS.filter((t) => isTabReady(t.id));
   const pendingTabs = C4_TABS.filter((t) => !isTabReady(t.id));
 
   return (
@@ -100,13 +102,23 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
             icon={<Layers className="w-3.5 h-3.5" />}
             active={s.activeSection === "architecture"}
             activeClass="border-cyan-400 text-cyan-300 bg-cyan-950/20"
-            items={C4_TABS.map((tab) => ({
-              id: `schema-${tab.id}`,
-              label: tab.label,
-              title: `${tab.label} — ${tab.description}${isTabReady(tab.id) ? "" : " (ещё не сгенерирована — клик запустит генерацию)"}`,
-              onClick: () => { a.onSetActiveSection("architecture"); a.onSetActiveC4Tab(tab.id); a.onSetDashboardTab("schema"); },
-              active: s.activeSection === "architecture" && s.activeC4Tab === tab.id,
-            }))}
+            items={[
+              {
+                id: "arch-schemas",
+                label: "Схемы",
+                icon: <Layers className="w-3.5 h-3.5 text-cyan-400" />,
+                title: "Редактор схем: C1, C2, C3, Deploy, Seq, ER, API",
+                onClick: () => { a.onSetActiveSection("architecture"); a.onSetDashboardTab("schema"); },
+                active: s.activeSection === "architecture" && s.dashboardTab === "schema",
+              },
+              ...DOC_PACKAGES.map((pkg) => ({
+                id: `arch-package-${pkg.id}`,
+                label: `Скачать: ${pkg.title.replace("Пакет документов для ", "пакет ")}`,
+                icon: <Package className="w-3.5 h-3.5 text-emerald-400" />,
+                title: s.projectId ? pkg.title : "Откройте проект, чтобы скачать пакет",
+                onClick: () => { if (s.projectId && s.projectId !== "saving...") setPackageOpen(pkg); },
+              })),
+            ]}
           />
           <NavDropdown
             label="Чат"
@@ -305,6 +317,32 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
               </div>
             )}
             {s.prdPatch && <PrdPatchBadge patch={s.prdPatch} onDetails={() => setPrdModalOpen(true)} />}
+            {/* Переключение схем: «+» — ещё не сгенерирована, клик откроет выбор модели. */}
+            <div role="tablist" aria-label="Схемы" className="flex flex-wrap items-center gap-1.5" data-testid="schema-tabs">
+              {C4_TABS.map((t) => {
+                const ready = isTabReady(t.id);
+                const generating = s.generatingTabs.has(t.id);
+                const active = s.dashboardTab === "schema" && s.activeC4Tab === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => { a.onSetDashboardTab("schema"); a.onSetActiveC4Tab(t.id); }}
+                    title={`${t.label} — ${t.description}${ready ? "" : generating ? " (генерируется)" : " (ещё не сгенерирована — клик откроет выбор модели)"}`}
+                    className={`px-3 py-1 rounded-md text-[12.5px] font-mono transition-colors cursor-pointer border ${
+                      active
+                        ? "border-cyan-400 bg-cyan-950/30 text-cyan-300"
+                        : ready
+                          ? "border-panel text-primary hover:border-cyan-500/60"
+                          : "border-dashed border-panel text-muted hover:text-accent hover:border-accent/60"
+                    }`}
+                  >
+                    {generating ? "◌ " : ready ? "" : "+ "}{t.label}
+                  </button>
+                );
+              })}
+            </div>
             <div className="text-[12.5px] font-mono text-muted">
               {s.activeC4Tab === "c1" && "C1 — System Context: система и её внешние зависимости."}
               {s.activeC4Tab === "c2" && "C2 — Container: высокоуровневые модули/сервисы."}
@@ -321,22 +359,9 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
               </div>
             )}
             {s.projectId && !s.productionPending && pendingTabs.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 text-[12.5px] font-mono text-secondary" data-testid="tabs-hint">
-                <span>
-                  Сгенерировано: {readyTabs.length > 0 ? readyTabs.map((t) => t.label).join(", ") + " и WBS" : "WBS"}.
-                  Остальные схемы — по клику на название:
-                </span>
-                {pendingTabs.map((t) => (
-                  <button
-                    key={t.id}
-                    onClick={() => { a.onSetActiveSection("architecture"); a.onSetActiveC4Tab(t.id); a.onSetDashboardTab("schema"); }}
-                    disabled={s.generatingTabs.has(t.id)}
-                    title={`Сгенерировать ${t.label} — ${t.description}`}
-                    className="px-2 py-0.5 rounded border border-accent/40 text-accent hover:bg-accent/10 cursor-pointer disabled:opacity-60 disabled:cursor-wait transition-colors"
-                  >
-                    {s.generatingTabs.has(t.id) ? "◌ " : "+ "}{t.label}
-                  </button>
-                ))}
+              <div className="text-[12.5px] font-mono text-secondary" data-testid="tabs-hint">
+                Сгенерировано: {C4_TABS.filter((t) => isTabReady(t.id)).map((t) => t.label).concat("WBS").join(", ")}.
+                Схемы со знаком «+» генерируются по клику на название — с выбором модели.
               </div>
             )}
             {s.generatingTabs.has(s.activeC4Tab) && (
@@ -409,9 +434,9 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 <RegenerateModal
                   open={showRegenerateApi}
                   onClose={() => setShowRegenerateApi(false)}
-                  onRegenerate={(feedback, fresh) => {
+                  onRegenerate={(feedback, fresh, choice) => {
                     setShowRegenerateApi(false);
-                    a.onRegenerateTab?.("api", feedback, fresh);
+                    a.onRegenerateTab?.("api", feedback, fresh, choice);
                   }}
                   isRegenerating={s.isRegenerating}
                   initialError={s.swaggerErrors}
@@ -480,6 +505,17 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
         )}
 
         {accessOpen && <AccessModal onClose={() => setAccessOpen(false)} />}
+        {packageOpen && s.projectId && (
+          <PackageDialog
+            pkg={packageOpen}
+            projectId={s.projectId}
+            projectName={s.projectName || projectName || ""}
+            diagrams={s.diagrams}
+            generatingTabs={s.generatingTabs}
+            onGenerateTabs={a.onGenerateTabs}
+            onClose={() => setPackageOpen(null)}
+          />
+        )}
         {prdModalOpen && <PrdModal onClose={() => setPrdModalOpen(false)} />}
 
         {s.activeSection === "monitoring" && <MonitoringPage key={monitorTab ?? "default"} initialTab={monitorTab ?? undefined} />}

@@ -7,7 +7,7 @@ import "context"
 // умолчанию). Нужна для ключа кэша генерации (ADR-042): смена модели — другой
 // ключ. Аварийный фолбэк на другой провайдер в подписи не учитывается.
 func (r *Router) RouteSignature(ctx context.Context, preferredProvider, purpose string) string {
-	if group, ok := GroupForPurpose(purpose); ok {
+	if group, ok := GroupForPurpose(purpose); ok && !r.isPinned() {
 		if rr, ok, err := r.TaskRouting().Resolve(ctx, group); ok && err == nil {
 			return "route:" + rr.Provider + "|" + rr.BaseURL + "|" + rr.Model
 		}

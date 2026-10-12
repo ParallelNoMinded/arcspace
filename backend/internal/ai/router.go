@@ -37,6 +37,10 @@ type Router struct {
 	defaultProvider string
 	// routing — ключи и модели по группам задач (администрирование, ADR-036).
 	routing *TaskRouting
+	// pinned — модель выбрана пользователем явно (плашка или окно выбора модели,
+	// CloneWithKeysAndModel): назначения групп задач не применяются, провайдер
+	// по умолчанию — выбранный.
+	pinned bool
 }
 
 func NewRouter(store *mcp.ProviderStore) *Router {
@@ -263,11 +267,21 @@ func (r *Router) CloneWithKeysAndModel(userKeys map[string]string, provider, mod
 		}
 		clone.providers = append(clone.providers, entry)
 		matched = true
+		if isTarget {
+			clone.pinned, clone.defaultProvider = true, e.name
+		}
 	}
 	if !matched {
 		return nil, false
 	}
 	return clone, true
+}
+
+// isPinned — модель выбрана явно (см. Router.pinned).
+func (r *Router) isPinned() bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.pinned
 }
 
 func (r *Router) Complete(ctx context.Context, providerName string, req CompletionRequest) (*CompletionResponse, error) {

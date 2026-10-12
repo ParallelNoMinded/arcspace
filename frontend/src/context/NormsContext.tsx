@@ -1,5 +1,6 @@
 import { createContext, useContext, type ReactNode } from "react";
 import type { NormItem, TechMapping, RiskItem } from "../types";
+import type { ModelChoice } from "../domain/modelPick";
 
 export interface NormsState {
   recognizedNorms: NormItem[];
@@ -17,8 +18,8 @@ export interface NormsState {
 
 export interface NormsActions {
   onSetSelectedNormId: (id: string) => void;
-  onRegenerate: (mappings: TechMapping[], feedback?: string) => void;
-  onRegenerateFeedback?: (feedback: string, fresh?: boolean) => void;
+  onRegenerate: (mappings: TechMapping[], feedback?: string, choice?: ModelChoice) => void;
+  onRegenerateFeedback?: (feedback: string, fresh?: boolean, choice?: ModelChoice) => void;
   onCopyRecipe: (recipe: string[]) => void;
 }
 

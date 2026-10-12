@@ -1,4 +1,5 @@
 import type { WBSFlatData } from "../types";
+import type { ModelChoice } from "../domain/modelPick";
 import { streamJob, waitForJobResult } from "./api";
 
 const BASE = "/api/projects";
@@ -66,11 +67,11 @@ export async function exportToGitLab(projectId: string, body?: { projectName?: s
 /** Трек генерации задач: полная разработка, AI-разработка или оба (ADR-029). */
 export type GenerateTrack = "full" | "ai" | "both";
 
-export async function generateTasks(projectId: string, track: GenerateTrack = "full"): Promise<WBSFlatData & { warnings?: string[] }> {
+export async function generateTasks(projectId: string, track: GenerateTrack = "full", choice?: ModelChoice): Promise<WBSFlatData & { warnings?: string[] }> {
   const res = await fetch(`${BASE}/${projectId}/wbs-flat/generate-tasks`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ track }),
+    body: JSON.stringify({ track, provider: choice?.provider, model: choice?.model }),
   });
   if (!res.ok) {
     const text = await res.text().catch(() => "");

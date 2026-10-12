@@ -90,7 +90,9 @@ describe("WBSEditor: треки", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Перегенерировать задачи/ }));
     await act(async () => { fireEvent.click(screen.getByRole("menuitem", { name: /AI-разработка/ })); });
-    expect(generateTasks).toHaveBeenCalledWith(pid, "ai");
+    // Перед генерацией — окно выбора модели (по умолчанию — null).
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Сгенерировать" })); });
+    expect(generateTasks).toHaveBeenCalledWith(pid, "ai", null);
     expect(confirm).not.toHaveBeenCalled(); // AI-задач не было — заменять нечего
     await waitFor(() => expect(screen.queryByTestId("ai-track-missing")).toBeNull());
     expect(await screen.findByText("Сгенерировать CRUD и форму заявки")).toBeTruthy();

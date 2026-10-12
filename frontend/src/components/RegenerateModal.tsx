@@ -1,22 +1,26 @@
 import { useState } from "react";
 import { RefreshCw, X } from "lucide-react";
+import { ModelSelect } from "./ModelSelect";
+import type { ModelChoice } from "../domain/modelPick";
 
 interface RegenerateModalProps {
   open: boolean;
   onClose: () => void;
   // fresh — «С нуля»: генерация в обход кэша и прежней модели архитектуры (ADR-042).
-  onRegenerate: (feedback: string, fresh?: boolean) => void;
+  // choice — модель из окна (null — по умолчанию).
+  onRegenerate: (feedback: string, fresh?: boolean, choice?: ModelChoice) => void;
   isRegenerating: boolean;
   initialError?: string | null;
 }
 
 export function RegenerateModal({ open, onClose, onRegenerate, isRegenerating, initialError }: RegenerateModalProps) {
   const [feedback, setFeedback] = useState("");
+  const [choice, setChoice] = useState<ModelChoice>(null);
 
   if (!open) return null;
 
   const handleSubmit = (fresh = false) => {
-    onRegenerate(feedback, fresh);
+    onRegenerate(feedback, fresh, choice);
     setFeedback("");
   };
 
@@ -55,6 +59,10 @@ export function RegenerateModal({ open, onClose, onRegenerate, isRegenerating, i
             placeholder="Например: добавь Redis кластер, измени связи на async, убери лишние компоненты..."
             className="w-full h-28 bg-input border border-panel rounded px-3 py-2 text-xs font-mono text-primary placeholder-muted resize-none focus:outline-none focus:border-cyan-700 transition-colors"
           />
+          <label className="block text-[12.5px] font-mono text-secondary mt-3 mb-2 uppercase tracking-wider">
+            Модель
+          </label>
+          <ModelSelect value={choice} onChange={setChoice} disabled={isRegenerating} />
         </div>
         <div className="flex justify-end gap-2 px-4 py-3 border-t border-panel">
           <button

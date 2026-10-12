@@ -94,6 +94,9 @@ func (r *Router) CompleteWithQueue(ctx context.Context, q *RequestQueue, req Com
 	if resp, handled, err := r.completeRouted(ctx, q, req); handled {
 		return resp, err
 	}
+	if r.isPinned() { // явно выбранная модель — без перебора чужих провайдеров
+		return r.CompleteWithQueuePreferred(ctx, q, "", req)
+	}
 	if err := q.Acquire(ctx); err != nil {
 		return nil, err
 	}

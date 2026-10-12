@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { HelpCircle, X, ZoomIn, ZoomOut, RefreshCw, LoaderCircle } from "lucide-react";
 import { C4Tab } from "../types";
 import { RegenerateModal } from "./RegenerateModal";
+import type { ModelChoice } from "../domain/modelPick";
 import { NodeEditModal } from "./NodeEditModal";
 import { EdgeEditModal } from "./EdgeEditModal";
 import { sanitizeSvg } from "../utils/sanitize";
@@ -9,8 +10,8 @@ import { sanitizeSvg } from "../utils/sanitize";
 interface SVGCanvasProps {
   backendSvg: string;
   renderError?: string | null;
-  onRegenerateFeedback?: (feedback: string, fresh?: boolean) => void;
-  onRegenerateTab?: (tab: C4Tab, feedback?: string, fresh?: boolean) => void;
+  onRegenerateFeedback?: (feedback: string, fresh?: boolean, choice?: ModelChoice) => void;
+  onRegenerateTab?: (tab: C4Tab, feedback?: string, fresh?: boolean, choice?: ModelChoice) => void;
   onRollbackTab?: (tab: C4Tab) => void;
   canRollback?: boolean;
   onResetDefault?: () => void;
@@ -543,12 +544,12 @@ export function SVGCanvas({
       <RegenerateModal
         open={showRegenerate}
         onClose={() => setShowRegenerate(false)}
-        onRegenerate={(feedback, fresh) => {
+        onRegenerate={(feedback, fresh, choice) => {
           setShowRegenerate(false);
           if (activeC4Tab && activeC4Tab !== "c1" && activeC4Tab !== "c2" && onRegenerateTab) {
-            onRegenerateTab(activeC4Tab, feedback, fresh);
+            onRegenerateTab(activeC4Tab, feedback, fresh, choice);
           } else {
-            onRegenerateFeedback?.(feedback, fresh);
+            onRegenerateFeedback?.(feedback, fresh, choice);
           }
         }}
         isRegenerating={isRegenerating ?? false}
