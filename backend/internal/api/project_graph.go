@@ -27,8 +27,9 @@ func newGraphStore(pool *pgxpool.Pool) archgraph.Store { return pgstore.New(pool
 // prdIndex находит место в PRD, где упомянут элемент: так элемент модели
 // получает происхождение «из PRD» с пунктом, а не «выведен моделью».
 type prdIndex struct {
-	lines    []string
-	sections []passport.Section
+	lines     []string
+	sections  []passport.Section
+	decisions []passport.Decision
 }
 
 func newPRDIndex(prd string) prdIndex {
@@ -55,12 +56,24 @@ func (p prdIndex) cite(phrases ...string) (string, bool) {
 	return "", false
 }
 
+// provenance — пункт PRD, иначе решение паспорта, чей выбор назван в
+// элементе, иначе «выведено моделью».
 func (p prdIndex) provenance(phrases ...string) archgraph.Provenance {
 	if ref, ok := p.cite(phrases...); ok {
 		return archgraph.Provenance{Source: archgraph.SourcePRD, Ref: ref}
 	}
+	text := strings.ToLower(strings.Join(phrases, " "))
+	for _, d := range p.decisions {
+		for _, w := range decisionWordRe.FindAllString(strings.ToLower(d.Choice), -1) {
+			if len([]rune(w)) >= 4 && strings.Contains(text, w) {
+				return archgraph.Provenance{Source: archgraph.SourceDecision, Ref: d.ID}
+			}
+		}
+	}
 	return archgraph.Provenance{Source: archgraph.SourceInferred}
 }
+
+var decisionWordRe = regexp.MustCompile(`[\p{L}\p{N}.]+`)
 
 var (
 	specOpRe     = regexp.MustCompile(`(?m)^    (get|post|put|patch|delete):\s*$`)
@@ -98,10 +111,14 @@ func specOperations(spec string) map[string][]string {
 	return ops
 }
 
-// buildProjectGraph — граф проекта из PRD и сохранённого результата анализа.
-func buildProjectGraph(prd string, resp AnalysisResponse) archgraph.Graph {
+// buildProjectGraph — граф проекта из PRD, сохранённого результата анализа и
+// паспорта (nil — паспорта нет).
+func buildProjectGraph(prd string, resp AnalysisResponse, pass *passport.Passport) archgraph.Graph {
 	b := archgraph.NewBuilder()
 	px := newPRDIndex(prd)
+	if pass != nil {
+		px.decisions = pass.ActiveDecisions()
+	}
 	id := archgraph.NodeID
 	prov := func(src archgraph.Source, ref string) archgraph.Provenance {
 		return archgraph.Provenance{Source: src, Ref: ref}
@@ -243,7 +260,59 @@ func buildProjectGraph(prd string, resp AnalysisResponse) archgraph.Graph {
 			b.Edge(archgraph.Edge{From: nid, To: norm, Kind: archgraph.EdgeEstimatedBy})
 		}
 	}
+	addPassport(b, pass)
+	g := b.Graph()
+	// Решение → элементы, источником которых оно стало.
+	for _, n := range g.Nodes {
+		if n.Provenance.Source == archgraph.SourceDecision {
+			if d := id(archgraph.KindDecision, n.Provenance.Ref); b.Has(d) {
+				b.Edge(archgraph.Edge{From: d, To: n.ID, Kind: archgraph.EdgeImplies})
+			}
+		}
+	}
 	return b.Graph()
+}
+
+// addPassport — слой причинности: факты PRD как ограничения, решения
+// архитектора, открытые пробелы как допущения.
+func addPassport(b *archgraph.Builder, pass *passport.Passport) {
+	if pass == nil {
+		return
+	}
+	id := archgraph.NodeID
+	for _, f := range pass.Facts {
+		if f.Status == "rejected" {
+			continue
+		}
+		st := archgraph.StatusProposed
+		if f.Status == "locked" {
+			st = archgraph.StatusLocked
+		}
+		b.Node(archgraph.Node{ID: id(archgraph.KindConstraint, f.ID), Kind: archgraph.KindConstraint, Label: f.Key + ": " + f.Value,
+			Props: map[string]string{"dim": f.Dim}, Provenance: archgraph.Provenance{Source: archgraph.SourcePRD, Ref: f.Citation.Section}, Status: st})
+	}
+	for _, d := range pass.ActiveDecisions() {
+		nid := b.Node(archgraph.Node{ID: id(archgraph.KindDecision, d.ID), Kind: archgraph.KindDecision, Label: d.Title + ": " + d.Choice,
+			Props:      map[string]string{"dim": d.Dim, "hoursDelta": itoa(d.HoursDelta), "risk": d.Risk, "by": d.By},
+			Provenance: archgraph.Provenance{Source: archgraph.SourceArchitect, Ref: d.ID}, Status: archgraph.StatusAccepted})
+		for _, fid := range d.Constraints {
+			if c := id(archgraph.KindConstraint, fid); b.Has(c) {
+				b.Edge(archgraph.Edge{From: c, To: nid, Kind: archgraph.EdgeConstrains})
+			}
+		}
+	}
+	for _, g := range pass.Gaps {
+		if g.Status == "decided" {
+			continue
+		}
+		ref := ""
+		if g.Citation != nil {
+			ref = g.Citation.Section
+		}
+		b.Node(archgraph.Node{ID: id(archgraph.KindAssumption, g.ID), Kind: archgraph.KindAssumption, Label: "Пробел: " + g.Title,
+			Props: map[string]string{"dim": g.Dim, "alternatives": itoa(len(g.Alternatives))}, Provenance: archgraph.Provenance{Source: archgraph.SourcePRD, Ref: ref},
+			Status: archgraph.StatusProposed})
+	}
 }
 
 // addPlatform — платформа, среды, изолированный контур и секреты из паспорта PRD.
@@ -311,7 +380,11 @@ func loadProjectGraph(ctx context.Context, pool *pgxpool.Pool, projectID string)
 	}
 	var resp AnalysisResponse
 	_ = json.Unmarshal(resultJSON, &resp)
-	return buildProjectGraph(prd, resp), nil
+	var extra struct {
+		Passport *passport.Passport `json:"passport"`
+	}
+	_ = json.Unmarshal(resultJSON, &extra)
+	return buildProjectGraph(prd, resp, extra.Passport), nil
 }
 
 // snapshotProjectGraph — новая ревизия графа после изменения артефактов

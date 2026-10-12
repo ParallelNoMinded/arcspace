@@ -3,8 +3,10 @@ package api
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"arcspace/backend/internal/archgraph"
+	"arcspace/backend/internal/passport"
 )
 
 func TestBuildProjectGraph(t *testing.T) {
@@ -22,7 +24,7 @@ func TestBuildProjectGraph(t *testing.T) {
 		},
 		API: &C4Diagram{OpenAPISpec: "openapi: 3.0.3\npaths:\n  /grades/{id}/approve:\n    post:\n      summary: Утвердить\n      x-stories: [EP-04-ST-06]\n"},
 	}
-	g := buildProjectGraph(prd, resp)
+	g := buildProjectGraph(prd, resp, nil)
 	ix := g.Index()
 	id := archgraph.NodeID
 
@@ -68,5 +70,59 @@ func TestBuildProjectGraph(t *testing.T) {
 	}
 	if strings.Contains(all, "несуществующему узлу") {
 		t.Errorf("dangling edges:\n%s", all)
+	}
+}
+
+func TestProjectGraphPassportCausality(t *testing.T) {
+	pass := &passport.Passport{
+		Facts: []passport.Fact{{ID: "F01", Dim: "stores", Key: "Данные", Value: "в контуре Cloud.ru", Status: "locked", Citation: passport.Citation{Section: "§6.3"}}},
+		Gaps: []passport.Gap{
+			{ID: "G1", Dim: "stores", Title: "Поиск по базе знаний", Status: "open",
+				Alternatives: []passport.Alternative{{ID: "a", Name: "Managed RAG Cloud.ru"}, {ID: "b", Name: "pgvector"}, {ID: "c", Name: "Qdrant"}}},
+			{ID: "G2", Dim: "pipelines", Title: "IaC", Status: "open", Alternatives: []passport.Alternative{{ID: "a", Name: "Terraform"}}},
+		},
+	}
+	if _, err := pass.Decide("G1", "a", "", "head", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	base := &ArchModel{System: ArchNode{ID: "edu", Name: "Платформа"}, Containers: []ArchContainer{{ID: "api", Name: "API", Tech: "FastAPI"}}}
+	base.Normalize()
+	before := buildProjectGraph("# PRD\n", AnalysisResponse{ArchModel: base}, pass)
+
+	next := base.clone()
+	next.Containers = append(next.Containers, ArchContainer{ID: "kb", Name: "Managed RAG", Tech: "Cloud.ru"}, ArchContainer{ID: "gw", Name: "API Gateway", Tech: "Kong"})
+	next.Normalize()
+	after := buildProjectGraph("# PRD\n", AnalysisResponse{ArchModel: next}, pass)
+	ix := after.Index()
+
+	dec := archgraph.NodeID(archgraph.KindDecision, "ADR-P1")
+	if _, ok := ix.Nodes[dec]; !ok {
+		t.Fatal("decision node missing")
+	}
+	implied := false
+	for _, e := range ix.Out[dec] {
+		implied = implied || (e.Kind == archgraph.EdgeImplies && e.To == archgraph.NodeID(archgraph.KindContainer, "kb"))
+	}
+	if !implied {
+		t.Error("decision does not imply the Managed RAG container")
+	}
+	if len(ix.In[dec]) == 0 || ix.In[dec][0].From != archgraph.NodeID(archgraph.KindConstraint, "F01") {
+		t.Errorf("constraint edge missing: %+v", ix.In[dec])
+	}
+	if _, ok := ix.Nodes[archgraph.NodeID(archgraph.KindAssumption, "G2")]; !ok {
+		t.Error("open gap is not an assumption node")
+	}
+
+	normal := map[string]bool{}
+	for _, c := range archgraph.Diff(before, after) {
+		if c.Op == "added" && c.Edge == nil {
+			normal[c.NodeID] = c.Normal
+		}
+	}
+	if !normal[archgraph.NodeID(archgraph.KindContainer, "kb")] {
+		t.Error("container from a decision must be normal drift")
+	}
+	if v, ok := normal[archgraph.NodeID(archgraph.KindContainer, "gw")]; !ok || v {
+		t.Error("container without a source must be abnormal drift")
 	}
 }

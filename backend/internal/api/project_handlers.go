@@ -60,7 +60,9 @@ func mergeResultJSON(existing []byte, incoming json.RawMessage) ([]byte, error) 
 // снимок WBS из состояния анализа, который устаревает после правок/генерации
 // задач в редакторе (или пуст после перегенерации архитектуры), и затирал бы
 // сгенерированную WBS.
-var wbsResultKeys = []string{"wbsPhases", "wbsEpics", "wbsStories", "wbsTasks", "wbsRisks"}
+// Паспорт PRD меняется только своим API (passport_flow.go): копия из
+// браузера могла устареть и затёрла бы решения архитектора.
+var wbsResultKeys = []string{"wbsPhases", "wbsEpics", "wbsStories", "wbsTasks", "wbsRisks", "passport"}
 
 // withoutWBSKeys убирает из входящего патча result ключи WBS.
 func withoutWBSKeys(incoming json.RawMessage) (json.RawMessage, error) {

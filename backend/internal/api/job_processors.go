@@ -87,6 +87,7 @@ func (s *JobProcessorSet) Processors() map[jobs.JobType]jobs.Processor {
 		jobs.JobWBSTasks:        s.withGenerationRun(jobs.JobWBSTasks, s.wbsProcessor),
 		jobs.JobWBSHermes:       s.wbsHermesProcessor,
 		jobs.JobHermesCalibrate: s.hermesCalibrateProcessor,
+		jobs.JobPassport:        s.passportProcessor,
 	}
 }
 
@@ -383,6 +384,7 @@ func (s *JobProcessorSet) diagramProcessor(ctx context.Context, job *jobs.Job, e
 	if !(req.Mode == "repair" && req.Type == "api") {
 		req.Requirements = s.diagramRequirements(ctx, router, req.ProjectID, req.Requirements)
 	}
+	req.Requirements = withPassportConstraints(ctx, s.Pool, req.ProjectID, req.Requirements)
 
 	// Реестр архитектуры из уже сохранённых схем проекта вместо кода C1 с фронта.
 	if req.Mode != "repair" {
@@ -597,6 +599,7 @@ func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job
 	router := s.jobRouterWithModel(ctx, job.Author, req.Provider, req.Model)
 	rawRequirements := req.Requirements
 	req.Requirements = s.diagramRequirements(ctx, router, req.ProjectID, req.Requirements)
+	req.Requirements = withPassportConstraints(ctx, s.Pool, req.ProjectID, req.Requirements)
 
 	// Результаты всех диаграмм
 	results := make(map[string]interface{})
