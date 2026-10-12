@@ -26,6 +26,9 @@ type JobProcessorSet struct {
 	DB     *db.Client
 	Pool   *pgxpool.Pool
 	Vault  *vault.Vault
+	// Jobs — менеджер очереди для цепочек job (Production: analyze → diagram_all).
+	// Задаётся после создания менеджера: процессоры передаются в его конструктор.
+	Jobs *jobs.Manager
 }
 
 // jobRouter возвращает роутер с персональными ключами автора job (если в vault
@@ -105,6 +108,7 @@ func (s *JobProcessorSet) analyzeProcessor(ctx context.Context, job *jobs.Job, e
 	}
 	result.RequirementsDigest = findDigestByHash(ctx, s.Pool, req.Requirements)
 	pr := newPhaseResult(&result)
+	pr.production = req.Production
 	// Новая версия PRD базового проекта — патч его архитектуры и WBS (ADR-043).
 	// «С нуля» (fresh) — без опоры на базовый проект.
 	var baseline *prdBaseline
@@ -160,14 +164,52 @@ func (s *JobProcessorSet) analyzeProcessor(ctx context.Context, job *jobs.Job, e
 	}
 	projectID := ""
 	if s.Pool != nil {
-		if pid, saveErr := autoSaveProject(ctx, s.Pool, job.Author, projectName, req.Requirements, resultJSON); saveErr == nil {
+		if pid, saveErr := autoSaveProject(ctx, s.Pool, job.Author, req.ArchitectName, projectName, req.Requirements, resultJSON); saveErr == nil {
 			projectID = pid
 			slog.Info("analyze job auto-saved", "job", job.ID, "project", pid)
 		} else {
 			slog.Warn("auto-save failed", "job", job.ID, "error", saveErr)
 		}
 	}
+	if req.Production && projectID != "" {
+		s.enqueueProductionDiagrams(ctx, job, req, projectID, &result, emit)
+	}
 	return resultJSON, projectID, nil
+}
+
+// enqueueProductionDiagrams — плашка «Для Production»: остальные схемы проекта
+// генерируются отдельной job diagram_all по production-промпту (у analyze свой
+// дедлайн, все схемы в него не укладываются). Клиент получает событие
+// "production" с id job и ждёт её, схемы job сама сохраняет в проект.
+func (s *JobProcessorSet) enqueueProductionDiagrams(ctx context.Context, job *jobs.Job, req EnqueueAnalysisReq, projectID string, result *AnalysisResponse, emit func(string, interface{})) {
+	if s.Jobs == nil {
+		return
+	}
+	have := map[string]bool{
+		"c1": result.C1Context != nil, "c2": result.C2Containers != nil, "c3": result.C3 != nil,
+		"deploy": result.Deploy != nil, "sequence": result.Sequence != nil, "er": result.ER != nil, "api": result.API != nil,
+	}
+	var types []string
+	for _, t := range diagramOrder {
+		if !have[t] {
+			types = append(types, t)
+		}
+	}
+	if len(types) == 0 {
+		return
+	}
+	payload, err := json.Marshal(DiagramAllReq{Requirements: req.Requirements, ProjectID: projectID, Types: types,
+		Provider: req.Provider, Model: req.Model, Production: true, Fresh: req.Fresh})
+	if err != nil {
+		return
+	}
+	pj, err := s.Jobs.Enqueue(ctx, jobs.JobDiagramAll, job.Author, req.ProjectName, payload)
+	if err != nil {
+		slog.Warn("production diagrams enqueue failed", "job", job.ID, "project", projectID, "error", err)
+		return
+	}
+	slog.Info("production diagrams enqueued", "job", job.ID, "diagramJob", pj.ID, "types", types)
+	emit("production", map[string]any{"jobId": pj.ID, "types": types})
 }
 
 // reanalyzeProcessor — перегенерация архитектуры по маппингам технологий.
@@ -491,6 +533,11 @@ type DiagramAllReq struct {
 	ProjectID    string   `json:"projectId,omitempty"`
 	Types        []string `json:"types,omitempty"` // Если пусто — генерируются все 7
 	Fresh        bool     `json:"fresh,omitempty"` // в обход кэша генерации (ADR-042)
+	// Provider/Model — модель плашки запуска анализа (ADR-046).
+	Provider string `json:"provider,omitempty"`
+	Model    string `json:"model,omitempty"`
+	// Production — схемы по production-промпту (productionDiagramDirective).
+	Production bool `json:"production,omitempty"`
 }
 
 // diagramAllProcessor — batch-генерация всех 7 архитектурных диаграмм.
@@ -528,7 +575,7 @@ func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job
 		"api":      PTAPIMap,
 	}
 
-	router := s.jobRouter(ctx, job.Author)
+	router := s.jobRouterWithModel(ctx, job.Author, req.Provider, req.Model)
 	rawRequirements := req.Requirements
 	req.Requirements = s.diagramRequirements(ctx, router, req.ProjectID, req.Requirements)
 
@@ -569,6 +616,10 @@ func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job
 			diagCtx = req.Context
 		}
 		promptText := BuildPrompt(pt, req.Requirements, diagCtx)
+		if req.Production {
+			promptText += productionDiagramDirective(diagType)
+			purpose += ".prod"
+		}
 		resp, err := callDiagramAI(ctx2, s.Queue, router, pt, promptText, purpose)
 		if err != nil {
 			slog.Warn("diagram generation failed, retrying", "type", diagType, "error", err)
@@ -860,16 +911,18 @@ func (s *JobProcessorSet) wbsProcessor(ctx context.Context, job *jobs.Job, emit 
 }
 
 // autoSaveProject создаёт проект в saved_projects и возвращает его id.
-func autoSaveProject(ctx context.Context, pool *pgxpool.Pool, author, projectName, requirements string, result []byte) (string, error) {
+func autoSaveProject(ctx context.Context, pool *pgxpool.Pool, author, architect, projectName, requirements string, result []byte) (string, error) {
 	author = strings.TrimSpace(author)
+	architect = strings.TrimSpace(architect)
+	projectName = strings.TrimSpace(projectName)
 	requirements = strings.TrimSpace(requirements)
 	if requirements == "" {
 		return "", fmt.Errorf("requirements required")
 	}
 	var id string
 	err := pool.QueryRow(ctx,
-		`INSERT INTO saved_projects (author, title, requirements, result) VALUES ($1, $2, $3, $4)
-		 RETURNING id`, author, projectName, requirements, string(result)).Scan(&id)
+		`INSERT INTO saved_projects (author, architect, title, requirements, result) VALUES ($1, $2, $3, $4, $5)
+		 RETURNING id`, author, architect, projectName, requirements, string(result)).Scan(&id)
 	if err != nil {
 		return "", err
 	}

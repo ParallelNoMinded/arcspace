@@ -33,6 +33,24 @@ interface LandingProps {
   onOpenFriction: () => void;
   onGoToProjects: () => void;
   onOpenModelPresets?: () => void;
+  /** Анализ запущен без обязательных полей (из окна выбора модели) — подсветить их. */
+  showRequiredFields?: boolean;
+  /** Поля заполнены и проверены — сбросить внешний флаг подсветки. */
+  onFieldsValidated?: () => void;
+}
+
+const normTitle = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
+
+/** Следующее свободное имя версии: «Проект» → «Проект v2», «Проект v2» → «Проект v3». */
+export function nextVersionName(name: string, titles: string[]): string {
+  const base = name.trim().replace(/\s+v\d+$/i, "");
+  const re = new RegExp(`^${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+")}(?:\\s+v(\\d+))?$`, "i");
+  let max = 1;
+  for (const t of titles) {
+    const m = t.trim().match(re);
+    if (m) max = Math.max(max, m[1] ? Number(m[1]) : 1);
+  }
+  return `${base} v${max + 1}`;
 }
 
 export function Landing({
@@ -52,6 +70,8 @@ export function Landing({
   onOpenFriction,
   onGoToProjects,
   onOpenModelPresets,
+  showRequiredFields = false,
+  onFieldsValidated,
 }: LandingProps) {
   const { theme, toggleTheme } = useTheme();
   const [dragActive, setDragActive] = useState(false);
@@ -73,6 +93,13 @@ export function Landing({
   const [started, setStarted] = useState(false);
   // Проекты для выбора базовой версии PRD — грузим, когда PRD загружен.
   const [projects, setProjects] = useState<ProjectListItem[] | null>(null);
+  // Обязательные поля: подсветка после попытки запуска; имя занято — подсказка версии.
+  const [submitAttempted, setSubmitAttempted] = useState(false);
+  const [nameTaken, setNameTaken] = useState<string | null>(null);
+  const [checkingName, setCheckingName] = useState(false);
+  const showRequired = submitAttempted || showRequiredFields;
+  const nameMissing = showRequired && !projectName.trim();
+  const architectMissing = showRequired && !architectName.trim();
 
   useEffect(() => {
     if (!fileName || projects !== null || !onBaseProjectChange) return;
@@ -95,7 +122,11 @@ export function Landing({
   const pickBaseProject = (id: string) => {
     onBaseProjectChange?.(id || null);
     const p = projects?.find((x) => x.id === id);
-    if (p && !projectName.trim() && p.title) onProjectNameChange?.(p.title);
+    // Новая версия проекта — имя с номером версии, а не копия названия базы.
+    if (p?.title && (!projectName.trim() || normTitle(projectName) === normTitle(p.title))) {
+      onProjectNameChange?.(nextVersionName(p.title, (projects ?? []).map((x) => x.title)));
+      setNameTaken(null);
+    }
   };
 
   const readFile = (file: File) => {
@@ -146,7 +177,7 @@ export function Landing({
 
   const isEmpty = requirementsInput.trim() === "";
 
-  const handleAnalyze = () => {
+  const handleAnalyze = async () => {
     // Пусто — окно-подсказка вместо запуска; переполнение — тоже окно.
     // Валидный ввод — сразу на выбор модели для анализа.
     if (isEmpty) {
@@ -156,6 +187,30 @@ export function Landing({
     if (isOverLimit) {
       setNotice(`PRD превышает лимит ${MAX_REQ_LENGTH.toLocaleString()} символов — сократите текст или разбейте на части`);
       return;
+    }
+    // Название и архитектор обязательны, название — уникально среди проектов.
+    if (onProjectNameChange || onArchitectNameChange) {
+      setSubmitAttempted(true);
+      if ((onProjectNameChange && !projectName.trim()) || (onArchitectNameChange && !architectName.trim())) return;
+      if (onProjectNameChange) {
+        setCheckingName(true);
+        let list = projects;
+        try {
+          list = await listProjects();
+          setProjects(list ?? []);
+        } catch {
+          // Список недоступен — не блокируем запуск: уникальность проверит следующая попытка.
+        } finally {
+          setCheckingName(false);
+        }
+        const taken = (list ?? []).some((p) => normTitle(p.title) === normTitle(projectName));
+        if (taken) {
+          setNameTaken(nextVersionName(projectName, (list ?? []).map((p) => p.title)));
+          return;
+        }
+      }
+      setNameTaken(null);
+      onFieldsValidated?.();
     }
     onAnalyze(requirementsInput);
   };
@@ -327,34 +382,64 @@ export function Landing({
               </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-start gap-3">
               {onProjectNameChange && (
-                <input
-                  type="text"
-                  value={projectName}
-                  onChange={(e) => onProjectNameChange(e.target.value)}
-                  placeholder="Название проекта"
-                  maxLength={60}
-                  style={{ backgroundColor: "color-mix(in srgb, var(--bg-input) 22%, transparent)" }}
-                  className="w-44 border-2 border-panel rounded-lg px-3 py-2.5 text-xs text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500 font-mono"
-                  title="Название проекта для сохранения"
-                />
+                <label className="flex flex-col gap-1 text-left">
+                  <input
+                    type="text"
+                    value={projectName}
+                    onChange={(e) => { onProjectNameChange(e.target.value); setNameTaken(null); }}
+                    placeholder="Название проекта *"
+                    maxLength={60}
+                    required
+                    aria-required="true"
+                    aria-invalid={nameMissing || !!nameTaken}
+                    style={{ backgroundColor: "color-mix(in srgb, var(--bg-input) 22%, transparent)" }}
+                    className={`w-52 border-2 rounded-lg px-3 py-2.5 text-xs text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500 font-mono ${
+                      nameMissing || nameTaken ? "border-red-500" : "border-panel"
+                    }`}
+                    title="Название проекта — обязательно и уникально; повтор проекта — с версией (v2, v3…)"
+                  />
+                  {nameMissing && <span className="text-[11.5px] font-mono text-red-400">Укажите название проекта</span>}
+                  {nameTaken && (
+                    <span className="text-[11.5px] font-mono text-red-400 max-w-[13rem]">
+                      Такой проект уже есть.{" "}
+                      <button
+                        type="button"
+                        onClick={() => { onProjectNameChange(nameTaken); setNameTaken(null); }}
+                        className="underline text-accent hover:opacity-80 cursor-pointer"
+                        title="Подставить название с номером версии"
+                      >
+                        Назвать «{nameTaken}»
+                      </button>
+                    </span>
+                  )}
+                </label>
               )}
               {onArchitectNameChange && (
-                <input
-                  type="text"
-                  value={architectName}
-                  onChange={(e) => onArchitectNameChange(e.target.value)}
-                  placeholder="Имя архитектора"
-                  maxLength={60}
-                  style={{ backgroundColor: "color-mix(in srgb, var(--bg-input) 22%, transparent)" }}
-                  className="w-44 border-2 border-panel rounded-lg px-3 py-2.5 text-xs text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500 font-mono"
-                  title="Имя архитектора"
-                />
+                <label className="flex flex-col gap-1 text-left">
+                  <input
+                    type="text"
+                    value={architectName}
+                    onChange={(e) => onArchitectNameChange(e.target.value)}
+                    placeholder="Имя архитектора *"
+                    maxLength={60}
+                    required
+                    aria-required="true"
+                    aria-invalid={architectMissing}
+                    style={{ backgroundColor: "color-mix(in srgb, var(--bg-input) 22%, transparent)" }}
+                    className={`w-52 border-2 rounded-lg px-3 py-2.5 text-xs text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500 font-mono ${
+                      architectMissing ? "border-red-500" : "border-panel"
+                    }`}
+                    title="Имя архитектора — обязательно, сохраняется автором проекта"
+                  />
+                  {architectMissing && <span className="text-[11.5px] font-mono text-red-400">Укажите имя архитектора</span>}
+                </label>
               )}
               <button
                 id="submit_requirements_btn"
                 onClick={handleAnalyze}
+                disabled={checkingName}
                 title="Запустить анализ и перейти в рабочую область"
                 className="ml-auto px-5 py-2.5 rounded-lg text-xs font-bold tracking-wider uppercase shadow-lg transition-all flex items-center justify-center gap-1.5 group border whitespace-nowrap bg-accent/50 hover:opacity-80 dark:text-white text-heading border-accent/30 cursor-pointer focus:outline-none focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/50"
               >

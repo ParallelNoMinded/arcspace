@@ -202,6 +202,7 @@ func NewServer() (*Server, error) {
 			jobs.WithJobTypeMaxDuration(jobs.JobWBSHermes, api.HermesJobMaxDuration()),
 			jobs.WithJobTypeMaxDuration(jobs.JobHermesCalibrate, api.HermesJobMaxDuration()),
 		)
+		processorSet.Jobs = jobManager // цепочки job (Production: analyze → diagram_all)
 		jobManager.Start(context.Background(), cfg.GetIntEnv("AI_JOB_WORKERS", 4))
 		slog.Info("job queue started", "workers", cfg.GetIntEnv("AI_JOB_WORKERS", 4))
 	}

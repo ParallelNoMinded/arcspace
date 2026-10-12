@@ -81,6 +81,10 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
   const isProjectMonitorTab = monitorTab === "consistency" || monitorTab === "stability";
   const [accessOpen, setAccessOpen] = useState(false);
   const [prdModalOpen, setPrdModalOpen] = useState(false);
+  // Анализ строит C1, C2 и WBS; остальные схемы — по клику на вкладку.
+  const isTabReady = (tab: C4Tab) => !!(s.diagrams[tab]?.pumlCode || s.diagrams[tab]?.openapiSpec);
+  const readyTabs = C4_TABS.filter((t) => isTabReady(t.id));
+  const pendingTabs = C4_TABS.filter((t) => !isTabReady(t.id));
 
   return (
     <div className="flex-1 flex flex-col min-h-0">
@@ -99,7 +103,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
             items={C4_TABS.map((tab) => ({
               id: `schema-${tab.id}`,
               label: tab.label,
-              title: `${tab.label} — ${tab.description}`,
+              title: `${tab.label} — ${tab.description}${isTabReady(tab.id) ? "" : " (ещё не сгенерирована — клик запустит генерацию)"}`,
               onClick: () => { a.onSetActiveSection("architecture"); a.onSetActiveC4Tab(tab.id); a.onSetDashboardTab("schema"); },
               active: s.activeSection === "architecture" && s.activeC4Tab === tab.id,
             }))}
@@ -310,6 +314,31 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
               {s.activeC4Tab === "er" && "ER: сущности и связи между ними."}
               {s.activeC4Tab === "api" && "API: контракты внешних интеграций."}
             </div>
+            {s.projectId && s.productionPending && (
+              <div role="status" className="text-[12.5px] font-mono text-warning">
+                ◌ Production: остальные схемы ({pendingTabs.map((t) => t.label).join(", ")}) генерируются в фоне
+                со связями и комментариями — появятся автоматически.
+              </div>
+            )}
+            {s.projectId && !s.productionPending && pendingTabs.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 text-[12.5px] font-mono text-secondary" data-testid="tabs-hint">
+                <span>
+                  Сгенерировано: {readyTabs.length > 0 ? readyTabs.map((t) => t.label).join(", ") + " и WBS" : "WBS"}.
+                  Остальные схемы — по клику на название:
+                </span>
+                {pendingTabs.map((t) => (
+                  <button
+                    key={t.id}
+                    onClick={() => { a.onSetActiveSection("architecture"); a.onSetActiveC4Tab(t.id); a.onSetDashboardTab("schema"); }}
+                    disabled={s.generatingTabs.has(t.id)}
+                    title={`Сгенерировать ${t.label} — ${t.description}`}
+                    className="px-2 py-0.5 rounded border border-accent/40 text-accent hover:bg-accent/10 cursor-pointer disabled:opacity-60 disabled:cursor-wait transition-colors"
+                  >
+                    {s.generatingTabs.has(t.id) ? "◌ " : "+ "}{t.label}
+                  </button>
+                ))}
+              </div>
+            )}
             {s.generatingTabs.has(s.activeC4Tab) && (
               <div role="status" className="text-[12.5px] font-mono text-warning">
                 ◌ Схема генерируется — на большом PRD это может занять до 10–15 минут.

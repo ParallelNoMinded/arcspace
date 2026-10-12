@@ -36,7 +36,11 @@ func runPostProcessing(ctx context.Context, dbConn *db.Client, queue *ai.Request
 		if len(providerName) > 0 {
 			provider = providerName[0]
 		}
-		result.WBSTasks = generateTasksFromStories(ctx, queue, router, result.WBSStories, taskProjectContext(result.AnalysisSummary, ""), provider)
+		projectContext := taskProjectContext(result.AnalysisSummary, "")
+		if pr.production {
+			projectContext += productionTasksDirective
+		}
+		result.WBSTasks = generateTasksFromStories(ctx, queue, router, result.WBSStories, projectContext, provider)
 		if len(result.WBSTasks) > 0 {
 			slog.Info("generated tasks from AI in post-processing", "count", len(result.WBSTasks))
 		}

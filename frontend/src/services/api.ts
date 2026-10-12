@@ -256,13 +256,16 @@ export async function* streamJob(jobId: string): AsyncGenerator<SSEEvent> {
 export async function* streamAnalyze(
   requirements: string,
   provider?: string,
-  extra?: { projectName?: string; prdFileName?: string; prdSource?: PrdSource; model?: string; baseProjectId?: string },
+  extra?: { projectName?: string; architectName?: string; prdFileName?: string; prdSource?: PrdSource; model?: string; baseProjectId?: string; production?: boolean },
 ): AsyncGenerator<SSEEvent> {
   const body: Record<string, unknown> = { requirements };
   if (provider) body.provider = provider;
   if (extra?.model?.trim()) body.model = extra.model.trim();
   // Название проекта и имя файла PRD — сервер сохраняет их в проект при анализе.
   if (extra?.projectName?.trim()) body.projectName = extra.projectName.trim();
+  if (extra?.architectName?.trim()) body.architectName = extra.architectName.trim();
+  // Плашка «Для Production»: сервер после анализа ставит генерацию всех схем.
+  if (extra?.production) body.production = true;
   if (extra?.prdFileName?.trim()) body.prdFileName = extra.prdFileName.trim();
   // PRD из Сирин — документ и зафиксированная ревизия (ADR-035).
   if (extra?.prdSource?.system === "sirin") body.prdSource = extra.prdSource;
@@ -1109,6 +1112,8 @@ export async function fetchRunsDrift(runA: string, runB: string): Promise<RunsDr
 export interface ProjectListItem {
   id: string;
   author: string;
+  /** Имя архитектора с формы запуска анализа (author — email). */
+  architect?: string;
   title: string;
   requirements: string;
   created_at: string;
@@ -1123,10 +1128,10 @@ export async function listProjects(): Promise<ProjectListItem[]> {
   return request<ProjectListItem[]>("/api/projects");
 }
 
-export async function saveProject(title: string, requirements: string, result?: AnalysisData | null): Promise<{ id: string }> {
+export async function saveProject(title: string, requirements: string, result?: AnalysisData | null, architect?: string): Promise<{ id: string }> {
   return request<{ id: string }>("/api/projects", {
     method: "POST",
-    body: JSON.stringify({ title, requirements, result }),
+    body: JSON.stringify({ title, requirements, result, architect }),
   });
 }
 

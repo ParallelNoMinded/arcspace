@@ -173,6 +173,7 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		{"039_generation_runs", generationRunsSQL},
 		{"040_hermes_runtimes", hermesRuntimesSQL},
 		{"041_analysis_presets", analysisPresetsSQL},
+		{"042_saved_projects_architect", savedProjectsArchitectSQL},
 	}
 
 	for _, m := range migrations {
@@ -607,6 +608,12 @@ CREATE TABLE IF NOT EXISTS saved_projects (
 
 const savedProjectsTitleSQL = `
 ALTER TABLE saved_projects ADD COLUMN IF NOT EXISTS title TEXT NOT NULL DEFAULT '';
+`
+
+// savedProjectsArchitectSQL — имя архитектора проекта (поле на старте анализа);
+// author — email из авторизации, при выключенной авторизации пуст.
+const savedProjectsArchitectSQL = `
+ALTER TABLE saved_projects ADD COLUMN IF NOT EXISTS architect TEXT NOT NULL DEFAULT '';
 `
 
 const appUsersSQL = `

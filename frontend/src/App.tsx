@@ -18,7 +18,7 @@ import { UIProvider } from "./context/DashboardContext";
 import { DiagramProvider } from "./context/DiagramContext";
 import { NormsProvider } from "./context/NormsContext";
 import { TechMapping, SectionTab, C4Tab, C4Diagram, AnalysisData } from "./types";
-import { reAnalyze as apiReAnalyze, fetchDiagram, renderPuml as renderPumlStrict, streamAnalyze as apiStreamAnalyze, getProject, saveProject, updateProject, cancelJob } from "./services/api";
+import { reAnalyze as apiReAnalyze, fetchDiagram, renderPuml as renderPumlStrict, streamAnalyze as apiStreamAnalyze, getProject, saveProject, updateProject, cancelJob, waitForJobResult } from "./services/api";
 
 import { ProjectTabs } from "./components/ProjectTabs";
 import { MAX_PROJECT_TITLE } from "./components/EditableProjectTitle";
@@ -98,6 +98,10 @@ export default function App() {
   const [modelPick, setModelPick] = useState<ModelPick | null>(null);
   const [projectName, setProjectName] = useState(() => localStorage.getItem("arcspace_project_name") ?? "");
   const [architectName, setArchitectName] = useState(() => localStorage.getItem("arcspace_architect_name") ?? "");
+  // Анализ запущен без названия/архитектора — стартовая форма подсвечивает поля.
+  const [requireProjectFields, setRequireProjectFields] = useState(false);
+  // Production: фоновая job досоздаёт остальные схемы проекта.
+  const [productionJob, setProductionJob] = useState<{ jobId: string; projectId: string } | null>(null);
   const [openProjects, setOpenProjects] = useState<OpenProjectEntry[]>([]);
   const [activeTabProjectId, setActiveTabProjectId] = useState<string | null>(null);
   // Остановка анализа (кнопка на /analyzing): id job для DELETE /api/jobs,
@@ -220,9 +224,18 @@ export default function App() {
     };
   }, [currentPumlCode, theme, renderPuml, setBackendSvg]);
 
-  const triggerAnalysis = useCallback(async (inputText: string, provider?: string, model?: string) => {
+  const triggerAnalysis = useCallback(async (inputText: string, provider?: string, model?: string, production = false) => {
+    // Название и архитектор обязательны: без них проект сохранялся с названием
+    // из первой строки PRD и без автора. Окна выбора модели доступны и в обход
+    // стартовой формы — возвращаем на неё с подсветкой полей.
+    if (!projectName.trim() || !architectName.trim()) {
+      setRequireProjectFields(true);
+      navigate("/");
+      return;
+    }
     const prompt = inputText.trim() || "Быстрый умный бот с JWT авторизацией и вектором pgvector";
     setLoadingError(null);
+    setProductionJob(null);
     setAnalysisActive(true);
     analysisCancelledRef.current = false;
     analysisJobIdRef.current = null;
@@ -250,7 +263,8 @@ export default function App() {
     analysisTimerRef.current = progressInterval;
 
     try {
-      for await (const msg of apiStreamAnalyze(prompt, provider, { projectName, prdFileName: prdFileName ?? undefined, prdSource: prdSirinSource ?? undefined, model, baseProjectId: prdBaseProjectId ?? undefined })) {
+      let productionJobId: string | null = null;
+      for await (const msg of apiStreamAnalyze(prompt, provider, { projectName, architectName, prdFileName: prdFileName ?? undefined, prdSource: prdSirinSource ?? undefined, model, baseProjectId: prdBaseProjectId ?? undefined, production })) {
         switch (msg.event) {
           case "c1": {
             const d = msg.data as C4Diagram | null;
@@ -272,6 +286,12 @@ export default function App() {
             }
             break;
           }
+          case "production": {
+            // Production: остальные схемы генерирует отдельная job на сервере.
+            const d = msg.data as { jobId?: string };
+            if (d?.jobId) productionJobId = d.jobId;
+            break;
+          }
           case "queued": {
             const d = msg.data as { position?: number; jobId?: string };
             if (d?.jobId) analysisJobIdRef.current = d.jobId;
@@ -286,6 +306,12 @@ export default function App() {
             setState(prev => updateFromAnalysis(resData, prev ?? { pumlCode: "" }));
             if (resData.c1Context) setDiagram("c1", resData.c1Context);
             if (resData.c2Containers) setDiagram("c2", resData.c2Containers);
+            // Схемы, нарисованные из модели архитектуры сразу (Deploy, ER), —
+            // иначе вкладка показалась бы несгенерированной до открытия проекта.
+            for (const tab of ["c3", "deploy", "sequence", "er", "api"] as C4Tab[]) {
+              const stored = (resData as unknown as Record<string, unknown>)["_" + tab] as C4Diagram | undefined;
+              setDiagram(tab, stored && tab !== "api" ? normalizeStoredDiagram(stored) : undefined);
+            }
             setIsRendering(true);
             const svg = resData.pumlCode ? await renderPuml(resData.pumlCode, theme) : "";
             setBackendSvg(svg);
@@ -302,7 +328,7 @@ setActiveC4Tab("c1");
             setOpenProjects(prev => [...prev, { id: tempId, projectName, requirements: prompt, data: resData }]);
             setAnalysisActive(false);
             if (!doneData?.projectId) {
-              saveProject(projectName, prompt, resData).then(r => {
+              saveProject(projectName, prompt, resData, architectName).then(r => {
                 setOpenProjects(prev => prev.map(p => p.id === tempId ? { ...p, id: r.id } : p));
                 setActiveTabProjectId(r.id);
                 navigate(`/p/${r.id}`);
@@ -311,6 +337,7 @@ setActiveC4Tab("c1");
                 setLoadingError("Не удалось сохранить проект");
               });
             } else {
+              if (productionJobId) setProductionJob({ jobId: productionJobId, projectId: doneData.projectId });
               setTimeout(() => navigate(`/p/${doneData.projectId}`), 1200);
             }
             break;
@@ -338,7 +365,7 @@ setActiveC4Tab("c1");
       clearInterval(progressInterval);
       analysisTimerRef.current = null;
     }
-  }, [thoughts, updateFromAnalysis, renderPuml, extractNormId, setState, setLoadingError, setDiagram, navigate, projectName, prdFileName, prdSirinSource, prdBaseProjectId]);
+  }, [thoughts, updateFromAnalysis, renderPuml, extractNormId, setState, setLoadingError, setDiagram, navigate, projectName, architectName, prdFileName, prdSirinSource, prdBaseProjectId]);
 
   // Остановка анализа с /analyzing: отмена job на сервере (прерывает процессор),
   // тишина в журнале (без ошибки), временная вкладка убирается, проект в БД
@@ -707,13 +734,16 @@ setActiveC4Tab("c1");
   const handleC4TabChange = useCallback(async (tab: C4Tab) => {
     setActiveC4Tab(tab);
 
-    // If it's C3+ and not yet loaded, generate on-demand.
-    // Пустая диаграмма (без pumlCode и openapiSpec) считается несгенерированной —
-    // после фидбек-перегенерации вкладка должна сгенерироваться заново.
-    const c4OnDemand: C4Tab[] = ["c3", "deploy", "sequence", "er", "api"];
+    // Несгенерированная схема — генерация по клику. Пустая диаграмма (без
+    // pumlCode и openapiSpec) считается несгенерированной — после фидбек-
+    // перегенерации вкладка должна сгенерироваться заново. C1/C2 тоже: первый
+    // проход анализа мог их не отдать (ошибка или неразборчивый ответ модели).
+    const c4OnDemand: C4Tab[] = ["c1", "c2", "c3", "deploy", "sequence", "er", "api"];
     const existing = diagrams[tab];
     const hasContent = !!existing && (!!existing.pumlCode || !!existing.openapiSpec);
     if (!c4OnDemand.includes(tab) || hasContent || generatingTabs.has(tab)) return;
+    // Production-job ещё досоздаёт схемы этого проекта — не дублируем генерацию.
+    if (productionJob && productionJob.projectId === activeTabProjectId) return;
     const projectId = activeTabProjectId;
     const reqs = activeRequirements;
     if (!reqs) {
@@ -758,7 +788,33 @@ setActiveC4Tab("c1");
     } finally {
       setGeneratingTabs(prev => { const n = new Set(prev); n.delete(tab); return n; });
     }
-  }, [diagrams, activeRequirements, activeTabProjectId, setBackendSvg, setLoadingError, generatingTabs, renderOrRepair, applyGeneratedDiagram, syncModelTabs]);
+  }, [diagrams, activeRequirements, activeTabProjectId, setBackendSvg, setLoadingError, generatingTabs, renderOrRepair, applyGeneratedDiagram, syncModelTabs, productionJob]);
+
+  // Production: ждём фоновую генерацию схем и подхватываем их из проекта
+  // (job сама сохраняет схемы, поэтому уход со страницы ничего не теряет).
+  useEffect(() => {
+    if (!productionJob) return;
+    let cancelled = false;
+    const { jobId, projectId } = productionJob;
+    waitForJobResult(jobId)
+      .then(() => getProject(projectId))
+      .then((project) => {
+        if (cancelled || activeProjectRef.current !== projectId) return;
+        const r = (project.result ?? {}) as unknown as Record<string, unknown>;
+        for (const tab of ["c1", "c2", "c3", "deploy", "sequence", "er", "api"] as C4Tab[]) {
+          const raw = r[DIAGRAM_RESULT_KEYS[tab]] as C4Diagram | undefined;
+          const stored = raw ? normalizeStoredDiagram(raw) : undefined;
+          if (stored && !(tab === "api" && isApiPlaceholder(stored))) setDiagram(tab, stored);
+        }
+      })
+      .catch((e) => {
+        if (!cancelled) setLoadingError(`Production: генерация схем не завершилась (${e instanceof Error ? e.message : String(e)}) — недостающие схемы можно сгенерировать кликом по вкладке`);
+      })
+      .finally(() => {
+        if (!cancelled) setProductionJob(null);
+      });
+    return () => { cancelled = true; };
+  }, [productionJob, setDiagram, setLoadingError]);
 
   const handleOpenProject = useCallback(async (id: string) => {
     try {
@@ -940,6 +996,7 @@ setActiveC4Tab("c1");
         generatingTabs, isRendering,
         renderErrors,
         canRollback: !!prevDiagrams[activeC4Tab],
+        productionPending: !!productionJob && productionJob.projectId === activeTabProjectId,
       }}
       actions={{
         onSetActiveC4Tab: handleC4TabChange,
@@ -1025,6 +1082,8 @@ setActiveC4Tab("c1");
               onProjectNameChange={storeProjectName}
               architectName={architectName}
               onArchitectNameChange={storeArchitectName}
+              showRequiredFields={requireProjectFields}
+              onFieldsValidated={() => setRequireProjectFields(false)}
               onNavigateSection={handleLandingNavigate}
               onOpenFriction={() => navigate("/friction")}
               onGoToProjects={() => navigate("/projects")}
@@ -1040,7 +1099,7 @@ setActiveC4Tab("c1");
               pick={modelPick}
               onPick={setModelPick}
               canAnalyze={!!requirementsInput.trim()}
-              onAnalyze={() => modelPick && triggerAnalysis(requirementsInput, modelPick.provider, modelPick.model)}
+              onAnalyze={() => modelPick && triggerAnalysis(requirementsInput, modelPick.provider, modelPick.model, modelPick.slot === "prod")}
               onMyModels={() => navigate("/provider-select")}
               onBack={goBack}
             />
@@ -1054,7 +1113,7 @@ setActiveC4Tab("c1");
               pick={modelPick}
               onPick={setModelPick}
               canAnalyze={!!requirementsInput.trim()}
-              onStartAnalysis={(providerName, model) => triggerAnalysis(requirementsInput, providerName, model)}
+              onStartAnalysis={(providerName, model) => triggerAnalysis(requirementsInput, providerName, model, modelPick?.slot === "prod")}
               onBack={goBack}
             />
           }
