@@ -3,7 +3,7 @@
 
 import { waitForJobResult } from "../../services/api";
 import type { ModelChoice } from "../../domain/modelPick";
-import type { GraphDrift, GraphResponse, Passport, Revision } from "./types";
+import type { ControlView, ControlViewKind, GraphDrift, GraphResponse, Passport, Revision } from "./types";
 
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { headers: { "Content-Type": "application/json" }, ...init });
@@ -26,6 +26,7 @@ export const archControlApi = {
     call<{ rev: number }>(`${base(projectId)}/graph/revisions`, { method: "POST", body: JSON.stringify({ reason }) }),
   setBaseline: (projectId: string, rev = 0) =>
     call<{ baselineRev: number }>(`${base(projectId)}/graph/baseline`, { method: "POST", body: JSON.stringify({ rev }) }),
+  view: (projectId: string, kind: ControlViewKind) => call<ControlView>(`${base(projectId)}/views/${kind}`),
   diff: (projectId: string, from: number, to = 0) =>
     call<GraphDrift>(`${base(projectId)}/graph/diff?from=${from}&to=${to}`),
 

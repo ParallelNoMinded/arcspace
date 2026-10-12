@@ -3,6 +3,7 @@ import * as XLSX from "xlsx";
 import type { C4Diagram, C4Tab, WBSFlatData } from "../types";
 import type { DocPackage } from "../domain/docPackages";
 import { checkConsistency, fetchGenerationRuns, renderPuml, type ConsistencyReport, type GenerationRun } from "./api";
+import { archControlApi } from "../features/archControl/api";
 import { wbsExportRows } from "../components/wbs/wbs-export";
 
 // Сборка пакета документов проекта в ZIP: схемы (.puml + .svg), api.yaml,
@@ -107,6 +108,18 @@ export async function buildDocPackage(pkg: DocPackage, input: DocPackageInput): 
       contents.push("- `reports/consistency.md` — консистентность артефактов и качество Q");
     } catch (e) {
       notes.push(`Отчёт консистентности не получен: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    // Схемы контроля: безопасность, наблюдаемость, пайплайны (из графа проекта).
+    for (const [i, kind] of (["security", "observability", "pipelines"] as const).entries()) {
+      try {
+        const v = await archControlApi.view(input.projectId, kind);
+        const file = `${String(i + 8).padStart(2, "0")}-${kind}`;
+        zip.file(`schemas/${file}.puml`, v.puml + "\n");
+        zip.file(`schemas/${file}.svg`, await renderPuml(v.puml, "light"));
+        contents.push(`- \`schemas/${file}.puml\`, \`schemas/${file}.svg\` — ${v.title}. ${v.summary}`);
+      } catch (e) {
+        notes.push(`Схема «${kind}» не получена: ${e instanceof Error ? e.message : String(e)}`);
+      }
     }
     try {
       zip.file("reports/stability.md", stabilityMarkdown(await fetchGenerationRuns(input.projectId)));

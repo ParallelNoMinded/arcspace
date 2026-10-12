@@ -8,11 +8,12 @@ export const MATRIX_ROWS = [
   "Операции API", "Сценарии", "Безопасность", "Наблюдаемость", "Пайплайны", "WBS", "Контекст",
 ] as const;
 
-export type MatrixColumn = "prd" | "source" | "cross" | "business" | "wbs" | "baseline";
+export type MatrixColumn = "prd" | "source" | "controls" | "cross" | "business" | "wbs" | "baseline";
 
 export const MATRIX_COLUMNS: { id: MatrixColumn; label: string; hint: string }[] = [
   { id: "prd", label: "Соответствие PRD", hint: "Схемы противоречат зафиксированным фактам PRD" },
   { id: "source", label: "Без источника", hint: "Элемент не опирается ни на PRD, ни на решение — кандидат в галлюцинации" },
+  { id: "controls", label: "Обязательные меры", hint: "Меры безопасности, наблюдаемости и поставки, которые не заданы ни PRD, ни решением" },
   { id: "cross", label: "Схемы между собой", hint: "C2, C3, Deploy, Sequence, ER и API расходятся" },
   { id: "business", label: "Бизнес → дизайн", hint: "Истории без операций и элементов системы" },
   { id: "wbs", label: "Дизайн → WBS", hint: "Элементы системы без задач, задачи без элементов" },
@@ -26,6 +27,7 @@ const CLASS_COLUMN: Record<FindingClass, MatrixColumn> = {
   integrity: "cross",
   business_design_gap: "business",
   design_wbs_gap: "wbs",
+  control_gap: "controls",
 };
 
 export function columnOf(f: Finding): MatrixColumn {
@@ -156,6 +158,7 @@ export const CLASS_LABEL: Record<FindingClass, string> = {
   integrity: "Целостность",
   business_design_gap: "Бизнес ↔ дизайн",
   design_wbs_gap: "Дизайн ↔ WBS",
+  control_gap: "Мера не задана",
 };
 
 export const SEVERITY_LABEL: Record<Severity, string> = { critical: "критично", high: "высокий", medium: "средний", low: "низкий" };

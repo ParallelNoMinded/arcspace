@@ -23,6 +23,9 @@ const (
 	ClassBusinessGap   = "business_design_gap"
 	ClassWBSGap        = "design_wbs_gap"
 	ClassIntegrity     = "integrity"
+	// ClassControlGap — обязательная мера (безопасность, наблюдаемость,
+	// поставка) не задана ни PRD, ни решением.
+	ClassControlGap = "control_gap"
 )
 
 // edgeRules: which node kinds an edge kind may connect. Missing entry — any.

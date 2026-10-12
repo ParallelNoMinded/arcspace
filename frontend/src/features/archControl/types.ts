@@ -33,7 +33,7 @@ export interface GraphEdge {
 export interface Graph { nodes: GraphNode[]; edges: GraphEdge[] }
 
 export type FindingClass =
-  | "hallucination" | "prd_violation" | "cross_view" | "business_design_gap" | "design_wbs_gap" | "integrity";
+  | "hallucination" | "prd_violation" | "cross_view" | "business_design_gap" | "design_wbs_gap" | "integrity" | "control_gap";
 
 export type Severity = "critical" | "high" | "medium" | "low";
 
@@ -78,6 +78,12 @@ export interface Revision {
   edges: number;
   createdAt: string;
 }
+
+export type ControlViewKind = "security" | "observability" | "pipelines";
+
+export interface Control { id: string; name: string; present: boolean; detail?: string; source?: string }
+
+export interface ControlView { kind: ControlViewKind; title: string; puml: string; summary: string; controls: Control[] }
 
 export interface Citation { section: string; line: number; quote?: string }
 

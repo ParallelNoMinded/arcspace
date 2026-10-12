@@ -19,6 +19,7 @@ import (
 
 	"arcspace/backend/internal/archgraph"
 	"arcspace/backend/internal/auth"
+	"arcspace/backend/internal/views"
 )
 
 const maxGraphChanges = 300
@@ -63,7 +64,8 @@ func (h *ProjectHandler) handleGraph(w http.ResponseWriter, r *http.Request, pro
 			JSONError(w, "project not found", http.StatusNotFound)
 			return
 		}
-		resp := graphResponse{Graph: g, Findings: append(archgraph.Validate(g), h.consistencyGraphFindings(ctx, projectID)...)}
+		findings := append(archgraph.Validate(g), h.consistencyGraphFindings(ctx, projectID)...)
+		resp := graphResponse{Graph: g, Findings: append(findings, controlGapFindings(g)...)}
 		if latest, err := store.Get(ctx, projectID, 0); err == nil {
 			resp.LatestRev = latest.Rev
 		}
@@ -204,4 +206,46 @@ func consistencyAsGraphFinding(f ConsistencyFinding) archgraph.Finding {
 		msg += " — " + f.Location
 	}
 	return archgraph.Finding{Class: class, Severity: consistencySeverity[f.Severity], Dim: dim, Message: msg}
+}
+
+// controlGapFindings — пробелы обязательных мер из схем контроля (views).
+func controlGapFindings(g archgraph.Graph) []archgraph.Finding {
+	dims := map[string]string{"security": "Безопасность", "observability": "Наблюдаемость", "pipelines": "Пайплайны"}
+	var out []archgraph.Finding
+	for _, k := range views.Kinds {
+		v, err := views.Render(k, g)
+		if err != nil {
+			continue
+		}
+		sev := "medium"
+		if k == "security" {
+			sev = "high"
+		}
+		for _, c := range v.Gaps() {
+			out = append(out, archgraph.Finding{Class: archgraph.ClassControlGap, Severity: sev, Dim: dims[k],
+				Message: c.Name + ": не задано ни в PRD, ни решением"})
+		}
+	}
+	return out
+}
+
+// handleViews — GET /api/projects/{id}/views/{security|observability|pipelines}.
+func (h *ProjectHandler) handleViews(w http.ResponseWriter, r *http.Request, projectID string, parts []string) {
+	if r.Method != http.MethodGet || len(parts) < 3 {
+		JSONError(w, "not found", http.StatusNotFound)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	g, err := loadProjectGraph(ctx, h.Pool, projectID)
+	if err != nil {
+		JSONError(w, "project not found", http.StatusNotFound)
+		return
+	}
+	v, err := views.Render(strings.Trim(parts[2], "/"), g)
+	if err != nil {
+		JSONError(w, err.Error(), http.StatusNotFound)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
 }
