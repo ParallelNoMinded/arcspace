@@ -183,6 +183,10 @@ func buildProjectGraph(prd string, resp AnalysisResponse, pass *passport.Passpor
 			}
 		}
 		addPlatform(b, m.Platform, sys)
+		for i, u := range m.Unstable {
+			b.Node(archgraph.Node{ID: id(archgraph.KindRisk, "unstable_"+itoa(i+1)), Kind: archgraph.KindRisk, Label: "Нестабильно: " + u,
+				Props: map[string]string{"kind": "unstable"}, Provenance: archgraph.Provenance{Source: archgraph.SourceInferred}, Status: archgraph.StatusProposed})
+		}
 	}
 
 	// Бизнес-граф: фазы → эпики → истории → задачи; истории связаны с PRD по id.

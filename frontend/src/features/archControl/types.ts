@@ -33,7 +33,7 @@ export interface GraphEdge {
 export interface Graph { nodes: GraphNode[]; edges: GraphEdge[] }
 
 export type FindingClass =
-  | "hallucination" | "prd_violation" | "cross_view" | "business_design_gap" | "design_wbs_gap" | "integrity" | "control_gap";
+  | "hallucination" | "prd_violation" | "cross_view" | "business_design_gap" | "design_wbs_gap" | "integrity" | "control_gap" | "instability";
 
 export type Severity = "critical" | "high" | "medium" | "low";
 

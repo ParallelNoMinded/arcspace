@@ -125,6 +125,9 @@ func (s *JobProcessorSet) analyzeProcessor(ctx context.Context, job *jobs.Job, e
 	req.Production = req.Production || req.Preset == "prod"
 	pr := newPhaseResult(&result)
 	pr.production = req.Production
+	if req.Production {
+		ctx = WithModelConsensus(ctx, 3) // модель архитектуры — большинством из 3 прогонов
+	}
 	// Новая версия PRD базового проекта — патч его архитектуры и WBS (ADR-043).
 	// «С нуля» (fresh) — без опоры на базовый проект.
 	var baseline *prdBaseline
@@ -597,6 +600,9 @@ func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job
 	}
 
 	router := s.jobRouterWithModel(ctx, job.Author, req.Provider, req.Model)
+	if req.Production {
+		ctx = WithModelConsensus(ctx, 3)
+	}
 	rawRequirements := req.Requirements
 	req.Requirements = s.diagramRequirements(ctx, router, req.ProjectID, req.Requirements)
 	req.Requirements = withPassportConstraints(ctx, s.Pool, req.ProjectID, req.Requirements)

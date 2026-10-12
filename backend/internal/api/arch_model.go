@@ -90,6 +90,9 @@ type ArchModel struct {
 	Tables             []ArchTable     `json:"tables,omitempty"`
 	// Platform — из паспорта PRD (arch_platform.go), не от LLM.
 	Platform *ArchPlatform `json:"platform,omitempty"`
+	// Unstable — элементы, которые построило меньшинство прогонов консенсуса
+	// (arch_consensus.go): в схемы не попали, ждут решения архитектора.
+	Unstable []string `json:"unstable,omitempty"`
 }
 
 var (

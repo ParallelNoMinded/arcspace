@@ -26,6 +26,8 @@ const (
 	// ClassControlGap — обязательная мера (безопасность, наблюдаемость,
 	// поставка) не задана ни PRD, ни решением.
 	ClassControlGap = "control_gap"
+	// ClassInstability — элемент строят не все прогоны генерации.
+	ClassInstability = "instability"
 )
 
 // edgeRules: which node kinds an edge kind may connect. Missing entry — any.

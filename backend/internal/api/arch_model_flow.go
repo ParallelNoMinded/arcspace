@@ -124,7 +124,7 @@ func (s *JobProcessorSet) refreshProjectModel(ctx context.Context, router *ai.Ro
 		if _, _, err := s.loadProjectModel(ctx, projectID); err != nil {
 			return nil, nil, err
 		}
-		gm, err := generateArchModel(ctx, s.Queue, router, withoutFeedback(requirements), "")
+		gm, err := generateArchModelConsensus(ctx, s.Queue, router, withoutFeedback(requirements), "")
 		if err != nil {
 			return nil, nil, fmt.Errorf("модель архитектуры с нуля: %w", err)
 		}
@@ -201,7 +201,7 @@ func (s *JobProcessorSet) batchModelTabs(ctx context.Context, router *ai.Router,
 	feedback := modelFeedback(rawRequirements)
 	m, tabs, err := s.refreshProjectModel(ctx, router, req.ProjectID, req.Requirements, feedback, needC3)
 	if errors.Is(err, errNoArchModel) {
-		m, err = generateArchModel(ctx, s.Queue, router, withoutFeedback(req.Requirements), existingRegistry(arch))
+		m, err = generateArchModelConsensus(ctx, s.Queue, router, withoutFeedback(req.Requirements), existingRegistry(arch))
 		if err == nil {
 			m, tabs, _, err = s.applyModelChanges(ctx, router, m, req.Requirements, feedback, needC3)
 		}

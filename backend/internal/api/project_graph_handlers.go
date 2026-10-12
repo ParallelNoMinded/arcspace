@@ -65,7 +65,8 @@ func (h *ProjectHandler) handleGraph(w http.ResponseWriter, r *http.Request, pro
 			return
 		}
 		findings := append(archgraph.Validate(g), h.consistencyGraphFindings(ctx, projectID)...)
-		resp := graphResponse{Graph: g, Findings: append(findings, controlGapFindings(g)...)}
+		findings = append(findings, controlGapFindings(g)...)
+		resp := graphResponse{Graph: g, Findings: append(findings, instabilityFindings(g)...)}
 		if latest, err := store.Get(ctx, projectID, 0); err == nil {
 			resp.LatestRev = latest.Rev
 		}
@@ -225,6 +226,23 @@ func controlGapFindings(g archgraph.Graph) []archgraph.Finding {
 			out = append(out, archgraph.Finding{Class: archgraph.ClassControlGap, Severity: sev, Dim: dims[k],
 				Message: c.Name + ": не задано ни в PRD, ни решением"})
 		}
+	}
+	return out
+}
+
+// instabilityFindings — элементы, которые построило меньшинство прогонов.
+func instabilityFindings(g archgraph.Graph) []archgraph.Finding {
+	var out []archgraph.Finding
+	for _, n := range g.OfKind(archgraph.KindRisk) {
+		if n.Props["kind"] != "unstable" {
+			continue
+		}
+		dim := "Контейнеры"
+		if strings.Contains(n.Label, "таблица") {
+			dim = "Сущности"
+		}
+		out = append(out, archgraph.Finding{Class: archgraph.ClassInstability, Severity: "medium", Dim: dim,
+			Message: n.Label + " — построено меньшинством прогонов, в схемы не включено; решите, нужен ли элемент", Nodes: []string{n.ID}})
 	}
 	return out
 }
