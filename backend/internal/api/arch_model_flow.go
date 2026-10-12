@@ -143,8 +143,14 @@ func (s *JobProcessorSet) refreshProjectModel(ctx context.Context, router *ai.Ro
 			m = stored.clone()
 			m.Normalize()
 			absorbDiagramEdits(m, in.Diagrams)
+			before := m.clone()
 			if m, tabs, _, err = s.applyModelChanges(ctx, router, m, requirements, feedback, needC3); err != nil {
 				return nil, nil, err
+			}
+			// Правка по фидбеку не меняет базу молча (arch_baseline.go).
+			if feedback != "" {
+				s.applyBaselineGuard(ctx, projectID, before, m, feedback)
+				tabs = renderAllModelTabs(m)
 			}
 		}
 		err = saveModelPatch(ctx, s, projectID, baseRev, m, tabs)
