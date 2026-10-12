@@ -15,7 +15,9 @@ import (
 func pilotGraph() archgraph.Graph {
 	b := archgraph.NewBuilder()
 	id := archgraph.NodeID
-	prd := func(ref string) archgraph.Provenance { return archgraph.Provenance{Source: archgraph.SourcePRD, Ref: ref} }
+	prd := func(ref string) archgraph.Provenance {
+		return archgraph.Provenance{Source: archgraph.SourcePRD, Ref: ref}
+	}
 	sys := b.Node(archgraph.Node{ID: id(archgraph.KindSystem, "edu"), Kind: archgraph.KindSystem, Label: "ИИ-агенты"})
 	add := func(k archgraph.Kind, local, label, tech, kind string) string {
 		return b.Node(archgraph.Node{ID: id(k, local), Kind: k, Label: label, Props: map[string]string{"tech": tech, "kind": kind}, Provenance: prd("§2")})
