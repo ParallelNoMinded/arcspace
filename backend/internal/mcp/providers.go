@@ -26,20 +26,20 @@ type AIProvider struct {
 }
 
 type SafeProvider struct {
-	Name          string `json:"name"`
-	BaseURL       string `json:"baseUrl"`
-	Model         string `json:"model"`
+	Name           string `json:"name"`
+	BaseURL        string `json:"baseUrl"`
+	Model          string `json:"model"`
 	EffectiveModel string `json:"effectiveModel,omitempty"`
-	HasKey        bool   `json:"hasKey"`
+	HasKey         bool   `json:"hasKey"`
 	// HasPersonal — у провайдера есть личные ключи разработчиков в vault.
 	// Нужно админу, чтобы отличать «ключа нет ни у кого» от
 	// «ключ есть только у разработчиков» (их ключи ему не видны).
-	HasPersonal   bool   `json:"hasPersonal"`
-	Enabled       bool   `json:"enabled"`
-	BuiltIn       bool   `json:"builtIn"`
+	HasPersonal bool `json:"hasPersonal"`
+	Enabled     bool `json:"enabled"`
+	BuiltIn     bool `json:"builtIn"`
 	// APIKind — протокол запросов: chat (дефолт), responses, messages.
-	APIKind       string `json:"apiKind,omitempty"`
-	KeyHint       string `json:"keyHint,omitempty"`
+	APIKind string `json:"apiKind,omitempty"`
+	KeyHint string `json:"keyHint,omitempty"`
 }
 
 type ProviderInput struct {
@@ -191,16 +191,6 @@ func ToSafe(p AIProvider) SafeProvider {
 		s.KeyHint = "****"
 	}
 	return s
-}
-
-func (ps *ProviderStore) ListSafe() []SafeProvider {
-	ps.mu.RLock()
-	defer ps.mu.RUnlock()
-	out := make([]SafeProvider, len(ps.Providers))
-	for i, p := range ps.Providers {
-		out[i] = ToSafe(p)
-	}
-	return out
 }
 
 func (ps *ProviderStore) ListSafeWithEffective(ctx context.Context, email string, vlt *vault.Vault) []SafeProvider {

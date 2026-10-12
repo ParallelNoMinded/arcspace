@@ -50,15 +50,6 @@ func (r *Repo) ListModels(ctx context.Context) ([]LLMModel, error) {
 	return models, rows.Err()
 }
 
-func (r *Repo) GetModel(ctx context.Context, id string) (*LLMModel, error) {
-	row := r.pool.QueryRow(ctx, `SELECT `+modelColumns+` FROM gpu_models WHERE id = $1`, id)
-	m, err := scanModel(row)
-	if err != nil {
-		return nil, fmt.Errorf("get model %s: %w", id, err)
-	}
-	return m, nil
-}
-
 func (r *Repo) CreateModel(ctx context.Context, input ModelInput) (*LLMModel, error) {
 	row := r.pool.QueryRow(ctx,
 		`INSERT INTO gpu_models (name, params, layers, kv_heads, head_dim, url, default_rps, default_latency, default_context_len,
@@ -164,45 +155,6 @@ func (r *Repo) DeleteGPU(ctx context.Context, id string) error {
 	}
 	if tag.RowsAffected() == 0 {
 		return fmt.Errorf("gpu %s not found", id)
-	}
-	return nil
-}
-
-func (r *Repo) SeedDefaults(ctx context.Context) error {
-	var count int
-	if err := r.pool.QueryRow(ctx, "SELECT COUNT(*) FROM gpu_models").Scan(&count); err != nil {
-		return fmt.Errorf("check models count: %w", err)
-	}
-	if count > 0 {
-		return nil
-	}
-
-	// Дефолты профиля нагрузки заданы явно: CreateModel вставляет значения
-	// как есть (NULL-дефолты БД не применяются к явным нулям), а без них
-	// калькулятор молча подставляет скрытые фолбэки (5 RPS / 2048 ctx).
-	models := []ModelInput{
-		{Name: "qwen2.5-32b", Params: 32500000000, Layers: 64, KVHeads: 8, HeadDim: 128, URL: "Qwen/Qwen2.5-32B", DefaultRPS: 5, DefaultCtxLen: 8192},
-		{Name: "llama3-8b", Params: 8000000000, Layers: 32, KVHeads: 8, HeadDim: 128, URL: "meta-llama/Llama-3-8B", DefaultRPS: 5, DefaultCtxLen: 8192},
-		{Name: "mistral-7b", Params: 7200000000, Layers: 32, KVHeads: 8, HeadDim: 128, URL: "mistralai/Mistral-7B-v0.1", DefaultRPS: 5, DefaultCtxLen: 8192},
-	}
-	for _, m := range models {
-		if _, err := r.CreateModel(ctx, m); err != nil {
-			return fmt.Errorf("seed model %s: %w", m.Name, err)
-		}
-	}
-
-	// Значения синхронизированы с миграцией 011_gpu_calc_v2 (A100/H100 →
-	// значения A100: у комбинированного имени H100-UPDATE пропускается guard'ом
-	// bandwidth <= 1000 после первого UPDATE).
-	gpus := []GpuInput{
-		{Name: "1x RTX 3090/4090 (24GB)", VRAMGB: 24, BandwidthGBs: 1008, TFlopsFP16: 165, TFlopsFP8: 330},
-		{Name: "1x A6000 / L40S (48GB)", VRAMGB: 48, BandwidthGBs: 864, TFlopsFP16: 366, TFlopsFP8: 733},
-		{Name: "1x A100/H100 (80GB)", VRAMGB: 80, BandwidthGBs: 2039, TFlopsFP16: 312, TFlopsFP8: 0},
-	}
-	for _, g := range gpus {
-		if _, err := r.CreateGPU(ctx, g); err != nil {
-			return fmt.Errorf("seed gpu %s: %w", g.Name, err)
-		}
 	}
 	return nil
 }

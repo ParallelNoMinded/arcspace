@@ -222,19 +222,6 @@ export function deriveRiskMultiplier(
 
 // ─── WBS code generation ──────────────────────────────────────────────────────
 
-export function generateWBSCode(
-  phaseIndex: number,
-  epicIndex?: number,
-  storyIndex?: number,
-  taskIndex?: number
-): string {
-  const parts: number[] = [phaseIndex + 1];
-  if (epicIndex !== undefined) parts.push(epicIndex + 1);
-  if (storyIndex !== undefined) parts.push(storyIndex + 1);
-  if (taskIndex !== undefined) parts.push(taskIndex + 1);
-  return parts.join(".");
-}
-
 // ─── Utilities ────────────────────────────────────────────────────────────────
 
 function sum(values: number[]): number {

@@ -13,10 +13,6 @@ All artifacts of one project describe ONE architecture: reuse element identifier
 All text values in responses must be in Russian. Все текстовые значения — на русском языке.
 JSON keys must remain in English. All output must be valid JSON.`
 
-func callAI(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, promptText string, maxTokens int, providerName ...string) (*ai.CompletionResponse, error) {
-	return callAIPurpose(ctx, queue, router, promptText, maxTokens, "", providerName...)
-}
-
 // callAIPurpose — то же, но с меткой задачи для метрик/трейсов расхода.
 func callAIPurpose(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, promptText string, maxTokens int, purpose string, providerName ...string) (*ai.CompletionResponse, error) {
 	provider := ""
@@ -53,10 +49,6 @@ func callAIWithChunkingPurposeWithResponseFormat(ctx context.Context, queue *ai.
 		Purpose:        purpose,
 		ResponseFormat: rf,
 	})
-}
-
-func callAIWithChunking(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, promptText string, providerName ...string) (*ai.CompletionResponse, error) {
-	return callAIWithChunkingPurpose(ctx, queue, router, promptText, "", providerName...)
 }
 
 // callAIWithChunkingPurpose — версия с меткой задачи (diagram.c1, wbs.tasks и т.д.).

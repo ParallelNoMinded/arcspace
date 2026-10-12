@@ -26,8 +26,3 @@ export function getWBSConfig(): Promise<WBSConfig> {
   }
   return wbsConfigCache;
 }
-
-/** Сброс кэша режима (тесты). */
-export function resetWBSConfigCache() {
-  wbsConfigCache = null;
-}
