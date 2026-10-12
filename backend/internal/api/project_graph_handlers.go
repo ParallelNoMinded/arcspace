@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"arcspace/backend/internal/archgraph"
@@ -62,7 +63,7 @@ func (h *ProjectHandler) handleGraph(w http.ResponseWriter, r *http.Request, pro
 			JSONError(w, "project not found", http.StatusNotFound)
 			return
 		}
-		resp := graphResponse{Graph: g, Findings: archgraph.Validate(g)}
+		resp := graphResponse{Graph: g, Findings: append(archgraph.Validate(g), h.consistencyGraphFindings(ctx, projectID)...)}
 		if latest, err := store.Get(ctx, projectID, 0); err == nil {
 			resp.LatestRev = latest.Rev
 		}
@@ -145,4 +146,62 @@ func (h *ProjectHandler) handleGraph(w http.ResponseWriter, r *http.Request, pro
 	default:
 		JSONError(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
+}
+
+// consistencyGraphFindings — находки проверки консистентности (схемы против
+// PRD и друг друга) в классах матрицы дрейфа.
+func (h *ProjectHandler) consistencyGraphFindings(ctx context.Context, projectID string) []archgraph.Finding {
+	var prd string
+	var resultJSON []byte
+	if err := h.Pool.QueryRow(ctx,
+		`SELECT COALESCE(requirements, ''), COALESCE(result, '{}'::jsonb) FROM saved_projects WHERE id=$1`, projectID).
+		Scan(&prd, &resultJSON); err != nil {
+		return nil
+	}
+	in := consistencyInputFromResult(resultJSON)
+	in.PRD = withoutFeedback(prd)
+	var out []archgraph.Finding
+	for _, f := range CheckConsistency(in).Findings {
+		out = append(out, consistencyAsGraphFinding(f))
+	}
+	return out
+}
+
+var consistencySeverity = map[string]string{string(SevBlocker): "critical", string(SevMajor): "high", string(SevMinor): "medium"}
+
+func consistencyAsGraphFinding(f ConsistencyFinding) archgraph.Finding {
+	class := archgraph.ClassCrossView
+	if strings.Contains(f.Message, "PRD") {
+		class = archgraph.ClassPRD
+	}
+	tab := findingTab(f.Location)
+	low := strings.ToLower(f.Message + " " + f.Location)
+	dim := "Контейнеры"
+	switch {
+	case f.Category == "estimate":
+		class, dim = archgraph.ClassWBSGap, "WBS"
+	case strings.Contains(low, "облак") || strings.Contains(low, "регион"):
+		dim = "Платформа"
+	case strings.Contains(low, "сред"):
+		dim = "Среды"
+	case strings.Contains(low, "изолирован") || strings.Contains(low, "песочниц"):
+		dim = "Контуры"
+	case f.Category == "security":
+		dim = "Безопасность"
+	case f.Category == "stack":
+		dim = "Стек"
+	case strings.Contains(low, "истори"):
+		class, dim = archgraph.ClassBusinessGap, "Операции API"
+	case tab == "api" || f.Category == "api":
+		dim = "Операции API"
+	case tab == "er" || f.Category == "data":
+		dim = "Сущности"
+	case tab == "sequence":
+		dim = "Сценарии"
+	}
+	msg := f.Message
+	if f.Location != "" {
+		msg += " — " + f.Location
+	}
+	return archgraph.Finding{Class: class, Severity: consistencySeverity[f.Severity], Dim: dim, Message: msg}
 }
