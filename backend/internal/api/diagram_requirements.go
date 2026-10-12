@@ -202,4 +202,5 @@ func (s *JobProcessorSet) saveDiagramToProject(ctx context.Context, projectID, d
 		return
 	}
 	slog.Info("diagram saved to project", "project", projectID, "type", diagramType)
+	snapshotProjectGraph(ctx, s.Pool, projectID, "", "diagram "+diagramType)
 }

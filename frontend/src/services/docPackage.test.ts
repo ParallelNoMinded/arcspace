@@ -8,6 +8,12 @@ vi.mock("./api", () => ({
   fetchGenerationRuns: vi.fn(async () => []),
 }));
 
+vi.mock("../features/archControl/api", () => ({
+  archControlApi: {
+    view: vi.fn(async (_: string, kind: string) => ({ kind, title: kind, puml: `@startuml\n' ${kind}\n@enduml`, summary: "задано 1 из 2", controls: [] })),
+  },
+}));
+
 import { buildDocPackage, packageFileName } from "./docPackage";
 
 const wbs = {
@@ -40,7 +46,8 @@ describe("buildDocPackage", () => {
       projectId: "p1", projectName: "Портал", diagrams: { ...diagrams, api: { pumlCode: "", openapiSpec: "openapi: 3.0.0", summary: "" } }, wbs,
     });
     const list = await files(blob);
-    expect(list.filter((f) => f.endsWith(".puml"))).toHaveLength(6);
+    expect(list.filter((f) => f.endsWith(".puml"))).toHaveLength(9);
+    expect(list).toEqual(expect.arrayContaining(["schemas/08-security.svg", "schemas/09-observability.puml", "schemas/10-pipelines.puml"]));
     expect(list).toEqual(expect.arrayContaining(["api/openapi.yaml", "wbs/wbs.xlsx", "reports/consistency.md", "reports/stability.md"]));
     const zip = await JSZip.loadAsync(await blob.arrayBuffer());
     expect(await zip.file("reports/consistency.md")!.async("string")).toContain("имя расходится");

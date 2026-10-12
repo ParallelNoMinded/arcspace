@@ -2,7 +2,7 @@ package api
 
 // Отрисовка C1/C2/C3/Deploy/ER из ArchModel (ADR-041). Чистые функции: одна
 // модель — один и тот же PlantUML байт-в-байт. Deploy строится по правилу
-// (Yandex Cloud, пулы по виду контейнера), без LLM.
+// (платформа из паспорта PRD, пулы по виду контейнера), без LLM.
 
 import (
 	"fmt"
@@ -210,60 +210,98 @@ func renderC3(m *ArchModel) (string, string) {
 // gpuTechRe — сервис для GPU-пула (по технологии и названию, не по описанию).
 var gpuTechRe = regexp.MustCompile(`(?i)\bgpu\b|\bllm\b|vllm|triton|pytorch|\btorch\b|cuda|tensorrt|\bml\b|нейросет`)
 
-func managedNodeSpec(c ArchContainer) (string, string) {
-	tech := strings.Fields(c.Tech)
-	name := "Managed " + c.Name
-	if len(tech) > 0 {
-		name = "Managed " + tech[0]
+func managedNodeName(c ArchContainer) string {
+	if tech := strings.Fields(c.Tech); len(tech) > 0 {
+		return "Managed " + tech[0]
 	}
-	switch c.Kind {
-	case ckDB:
-		return name, "s3-c4-m16"
-	case ckCache:
-		return name, "hm3-c2-m8"
+	return "Managed " + c.Name
+}
+
+// deployPlatform — платформа для Deploy; без паспорта — явный пробел, а не
+// выдуманное облако.
+func deployPlatform(m *ArchModel) ArchPlatform {
+	if m.Platform != nil {
+		return *m.Platform
 	}
-	return name, "s3-c2-m8"
+	return ArchPlatform{}
 }
 
 func renderDeploy(m *ArchModel) (string, string) {
-	var app, gpu, managed []ArchContainer
+	p := deployPlatform(m)
+	var app, gpu, sandbox, managed []ArchContainer
 	for _, c := range m.Containers {
 		switch {
 		case c.Kind == ckDB || c.Kind == ckQueue || c.Kind == ckCache:
 			managed = append(managed, c)
+		case p.Sandbox && sandboxRe.MatchString(c.Tech+" "+c.Name+" "+c.ID):
+			sandbox = append(sandbox, c)
 		case gpuTechRe.MatchString(c.Tech + " " + c.Name):
 			gpu = append(gpu, c)
 		default:
 			app = append(app, c)
 		}
 	}
+	cloud, cloudType := p.Provider, "Облако"
+	if cloud == "" {
+		cloud = "Облако не задано в PRD"
+	}
+	if p.Region != "" {
+		cloudType = "Регион " + p.Region
+	}
+
 	var b strings.Builder
 	b.WriteString("@startuml\n!include <C4/C4_Deployment>\nLAYOUT_TOP_DOWN()\n\n")
-	b.WriteString("Deployment_Node(dn_region, \"Yandex Cloud ru-central1\", \"Регион\") {\n")
-	b.WriteString("    Deployment_Node(dn_zone_a, \"ru-central1-a\", \"Зона доступности\") {\n")
-	if len(app)+len(gpu) > 0 {
-		b.WriteString("        Deployment_Node(dn_k8s, \"Managed Kubernetes\", \"Kubernetes 1.30\") {\n")
+	b.WriteString(fmt.Sprintf("Deployment_Node(dn_cloud, %s, %s) {\n", q(cloud), q(cloudType)))
+	ind := "    "
+	// Среды: топология рисуется один раз — в самой «боевой» из сред PRD,
+	// остальные — узлы с той же топологией.
+	if n := len(p.Environments); n > 0 {
+		envNote := func(base string) string {
+			if p.AutoShutdown {
+				return base + ", тушится ночью"
+			}
+			return base
+		}
+		for _, e := range p.Environments[:n-1] {
+			b.WriteString(fmt.Sprintf("%sDeployment_Node(dn_env_%s, %s, %s)\n", ind, e, q("Среда "+e), q(envNote("Та же топология"))))
+		}
+		primary := p.Environments[n-1]
+		b.WriteString(fmt.Sprintf("%sDeployment_Node(dn_env_%s, %s, %s) {\n", ind, primary, q("Среда "+primary), q("Среда")))
+		ind += "    "
+	}
+	if len(app)+len(gpu)+len(sandbox) > 0 {
+		cluster, clusterType := "Вычислительные ресурсы", "Не задано в PRD"
+		if p.Kubernetes {
+			cluster, clusterType = "Managed Kubernetes", "Кластер"
+		}
+		b.WriteString(fmt.Sprintf("%sDeployment_Node(dn_k8s, %s, %s) {\n", ind, q(cluster), q(clusterType)))
 		pool := func(id, name, spec string, cs []ArchContainer) {
 			if len(cs) == 0 {
 				return
 			}
-			b.WriteString(fmt.Sprintf("            Deployment_Node(%s, %s, %s) {\n", id, q(name), q(spec)))
+			b.WriteString(fmt.Sprintf("%s    Deployment_Node(%s, %s, %s) {\n", ind, id, q(name), q(spec)))
 			for _, c := range cs {
-				b.WriteString(fmt.Sprintf("                Container(%s, %s, %s)\n", c.ID, q(c.Name), q(c.Tech)))
+				b.WriteString(fmt.Sprintf("%s        Container(%s, %s, %s)\n", ind, c.ID, q(c.Name), q(c.Tech)))
 			}
-			b.WriteString("            }\n")
+			b.WriteString(ind + "    }\n")
 		}
-		pool("dn_app_pool", "Пул приложений", "4vCPU, 16GB", app)
-		pool("dn_gpu_pool", "GPU-пул", "8vCPU, 32GB, 1xT4", gpu)
-		b.WriteString("        }\n")
+		pool("dn_app_pool", "Пул приложений", "Узлы приложений", app)
+		pool("dn_gpu_pool", "GPU-пул", "Узлы с GPU", gpu)
+		pool("dn_sandbox_pool", "Изолированный пул", "Без доступа в сеть, отдельные узлы", sandbox)
+		b.WriteString(ind + "}\n")
 	}
 	for _, c := range managed {
-		name, spec := managedNodeSpec(c)
-		b.WriteString(fmt.Sprintf("        Deployment_Node(dn_%s, %s, %s) {\n", c.ID, q(name), q(spec)))
-		b.WriteString(fmt.Sprintf("            %s(%s, %s, %s)\n", containerMacro(c), c.ID, q(c.Name), q(c.Tech)))
-		b.WriteString("        }\n")
+		b.WriteString(fmt.Sprintf("%sDeployment_Node(dn_%s, %s, %s) {\n", ind, c.ID, q(managedNodeName(c)), q("Управляемый сервис")))
+		b.WriteString(fmt.Sprintf("%s    %s(%s, %s, %s)\n", ind, containerMacro(c), c.ID, q(c.Name), q(c.Tech)))
+		b.WriteString(ind + "}\n")
 	}
-	b.WriteString("    }\n}\n")
+	if p.Secrets != "" {
+		b.WriteString(fmt.Sprintf("%sDeployment_Node(dn_secrets, %s, %s)\n", ind, q(p.Secrets), q("Хранилище секретов")))
+	}
+	if len(p.Environments) > 0 {
+		b.WriteString("    }\n")
+	}
+	b.WriteString("}\n")
 
 	contIDs := map[string]bool{}
 	for _, c := range m.Containers {
@@ -301,7 +339,11 @@ func renderDeploy(m *ArchModel) (string, string) {
 		b.WriteString(relLine(macro, r))
 	}
 	b.WriteString("SHOW_LEGEND()\n@enduml")
-	return b.String(), fmt.Sprintf("%s: Yandex Cloud ru-central1, контейнеров %d.", m.System.Name, len(m.Containers))
+	envs := "среды не заданы в PRD"
+	if len(p.Environments) > 0 {
+		envs = "среды " + strings.Join(p.Environments, ", ")
+	}
+	return b.String(), fmt.Sprintf("%s: %s, %s, контейнеров %d.", m.System.Name, cloud, envs, len(m.Containers))
 }
 
 func renderER(m *ArchModel) (string, string) {

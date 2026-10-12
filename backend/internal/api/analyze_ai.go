@@ -5,13 +5,11 @@ import (
 	"log/slog"
 
 	"arcspace/backend/internal/ai"
+	"arcspace/backend/internal/promptcore"
 )
 
-const systemMessage = `You are a senior system architect.
-Generate C4 architecture diagrams (PlantUML), WBS structure (phases, epics, stories), and tasks.
-All artifacts of one project describe ONE architecture: reuse element identifiers exactly as given in the architecture registry.
-All text values in responses must be in Russian. Все текстовые значения — на русском языке.
-JSON keys must remain in English. All output must be valid JSON.`
+// systemMessage — единый системный промпт генерации архитектуры (internal/promptcore).
+const systemMessage = promptcore.System
 
 // callAIPurpose — то же, но с меткой задачи для метрик/трейсов расхода.
 func callAIPurpose(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, promptText string, maxTokens int, purpose string, providerName ...string) (*ai.CompletionResponse, error) {

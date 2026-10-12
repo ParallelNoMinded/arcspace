@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Header } from "../components/Header";
 import { DiagramEditor } from "../components/DiagramEditor";
@@ -19,6 +19,8 @@ import type { Slide } from "../types";
 import { WBSEditor } from "../components/wbs/WBSEditor";
 import { GpuCalcPage } from "./GpuCalcPage";
 import { CalibrationPage } from "./CalibrationPage";
+// Контроль архитектуры — отдельный модуль со своим бандлом (cytoscape).
+const ArchControlPage = lazy(() => import("../features/archControl").then((m) => ({ default: m.ArchControlPage })));
 import { AgentPage } from "./AgentPage";
 import { AgentChatProvider } from "../context/AgentChatContext";
 import { NormsPage } from "./NormsPage";
@@ -100,7 +102,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
           <NavDropdown
             label="Архитектура"
             icon={<Layers className="w-3.5 h-3.5" />}
-            active={s.activeSection === "architecture"}
+            active={s.activeSection === "architecture" || s.activeSection === "control"}
             activeClass="border-cyan-400 text-cyan-300 bg-cyan-950/20"
             items={[
               {
@@ -110,6 +112,14 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 title: "Редактор схем: C1, C2, C3, Deploy, Seq, ER, API",
                 onClick: () => { a.onSetActiveSection("architecture"); a.onSetDashboardTab("schema"); },
                 active: s.activeSection === "architecture" && s.dashboardTab === "schema",
+              },
+              {
+                id: "arch-control",
+                label: "Контроль архитектуры",
+                icon: <ShieldCheck className="w-3.5 h-3.5 text-cyan-400" />,
+                title: s.projectId ? "Паспорт PRD, дрейфы, графы и трассировка" : "Откройте проект",
+                onClick: () => { if (s.projectId && s.projectId !== "saving...") a.onSetActiveSection("control"); },
+                active: s.activeSection === "control",
               },
               ...DOC_PACKAGES.map((pkg) => ({
                 id: `arch-package-${pkg.id}`,
@@ -522,6 +532,11 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
 
         {s.activeSection === "gpucalc" && <GpuCalcPage />}
         {s.activeSection === "calibration" && <CalibrationPage />}
+        {s.activeSection === "control" && s.projectId && s.projectId !== "saving..." && (
+          <Suspense fallback={<div className="flex-1 flex items-center justify-center text-secondary text-[13px]">Загрузка…</div>}>
+            <ArchControlPage projectId={s.projectId} />
+          </Suspense>
+        )}
 
         {s.activeSection === "skills" && (
           <SkillsPage onBack={() => a.onSetActiveSection("agents")} />

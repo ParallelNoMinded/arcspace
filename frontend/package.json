@@ -19,6 +19,7 @@
     "@vitejs/plugin-react": "^5.0.4",
     "ag-grid-community": "^36.0.1",
     "ag-grid-react": "^36.0.1",
+    "cytoscape": "^3.34.3",
     "dompurify": "^3.4.12",
     "html2canvas": "^1.4.1",
     "jspdf": "^4.2.1",

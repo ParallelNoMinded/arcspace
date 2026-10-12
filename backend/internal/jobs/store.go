@@ -23,6 +23,8 @@ const (
 	JobWBSHermes JobType = "wbs_hermes"
 	// JobHermesCalibrate — разбор экспертной оценки «Доли» агентом Hermes (ADR-031).
 	JobHermesCalibrate JobType = "hermes_calibrate"
+	// JobPassport — архитектурный паспорт PRD: факты, пробелы и альтернативы.
+	JobPassport JobType = "passport"
 )
 
 type Status string

@@ -85,6 +85,7 @@ func saveModelPatch(ctx context.Context, s *JobProcessorSet, projectID string, b
 	if tag.RowsAffected() == 0 {
 		return errModelConflict
 	}
+	snapshotProjectGraph(ctx, s.Pool, projectID, "", "arch model")
 	return nil
 }
 
@@ -123,7 +124,7 @@ func (s *JobProcessorSet) refreshProjectModel(ctx context.Context, router *ai.Ro
 		if _, _, err := s.loadProjectModel(ctx, projectID); err != nil {
 			return nil, nil, err
 		}
-		gm, err := generateArchModel(ctx, s.Queue, router, withoutFeedback(requirements), "")
+		gm, err := generateArchModelConsensus(ctx, s.Queue, router, withoutFeedback(requirements), "")
 		if err != nil {
 			return nil, nil, fmt.Errorf("модель архитектуры с нуля: %w", err)
 		}
@@ -142,8 +143,14 @@ func (s *JobProcessorSet) refreshProjectModel(ctx context.Context, router *ai.Ro
 			m = stored.clone()
 			m.Normalize()
 			absorbDiagramEdits(m, in.Diagrams)
+			before := m.clone()
 			if m, tabs, _, err = s.applyModelChanges(ctx, router, m, requirements, feedback, needC3); err != nil {
 				return nil, nil, err
+			}
+			// Правка по фидбеку не меняет базу молча (arch_baseline.go).
+			if feedback != "" {
+				s.applyBaselineGuard(ctx, projectID, before, m, feedback)
+				tabs = renderAllModelTabs(m)
 			}
 		}
 		err = saveModelPatch(ctx, s, projectID, baseRev, m, tabs)
@@ -160,7 +167,7 @@ func (s *JobProcessorSet) refreshProjectModel(ctx context.Context, router *ai.Ro
 // applyModelChanges — фидбек и компоненты C3 к модели, все схемы из неё.
 // changed — модель изменилась (её нужно сохранить вместе со схемами).
 func (s *JobProcessorSet) applyModelChanges(ctx context.Context, router *ai.Router, m *ArchModel, requirements, feedback string, needC3 bool) (*ArchModel, map[string]*C4Diagram, bool, error) {
-	changed := false
+	changed := attachPlatform(m, requirements)
 	if feedback != "" {
 		upd, err := updateArchModel(ctx, s.Queue, router, m, feedback, requirements)
 		if err != nil {
@@ -194,7 +201,7 @@ func (s *JobProcessorSet) batchModelTabs(ctx context.Context, router *ai.Router,
 	feedback := modelFeedback(rawRequirements)
 	m, tabs, err := s.refreshProjectModel(ctx, router, req.ProjectID, req.Requirements, feedback, needC3)
 	if errors.Is(err, errNoArchModel) {
-		m, err = generateArchModel(ctx, s.Queue, router, withoutFeedback(req.Requirements), existingRegistry(arch))
+		m, err = generateArchModelConsensus(ctx, s.Queue, router, withoutFeedback(req.Requirements), existingRegistry(arch))
 		if err == nil {
 			m, tabs, _, err = s.applyModelChanges(ctx, router, m, req.Requirements, feedback, needC3)
 		}

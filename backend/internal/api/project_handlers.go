@@ -62,6 +62,11 @@ func mergeResultJSON(existing []byte, incoming json.RawMessage) ([]byte, error) 
 // сгенерированную WBS.
 var wbsResultKeys = []string{"wbsPhases", "wbsEpics", "wbsStories", "wbsTasks", "wbsRisks"}
 
+// serverOwnedResultKeys — ключи result, которые меняет только своё API:
+// паспорт PRD (passport_flow.go) — копия из браузера могла устареть и
+// затёрла бы решения архитектора.
+var serverOwnedResultKeys = []string{"passport"}
+
 // withoutWBSKeys убирает из входящего патча result ключи WBS.
 func withoutWBSKeys(incoming json.RawMessage) (json.RawMessage, error) {
 	if len(incoming) == 0 || string(incoming) == "null" {
@@ -71,7 +76,7 @@ func withoutWBSKeys(incoming json.RawMessage) (json.RawMessage, error) {
 	if err := json.Unmarshal(incoming, &patch); err != nil {
 		return nil, err
 	}
-	for _, k := range wbsResultKeys {
+	for _, k := range append(append([]string{}, wbsResultKeys...), serverOwnedResultKeys...) {
 		delete(patch, k)
 	}
 	return json.Marshal(patch)

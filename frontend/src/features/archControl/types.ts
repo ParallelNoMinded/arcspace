@@ -1,0 +1,158 @@
+// Типы ответа API графа проекта и паспорта PRD (backend: internal/archgraph,
+// internal/passport). Модуль «Контроль архитектуры» зависит только от них.
+
+export type GraphLayer = "system" | "business" | "causal";
+
+export type NodeKind =
+  | "system" | "actor" | "external" | "container" | "component" | "store" | "table" | "operation"
+  | "platform" | "env" | "zone" | "nodepool" | "security" | "telemetry" | "pipeline"
+  | "requirement" | "phase" | "epic" | "story" | "task"
+  | "constraint" | "decision" | "assumption" | "risk" | "norm";
+
+export type Source = "prd" | "decision" | "norm" | "assumption" | "architect" | "inferred" | "";
+
+export interface Provenance { source?: Source; ref?: string }
+
+export interface GraphNode {
+  id: string;
+  kind: NodeKind;
+  label: string;
+  props?: Record<string, string>;
+  provenance?: Provenance;
+  status?: "proposed" | "accepted" | "locked";
+}
+
+export interface GraphEdge {
+  from: string;
+  to: string;
+  kind: string;
+  props?: Record<string, string>;
+  provenance?: Provenance;
+}
+
+export interface Graph { nodes: GraphNode[]; edges: GraphEdge[] }
+
+export type FindingClass =
+  | "hallucination" | "prd_violation" | "cross_view" | "business_design_gap" | "design_wbs_gap" | "integrity" | "control_gap" | "instability";
+
+export type Severity = "critical" | "high" | "medium" | "low";
+
+export interface Finding {
+  class: FindingClass;
+  severity: Severity;
+  dim: string;
+  message: string;
+  nodes?: string[];
+}
+
+export interface Change {
+  op: "added" | "removed" | "changed";
+  nodeId?: string;
+  edge?: GraphEdge;
+  field?: string;
+  before?: string;
+  after?: string;
+  dim: string;
+  normal: boolean;
+  reason?: string;
+}
+
+export interface DriftSummary { dim: string; normal: number; abnormal: number }
+
+export interface GraphDrift { fromRev: number; summary: DriftSummary[]; changes: Change[]; total: number }
+
+export interface GraphResponse {
+  graph: Graph;
+  findings: Finding[];
+  latestRev: number;
+  baselineRev: number;
+  drift?: GraphDrift;
+}
+
+export interface Revision {
+  rev: number;
+  author?: string;
+  reason?: string;
+  baseline: boolean;
+  nodes: number;
+  edges: number;
+  createdAt: string;
+}
+
+export type ControlViewKind = "security" | "observability" | "pipelines";
+
+export interface Control { id: string; name: string; present: boolean; detail?: string; source?: string }
+
+export interface ControlView { kind: ControlViewKind; title: string; puml: string; summary: string; controls: Control[] }
+
+export interface Citation { section: string; line: number; quote?: string }
+
+export interface Fact {
+  id: string;
+  dim: string;
+  key: string;
+  value: string;
+  citation: Citation;
+  status: "proposed" | "locked" | "rejected";
+  origin: "rules" | "llm" | "architect";
+}
+
+export interface Alternative {
+  id: string;
+  name: string;
+  summary?: string;
+  pros?: string[];
+  cons?: string[];
+  prdConflict?: string;
+  hoursDelta: number;
+  risk?: "low" | "medium" | "high";
+  affects?: string[];
+  recommended?: boolean;
+  votes: number;
+}
+
+export interface Gap {
+  id: string;
+  dim: string;
+  title: string;
+  why?: string;
+  citation?: Citation;
+  escalate?: boolean;
+  alternatives: Alternative[];
+  chosen?: string;
+  status: "open" | "decided";
+  decisionId?: string;
+  decidedBy?: string;
+  decidedAt?: string;
+}
+
+export interface Decision {
+  id: string;
+  gapId: string;
+  dim: string;
+  title: string;
+  choice: string;
+  rationale?: string;
+  constraints?: string[];
+  affects?: string[];
+  hoursDelta: number;
+  risk?: string;
+  by?: string;
+  at: string;
+  superseded?: boolean;
+}
+
+export interface Passport {
+  version: number;
+  facts: Fact[];
+  gaps: Gap[];
+  decisions?: Decision[];
+  runs: number;
+  createdAt: string;
+}
+
+export const DIMENSION_LABELS: Record<string, string> = {
+  platform: "Платформа", environments: "Среды", stack: "Стек", stores: "Хранилища",
+  protocols: "Протоколы", contours: "Контуры", integrations: "Интеграции", security: "Безопасность",
+  observability: "Наблюдаемость", nfr: "NFR", pipelines: "Пайплайны", scope: "Ограничения scope",
+};

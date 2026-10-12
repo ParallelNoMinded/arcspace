@@ -173,9 +173,10 @@ func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router,
 			}
 		}
 		if m == nil {
-			m, err = generateArchModel(ctx, queue, router, req, "", providerName...)
+			m, err = generateArchModelConsensus(ctx, queue, router, req, "", providerName...)
 		}
 		if err == nil {
+			attachPlatform(m, originalReq) // полный PRD: пересказ может потерять облако и среды
 			tabs := renderAllModelTabs(m)
 			pr.mu.Lock()
 			pr.result.ArchModel = m
