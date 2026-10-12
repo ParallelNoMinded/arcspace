@@ -85,6 +85,7 @@ func saveModelPatch(ctx context.Context, s *JobProcessorSet, projectID string, b
 	if tag.RowsAffected() == 0 {
 		return errModelConflict
 	}
+	snapshotProjectGraph(ctx, s.Pool, projectID, "", "arch model")
 	return nil
 }
 

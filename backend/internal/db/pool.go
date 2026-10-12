@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"arcspace/backend/internal/archgraph/pgstore"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -174,6 +176,7 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		{"040_hermes_runtimes", hermesRuntimesSQL},
 		{"041_analysis_presets", analysisPresetsSQL},
 		{"042_saved_projects_architect", savedProjectsArchitectSQL},
+		{"043_arch_graph_revisions", pgstore.Schema},
 	}
 
 	for _, m := range migrations {

@@ -703,6 +703,7 @@ func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job
 			slog.Warn("auto-save diagrams failed", "project", projectID, "error", err)
 		} else {
 			slog.Info("diagram_all job saved", "project", projectID, "diagrams", len(results))
+			snapshotProjectGraph(ctx, s.Pool, projectID, job.Author, "diagrams")
 		}
 		// Финальный отчёт консистентности — в историю дрейфа проекта.
 		finalIn := checkInputFromResults(results)

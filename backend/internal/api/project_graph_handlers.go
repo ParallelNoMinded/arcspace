@@ -1,0 +1,148 @@
+package api
+
+// HTTP API графа проекта:
+//   GET  /api/projects/{id}/graph            — граф по текущим артефактам, находки, дрейф к базе
+//   GET  /api/projects/{id}/graph/revisions  — ревизии (без графов)
+//   POST /api/projects/{id}/graph/revisions  — зафиксировать ревизию {reason}
+//   POST /api/projects/{id}/graph/baseline   — сделать ревизию базой {rev}; rev 0 — последняя
+//   GET  /api/projects/{id}/graph/diff?from=&to= — изменения между ревизиями (to=0 — текущий граф)
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"time"
+
+	"arcspace/backend/internal/archgraph"
+	"arcspace/backend/internal/auth"
+)
+
+const maxGraphChanges = 300
+
+type graphResponse struct {
+	Graph       archgraph.Graph     `json:"graph"`
+	Findings    []archgraph.Finding `json:"findings"`
+	LatestRev   int                 `json:"latestRev"`
+	BaselineRev int                 `json:"baselineRev"`
+	Drift       *graphDrift         `json:"drift,omitempty"`
+}
+
+type graphDrift struct {
+	FromRev int                 `json:"fromRev"`
+	Summary []archgraph.Summary `json:"summary"`
+	Changes []archgraph.Change  `json:"changes"`
+	Total   int                 `json:"total"`
+}
+
+func newGraphDrift(fromRev int, base, next archgraph.Graph) *graphDrift {
+	cs := archgraph.Diff(base, next)
+	d := &graphDrift{FromRev: fromRev, Summary: archgraph.Summarize(cs), Total: len(cs)}
+	if len(cs) > maxGraphChanges {
+		cs = cs[:maxGraphChanges]
+	}
+	d.Changes = cs
+	return d
+}
+
+func (h *ProjectHandler) handleGraph(w http.ResponseWriter, r *http.Request, projectID string, parts []string) {
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	action := ""
+	if len(parts) >= 3 {
+		action = parts[2]
+	}
+	store := newGraphStore(h.Pool)
+	switch {
+	case action == "" && r.Method == http.MethodGet:
+		g, err := loadProjectGraph(ctx, h.Pool, projectID)
+		if err != nil {
+			JSONError(w, "project not found", http.StatusNotFound)
+			return
+		}
+		resp := graphResponse{Graph: g, Findings: archgraph.Validate(g)}
+		if latest, err := store.Get(ctx, projectID, 0); err == nil {
+			resp.LatestRev = latest.Rev
+		}
+		if base, err := store.Baseline(ctx, projectID); err == nil {
+			resp.BaselineRev = base.Rev
+			resp.Drift = newGraphDrift(base.Rev, base.Graph, g)
+		}
+		writeJSON(w, http.StatusOK, resp)
+	case action == "revisions" && r.Method == http.MethodGet:
+		list, err := store.List(ctx, projectID, 50)
+		if err != nil {
+			slog.Error("graph revisions", "error", err)
+			JSONError(w, "database error", http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, http.StatusOK, list)
+	case action == "revisions" && r.Method == http.MethodPost:
+		var body struct {
+			Reason string `json:"reason"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		g, err := loadProjectGraph(ctx, h.Pool, projectID)
+		if err != nil {
+			JSONError(w, "project not found", http.StatusNotFound)
+			return
+		}
+		rev, err := store.Save(ctx, projectID, g, auth.ContextEmail(r.Context()), firstNonEmpty(body.Reason, "manual"))
+		if err != nil {
+			slog.Error("graph save", "error", err)
+			JSONError(w, "database error", http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]int{"rev": rev})
+	case action == "baseline" && r.Method == http.MethodPost:
+		var body struct {
+			Rev int `json:"rev"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body.Rev == 0 {
+			latest, err := store.Get(ctx, projectID, 0)
+			if err != nil {
+				JSONError(w, "нет сохранённых ревизий графа", http.StatusNotFound)
+				return
+			}
+			body.Rev = latest.Rev
+		}
+		if err := store.SetBaseline(ctx, projectID, body.Rev); err != nil {
+			if errors.Is(err, archgraph.ErrNotFound) {
+				JSONError(w, "ревизия не найдена", http.StatusNotFound)
+				return
+			}
+			slog.Error("graph baseline", "error", err)
+			JSONError(w, "database error", http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]int{"baselineRev": body.Rev})
+	case action == "diff" && r.Method == http.MethodGet:
+		from, _ := strconv.Atoi(r.URL.Query().Get("from"))
+		to, _ := strconv.Atoi(r.URL.Query().Get("to"))
+		base, err := store.Get(ctx, projectID, from)
+		if err != nil || from == 0 {
+			JSONError(w, "ревизия from не найдена", http.StatusNotFound)
+			return
+		}
+		var next archgraph.Graph
+		if to == 0 {
+			if next, err = loadProjectGraph(ctx, h.Pool, projectID); err != nil {
+				JSONError(w, "project not found", http.StatusNotFound)
+				return
+			}
+		} else {
+			rv, err := store.Get(ctx, projectID, to)
+			if err != nil {
+				JSONError(w, "ревизия to не найдена", http.StatusNotFound)
+				return
+			}
+			next = rv.Graph
+		}
+		writeJSON(w, http.StatusOK, newGraphDrift(base.Rev, base.Graph, next))
+	default:
+		JSONError(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+}
