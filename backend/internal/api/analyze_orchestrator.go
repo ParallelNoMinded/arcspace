@@ -17,6 +17,8 @@ type phaseResult struct {
 	// baseline — базовый проект прошлой версии PRD, diff — разница требований (ADR-043).
 	baseline *prdBaseline
 	diff     reqDiff
+	// production — плашка «Для Production»: задачи WBS по production-директиве.
+	production bool
 }
 
 func newPhaseResult(r *AnalysisResponse) *phaseResult {
@@ -206,6 +208,7 @@ func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router,
 		d := parseC4Response(ctx, c1Resp.Content)
 		if d == nil {
 			slog.Warn("C1 parse failed", "raw_preview", truncate(c1Resp.Content, 200))
+			pr.appendThought("C1: модель вернула неразборчивый ответ — C1 и C2 можно сгенерировать кликом по вкладке")
 			return
 		}
 
@@ -231,9 +234,15 @@ func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router,
 			return
 		}
 		parsed := parseC4Response(ctx, c2Resp.Content)
-
 		if parsed == nil {
-			slog.Warn("C2 parse failed", "raw_preview", truncate(c2Resp.Content, 200))
+			// Один повтор в обход кэша: модели иногда ломают JSON-обёртку ответа.
+			slog.Warn("C2 parse failed, retrying", "raw_preview", truncate(c2Resp.Content, 200))
+			if resp2, err2 := callAIWithChunkingPurpose(WithFreshGeneration(ctx), queue, router, c2Prompt, "diagram.c2", providerName...); err2 == nil && resp2 != nil {
+				parsed = parseC4Response(ctx, resp2.Content)
+			}
+		}
+		if parsed == nil {
+			pr.appendThought("C2: модель вернула неразборчивый ответ — сгенерируйте C2 кликом по вкладке")
 			return
 		}
 

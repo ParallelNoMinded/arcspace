@@ -172,11 +172,11 @@ export function ProjectList({ onOpenProject, onRefresh }: ProjectListProps) {
                 {displayDate}
               </span>
             </div>
-            {p.author && (
-              <div className="flex items-center gap-1 mb-1">
+            {(p.architect || p.author) && (
+              <div className="flex items-center gap-1 mb-1" title={p.architect && p.author ? p.author : undefined}>
                 <User className="w-3 h-3 text-cyan-400/70" />
                 <span className="text-[11px] text-cyan-400/70 font-mono">
-                  {p.author}
+                  {p.architect || p.author}
                 </span>
               </div>
             )}

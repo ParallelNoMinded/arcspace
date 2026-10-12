@@ -67,6 +67,12 @@ function renderAt(path: string) {
   );
 }
 
+// Название и архитектор обязательны для запуска анализа.
+function fillRequired(name = "CRM для риелторов") {
+  fireEvent.change(screen.getByPlaceholderText(/Название проекта/), { target: { value: name } });
+  fireEvent.change(screen.getByPlaceholderText(/Имя архитектора/), { target: { value: "Андрей" } });
+}
+
 function location() {
   const el = screen.getByTestId("location");
   return el.textContent ?? "";
@@ -109,6 +115,7 @@ it("analyze PRD with text goes to model tiles", async () => {
   fireEvent.click(screen.getByRole("button", { name: "СТАРТ" }));
   const area = await screen.findByPlaceholderText(/Вставьте PRD/, {}, { timeout: 5000 });
   fireEvent.change(area, { target: { value: "# Presale: CRM для риелторов" } });
+  fillRequired();
 
   // Кнопка активна всегда — красного круга запрета нет.
   const submit = screen.getByRole("button", { name: /Анализировать PRD/ });
@@ -141,6 +148,35 @@ it("empty PRD shows notice modal instead of navigation", async () => {
   unmount();
 });
 
+it("missing project name and architect are highlighted, no navigation", async () => {
+  const { unmount } = renderAt("/");
+  fireEvent.click(screen.getByRole("button", { name: "СТАРТ" }));
+  const area = await screen.findByPlaceholderText(/Вставьте PRD/, {}, { timeout: 5000 });
+  fireEvent.change(area, { target: { value: "# Presale: CRM для риелторов" } });
+  fireEvent.click(screen.getByRole("button", { name: /Анализировать PRD/ }));
+  await screen.findByText("Укажите название проекта");
+  screen.getByText("Укажите имя архитектора");
+  expect(location()).toBe("/");
+  unmount();
+});
+
+it("duplicate project name is rejected with a versioned suggestion", async () => {
+  const { unmount } = renderAt("/");
+  fireEvent.click(screen.getByRole("button", { name: "СТАРТ" }));
+  const area = await screen.findByPlaceholderText(/Вставьте PRD/, {}, { timeout: 5000 });
+  fireEvent.change(area, { target: { value: "# Presale: CRM для риелторов" } });
+  fillRequired("test PROJECT");
+  fireEvent.click(screen.getByRole("button", { name: /Анализировать PRD/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /Назвать «test PROJECT v2»/ }));
+  expect(screen.getByPlaceholderText(/Название проекта/)).toHaveValue("test PROJECT v2");
+  expect(location()).toBe("/");
+  fireEvent.click(screen.getByRole("button", { name: /Анализировать PRD/ }));
+  await waitFor(() => {
+    expect(location()).toBe("/model-presets");
+  });
+  unmount();
+});
+
 it("preset tile is picked, Анализировать starts analysis", async () => {
   global.fetch = (async (url: unknown) => {
     const u = String(url);
@@ -159,6 +195,7 @@ it("preset tile is picked, Анализировать starts analysis", async ()
   fireEvent.click(screen.getByRole("button", { name: "СТАРТ" }));
   const area = await screen.findByPlaceholderText(/Вставьте PRD/, {}, { timeout: 5000 });
   fireEvent.change(area, { target: { value: "# Presale: CRM для риелторов" } });
+  fillRequired();
   fireEvent.click(screen.getByRole("button", { name: /Анализировать PRD/ }));
   await waitFor(() => {
     expect(location()).toBe("/model-presets");

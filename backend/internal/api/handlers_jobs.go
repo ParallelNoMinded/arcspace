@@ -31,6 +31,11 @@ type EnqueueAnalysisReq struct {
 	// Model — оверрайд модели провайдера на этот запуск (плашка-пресет, ADR-046).
 	Model        string            `json:"model,omitempty"`
 	ProjectName  string            `json:"projectName,omitempty"`
+	// ArchitectName — имя архитектора с формы запуска, сохраняется в проект.
+	ArchitectName string `json:"architectName,omitempty"`
+	// Production — плашка «Для Production»: после анализа в фоне генерируются
+	// все остальные схемы по production-промпту (связи, комментарии, ссылки на PRD).
+	Production bool `json:"production,omitempty"`
 	// PrdFileName — имя загруженного файла PRD (если PRD загружен файлом).
 	PrdFileName string `json:"prdFileName,omitempty"`
 	// PrdSource — PRD из Сирин: документ и зафиксированная ревизия (ADR-035).

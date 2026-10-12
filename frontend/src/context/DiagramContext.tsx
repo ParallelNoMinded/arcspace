@@ -12,6 +12,8 @@ export interface DiagramState {
   isRendering: boolean;
   renderErrors: Partial<Record<C4Tab, string | null>>;
   canRollback: boolean;
+  /** Production: фоновая job ещё досоздаёт схемы активного проекта. */
+  productionPending?: boolean;
 }
 
 export interface DiagramActions {
