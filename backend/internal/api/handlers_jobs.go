@@ -36,6 +36,8 @@ type EnqueueAnalysisReq struct {
 	// Production — плашка «Для Production»: после анализа в фоне генерируются
 	// все остальные схемы по production-промпту (связи, комментарии, ссылки на PRD).
 	Production bool `json:"production,omitempty"`
+	// Preset — плашка запуска (rnd|mvp|prod), сохраняется в результат проекта.
+	Preset string `json:"preset,omitempty"`
 	// PrdFileName — имя загруженного файла PRD (если PRD загружен файлом).
 	PrdFileName string `json:"prdFileName,omitempty"`
 	// PrdSource — PRD из Сирин: документ и зафиксированная ревизия (ADR-035).

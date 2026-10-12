@@ -4,11 +4,13 @@ import { Routes, Route, Navigate, useNavigate, useParams } from "react-router-do
 
 import { LandingPage } from "./pages/LandingPage";
 import { AnalyzingPage } from "./pages/AnalyzingPage";
-import { DashboardPage } from "./pages/DashboardPage";
+import { DashboardPage, C4_TABS } from "./pages/DashboardPage";
+import { ModelPickerModal } from "./components/ModelPickerModal";
+import type { PresetSlot } from "./services/analysisPresetsApi";
 import { FrictionPage } from "./pages/FrictionPage";
 import { ProviderSelectPage } from "./pages/ProviderSelectPage";
 import { ModelTilesPage } from "./pages/ModelTilesPage";
-import type { ModelPick } from "./domain/modelPick";
+import type { ModelChoice, ModelPick } from "./domain/modelPick";
 import { useAIStatus } from "./hooks/useAIStatus";
 import { useNorms } from "./hooks/useNorms";
 import { useAnalyze } from "./hooks/useAnalyze";
@@ -37,6 +39,8 @@ const DIAGRAM_RESULT_KEYS: Record<C4Tab, string> = {
   c1: "c1Context", c2: "c2Containers", c3: "_c3", deploy: "_deploy",
   sequence: "_sequence", er: "_er", api: "_api",
 };
+
+const C4_TAB_LABELS = Object.fromEntries(C4_TABS.map((t) => [t.id, `${t.label} — ${t.description}`])) as Record<C4Tab, string>;
 
 // Вкладки, которые сервер рисует из модели архитектуры (ADR-041).
 const MODEL_TABS: C4Tab[] = ["c1", "c2", "c3", "deploy", "er"];
@@ -100,6 +104,8 @@ export default function App() {
   const [architectName, setArchitectName] = useState(() => localStorage.getItem("arcspace_architect_name") ?? "");
   // Анализ запущен без названия/архитектора — стартовая форма подсвечивает поля.
   const [requireProjectFields, setRequireProjectFields] = useState(false);
+  // Окно выбора модели перед генерацией схемы по клику.
+  const [modelPrompt, setModelPrompt] = useState<{ title: string; description?: string; onConfirm: (choice: ModelChoice) => void } | null>(null);
   // Production: фоновая job досоздаёт остальные схемы проекта.
   const [productionJob, setProductionJob] = useState<{ jobId: string; projectId: string } | null>(null);
   const [openProjects, setOpenProjects] = useState<OpenProjectEntry[]>([]);
@@ -224,7 +230,8 @@ export default function App() {
     };
   }, [currentPumlCode, theme, renderPuml, setBackendSvg]);
 
-  const triggerAnalysis = useCallback(async (inputText: string, provider?: string, model?: string, production = false) => {
+  const triggerAnalysis = useCallback(async (inputText: string, provider?: string, model?: string, slot: PresetSlot | null = null) => {
+    const production = slot === "prod";
     // Название и архитектор обязательны: без них проект сохранялся с названием
     // из первой строки PRD и без автора. Окна выбора модели доступны и в обход
     // стартовой формы — возвращаем на неё с подсветкой полей.
@@ -264,7 +271,7 @@ export default function App() {
 
     try {
       let productionJobId: string | null = null;
-      for await (const msg of apiStreamAnalyze(prompt, provider, { projectName, architectName, prdFileName: prdFileName ?? undefined, prdSource: prdSirinSource ?? undefined, model, baseProjectId: prdBaseProjectId ?? undefined, production })) {
+      for await (const msg of apiStreamAnalyze(prompt, provider, { projectName, architectName, prdFileName: prdFileName ?? undefined, prdSource: prdSirinSource ?? undefined, model, baseProjectId: prdBaseProjectId ?? undefined, production, preset: slot })) {
         switch (msg.event) {
           case "c1": {
             const d = msg.data as C4Diagram | null;
@@ -527,11 +534,11 @@ setActiveC4Tab("c1");
     return parts.join("\n\n");
   }, []);
 
-  const handleRegenerateWithFeedback = useCallback(async (feedback: string, fresh = false) => {
+  const handleRegenerateWithFeedback = useCallback(async (feedback: string, fresh = false, choice: ModelChoice = null) => {
     setIsRegenerating(true);
     try {
       const augmentedReq = buildRegenPrompt(activeRequirements, feedback, loadingError, null, false);
-      const resData = await apiReAnalyze(augmentedReq, [], activeTabProjectId ?? undefined, fresh);
+      const resData = await apiReAnalyze(augmentedReq, [], activeTabProjectId ?? undefined, fresh, choice);
       if (!resData) {
         setLoadingError("Пустой ответ от сервера");
         setIsRegenerating(false);
@@ -558,10 +565,10 @@ setActiveC4Tab("c1");
     }
   }, [activeRequirements, updateFromAnalysis, renderPuml, theme, extractNormId, setState, setLoadingError, setDiagram, setBackendSvg, setSelectedNormId, setActiveC4Tab, loadingError, buildRegenPrompt, saveCurrentProjectData, activeTabProjectId]);
 
-  const handleRegenerate = useCallback(async (techMappings: TechMapping[], feedback?: string) => {
+  const handleRegenerate = useCallback(async (techMappings: TechMapping[], feedback?: string, choice: ModelChoice = null) => {
     setIsRegenerating(true);
     try {
-      const resData = await apiReAnalyze(buildRegenPrompt(activeRequirements, feedback, loadingError, null, false), techMappings, activeTabProjectId ?? undefined);
+      const resData = await apiReAnalyze(buildRegenPrompt(activeRequirements, feedback, loadingError, null, false), techMappings, activeTabProjectId ?? undefined, false, choice);
       if (!resData) {
         setLoadingError("Пустой ответ от сервера");
         setIsRegenerating(false);
@@ -637,7 +644,7 @@ setActiveC4Tab("c1");
       .catch(() => setIsRendering(false));
   }, [prevDiagrams, applyGeneratedDiagram, activeTabProjectId, renderPuml, theme]);
 
-  const handleRegenerateTab = useCallback(async (tab: C4Tab, feedback?: string, fresh = false) => {
+  const handleRegenerateTab = useCallback(async (tab: C4Tab, feedback?: string, fresh = false, choice: ModelChoice = null) => {
     const projectId = activeTabProjectId;
     const reqs = activeRequirements;
     if (!reqs) {
@@ -674,6 +681,7 @@ setActiveC4Tab("c1");
           mode: "repair",
           currentCode: base,
           renderError: tabError ?? "ручной запрос исправления",
+          choice,
         });
         finish(await renderOrRepair(tab, rep, reqs));
         return;
@@ -687,6 +695,7 @@ setActiveC4Tab("c1");
           mode: "repair",
           currentSpec: curSpec,
           validationErrors: swaggerErrors ?? tabError ?? "ручной запрос исправления",
+          choice,
         });
         const spec = extractOpenApiSpec(rep);
         if (!spec) throw new Error("Починка спеки не дала OpenAPI — повторите");
@@ -698,7 +707,7 @@ setActiveC4Tab("c1");
         tab === "api",
         tab === "api" ? diagramsRef.current.api?.openapiSpec : undefined
       );
-      const result = await fetchDiagram(tab, prompt, { context, projectId: projectId ?? undefined, fresh });
+      const result = await fetchDiagram(tab, prompt, { context, projectId: projectId ?? undefined, fresh, choice });
       if (tab === "api") {
         // Для API-вкладки контент — это OpenAPI YAML (openapiSpec), а не PlantUML.
         // Защитно извлекаем YAML из pumlCode — модели иногда кладут его туда.
@@ -731,19 +740,9 @@ setActiveC4Tab("c1");
     }
   }, [diagrams, activeRequirements, activeTabProjectId, setBackendSvg, setLoadingError, setSwaggerErrors, loadingError, swaggerErrors, buildRegenPrompt, renderOrRepair, applyGeneratedDiagram, renderErrors, syncModelTabs]);
 
-  const handleC4TabChange = useCallback(async (tab: C4Tab) => {
-    setActiveC4Tab(tab);
-
-    // Несгенерированная схема — генерация по клику. Пустая диаграмма (без
-    // pumlCode и openapiSpec) считается несгенерированной — после фидбек-
-    // перегенерации вкладка должна сгенерироваться заново. C1/C2 тоже: первый
-    // проход анализа мог их не отдать (ошибка или неразборчивый ответ модели).
-    const c4OnDemand: C4Tab[] = ["c1", "c2", "c3", "deploy", "sequence", "er", "api"];
-    const existing = diagrams[tab];
-    const hasContent = !!existing && (!!existing.pumlCode || !!existing.openapiSpec);
-    if (!c4OnDemand.includes(tab) || hasContent || generatingTabs.has(tab)) return;
-    // Production-job ещё досоздаёт схемы этого проекта — не дублируем генерацию.
-    if (productionJob && productionJob.projectId === activeTabProjectId) return;
+  // Генерация несгенерированной схемы выбранной моделью (клик по вкладке,
+  // догенерация пакета документов).
+  const generateTab = useCallback(async (tab: C4Tab, choice: ModelChoice) => {
     const projectId = activeTabProjectId;
     const reqs = activeRequirements;
     if (!reqs) {
@@ -763,8 +762,8 @@ setActiveC4Tab("c1");
           return;
         }
       }
-      const context = diagrams.c1?.pumlCode || diagrams.c2?.pumlCode || "";
-      const result = await fetchDiagram(tab, reqs, context, projectId ?? undefined);
+      const context = diagramsRef.current.c1?.pumlCode || diagramsRef.current.c2?.pumlCode || "";
+      const result = await fetchDiagram(tab, reqs, { context, projectId: projectId ?? undefined, choice });
       try {
         const done = await renderOrRepair(tab, result, reqs);
         if (applyGeneratedDiagram(projectId, tab, done.diagram)) {
@@ -783,12 +782,49 @@ setActiveC4Tab("c1");
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      console.error("[handleC4TabChange]", tab, msg);
+      console.error("[generateTab]", tab, msg);
       if (activeProjectRef.current === projectId) setLoadingError(`Ошибка генерации ${tab}: ${msg}`);
     } finally {
       setGeneratingTabs(prev => { const n = new Set(prev); n.delete(tab); return n; });
     }
-  }, [diagrams, activeRequirements, activeTabProjectId, setBackendSvg, setLoadingError, generatingTabs, renderOrRepair, applyGeneratedDiagram, syncModelTabs, productionJob]);
+  }, [activeRequirements, activeTabProjectId, setBackendSvg, setLoadingError, renderOrRepair, applyGeneratedDiagram, syncModelTabs]);
+
+  const handleC4TabChange = useCallback(async (tab: C4Tab) => {
+    setActiveC4Tab(tab);
+    // Несгенерированная схема — генерация по клику, сначала окно выбора модели.
+    // Пустая диаграмма (без pumlCode и openapiSpec) считается несгенерированной —
+    // после фидбек-перегенерации вкладка должна сгенерироваться заново. C1/C2 тоже:
+    // первый проход анализа мог их не отдать (ошибка или неразборчивый ответ модели).
+    const existing = diagrams[tab];
+    const hasContent = !!existing && (!!existing.pumlCode || !!existing.openapiSpec);
+    if (hasContent || generatingTabs.has(tab)) return;
+    // Production-job ещё досоздаёт схемы этого проекта — не дублируем генерацию.
+    if (productionJob && productionJob.projectId === activeTabProjectId) return;
+    // Схему мог уже сохранить сервер (генерация, начатая раньше) — тогда
+    // показываем её без окна выбора модели.
+    const projectId = activeTabProjectId;
+    if (projectId && projectId !== "saving...") {
+      const fresh = await getProject(projectId).catch(() => null);
+      const raw = (fresh?.result as Record<string, unknown> | null | undefined)?.[DIAGRAM_RESULT_KEYS[tab]] as C4Diagram | undefined;
+      const stored = raw ? normalizeStoredDiagram(raw) : undefined;
+      if (stored && (tab === "api" ? !isApiPlaceholder(stored) : !!stored.pumlCode)) {
+        applyGeneratedDiagram(projectId, tab, stored, false);
+        return;
+      }
+      if (activeProjectRef.current !== projectId || activeC4TabRef.current !== tab) return;
+    }
+    setModelPrompt({
+      title: `Генерация ${C4_TAB_LABELS[tab]}`,
+      description: "Схема ещё не сгенерирована. Выберите модель для генерации.",
+      onConfirm: (choice) => void generateTab(tab, choice),
+    });
+  }, [diagrams, generatingTabs, productionJob, activeTabProjectId, generateTab, applyGeneratedDiagram]);
+
+  // Пакет документов: недостающие схемы по одной (цепочкой: каждая получает
+  // реестр уже готовых).
+  const handleGenerateTabs = useCallback(async (tabs: C4Tab[], choice: ModelChoice) => {
+    for (const tab of tabs) await generateTab(tab, choice);
+  }, [generateTab]);
 
   // Production: ждём фоновую генерацию схем и подхватываем их из проекта
   // (job сама сохраняет схемы, поэтому уход со страницы ничего не теряет).
@@ -1003,6 +1039,7 @@ setActiveC4Tab("c1");
         onSetBackendSvg: setBackendSvg, onSetPumlCode: setPumlCode,
         onSetDiagram: setDiagram,
         onRegenerateTab: handleRegenerateTab,
+        onGenerateTabs: handleGenerateTabs,
         onRollbackTab: handleRollbackTab,
       }}
     >
@@ -1099,7 +1136,7 @@ setActiveC4Tab("c1");
               pick={modelPick}
               onPick={setModelPick}
               canAnalyze={!!requirementsInput.trim()}
-              onAnalyze={() => modelPick && triggerAnalysis(requirementsInput, modelPick.provider, modelPick.model, modelPick.slot === "prod")}
+              onAnalyze={() => modelPick && triggerAnalysis(requirementsInput, modelPick.provider, modelPick.model, modelPick.slot)}
               onMyModels={() => navigate("/provider-select")}
               onBack={goBack}
             />
@@ -1113,7 +1150,7 @@ setActiveC4Tab("c1");
               pick={modelPick}
               onPick={setModelPick}
               canAnalyze={!!requirementsInput.trim()}
-              onStartAnalysis={(providerName, model) => triggerAnalysis(requirementsInput, providerName, model, modelPick?.slot === "prod")}
+              onStartAnalysis={(providerName, model) => triggerAnalysis(requirementsInput, providerName, model, modelPick?.slot ?? null)}
               onBack={goBack}
             />
           }
@@ -1166,6 +1203,18 @@ setActiveC4Tab("c1");
 
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      {modelPrompt && (
+        <ModelPickerModal
+          title={modelPrompt.title}
+          description={modelPrompt.description}
+          onClose={() => setModelPrompt(null)}
+          onConfirm={(choice) => {
+            const { onConfirm } = modelPrompt;
+            setModelPrompt(null);
+            onConfirm(choice);
+          }}
+        />
+      )}
     </div>
   );
 }

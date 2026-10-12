@@ -6,13 +6,16 @@ import jsPDF from "jspdf";
 import "jspdf-autotable";
 import * as wbsFlatApi from "../../services/wbsFlatApi";
 import * as store from "./wbs-store";
+import { wbsExportRows } from "./wbs-export";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { plural, type EstimateMode } from "@/domain/wbs/estimate";
-import { TRACK_LABEL, taskTrack, tasksForMode, type TaskTrack } from "@/domain/wbs/tracks";
+import { TRACK_LABEL, taskTrack, type TaskTrack } from "@/domain/wbs/tracks";
 import type { GenerateTrack } from "../../services/wbsFlatApi";
+import { ModelPickerModal } from "../ModelPickerModal";
+import type { ModelChoice } from "../../domain/modelPick";
 
 // Действия, которых нет в Доле, но есть в arcspace: генерация задач AI,
 // экспорт (CSV/Excel/TXT/PDF), push в Долю и экспорт архитектуры в GitLab.
@@ -84,51 +87,10 @@ export function WBSArcspaceActions({ projectId, projectName, estimateMode = "ful
     return () => document.removeEventListener("mousedown", handler);
   }, [exportOpen]);
 
-  const buildExportRows = useCallback(() => {
-    const data = store.getFlat(projectId);
-    // Выгружается набор задач выбранной оценки (полная или AI-разработка).
-    const tasks = tasksForMode(data.tasks, estimateMode);
-    // Hours — полная разработка, AI Hours — через вайбкодинг (ADR-027); задачи без
-    // норматива выгружаются с пометкой: в итоги они не входят до подтверждения риска.
-    const rows: string[][] = [[
-      "Phase", "Epic", "Story", "Ref Code", "Task Name", "Роль", "Description",
-      "Hours", "AI Hours", "Norm", "Norm Scale", "Estimate Rationale",
-      "Estimate Breakdown", "Estimate Drivers", "Estimate Assumptions", "AI Rationale", "Estimate Confidence", "Norm Risk", "Набор задач",
-    ]];
-    const order = <T extends { orderIndex: number }>(a: T, b: T) => a.orderIndex - b.orderIndex;
-    for (const phase of [...data.phases].sort(order)) {
-      for (const epic of data.epics.filter(e => e.phaseId === phase.id).sort(order)) {
-        for (const story of data.stories.filter(s => s.epicId === epic.id).sort(order)) {
-          for (const t of tasks.filter(t => t.storyId === story.id).sort(order)) {
-            rows.push([
-              phase.name || "",
-              epic.name || "",
-              story.name || "",
-              t.id,
-              t.name || "",
-              store.resolveRole(t).name,
-              t.description || story.description || "",
-              String(t.estimatedHours ?? 0),
-              typeof t.aiHours === "number" ? String(t.aiHours) : "",
-              t.normId ? `NORM ${t.normId}${t.normTitle ? ` ${t.normTitle}` : ""}` : "",
-              typeof t.normScale === "number" ? String(t.normScale) : "",
-              t.estimateRationale || "",
-              (t.estimateDetails?.breakdown ?? []).map((it) => `${it.work} — ${it.hours} ч`).join("; "),
-              (t.estimateDetails?.drivers ?? []).join("; "),
-              t.estimateDetails?.assumptions || "",
-              t.estimateDetails?.aiRationale || "",
-              t.estimateDetails?.confidence || "",
-              t.normRisk === "pending"
-                ? "Нет норматива — ждёт решения, не в итогах"
-                : t.normRisk === "confirmed" ? "Нет норматива — риск подтверждён" : "",
-              TRACK_LABEL[taskTrack(t)],
-            ]);
-          }
-        }
-      }
-    }
-    return rows;
-  }, [projectId, estimateMode]);
+  const buildExportRows = useCallback(
+    () => wbsExportRows(store.getFlat(projectId), estimateMode),
+    [projectId, estimateMode],
+  );
 
   const exportCSV = () => {
     setExportOpen(false);
@@ -163,8 +125,11 @@ export function WBSArcspaceActions({ projectId, projectName, estimateMode = "ful
     doc.save("wbs.pdf");
   };
 
+  // Генерация задач — сначала окно выбора модели (трек ждёт выбора).
+  const [pickTrack, setPickTrack] = useState<GenerateTrack | null>(null);
+
   // Перегенерация задач трека (ADR-029): задачи другого трека не меняются.
-  const generateTasks = async (track: GenerateTrack) => {
+  const generateTasks = (track: GenerateTrack) => {
     setGenOpen(false);
     const existing = store.getFlat(projectId).tasks;
     const affected = track === "both" ? existing.length : existing.filter((t) => taskTrack(t) === track).length;
@@ -172,10 +137,14 @@ export function WBSArcspaceActions({ projectId, projectName, estimateMode = "ful
       const what = track === "both" ? "Задачи обоих наборов" : `Задачи набора «${TRACK_LABEL[track]}»`;
       if (!window.confirm(`${what} (${affected}) будут заменены новыми — ручные правки этих задач пропадут. Продолжить?`)) return;
     }
+    setPickTrack(track);
+  };
+
+  const runGenerateTasks = async (track: GenerateTrack, choice: ModelChoice) => {
     setGenerating(true);
     onMessage(null);
     try {
-      const d = await wbsFlatApi.generateTasks(projectId, track);
+      const d = await wbsFlatApi.generateTasks(projectId, track, choice);
       store.replace(projectId, d);
       const count = (tr: TaskTrack) => d.tasks.filter((t) => taskTrack(t) === tr).length;
       const parts = (track === "both" ? (["full", "ai"] as TaskTrack[]) : [track as TaskTrack])
@@ -376,6 +345,18 @@ export function WBSArcspaceActions({ projectId, projectName, estimateMode = "ful
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {pickTrack && (
+        <ModelPickerModal
+          title="Генерация задач WBS"
+          description={`Набор задач: ${pickTrack === "both" ? "оба набора" : TRACK_LABEL[pickTrack]}. Выберите модель для генерации.`}
+          onClose={() => setPickTrack(null)}
+          onConfirm={(choice) => {
+            const track = pickTrack;
+            setPickTrack(null);
+            void runGenerateTasks(track, choice);
+          }}
+        />
+      )}
     </div>
   );
 }

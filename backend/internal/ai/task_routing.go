@@ -302,7 +302,7 @@ func (r *Router) TaskRouting() *TaskRouting {
 // группа не назначена, вызывающий идёт прежним путём.
 func (r *Router) completeRouted(ctx context.Context, q *RequestQueue, req CompletionRequest) (*CompletionResponse, bool, error) {
 	group, ok := GroupForPurpose(req.Purpose)
-	if !ok {
+	if !ok || r.isPinned() { // явный выбор модели важнее назначения группы
 		return nil, false, nil
 	}
 	rr, ok, err := r.TaskRouting().Resolve(ctx, group)

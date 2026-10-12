@@ -1,4 +1,5 @@
 import { AnalysisData, TechMapping, C4Diagram, FrictionConfig, MonitoringStatus, RecentJob } from "../types";
+import type { ModelChoice } from "../domain/modelPick";
 import type { PrdSource } from "../domain/prd";
 
 export interface FCCMessageResponse {
@@ -256,7 +257,7 @@ export async function* streamJob(jobId: string): AsyncGenerator<SSEEvent> {
 export async function* streamAnalyze(
   requirements: string,
   provider?: string,
-  extra?: { projectName?: string; architectName?: string; prdFileName?: string; prdSource?: PrdSource; model?: string; baseProjectId?: string; production?: boolean },
+  extra?: { projectName?: string; architectName?: string; prdFileName?: string; prdSource?: PrdSource; model?: string; baseProjectId?: string; production?: boolean; preset?: string | null },
 ): AsyncGenerator<SSEEvent> {
   const body: Record<string, unknown> = { requirements };
   if (provider) body.provider = provider;
@@ -266,6 +267,8 @@ export async function* streamAnalyze(
   if (extra?.architectName?.trim()) body.architectName = extra.architectName.trim();
   // Плашка «Для Production»: сервер после анализа ставит генерацию всех схем.
   if (extra?.production) body.production = true;
+  // Плашка запуска (rnd|mvp|prod) — уровень пакета документов проекта.
+  if (extra?.preset) body.preset = extra.preset;
   if (extra?.prdFileName?.trim()) body.prdFileName = extra.prdFileName.trim();
   // PRD из Сирин — документ и зафиксированная ревизия (ADR-035).
   if (extra?.prdSource?.system === "sirin") body.prdSource = extra.prdSource;
@@ -278,8 +281,8 @@ export async function* streamAnalyze(
   }
 }
 
-export async function reAnalyze(requirements: string, techMappings: TechMapping[], projectId?: string, fresh?: boolean): Promise<AnalysisData> {
-  const job = await createAnalysisJob("reanalyze", { requirements, techMappings, projectId, fresh });
+export async function reAnalyze(requirements: string, techMappings: TechMapping[], projectId?: string, fresh?: boolean, choice?: ModelChoice): Promise<AnalysisData> {
+  const job = await createAnalysisJob("reanalyze", { requirements, techMappings, projectId, fresh, provider: choice?.provider, model: choice?.model });
   const raw = await waitForJobResult<AnalysisData>(job.jobId);
   return normalizeAnalysisData(raw);
 }
@@ -295,6 +298,8 @@ export interface FetchDiagramOptions {
   validationErrors?: string;
   // «С нуля»: в обход кэша генерации и прежней модели архитектуры (ADR-042).
   fresh?: boolean;
+  // Модель из окна выбора (null/пусто — по умолчанию).
+  choice?: ModelChoice;
 }
 
 export async function fetchDiagram(type: string, requirements: string, opts?: FetchDiagramOptions | string, projectId?: string): Promise<C4Diagram> {
@@ -309,6 +314,8 @@ export async function fetchDiagram(type: string, requirements: string, opts?: Fe
     currentSpec: o.currentSpec,
     validationErrors: o.validationErrors,
     fresh: o.fresh,
+    provider: o.choice?.provider,
+    model: o.choice?.model,
   });
   const raw = await waitForJobResult<C4Diagram>(job.jobId);
   return raw

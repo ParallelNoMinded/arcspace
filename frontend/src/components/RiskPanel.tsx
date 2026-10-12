@@ -3,11 +3,12 @@ import { AlertTriangle, Plus, RefreshCw, Check, Shield } from "lucide-react";
 import { RiskItem, TechMapping } from "../types";
 import { AddNormModal } from "./AddNormModal";
 import { RegenerateModal } from "./RegenerateModal";
+import type { ModelChoice } from "../domain/modelPick";
 
 interface RiskPanelProps {
   risks: RiskItem[];
   unrecognizedTech: string[];
-  onRegenerate: (mappings: TechMapping[], feedback?: string) => void;
+  onRegenerate: (mappings: TechMapping[], feedback?: string, choice?: ModelChoice) => void;
   isRegenerating: boolean;
   renderError?: string | null;
 }
@@ -202,9 +203,9 @@ export function RiskPanel({
       <RegenerateModal
         open={showRegenerate}
         onClose={() => setShowRegenerate(false)}
-        onRegenerate={(feedback) => {
+        onRegenerate={(feedback, _fresh, choice) => {
           setShowRegenerate(false);
-          onRegenerate(mappings, feedback);
+          onRegenerate(mappings, feedback, choice);
         }}
         isRegenerating={isRegenerating}
         initialError={renderError}

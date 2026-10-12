@@ -1,5 +1,6 @@
 import { createContext, useContext, type ReactNode } from "react";
 import type { C4Tab, C4Diagram, Slide } from "../types";
+import type { ModelChoice } from "../domain/modelPick";
 
 export interface DiagramState {
   activeC4Tab: C4Tab;
@@ -21,7 +22,9 @@ export interface DiagramActions {
   onSetBackendSvg: (v: string) => void;
   onSetPumlCode: (code: string) => void;
   onSetDiagram: (tab: C4Tab, diagram?: C4Diagram) => void;
-  onRegenerateTab?: (tab: C4Tab, feedback?: string, fresh?: boolean) => void;
+  onRegenerateTab?: (tab: C4Tab, feedback?: string, fresh?: boolean, choice?: ModelChoice) => void;
+  /** Догенерация недостающих схем (пакеты документов): по одной, выбранной моделью. */
+  onGenerateTabs?: (tabs: C4Tab[], choice: ModelChoice) => Promise<void>;
   onRollbackTab?: (tab: C4Tab) => void;
 }
 

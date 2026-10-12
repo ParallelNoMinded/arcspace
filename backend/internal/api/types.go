@@ -157,6 +157,9 @@ type AnalysisResponse struct {
 	ArchModelError string     `json:"archModelError,omitempty"`
 	// PrdPatch — анализ новой версии PRD от базового проекта (ADR-043).
 	PrdPatch *PrdPatch `json:"prdPatch,omitempty"`
+	// Preset — плашка запуска анализа (rnd|mvp|prod): уровень пакета документов,
+	// доступного для скачивания без полного набора артефактов.
+	Preset string `json:"preset,omitempty"`
 
 	C1Context    *C4Diagram `json:"c1Context,omitempty"`
 	C2Containers *C4Diagram `json:"c2Containers,omitempty"`

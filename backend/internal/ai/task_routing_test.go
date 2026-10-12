@@ -83,6 +83,22 @@ func TestRouterTaskRouting(t *testing.T) {
 		t.Error("clone lost task routing")
 	}
 
+	// Явно выбранная модель (плашка/окно выбора) важнее назначения группы:
+	// запрос без провайдера уходит в выбранный провайдер с выбранной моделью.
+	pinned, ok := router.CloneWithKeysAndModel(nil, "default", "m-picked")
+	if !ok {
+		t.Fatal("pinned clone not created")
+	}
+	if resp, err := pinned.CompleteWithQueuePreferred(ctx, q, "", CompletionRequest{Messages: msg, Purpose: "diagram.c3"}); err != nil || !strings.Contains(resp.Content, "default") {
+		t.Errorf("pinned must bypass task routing: %+v %v", resp, err)
+	}
+	if h := hits["default"]; h[len(h)-1].model != "m-picked" {
+		t.Errorf("pinned model: %+v", h)
+	}
+	if sig := pinned.RouteSignature(ctx, "", "diagram.c3"); sig != "provider:default|m-picked" {
+		t.Errorf("pinned signature = %q", sig)
+	}
+
 	// Назначение с несуществующим провайдером — понятная ошибка, а не тихий откат.
 	routing.cache[GroupDiagrams] = TaskRoute{Owner: KeyStore, Provider: "нет-такого", Model: "x"}
 	if _, err := router.CompleteWithQueuePreferred(ctx, q, "", CompletionRequest{Messages: msg, Purpose: "diagram.c1"}); err == nil || !strings.Contains(err.Error(), "Генерация схем") {

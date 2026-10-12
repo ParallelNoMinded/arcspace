@@ -10,3 +10,9 @@ export interface ModelPick {
   model: string;
   slot: PresetSlot | null;
 }
+
+/**
+ * Модель для генерации/перегенерации схем и WBS (окно выбора модели).
+ * null — модель по умолчанию (назначения задач и провайдер по умолчанию).
+ */
+export type ModelChoice = { provider: string; model: string } | null;

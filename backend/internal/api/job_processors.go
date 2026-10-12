@@ -58,6 +58,16 @@ func (s *JobProcessorSet) jobRouterWithModel(ctx context.Context, author, provid
 		if s.Vault != nil && strings.TrimSpace(author) != "" {
 			userKeys = s.Vault.HydrateUser(ctx, author)
 		}
+		// Общая (shared) модель другого пользователя: своего ключа к провайдеру
+		// нет — запрос идёт с общим ключом этой модели, а не с глобальным.
+		if s.Vault != nil && userKeys[strings.ToLower(provider)] == "" {
+			if _, k, _ := s.Vault.ResolveShared(ctx, provider, model); k != "" {
+				if userKeys == nil {
+					userKeys = map[string]string{}
+				}
+				userKeys[strings.ToLower(provider)] = k
+			}
+		}
 		if cloned, ok := s.Router.CloneWithKeysAndModel(userKeys, provider, model); ok {
 			slog.Info("job uses preset model override", "author", author, "provider", provider, "model", model)
 			return cloned
@@ -107,6 +117,11 @@ func (s *JobProcessorSet) analyzeProcessor(ctx context.Context, job *jobs.Job, e
 		RecipeSteps:        []string{},
 	}
 	result.RequirementsDigest = findDigestByHash(ctx, s.Pool, req.Requirements)
+	switch req.Preset {
+	case "rnd", "mvp", "prod":
+		result.Preset = req.Preset
+	}
+	req.Production = req.Production || req.Preset == "prod"
 	pr := newPhaseResult(&result)
 	pr.production = req.Production
 	// Новая версия PRD базового проекта — патч его архитектуры и WBS (ADR-043).
@@ -228,7 +243,7 @@ func (s *JobProcessorSet) reanalyzeProcessor(ctx context.Context, job *jobs.Job,
 		return nil, "", fmt.Errorf("requirements required")
 	}
 
-	router := s.jobRouter(ctx, job.Author)
+	router := s.jobRouterWithModel(ctx, job.Author, req.Provider, req.Model)
 
 	feedback := buildFeedbackBlock(req.TechMappings)
 
@@ -360,7 +375,8 @@ func (s *JobProcessorSet) diagramProcessor(ctx context.Context, job *jobs.Job, e
 		return nil, "", fmt.Errorf("requirements required")
 	}
 
-	router := s.jobRouter(ctx, job.Author)
+	// Модель из окна выбора при генерации/перегенерации схемы (пусто — как раньше).
+	router := s.jobRouterWithModel(ctx, job.Author, req.Provider, req.Model)
 	rawRequirements := req.Requirements
 	// Длинный PRD — сжатый, как у C1/C2 при анализе (diagram_requirements.go).
 	// Сжатие идёт до C4Timeout: у него свой бюджет.
@@ -890,6 +906,9 @@ func (s *JobProcessorSet) wbsProcessor(ctx context.Context, job *jobs.Job, emit 
 		ProjectID string `json:"projectId"`
 		Track     string `json:"track"`
 		Fresh     bool   `json:"fresh"`
+		// Provider/Model — модель из окна выбора при генерации задач WBS.
+		Provider string `json:"provider"`
+		Model    string `json:"model"`
 	}
 	if err := json.Unmarshal(job.Payload, &payload); err != nil {
 		return nil, "", err
@@ -902,7 +921,7 @@ func (s *JobProcessorSet) wbsProcessor(ctx context.Context, job *jobs.Job, emit 
 	}
 
 	// GenerateTasks обновляет saved_projects сам и возвращает payload.
-	router := s.jobRouter(ctx, job.Author)
+	router := s.jobRouterWithModel(ctx, job.Author, payload.Provider, payload.Model)
 	resultJSON, err := generateTasksCore(ctx, s.Pool, payload.ProjectID, s.Queue, router, payload.Track)
 	if err != nil {
 		return nil, "", err
