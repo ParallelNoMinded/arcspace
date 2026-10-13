@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -75,7 +76,8 @@ func TestProfileConfigAndEnsure(t *testing.T) {
 	if !strings.Contains(string(env), "API_SERVER_KEY="+runtimeProfileKey("u-abc")) || !strings.Contains(string(env), "ARCSPACE_MCP_TOKEN=mcp-token") {
 		t.Errorf(".env: %s", env)
 	}
-	if st, _ := os.Stat(filepath.Join(pdir, ".env")); st.Mode().Perm() != 0o600 {
+	// Права 0600 проверяемы только на Unix (прод — Linux-контейнер); Windows chmod не поддерживает.
+	if st, _ := os.Stat(filepath.Join(pdir, ".env")); runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 {
 		t.Errorf(".env mode %v", st.Mode())
 	}
 	for _, sub := range []string{"sessions", "memories", "skills"} {
