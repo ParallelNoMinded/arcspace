@@ -51,7 +51,7 @@ func observeProjectDrift(ctx context.Context, pool *pgxpool.Pool, projectID stri
 		if f.Severity == "critical" {
 			critical++
 		}
-		if (f.Class == archgraph.ClassHallucination || f.Class == archgraph.ClassPRD) && (f.Severity == "critical" || f.Severity == "high") {
+		if (f.Class == archgraph.ClassHallucination || f.Class == archgraph.ClassPRD || f.Class == archgraph.ClassImplementation) && (f.Severity == "critical" || f.Severity == "high") {
 			abnormal++
 		}
 	}
@@ -68,8 +68,8 @@ func observeProjectDrift(ctx context.Context, pool *pgxpool.Pool, projectID stri
 	}
 	if abnormal > 0 {
 		sigs = append(sigs, alerting.Signal{Key: alerting.ScopeKey("drift", projectID, "abnormal"), Severity: alerting.SevHigh,
-			Title:  fmt.Sprintf("«%s»: %d ненормальных дрейфов (галлюцинации, нарушения PRD)", title, abnormal),
-			Detail: "Элементы без источника в PRD или решении, либо противоречащие PRD", Link: link})
+			Title:  fmt.Sprintf("«%s»: %d ненормальных дрейфов (галлюцинации, нарушения PRD, расхождения с кодом)", title, abnormal),
+			Detail: "Элементы без источника в PRD или решении, противоречащие PRD или реализованные в коде без схемы", Link: link})
 	}
 	driftRule.Set(projectID, sigs)
 }

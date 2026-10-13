@@ -29,6 +29,7 @@ import (
 func projectFindings(ctx context.Context, pool *pgxpool.Pool, projectID string, g archgraph.Graph) []archgraph.Finding {
 	findings := append(archgraph.Validate(g), consistencyGraphFindings(ctx, pool, projectID)...)
 	findings = append(findings, controlGapFindings(g)...)
+	findings = append(findings, codeDriftFindings(ctx, pool, projectID, g)...)
 	return append(findings, instabilityFindings(g)...)
 }
 

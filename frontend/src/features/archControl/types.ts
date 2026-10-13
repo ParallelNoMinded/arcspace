@@ -33,7 +33,8 @@ export interface GraphEdge {
 export interface Graph { nodes: GraphNode[]; edges: GraphEdge[] }
 
 export type FindingClass =
-  | "hallucination" | "prd_violation" | "cross_view" | "business_design_gap" | "design_wbs_gap" | "integrity" | "control_gap" | "instability";
+  | "hallucination" | "prd_violation" | "cross_view" | "business_design_gap" | "design_wbs_gap" | "integrity" | "control_gap" | "instability"
+  | "implementation_drift";
 
 export type Severity = "critical" | "high" | "medium" | "low";
 
@@ -206,3 +207,26 @@ export interface Calibration {
 }
 
 export interface WBSPlanResponse { plan: WBSPlan; calibration?: Calibration; referenceTasks: number }
+
+/** Модель кода из внешнего инструмента (repowise или другой экспортёр). */
+export interface CodeModelUpload { structurizr?: string; openapi?: string; source?: string; commit?: string }
+
+export interface CodeMatch { design: string; code: string; name: string; codeName: string }
+
+/** Сверка «дизайн ↔ код». */
+export interface CodeDrift {
+  matched: CodeMatch[];
+  findings: Finding[];
+  designOps: number;
+  codeOps: number;
+  matchedOps: number;
+  hasModel: boolean;
+  hasOpenapi: boolean;
+  codeOnly: number;
+  notInCode: number;
+  designTotal: number;
+  source?: string;
+  commit?: string;
+  uploadedAt: string;
+  uploadedBy?: string;
+}

@@ -3,7 +3,7 @@
 
 import { waitForJobResult } from "../../services/api";
 import type { ModelChoice } from "../../domain/modelPick";
-import type { ControlView, ControlViewKind, DecisionDraft, GraphDrift, GraphResponse, Passport, Revision, WBSPlanResponse } from "./types";
+import type { CodeDrift, CodeModelUpload, ControlView, ControlViewKind, DecisionDraft, GraphDrift, GraphResponse, Passport, Revision, WBSPlanResponse } from "./types";
 
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { headers: { "Content-Type": "application/json" }, ...init });
@@ -62,6 +62,18 @@ export const archControlApi = {
     call<Passport>(`${base(projectId)}/passport/decisions`, { method: "POST", body: JSON.stringify(d) }),
   revokeDecision: (projectId: string, id: string) =>
     call<Passport>(`${base(projectId)}/passport/decisions/${encodeURIComponent(id)}/revoke`, { method: "POST" }),
+
+  /** Сверка «дизайн ↔ код»; null — модель кода ещё не загружена. */
+  codeDrift: async (projectId: string): Promise<CodeDrift | null> => {
+    try {
+      return await call<CodeDrift>(`${base(projectId)}/code-drift`);
+    } catch (e) {
+      if ((e as { status?: number }).status === 404) return null;
+      throw e;
+    }
+  },
+  uploadCodeModel: (projectId: string, m: CodeModelUpload) =>
+    call<CodeDrift>(`${base(projectId)}/code-model`, { method: "PUT", body: JSON.stringify(m) }),
 
   wbsPlan: (projectId: string) => call<WBSPlanResponse>(`${base(projectId)}/wbs-plan`),
   /** Эталонный WBS архитектора: выгрузка WBS или список задач {phase, name, hours}. */

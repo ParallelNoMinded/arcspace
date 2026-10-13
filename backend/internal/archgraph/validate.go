@@ -30,6 +30,8 @@ const (
 	ClassControlGap = "control_gap"
 	// ClassInstability — элемент строят не все прогоны генерации.
 	ClassInstability = "instability"
+	// ClassImplementation — дизайн расходится с кодом (internal/codegraph).
+	ClassImplementation = "implementation_drift"
 )
 
 // edgeRules: which node kinds an edge kind may connect. Missing entry — any.
