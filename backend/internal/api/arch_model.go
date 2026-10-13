@@ -433,7 +433,7 @@ func buildArchModelUpdatePrompt(current *ArchModel, feedback, requirements strin
 	b.WriteString("## Текущая модель\n" + string(cur) + "\n\n")
 	b.WriteString("## Фидбек\n" + strings.TrimSpace(feedback) + "\n\n")
 	if strings.TrimSpace(requirements) != "" {
-		b.WriteString("## Требования (только фон)\n" + truncate(requirements, 20000) + "\n\n")
+		b.WriteString("## Требования (только фон)\n" + requirements + "\n\n")
 	}
 	b.WriteString(archModelRules + "\n\n")
 	b.WriteString("Return ONLY the FULL updated model as valid JSON (same shape as the current model, components and componentRelations included).\n")
@@ -458,7 +458,7 @@ func buildComponentsPrompt(m *ArchModel, target ArchContainer, requirements stri
 	b.WriteString("## Компоненты контейнера (C3) для модели архитектуры\n\n")
 	b.WriteString(fmt.Sprintf("Контейнер: %s «%s» [%s] — %s\n\n", target.ID, target.Name, target.Tech, target.Description))
 	b.WriteString("Связи контейнера (id соседей используй в relations 1-в-1):\n" + nb.String() + "\n")
-	b.WriteString("## Requirements (PRD)\n" + truncate(requirements, 20000) + "\n\n")
+	b.WriteString("## Requirements (PRD)\n" + requirements + "\n\n")
 	b.WriteString(`Разложи контейнер на 3-10 компонентов (контроллеры, сервисы, репозитории, клиенты интеграций).
 - id компонентов — lowercase snake_case латиницей, не совпадают с id соседей; name и description — по-русски; tech — технология.
 - Компонент — часть ЭТОГО контейнера. Другие контейнеры и внешние системы — не компоненты: к ним идут связи.
