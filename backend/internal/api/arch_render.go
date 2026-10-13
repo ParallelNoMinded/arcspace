@@ -11,7 +11,7 @@ import (
 )
 
 // modelTabs — схемы, которые рисуются из модели.
-var modelTabs = []string{"c1", "c2", "c3", "deploy", "er"}
+var modelTabs = []string{"c1", "c2", "c3", "deploy", "er", "api", "sequence"}
 
 func isModelTab(tab string) bool {
 	for _, t := range modelTabs {
@@ -57,6 +57,16 @@ func renderModelTab(m *ArchModel, tab string) *C4Diagram {
 			return nil
 		}
 		code, summary = renderER(m)
+	case "api":
+		if len(m.Operations) == 0 {
+			return nil
+		}
+		return &C4Diagram{OpenAPISpec: renderAPISpec(m), Summary: fmt.Sprintf("Операций API: %d.", len(m.Operations)), Source: diagramSourceModel}
+	case "sequence":
+		if len(m.Scenarios) == 0 {
+			return nil
+		}
+		code, summary = renderSequence(m)
 	default:
 		return nil
 	}

@@ -30,8 +30,23 @@ func TestDiagramRequirementsShortPRDUnchanged(t *testing.T) {
 	}
 }
 
-// Длинный PRD без проекта: сжимается моделью (без кэша в БД).
+// По умолчанию длинный PRD идёт целиком: пересказ теряет факты PRD.
+func TestDiagramRequirementsKeepsLongPRDByDefault(t *testing.T) {
+	srv, reqs := fakeDolyaProvider(t, false)
+	s := &JobProcessorSet{Queue: ai.NewRequestQueue(2, time.Minute)}
+	long := strings.Repeat("Пользователь создаёт заявку, менеджер её обрабатывает. ", 4000)
+	if got := s.diagramRequirements(context.Background(), newFakeRouter(t, srv.URL), "", long); got != long {
+		t.Fatal("long PRD must be passed as is when summarization is off")
+	}
+	if len(*reqs) != 0 {
+		t.Fatalf("no summarize calls expected, got %d", len(*reqs))
+	}
+}
+
+// Сжатие включено (PRD_SUMMARY_TOKENS): длинный PRD без проекта сжимается
+// моделью (без кэша в БД).
 func TestDiagramRequirementsSummarizesLongPRD(t *testing.T) {
+	t.Setenv("PRD_SUMMARY_TOKENS", "20000")
 	srv, reqs := fakeDolyaProvider(t, false)
 	s := &JobProcessorSet{Queue: ai.NewRequestQueue(2, time.Minute)}
 	long := strings.Repeat("Пользователь создаёт заявку, менеджер её обрабатывает. ", 4000)
@@ -50,6 +65,7 @@ func TestDiagramRequirementsSummarizesLongPRD(t *testing.T) {
 
 // Модель недоступна — генерация идёт по полному тексту, как раньше.
 func TestDiagramRequirementsFallsBackToFullText(t *testing.T) {
+	t.Setenv("PRD_SUMMARY_TOKENS", "20000")
 	srv, _ := fakeDolyaProvider(t, false)
 	router := newFakeRouter(t, srv.URL)
 	srv.Close()

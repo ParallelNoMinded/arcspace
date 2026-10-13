@@ -5,10 +5,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"math"
+	"os"
+	"strconv"
 	"strings"
 	"sync"
 
 	"arcspace/backend/internal/ai"
+	"arcspace/backend/internal/artifacts"
 )
 
 type phaseResult struct {
@@ -19,6 +23,9 @@ type phaseResult struct {
 	diff     reqDiff
 	// production — плашка «Для Production»: задачи WBS по production-директиве.
 	production bool
+	// constraints — паспорт проекта-основы (зафиксированные факты и решения)
+	// для модели архитектуры новой версии PRD; пусто — паспорта нет.
+	constraints string
 }
 
 func newPhaseResult(r *AnalysisResponse) *phaseResult {
@@ -36,7 +43,17 @@ type pipelineEvent struct {
 	Data  interface{}
 }
 
-const maxSummaryTokens = 20000
+// summaryThreshold — PRD длиннее порога сжимается пересказом модели перед
+// схемами. По умолчанию выключено: пересказ теряет факты PRD (облако, среды,
+// ограничения), и схемы дрейфуют от паспорта, который цитирует полный текст.
+// PRD_SUMMARY_TOKENS > 0 включает сжатие — только для моделей с маленьким
+// контекстом.
+func summaryThreshold() int {
+	if n, err := strconv.Atoi(os.Getenv("PRD_SUMMARY_TOKENS")); err == nil && n > 0 {
+		return n
+	}
+	return math.MaxInt
+}
 
 // summarizeRequirements сжимает длинные требования в краткое резюме для архитектора.
 func summarizeRequirements(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, req string, providerName ...string) (string, error) {
@@ -132,10 +149,10 @@ func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router,
 	// result.RequirementsDigest): один PRD — один пересказ, иначе C1/C2
 	// перегенерации строились бы по другому тексту.
 	reqTokens := CountTokens(req)
-	if text := digestFor(pr.result.RequirementsDigest, req); reqTokens > maxSummaryTokens && text != "" {
+	if text := digestFor(pr.result.RequirementsDigest, req); reqTokens > summaryThreshold() && text != "" {
 		slog.Info("requirements digest reused", "original_tokens", reqTokens)
 		req = text
-	} else if reqTokens > maxSummaryTokens {
+	} else if reqTokens > summaryThreshold() {
 		pr.appendThought("Сжатие требований (превышен лимит контекста)...")
 		eventSink("thought", map[string]interface{}{
 			"text":          "Сжатие требований до ключевой информации...",
@@ -155,6 +172,11 @@ func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router,
 			pr.result.RequirementsDigest = newRequirementsDigest(originalReq, summary)
 			pr.mu.Unlock()
 		}
+	}
+
+	// Модель архитектуры видит решения архитектора; WBS разбирает чистый PRD.
+	if pr.constraints != "" {
+		req = pr.constraints + "\n" + req
 	}
 
 	var wg sync.WaitGroup
@@ -177,6 +199,7 @@ func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router,
 		}
 		if err == nil {
 			attachPlatform(m, originalReq) // полный PRD: пересказ может потерять облако и среды
+			m.Basis = map[string]string{artifacts.Passport: artifacts.Hash(pr.constraints)}
 			tabs := renderAllModelTabs(m)
 			pr.mu.Lock()
 			pr.result.ArchModel = m
@@ -190,71 +213,15 @@ func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router,
 				eventSink("c2", tabs["c2"])
 			}
 			return
-		} else {
-			slog.Warn("arch model failed, LLM diagrams", "error", err)
-			pr.mu.Lock()
-			pr.result.ArchModelError = err.Error()
-			pr.mu.Unlock()
-			pr.appendThought(phaseErrMsg("Модель архитектуры", err) + " — схемы C1/C2 строятся напрямую")
 		}
-
-		c1Prompt := BuildPrompt(PTC1Context, req, "")
-		c1Resp, err := callAIWithChunkingPurpose(ctx, queue, router, c1Prompt, "diagram.c1", providerName...)
-		if err != nil || c1Resp == nil {
-			slog.Warn("C1 generation failed", "error", err)
-			pr.appendThought(phaseErrMsg("C1: System Context", err))
-			return
-		}
-
-		d := parseC4Response(ctx, c1Resp.Content)
-		if d == nil {
-			slog.Warn("C1 parse failed", "raw_preview", truncate(c1Resp.Content, 200))
-			pr.appendThought("C1: модель вернула неразборчивый ответ — C1 и C2 можно сгенерировать кликом по вкладке")
-			return
-		}
-
+		// Схемы C1/C2 рисует только модель: без неё — ошибка с причиной, повтор
+		// кликом по C1/C2 строит модель заново (LLM-схемы без модели не связаны
+		// с остальными и дают дрейф).
+		slog.Warn("arch model failed", "error", err)
 		pr.mu.Lock()
-		pr.result.C1Context = d
-		pr.result.PumlCode = d.PumlCode
-		pr.result.AnalysisSummary = d.Summary
+		pr.result.ArchModelError = err.Error()
 		pr.mu.Unlock()
-		pr.appendThought("Сгенерирован C1: System Context")
-
-		if !eventSink("c1", d) {
-			return
-		}
-
-		// C2 получает те же требования, что C1 (длинные уже сжаты), и реестр
-		// элементов C1: акторы, система, внешние системы с их id.
-		contextForC2 := diagramContextFor("c2", CheckInput{Diagrams: map[string]string{"c1": d.PumlCode}}, nil)
-		c2Prompt := BuildPrompt(PTC2Containers, req, contextForC2)
-		c2Resp, err := callAIWithChunkingPurpose(ctx, queue, router, c2Prompt, "diagram.c2", providerName...)
-		if err != nil || c2Resp == nil {
-			slog.Warn("C2 generation failed", "error", err)
-			pr.appendThought(phaseErrMsg("C2: Containers", err))
-			return
-		}
-		parsed := parseC4Response(ctx, c2Resp.Content)
-		if parsed == nil {
-			// Один повтор в обход кэша: модели иногда ломают JSON-обёртку ответа.
-			slog.Warn("C2 parse failed, retrying", "raw_preview", truncate(c2Resp.Content, 200))
-			if resp2, err2 := callAIWithChunkingPurpose(WithFreshGeneration(ctx), queue, router, c2Prompt, "diagram.c2", providerName...); err2 == nil && resp2 != nil {
-				parsed = parseC4Response(ctx, resp2.Content)
-			}
-		}
-		if parsed == nil {
-			pr.appendThought("C2: модель вернула неразборчивый ответ — сгенерируйте C2 кликом по вкладке")
-			return
-		}
-
-		pr.mu.Lock()
-		pr.result.C2Containers = parsed
-		pr.result.PumlCode = parsed.PumlCode
-		pr.result.AnalysisSummary = parsed.Summary
-		pr.mu.Unlock()
-		pr.appendThought("Сгенерирован C2: Containers")
-
-		eventSink("c2", parsed)
+		pr.appendThought(phaseErrMsg("Модель архитектуры", err) + " — нажмите C1 или C2, чтобы построить её повторно")
 	}()
 
 	wg.Add(1)

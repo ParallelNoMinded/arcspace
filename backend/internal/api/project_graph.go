@@ -99,7 +99,7 @@ func specOperations(spec string) map[string][]string {
 		if op != "" && strings.Contains(l, "x-stories:") {
 			chunk := l
 			for j := i + 1; j < len(lines) && strings.HasPrefix(strings.TrimSpace(lines[j]), "-"); j++ {
-				chunk += " " + lines[j]
+				chunk += "\n" + strings.TrimRight(lines[j], "\r")
 			}
 			refs, _ := specStoryRefs(strings.TrimSpace(chunk) + "\n")
 			for id := range refs {
@@ -223,6 +223,27 @@ func buildProjectGraph(prd string, resp AnalysisResponse, pass *passport.Passpor
 			for _, r := range refs {
 				if s, ok := stories[r]; ok {
 					b.Edge(archgraph.Edge{From: nid, To: s, Kind: archgraph.EdgeImplements})
+				}
+			}
+		}
+	}
+
+	// Операции модели: сервис и компоненты, которые их реализуют
+	// (трассировка «история → операция → компонент»).
+	if m != nil {
+		opNode := map[string]string{}
+		for _, op := range m.Operations {
+			if nid := id(archgraph.KindOperation, op.Method+" "+op.Path); b.Has(nid) {
+				opNode[op.ID] = nid
+				if owner := id(archgraph.KindContainer, op.ContainerID); b.Has(owner) {
+					b.Edge(archgraph.Edge{From: owner, To: nid, Kind: archgraph.EdgeServes})
+				}
+			}
+		}
+		for _, c := range m.Components {
+			for _, opID := range c.Operations {
+				if nid, ok := opNode[opID]; ok {
+					b.Edge(archgraph.Edge{From: id(archgraph.KindComponent, c.ID), To: nid, Kind: archgraph.EdgeServes})
 				}
 			}
 		}

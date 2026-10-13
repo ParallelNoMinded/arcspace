@@ -14,7 +14,7 @@ import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, S
 import { useUIState, useUIActions } from "../context/DashboardContext";
 import { useDiagramState, useDiagramActions } from "../context/DiagramContext";
 import { useNormsState, useNormsActions } from "../context/NormsContext";
-import type { C4Tab } from "../types";
+import type { C4Tab, SchemaProvenance } from "../types";
 import type { Slide } from "../types";
 import { WBSEditor } from "../components/wbs/WBSEditor";
 import { GpuCalcPage } from "./GpuCalcPage";
@@ -27,6 +27,8 @@ import { NormsPage } from "./NormsPage";
 import { SkillsPage } from "./SkillsPage";
 import { MonitoringPage, type MonitorTab } from "./MonitoringPage";
 import { AlertsBell } from "../features/monitoring";
+import { StaleBanner, staleReason, useStaleness } from "../features/staleness";
+import { C3Toolbar } from "../features/c3";
 import { MCPPage } from "./MCPPage";
 import { ClaudeMdPage } from "./ClaudeMdPage";
 import { ProviderSelectPage } from "./ProviderSelectPage";
@@ -52,6 +54,18 @@ export const C4_TABS: { id: C4Tab; label: string; description: string }[] = [
 
 interface DashboardPageProps {
   projectName?: string;
+}
+
+const ACTION_LABEL: Record<string, string> = {
+  analysis: "анализ", generate: "генерация", feedback: "правка по фидбеку", fresh: "с нуля",
+  repair: "перерисовка", batch: "пакет Production", "tech-mapping": "маппинг технологий",
+};
+
+/** «Сделано: правка по фидбеку · cloudru · GLM-5 · промпт core-v2 · head@… · 13.10.2026, 12:40». */
+function provenanceLine(p: SchemaProvenance): string {
+  const parts = [ACTION_LABEL[p.action ?? ""] ?? p.action, p.llm, p.promptVersion && `промпт ${p.promptVersion}`, p.by,
+    p.at && new Date(p.at).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" })];
+  return "Сделано: " + parts.filter(Boolean).join(" · ");
 }
 
 // Ссылка алерта на раздел другого проекта: "<projectId>:<section>".
@@ -115,6 +129,8 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
     try { sessionStorage.removeItem(PENDING_SECTION_KEY); } catch { /* ignore */ }
     setSection("control");
   }, [s.projectId, setSection]);
+  // Устаревшие схемы: изменились паспорт, модель, истории или контракт API.
+  const { stale, reload: reloadStale } = useStaleness(s.projectId, s.diagrams);
   const isTabReady = (tab: C4Tab) => !!(s.diagrams[tab]?.pumlCode || s.diagrams[tab]?.openapiSpec);
   const pendingTabs = C4_TABS.filter((t) => !isTabReady(t.id));
 
@@ -380,13 +396,14 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 const ready = isTabReady(t.id);
                 const generating = s.generatingTabs.has(t.id);
                 const active = s.dashboardTab === "schema" && s.activeC4Tab === t.id;
+                const outdated = ready ? stale[t.id] : undefined;
                 return (
                   <button
                     key={t.id}
                     role="tab"
                     aria-selected={active}
                     onClick={() => { a.onSetDashboardTab("schema"); a.onSetActiveC4Tab(t.id); }}
-                    title={`${t.label} — ${t.description}${ready ? "" : generating ? " (генерируется)" : " (ещё не сгенерирована — клик откроет выбор модели)"}`}
+                    title={`${t.label} — ${t.description}${outdated ? ` (устарела: изменились ${staleReason(outdated)})` : ready ? "" : generating ? " (генерируется)" : " (ещё не сгенерирована — клик откроет выбор модели)"}`}
                     className={`px-3 py-1 rounded-md text-[12.5px] font-mono transition-colors cursor-pointer border ${
                       active
                         ? "border-cyan-400 bg-cyan-950/30 text-cyan-300"
@@ -395,7 +412,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                           : "border-dashed border-panel text-muted hover:text-accent hover:border-accent/60"
                     }`}
                   >
-                    {generating ? "◌ " : ready ? "" : "+ "}{t.label}
+                    {generating ? "◌ " : outdated ? "⚠ " : ready ? "" : "+ "}{t.label}
                   </button>
                 );
               })}
@@ -409,6 +426,14 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
               {s.activeC4Tab === "er" && "ER: сущности и связи между ними."}
               {s.activeC4Tab === "api" && "API: контракты внешних интеграций."}
             </div>
+            {s.projectId && s.projectId !== "saving..." && s.activeC4Tab === "c3" && s.dashboardTab === "schema" && (
+              <C3Toolbar projectId={s.projectId} version={s.diagrams.c3}
+                onGenerate={(opts) => a.onRegenerateTab?.("c3", undefined, false, null, opts)} />
+            )}
+            {s.projectId && !s.productionPending && (
+              <StaleBanner stale={stale} onDone={reloadStale}
+                onRegenerate={(tab, feedback) => a.onRegenerateTab?.(tab, feedback)} />
+            )}
             {s.projectId && s.productionPending && (
               <div role="status" className="text-[12.5px] font-mono text-warning">
                 ◌ Production: остальные схемы ({pendingTabs.map((t) => t.label).join(", ")}) генерируются в фоне
@@ -419,6 +444,11 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
               <div className="text-[12.5px] font-mono text-secondary" data-testid="tabs-hint">
                 Сгенерировано: {C4_TABS.filter((t) => isTabReady(t.id)).map((t) => t.label).concat("WBS").join(", ")}.
                 Схемы со знаком «+» генерируются по клику на название — с выбором модели.
+              </div>
+            )}
+            {s.diagrams[s.activeC4Tab]?.provenance && (
+              <div className="text-[11.5px] font-mono text-muted" data-testid="schema-provenance">
+                {provenanceLine(s.diagrams[s.activeC4Tab]!.provenance!)}
               </div>
             )}
             {s.generatingTabs.has(s.activeC4Tab) && (
@@ -582,13 +612,11 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
         {s.activeSection === "control" && s.projectId && s.projectId !== "saving..." && (
           <Suspense fallback={<div className="flex-1 flex items-center justify-center text-secondary text-[13px]">Загрузка…</div>}>
             <ArchControlPage projectId={s.projectId} onFix={(tab, feedback) => {
-              // Адресная починка: открыть схему и перегенерировать её с находкой в фидбеке
-              // (C1/C2 — через модель архитектуры, как кнопка «Перегенерировать» на схеме).
+              // Адресная починка: открыть схему и перегенерировать её с находкой в фидбеке.
               a.onSetActiveSection("architecture");
               a.onSetDashboardTab("schema");
               a.onSetActiveC4Tab(tab);
-              if (tab === "c1" || tab === "c2") a.onRegenerateFeedback?.(feedback);
-              else a.onRegenerateTab?.(tab, feedback);
+              a.onRegenerateTab?.(tab, feedback);
             }} />
           </Suspense>
         )}

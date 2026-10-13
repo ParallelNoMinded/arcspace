@@ -2,16 +2,18 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"strings"
 	"time"
 
 	"arcspace/backend/internal/ai"
+	"arcspace/backend/internal/artifacts"
 	"arcspace/backend/internal/db"
 	"arcspace/backend/internal/jobs"
+	"arcspace/backend/internal/passport"
 	"arcspace/backend/internal/vault"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -134,6 +136,13 @@ func (s *JobProcessorSet) analyzeProcessor(ctx context.Context, job *jobs.Job, e
 	if !req.Fresh {
 		baseline = findPrdBaseline(ctx, s.Pool, req)
 	}
+	// Паспорт проекта-основы: его решения обязательны и для новой версии PRD.
+	var basePassport *passport.Passport
+	if b := baseline; b != nil && s.Pool != nil {
+		if p, _, err := loadPassport(ctx, s.Pool, b.ProjectID); err == nil && p != nil {
+			basePassport, pr.constraints = p, p.Constraints()
+		}
+	}
 	if b := baseline; b != nil {
 		pr.baseline, pr.diff = b, diffRequirements(b.PRD, req.Requirements)
 		result.PrdPatch = &PrdPatch{BaseProjectID: b.ProjectID, Added: capList(pr.diff.Added, 100),
@@ -150,6 +159,11 @@ func (s *JobProcessorSet) analyzeProcessor(ctx context.Context, job *jobs.Job, e
 
 	router := s.jobRouterWithModel(ctx, job.Author, req.Provider, req.Model)
 	runPipeline(ctx, s.Queue, router, req.Requirements, pr, sink, req.Provider)
+	if m := result.ArchModel; m != nil {
+		p := jobProvenance(ctx, router, req.Provider, "analysis", job.Author)
+		stampModelProvenance(withProvenance(ctx, p), m, map[string]*C4Diagram{
+			"c1": result.C1Context, "c2": result.C2Containers, "deploy": result.Deploy, "er": result.ER})
+	}
 	if b := pr.baseline; b != nil {
 		// Задачи неизменённых историй — из базового проекта (до постобработки:
 		// иначе она сгенерировала бы все задачи заново).
@@ -186,6 +200,13 @@ func (s *JobProcessorSet) analyzeProcessor(ctx context.Context, job *jobs.Job, e
 		if pid, saveErr := autoSaveProject(ctx, s.Pool, job.Author, req.ArchitectName, projectName, req.Requirements, resultJSON); saveErr == nil {
 			projectID = pid
 			slog.Info("analyze job auto-saved", "job", job.ID, "project", pid)
+			if basePassport != nil {
+				// Решения архитектора переходят в новую версию проекта; факты
+				// обновятся с Carry при следующем построении паспорта по новому PRD.
+				if err := savePassport(ctx, s.Pool, pid, basePassport); err != nil {
+					slog.Warn("carry base passport failed", "project", pid, "error", err)
+				}
+			}
 		} else {
 			slog.Warn("auto-save failed", "job", job.ID, "error", saveErr)
 		}
@@ -248,6 +269,13 @@ func (s *JobProcessorSet) reanalyzeProcessor(ctx context.Context, job *jobs.Job,
 	}
 
 	router := s.jobRouterWithModel(ctx, job.Author, req.Provider, req.Model)
+	action := "feedback"
+	if len(req.TechMappings) > 0 {
+		action = "tech-mapping"
+	}
+	ctx = withProvenance(ctx, jobProvenance(ctx, router, req.Provider, action, job.Author))
+	// Перегенерация C1/C2 подчиняется паспорту так же, как остальные схемы.
+	req.Requirements = withPassportConstraints(ctx, s.Pool, req.ProjectID, req.Requirements)
 
 	feedback := buildFeedbackBlock(req.TechMappings)
 
@@ -260,94 +288,32 @@ func (s *JobProcessorSet) reanalyzeProcessor(ctx context.Context, job *jobs.Job,
 	if len(req.TechMappings) > 0 {
 		modelFeedbackText = strings.TrimSpace(modelFeedbackText + "\n" + strings.TrimSpace(feedback))
 	}
-	if _, tabs, err := s.refreshProjectModel(ctx, router, req.ProjectID, req.Requirements, modelFeedbackText, false); err == nil {
-		parsed := &AnalysisResponse{Thoughts: []string{"Re-analysis complete: модель архитектуры обновлена"},
-			C1Context: tabs["c1"], C2Containers: tabs["c2"], C3: tabs["c3"], Deploy: tabs["deploy"], ER: tabs["er"]}
-		parsed.PumlCode, parsed.AnalysisSummary = tabs["c2"].PumlCode, tabs["c2"].Summary
-		if s.DB != nil {
-			enrichWithMatchedTasks(ctx, s.DB.Pool, parsed)
-			parsed.PumlCode = injectNormativeAnnotations(parsed.PumlCode, parsed.MatchedTasks)
-		}
-		resultJSON, err := json.Marshal(parsed)
-		if err != nil {
-			return nil, "", err
-		}
-		// Схемы и модель уже сохранены (под ревизией модели) — дописываем остальное.
-		rest, _ := json.Marshal(map[string]any{
-			"thoughts": parsed.Thoughts, "matchedTasks": parsed.MatchedTasks,
-			"pumlCode": parsed.PumlCode, "analysisSummary": parsed.AnalysisSummary,
-		})
-		projectID := ""
-		if pid, saveErr := updateProjectResult(ctx, s.Pool, req.ProjectID, req.ProjectName, rest); saveErr == nil {
-			projectID = pid
-		} else {
-			slog.Warn("reanalyze (model) save failed", "job", job.ID, "error", saveErr)
-		}
-		return resultJSON, projectID, nil
-	} else if !errors.Is(err, errNoArchModel) {
+	// Схемы C1/C2 рисует модель архитектуры; модели нет — она строится.
+	_, tabs, err := s.projectModelTabs(ctx, router, req.ProjectID, req.Requirements, modelFeedbackText, modelNeeds{})
+	if err != nil {
 		return nil, "", err
 	}
-
-	var c1Diagram *C4Diagram
-	c1Prompt := BuildPrompt(PTC1Context, req.Requirements, "") + feedback
-	if resp, err := callAIWithChunkingPurpose(ctx, s.Queue, router, c1Prompt, "diagram.c1"); err == nil {
-		c1Diagram = parseC4Response(ctx, resp.Content)
-		if c1Diagram == nil {
-			slog.Warn("C1 re-gen parse failed", "preview", truncate(resp.Content, 200))
-		}
-	} else {
-		slog.Warn("C1 re-gen failed", "error", err)
-	}
-
-	var c2Diagram *C4Diagram
-	c1PumlCode := ""
-	if c1Diagram != nil {
-		c1PumlCode = c1Diagram.PumlCode
-	}
-	c2Prompt := BuildPrompt(PTC2Containers, req.Requirements, c1PumlCode) + feedback
-	if resp, err := callAIWithChunkingPurpose(ctx, s.Queue, router, c2Prompt, "diagram.c2"); err == nil {
-		c2Diagram = parseC4Response(ctx, resp.Content)
-		if c2Diagram == nil {
-			slog.Warn("C2 re-gen parse failed", "err", truncate(resp.Content, 200))
-		}
-	} else {
-		slog.Warn("C2 re-gen failed", "error", err)
-	}
-
-	parsed := &AnalysisResponse{Thoughts: []string{"Re-analysis complete"}}
-	if c1Diagram != nil {
-		parsed.C1Context = c1Diagram
-	}
-	if c2Diagram != nil {
-		parsed.C2Containers = c2Diagram
-		parsed.PumlCode = c2Diagram.PumlCode
-		parsed.AnalysisSummary = c2Diagram.Summary
-	} else if c1Diagram != nil {
-		parsed.PumlCode = c1Diagram.PumlCode
-		parsed.AnalysisSummary = c1Diagram.Summary
-	}
-
-	if parsed.PumlCode != "" && s.DB != nil {
+	parsed := &AnalysisResponse{Thoughts: []string{"Re-analysis complete: модель архитектуры обновлена"},
+		C1Context: tabs["c1"], C2Containers: tabs["c2"], C3: tabs["c3"], Deploy: tabs["deploy"], ER: tabs["er"]}
+	parsed.PumlCode, parsed.AnalysisSummary = tabs["c2"].PumlCode, tabs["c2"].Summary
+	if s.DB != nil {
 		enrichWithMatchedTasks(ctx, s.DB.Pool, parsed)
 		parsed.PumlCode = injectNormativeAnnotations(parsed.PumlCode, parsed.MatchedTasks)
 	}
-	if parsed.PumlCode == "" {
-		parsed.Thoughts = append(parsed.Thoughts, "Не удалось сгенерировать C1 и C2. Проверьте AI-провайдер.")
-	}
-
 	resultJSON, err := json.Marshal(parsed)
 	if err != nil {
 		return nil, "", err
 	}
-
-	// Авто-сейв: если клиент указал проект — обновляем существующий.
+	// Схемы и модель уже сохранены (под ревизией модели) — дописываем остальное.
+	rest, _ := json.Marshal(map[string]any{
+		"thoughts": parsed.Thoughts, "matchedTasks": parsed.MatchedTasks,
+		"pumlCode": parsed.PumlCode, "analysisSummary": parsed.AnalysisSummary,
+	})
 	projectID := ""
-	if req.ProjectID != "" && s.Pool != nil {
-		if pid, saveErr := updateProjectResult(ctx, s.Pool, req.ProjectID, req.ProjectName, resultJSON); saveErr == nil {
-			projectID = pid
-		} else {
-			slog.Warn("reanalyze auto-update failed", "job", job.ID, "error", saveErr)
-		}
+	if pid, saveErr := updateProjectResult(ctx, s.Pool, req.ProjectID, req.ProjectName, rest); saveErr == nil {
+		projectID = pid
+	} else {
+		slog.Warn("reanalyze (model) save failed", "job", job.ID, "error", saveErr)
 	}
 	return resultJSON, projectID, nil
 }
@@ -382,6 +348,7 @@ func (s *JobProcessorSet) diagramProcessor(ctx context.Context, job *jobs.Job, e
 	// Модель из окна выбора при генерации/перегенерации схемы (пусто — как раньше).
 	router := s.jobRouterWithModel(ctx, job.Author, req.Provider, req.Model)
 	rawRequirements := req.Requirements
+	ctx = withProvenance(ctx, jobProvenance(ctx, router, req.Provider, regenAction(req, modelFeedback(rawRequirements)), job.Author))
 	// Длинный PRD — сжатый, как у C1/C2 при анализе (diagram_requirements.go).
 	// Сжатие идёт до C4Timeout: у него свой бюджет.
 	if !(req.Mode == "repair" && req.Type == "api") {
@@ -402,17 +369,40 @@ func (s *JobProcessorSet) diagramProcessor(ctx context.Context, job *jobs.Job, e
 	defer cancel()
 
 	// Схема из модели архитектуры (ADR-041): без LLM-кода PlantUML; фидбек
-	// правит модель, и сохраняются все её схемы. Нет модели — прежний путь.
+	// правит модель, и сохраняются все её схемы. Модели нет — она строится.
 	if isModelTab(req.Type) && req.Mode != "repair" {
-		_, tabs, err := s.refreshProjectModel(ctx, router, req.ProjectID, req.Requirements, modelFeedback(rawRequirements), req.Type == "c3")
-		switch {
-		case err == nil && tabs[req.Type] != nil: // модель и все её схемы уже сохранены
-			resultJSON, err := json.Marshal(tabs[req.Type])
+		_, tabs, err := s.projectModelTabs(withProposals(ctx), router, req.ProjectID, req.Requirements, modelFeedback(rawRequirements), req.modelNeeds())
+		var proposed *errModelProposed
+		if errors.As(err, &proposed) {
+			resultJSON, err := json.Marshal(s.proposedTab(ctx, req.ProjectID, req.Type, proposed.P))
 			return resultJSON, "", err
-		case err != nil && !errors.Is(err, errNoArchModel):
+		}
+		if err != nil {
 			return nil, "", err
 		}
-		// Модели нет или в ней нет данных для вкладки (ERD без таблиц) — LLM.
+		if tabs[req.Type] == nil {
+			return nil, "", modelTabMissing(req.Type)
+		}
+		resultJSON, err := json.Marshal(tabs[req.Type])
+		return resultJSON, "", err
+	}
+
+	// Починка схемы, нарисованной из модели: LLM её не правит — исправленный
+	// код втянулся бы в модель как «ручная правка» и дал бы дрейф.
+	if isModelTab(req.Type) && req.Mode == "repair" {
+		if d, handled, err := s.repairModelTab(ctx, req); handled {
+			if err != nil {
+				return nil, "", err
+			}
+			resultJSON, err := json.Marshal(d)
+			return resultJSON, "", err
+		}
+	}
+
+	// Перегенерация уже построенной LLM-схемы — новый ответ модели, а не тот же
+	// из кэша (иначе «Сгенерировать» без фидбека ничего не меняет).
+	if req.Mode != "repair" && s.tabGenerated(ctx, req.ProjectID, req.Type) {
+		ctx = WithFreshGeneration(ctx)
 	}
 
 	purpose := "diagram." + req.Type
@@ -466,6 +456,7 @@ func (s *JobProcessorSet) diagramProcessor(ctx context.Context, job *jobs.Job, e
 	if req.Mode != "repair" {
 		d = s.gateGeneratedTab(ctx, router, req.ProjectID, req.Type, req.Requirements, withoutFeedback(rawRequirements), d)
 	}
+	s.stampBasis(ctx, req.ProjectID, req.Type, d, req.Mode == "repair")
 
 	// Сохраняем в проект на сервере: генерация идёт минутами, и браузер
 	// пользователя к её концу может быть уже на другой странице.
@@ -493,6 +484,18 @@ func (s *JobProcessorSet) projectArtifacts(ctx context.Context, projectID string
 	var stories []WBSStory
 	_ = json.Unmarshal(in.WBS.Stories, &stories)
 	return in, stories, true
+}
+
+// tabGenerated — у проекта уже сохранена схема вкладки.
+func (s *JobProcessorSet) tabGenerated(ctx context.Context, projectID, tab string) bool {
+	in, _, ok := s.projectArtifacts(ctx, projectID)
+	if !ok {
+		return false
+	}
+	if tab == "api" {
+		return strings.TrimSpace(in.Spec) != ""
+	}
+	return strings.TrimSpace(in.Diagrams[tab]) != ""
 }
 
 // callDiagramAI — вызов модели для диаграммы. OpenAPI-спека объёмная: для API
@@ -600,6 +603,7 @@ func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job
 	}
 
 	router := s.jobRouterWithModel(ctx, job.Author, req.Provider, req.Model)
+	ctx = withProvenance(ctx, jobProvenance(ctx, router, req.Provider, "batch", job.Author))
 	if req.Production {
 		ctx = WithModelConsensus(ctx, 3)
 	}
@@ -615,6 +619,9 @@ func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job
 		arch.Diagrams = map[string]string{}
 	}
 	fromModel := s.batchModelTabs(ctx, router, req, arch, rawRequirements, diagramTypes, results)
+	// Отпечатки входов после модели: основание API и Sequence пакета.
+	stored, _ := loadStoredArtifacts(ctx, s.Pool, req.ProjectID)
+	fp := stored.fingerprints()
 
 	for i, diagType := range diagramTypes {
 		pt, ok := validTypes[diagType]
@@ -633,6 +640,15 @@ func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job
 		if d := fromModel[diagType]; d != nil {
 			results["_"+diagType] = d
 			arch.Diagrams[diagType] = d.PumlCode
+			continue
+		}
+		// Схемы модели LLM не рисует: нет модели или данных для вкладки — ошибка.
+		if isModelTab(diagType) {
+			if msg, ok := results["archModelError"].(string); ok && msg != "" {
+				results["_"+diagType+"_error"] = msg
+			} else {
+				results["_"+diagType+"_error"] = modelTabMissing(diagType).Error()
+			}
 			continue
 		}
 
@@ -674,9 +690,13 @@ func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job
 		}
 
 		if d != nil {
+			if diagType == artifacts.API || diagType == artifacts.Sequence {
+				d.Basis = artifacts.BasisFor(diagType, fp)
+			}
 			results["_"+diagType] = d
 			if diagType == "api" {
 				arch.Spec = d.OpenAPISpec
+				fp[artifacts.API] = artifacts.Hash(d.OpenAPISpec)
 			} else {
 				arch.Diagrams[diagType] = d.PumlCode
 			}
@@ -753,8 +773,39 @@ func (s *JobProcessorSet) consistencyAutofix(ctx context.Context, router *ai.Rou
 		}
 	}
 	fixed := 0
+	// Схемы из модели не чинятся LLM поштучно (правка разошлась бы с моделью):
+	// их находки — один адресный фидбек к модели, все её схемы перерисовываются.
+	var modelMsgs []string
+	var modelTabsHit []string
 	for _, tab := range tabs {
-		// Схемы из модели не чинятся LLM: правка разошлась бы с моделью.
+		if d, ok := results["_"+tab].(*C4Diagram); ok && d != nil && d.Source == diagramSourceModel {
+			modelTabsHit = append(modelTabsHit, tab)
+			for _, msg := range msgsByTab[tab] {
+				modelMsgs = append(modelMsgs, strings.ToUpper(tab)+": "+msg)
+			}
+		}
+	}
+	if len(modelMsgs) > 0 && req.ProjectID != "" {
+		feedback := "Исправь расхождения, найденные проверкой консистентности схем (остальное не меняй):\n- " + strings.Join(modelMsgs, "\n- ")
+		var types []string
+		for tab := range results {
+			if t := strings.TrimPrefix(tab, "_"); isModelTab(t) {
+				types = append(types, t)
+			}
+		}
+		if _, mtabs, err := s.projectModelTabs(ctx, router, req.ProjectID, req.Requirements, feedback, needsFor(types...)); err == nil {
+			for t, d := range mtabs {
+				if _, had := results["_"+t]; had && d != nil {
+					results["_"+t] = d
+				}
+			}
+			fixed += len(modelTabsHit)
+			slog.Info("consistency: model repaired by findings", "tabs", modelTabsHit, "findings", len(modelMsgs))
+		} else {
+			slog.Warn("consistency: model repair failed", "error", err)
+		}
+	}
+	for _, tab := range tabs {
 		if d, ok := results["_"+tab].(*C4Diagram); ok && d != nil && d.Source == diagramSourceModel {
 			continue
 		}
@@ -763,6 +814,9 @@ func (s *JobProcessorSet) consistencyAutofix(ctx context.Context, router *ai.Rou
 			continue
 		}
 		if d := s.repairTab(ctx, router, req.Requirements, tab, cur, isSpec, msgsByTab[tab], "autofix"); d != nil {
+			if prev, ok := results["_"+tab].(*C4Diagram); ok && prev != nil {
+				d.Basis = prev.Basis // починка не меняет входов
+			}
 			results["_"+tab] = d
 			fixed++
 		}

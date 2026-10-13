@@ -95,3 +95,27 @@ func (s *JobProcessorSet) applyBaselineGuard(ctx context.Context, projectID stri
 		slog.Warn("arch model: baseline elements changed without feedback, restored", "project", projectID, "elements", restored)
 	}
 }
+
+// baselineRegistry — зафиксированные в базе элементы модели для генерации
+// «с нуля»: новая модель сохраняет их id, названия и технологии, иначе
+// защита базы по id восстановила бы их рядом с переименованными двойниками.
+func baselineRegistry(m *ArchModel, baseline map[string]bool) string {
+	if m == nil || len(baseline) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for _, c := range m.Containers {
+		if baseline[c.ID] {
+			b.WriteString("- контейнер " + c.ID + " «" + c.Name + "» [" + c.Tech + "]\n")
+		}
+	}
+	for _, t := range m.Tables {
+		if baseline[t.ID] {
+			b.WriteString("- таблица " + t.ID + " «" + t.Name + "»\n")
+		}
+	}
+	if b.Len() == 0 {
+		return ""
+	}
+	return "Зафиксированы архитектором в базе — сохрани их id, названия и технологии без изменений:\n" + b.String()
+}

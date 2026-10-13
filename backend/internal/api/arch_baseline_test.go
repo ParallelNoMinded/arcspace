@@ -2,6 +2,7 @@ package api
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -48,5 +49,28 @@ func TestGuardBaseline(t *testing.T) {
 	}
 	if guardBaseline(before, after, nil, "") != nil {
 		t.Error("no baseline — no guard")
+	}
+}
+
+// «С нуля» при зафиксированной базе: реестр требует сохранить элементы базы,
+// а если новая модель всё же их потеряла — защита возвращает их.
+func TestFreshModelKeepsBaseline(t *testing.T) {
+	stored := &ArchModel{System: ArchNode{ID: "edu", Name: "Платформа"},
+		Containers: []ArchContainer{{ID: "api", Name: "API", Tech: "Go"}, {ID: "cache", Name: "Кэш", Tech: "Redis"}},
+		Tables:     []ArchTable{{ID: "users", Name: "Пользователи"}}}
+	stored.Normalize()
+	baseline := map[string]bool{"api": true, "users": true}
+	reg := baselineRegistry(stored, baseline)
+	if !strings.Contains(reg, "контейнер api «API» [Go]") || !strings.Contains(reg, "таблица users") || strings.Contains(reg, "cache") {
+		t.Fatalf("registry: %s", reg)
+	}
+	fresh := &ArchModel{System: ArchNode{ID: "edu", Name: "Платформа"}, Containers: []ArchContainer{{ID: "gateway", Name: "Шлюз", Tech: "Kong"}}}
+	fresh.Normalize()
+	restored := guardBaseline(stored, fresh, baseline, "")
+	if len(restored) != 2 || len(fresh.Tables) != 1 {
+		t.Fatalf("restored=%v model=%+v", restored, fresh)
+	}
+	if baselineRegistry(stored, nil) != "" {
+		t.Fatal("no baseline — no registry")
 	}
 }

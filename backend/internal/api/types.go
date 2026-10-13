@@ -65,6 +65,14 @@ type C4Diagram struct {
 	Summary     string `json:"summary"`
 	// Source — "model": схема нарисована из ArchModel (ADR-041), иначе пусто.
 	Source string `json:"source,omitempty"`
+	// Basis — отпечатки входов, из которых построена схема (internal/artifacts):
+	// по ним видно, что схема устарела.
+	Basis map[string]string `json:"basis,omitempty"`
+	// Provenance — какой моделью, промптом, действием и кем сделана схема.
+	Provenance *SchemaProvenance `json:"provenance,omitempty"`
+	// Proposal — изменения модели ждут решения архитектора (arch_proposal.go);
+	// схема при этом прежняя. Только в ответе генерации, не в проекте.
+	Proposal *ProposalRef `json:"proposal,omitempty"`
 }
 
 type RiskItem struct {
@@ -138,7 +146,7 @@ type AnalysisResponse struct {
 	Thoughts           []string         `json:"thoughts"`
 	PumlCode             string           `json:"pumlCode"`
 	AnalysisSummary    string           `json:"analysisSummary"`
-	// Сжатый PRD (если исходный длиннее maxSummaryTokens) — его же берут схемы C3+.
+	// Сжатый PRD (если включено сжатие и исходный длиннее summaryThreshold) — его же берут схемы C3+.
 	RequirementsDigest *requirementsDigest `json:"requirementsDigest,omitempty"`
 	// Источник PRD: имя загруженного файла и время загрузки (текст — в requirements проекта).
 	PrdSource *PrdSource `json:"prdSource,omitempty"`
