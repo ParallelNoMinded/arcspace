@@ -291,3 +291,18 @@ func generateArchModelConsensus(ctx context.Context, queue *ai.RequestQueue, rou
 	}
 	return m, nil
 }
+
+// withProjectConsensus — число прогонов модели по пресету проекта
+// (Production — 3), если вызывающий его ещё не задал: перегенерация «с нуля»
+// строит модель так же, как анализ.
+func (s *JobProcessorSet) withProjectConsensus(ctx context.Context, projectID string) context.Context {
+	if _, set := ctx.Value(consensusRunsKey{}).(int); set || s.Pool == nil || projectID == "" {
+		return ctx
+	}
+	var preset string
+	_ = s.Pool.QueryRow(ctx, `SELECT COALESCE(result->>'preset', '') FROM saved_projects WHERE id=$1`, projectID).Scan(&preset)
+	if preset == "prod" {
+		return WithModelConsensus(ctx, 3)
+	}
+	return ctx
+}

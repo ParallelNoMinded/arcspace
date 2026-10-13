@@ -125,15 +125,24 @@ func (s *JobProcessorSet) refreshProjectModel(ctx context.Context, router *ai.Ro
 	var freshModel *ArchModel
 	var freshTabs map[string]*C4Diagram
 	if isFreshGeneration(ctx) {
-		if _, _, err := s.loadProjectModel(ctx, projectID); err != nil {
+		stored, _, err := s.loadProjectModel(ctx, projectID)
+		if err != nil {
 			return nil, nil, err
 		}
-		gm, err := generateArchModelConsensus(ctx, s.Queue, router, withoutFeedback(requirements), "")
+		// «С нуля» не обходит зафиксированную базу и строится столькими же
+		// прогонами, как анализ проекта.
+		baseline := s.baselineElementIDs(ctx, projectID)
+		gm, err := generateArchModelConsensus(s.withProjectConsensus(ctx, projectID), s.Queue, router,
+			withoutFeedback(requirements), baselineRegistry(stored, baseline))
 		if err != nil {
 			return nil, nil, fmt.Errorf("модель архитектуры с нуля: %w", err)
 		}
 		if freshModel, freshTabs, _, err = s.applyModelChanges(ctx, router, gm, requirements, feedback, needC3); err != nil {
 			return nil, nil, err
+		}
+		if restored := guardBaseline(stored, freshModel, baseline, feedback); len(restored) > 0 {
+			slog.Warn("arch model from scratch: baseline elements restored", "project", projectID, "elements", restored)
+			freshTabs = renderAllModelTabs(freshModel)
 		}
 	}
 	for attempt := 0; ; attempt++ {
