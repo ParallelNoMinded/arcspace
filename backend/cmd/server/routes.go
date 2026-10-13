@@ -112,7 +112,7 @@ func registerRoutes(
 	mux.HandleFunc("/api/admin/roles/journal", gate(auth.RoleAdmin, api.AdminRoleJournalHandler(authStore)))
 
 	// Мониторинг: статус observability-стека (все роли) и последние job (admin).
-	mux.HandleFunc("/api/monitoring/status", gate(auth.RoleDeveloper, api.MonitoringStatusHandler()))
+	mux.HandleFunc("/api/monitoring/status", gate(auth.RoleDeveloper, api.MonitoringStatusHandler(dbConn != nil)))
 	if jobManager != nil {
 		mux.HandleFunc("/api/admin/jobs/recent", gate(auth.RoleAdmin, api.RecentJobsHandler(jobManager)))
 	}

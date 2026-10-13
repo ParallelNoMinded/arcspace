@@ -9,29 +9,32 @@ import (
 	"arcspace/backend/internal/jobs"
 )
 
-// MonitoringStatusHandler — GET /api/monitoring/status: какие observability-
-// сервисы сконфигурированы (env-переменные). UI вкладки «Мониторинг» прячет
-// iframe-дашборды, если стек не развёрнут (graceful degradation в проде).
-func MonitoringStatusHandler() http.HandlerFunc {
+// MonitoringStatusHandler — GET /api/monitoring/status: состояние каждого
+// компонента наблюдаемости — не только «задана ли переменная», но и отвечает
+// ли сервис, что без него не работает и как это исправить. builtin — есть БД
+// приложения (журнал LLM, алерты работают без внешнего стека).
+func MonitoringStatusHandler(builtin bool) http.HandlerFunc {
 	type status struct {
-		Grafana bool              `json:"grafana"`
-		Phoenix bool              `json:"phoenix"`
-		Tempo   bool              `json:"tempo"`
-		URLs    map[string]string `json:"urls"`
+		Grafana    bool              `json:"grafana"`
+		Phoenix    bool              `json:"phoenix"`
+		Tempo      bool              `json:"tempo"`
+		URLs       map[string]string `json:"urls"`
+		Components []ComponentStatus `json:"components"`
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		grafana := os.Getenv("GRAFANA_URL")
 		phoenix := os.Getenv("PHOENIX_URL")
 		tempo := os.Getenv("TEMPO_URL")
+		comps := checkObservability(r.Context(), builtin)
+		up := map[string]bool{}
+		for _, c := range comps {
+			up[c.ID] = c.State == stateOK
+		}
 		s := status{
-			Grafana: grafana != "",
-			Phoenix: phoenix != "",
-			Tempo:   tempo != "",
-			URLs: map[string]string{
-				"grafana": grafana,
-				"phoenix": phoenix,
-				"tempo":   tempo,
-			},
+			// Вкладки показывают iframe, только если сервис действительно отвечает.
+			Grafana: up["grafana"], Phoenix: up["phoenix"], Tempo: up["tempo"],
+			URLs:       map[string]string{"grafana": grafana, "phoenix": phoenix, "tempo": tempo},
+			Components: comps,
 		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(s)

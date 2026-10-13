@@ -245,9 +245,18 @@ export function StabilityTabPanel() {
       {error && (
         <div className="text-xs font-mono text-red-400 border border-red-800/40 bg-red-950/20 rounded-lg px-3 py-2">{error}</div>
       )}
+      <p className="text-[12px] font-mono text-muted">
+        Каждая генерация (анализ, схема, WBS) записывается прогоном. Дрейф — насколько прогон отличается от предыдущего при тех же вводных:
+        если PRD и модель не менялись, а результат другой — генерация нестабильна. Отметьте два прогона и нажмите «Сравнить».
+      </p>
       {validProject && !loading && runs.length === 0 && !error && (
         <div className="text-xs font-mono text-muted border border-dashed border-panel rounded-lg px-3 py-4 text-center">
           Прогонов пока нет. Они записываются при анализе и перегенерации артефактов.
+        </div>
+      )}
+      {validProject && !loading && runs.length === 1 && (
+        <div className="text-xs font-mono text-muted border border-dashed border-panel rounded-lg px-3 py-3">
+          Пока один прогон — сравнивать не с чем, поэтому дрейф и часы пустые. Перегенерируйте схему или WBS: появится второй прогон и его дрейф к этому.
         </div>
       )}
 
