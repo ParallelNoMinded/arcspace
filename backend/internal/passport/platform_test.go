@@ -86,3 +86,17 @@ func TestParseSections(t *testing.T) {
 		t.Errorf("SectionAt(9) = %v", sec.ID)
 	}
 }
+
+// "Входит: … Не входит: промышленная эксплуатация" — прод не среда пилота.
+func TestDetectPlatformIgnoresExcludedEnvironments(t *testing.T) {
+	prd := "## 4. Эпики\n- Входит: среды в Cloud.ru (dev и демо-стенд). Не входит: промышленная эксплуатация.\n"
+	p := DetectPlatform(prd)
+	for _, e := range p.Environments {
+		if e == "prod" {
+			t.Fatalf("excluded prod detected: %v", p.Environments)
+		}
+	}
+	if len(p.Environments) != 2 {
+		t.Fatalf("environments: %v", p.Environments)
+	}
+}

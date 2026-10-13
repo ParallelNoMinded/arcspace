@@ -64,6 +64,17 @@ var envRules = []envRule{
 	{"prod", regexp.MustCompile(`(?i)\bprod\b|production|продуктив|промышленн`)},
 }
 
+// excludedRe — начало исключённой части строки PRD.
+var excludedRe = regexp.MustCompile(`(?i)не\s+входит|не\s+входят|вне\s+scope|out\s+of\s+scope|не\s+делаем|не\s+включ`)
+
+// includedPart — строка до исключённой части ("Входит: … Не входит: …").
+func includedPart(line string) string {
+	if loc := excludedRe.FindStringIndex(line); loc != nil {
+		return line[:loc[0]]
+	}
+	return line
+}
+
 // DetectPlatform extracts platform facts from a Markdown PRD by rules. It is
 // deterministic: the same PRD always yields the same platform.
 func DetectPlatform(md string) Platform {
@@ -117,10 +128,12 @@ func DetectPlatform(md string) Platform {
 			cite("kubernetes", i)
 		}
 		// Shutdown lines name environments generically ("тестовых сред ночью").
-		if envLineRe.MatchString(line) && !shutdownRe.MatchString(line) {
+		// "Входит: среды … Не входит: промышленная эксплуатация" — исключённое
+		// в той же строке средой не считается.
+		if envLine := includedPart(line); envLineRe.MatchString(envLine) && !shutdownRe.MatchString(envLine) {
 			matched := map[string]bool{}
 			for _, r := range envRules {
-				if r.re.MatchString(line) {
+				if r.re.MatchString(envLine) {
 					matched[r.name] = true
 				}
 			}

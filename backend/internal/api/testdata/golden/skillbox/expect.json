@@ -1,0 +1,6 @@
+{
+  "provider": "Cloud.ru",
+  "environments": ["dev", "demo"],
+  "sandbox": true,
+  "secrets": "Secret Manager"
+}
