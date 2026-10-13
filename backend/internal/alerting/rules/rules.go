@@ -1,0 +1,171 @@
+// Package rules holds the built-in alert rules of ArcSpace. Each rule reads
+// its source through a narrow interface, so a source can move (LLM history to
+// another store, jobs to another queue) without touching the rules.
+package rules
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"time"
+
+	"arcspace/backend/internal/alerting"
+	"arcspace/backend/internal/llmlog"
+)
+
+// LLMStats is the part of the LLM call history the rules need.
+type LLMStats interface {
+	Stats(ctx context.Context, since time.Time) ([]llmlog.Stat, error)
+}
+
+type modelAgg struct {
+	calls, errors int
+	p95           int64
+	cost          float64
+}
+
+func byModel(stats []llmlog.Stat) (map[string]*modelAgg, []string) {
+	out := map[string]*modelAgg{}
+	for _, s := range stats {
+		a := out[s.Model]
+		if a == nil {
+			a = &modelAgg{}
+			out[s.Model] = a
+		}
+		a.calls += s.Calls
+		a.errors += s.Errors
+		a.cost += s.CostUSD
+		if s.P95Ms > a.p95 {
+			a.p95 = s.P95Ms
+		}
+	}
+	names := make([]string, 0, len(out))
+	for m := range out {
+		names = append(names, m)
+	}
+	sort.Strings(names)
+	return out, names
+}
+
+// LLMErrorRate fires per model when at least minCalls calls in the window
+// failed in share ≥ threshold.
+func LLMErrorRate(src LLMStats, window time.Duration, minCalls int, threshold float64) alerting.Rule {
+	return alerting.Rule{ID: "llm_error_rate", Evaluate: func(ctx context.Context) (alerting.Result, error) {
+		stats, err := src.Stats(ctx, time.Now().Add(-window))
+		if err != nil {
+			return alerting.Result{}, err
+		}
+		agg, names := byModel(stats)
+		var out []alerting.Signal
+		for _, m := range names {
+			a := agg[m]
+			if a.calls < minCalls {
+				continue
+			}
+			share := float64(a.errors) / float64(a.calls)
+			if share < threshold {
+				continue
+			}
+			sev := alerting.SevHigh
+			if share >= 0.8 {
+				sev = alerting.SevCritical
+			}
+			out = append(out, alerting.Signal{Key: "llm_error_rate:" + m, Severity: sev,
+				Title:  fmt.Sprintf("Модель %s: %.0f%% вызовов с ошибкой", m, share*100),
+				Detail: fmt.Sprintf("%d из %d вызовов за %s завершились ошибкой", a.errors, a.calls, window), Link: "monitoring:llm"})
+		}
+		return alerting.Result{Signals: out}, nil
+	}}
+}
+
+// LLMLatency fires per model when p95 latency in the window exceeds limit.
+func LLMLatency(src LLMStats, window time.Duration, minCalls int, limit time.Duration) alerting.Rule {
+	return alerting.Rule{ID: "llm_latency", Evaluate: func(ctx context.Context) (alerting.Result, error) {
+		stats, err := src.Stats(ctx, time.Now().Add(-window))
+		if err != nil {
+			return alerting.Result{}, err
+		}
+		agg, names := byModel(stats)
+		var out []alerting.Signal
+		for _, m := range names {
+			a := agg[m]
+			if a.calls < minCalls || time.Duration(a.p95)*time.Millisecond <= limit {
+				continue
+			}
+			out = append(out, alerting.Signal{Key: "llm_latency:" + m, Severity: alerting.SevMedium,
+				Title:  fmt.Sprintf("Модель %s отвечает медленно: p95 %s", m, (time.Duration(a.p95) * time.Millisecond).Round(time.Second)),
+				Detail: fmt.Sprintf("Порог %s, вызовов за %s: %d", limit, window, a.calls), Link: "monitoring:llm"})
+		}
+		return alerting.Result{Signals: out}, nil
+	}}
+}
+
+// LLMDailyBudget fires when today's (UTC) LLM spend exceeds the budget;
+// budget ≤ 0 disables the rule.
+func LLMDailyBudget(src LLMStats, budgetUSD float64) alerting.Rule {
+	return alerting.Rule{ID: "llm_budget", Evaluate: func(ctx context.Context) (alerting.Result, error) {
+		if budgetUSD <= 0 {
+			return alerting.Result{}, nil
+		}
+		day := time.Now().UTC().Truncate(24 * time.Hour)
+		stats, err := src.Stats(ctx, day)
+		if err != nil {
+			return alerting.Result{}, err
+		}
+		total := 0.0
+		for _, s := range stats {
+			total += s.CostUSD
+		}
+		if total <= budgetUSD {
+			return alerting.Result{}, nil
+		}
+		return alerting.Result{Signals: []alerting.Signal{{Key: "llm_budget:" + day.Format("2006-01-02"), Severity: alerting.SevHigh,
+			Title:  fmt.Sprintf("Расход на LLM за сегодня $%.2f — выше бюджета $%.2f", total, budgetUSD),
+			Detail: "Бюджет задаётся переменной LLM_DAILY_BUDGET_USD", Link: "monitoring:llm"}}}, nil
+	}}
+}
+
+// JobCounts is the part of the job queue the rules need.
+type JobCounts interface {
+	// FailedSince — failed jobs by type since the time.
+	FailedSince(ctx context.Context, since time.Time) (map[string]int, error)
+	// QueuedBefore — jobs still queued that were created before the time.
+	QueuedBefore(ctx context.Context, before time.Time) (int, error)
+}
+
+// JobFailures fires per job type with at least minFailed failures in the window.
+func JobFailures(src JobCounts, window time.Duration, minFailed int) alerting.Rule {
+	return alerting.Rule{ID: "job_failures", Evaluate: func(ctx context.Context) (alerting.Result, error) {
+		byType, err := src.FailedSince(ctx, time.Now().Add(-window))
+		if err != nil {
+			return alerting.Result{}, err
+		}
+		types := make([]string, 0, len(byType))
+		for t := range byType {
+			types = append(types, t)
+		}
+		sort.Strings(types)
+		var out []alerting.Signal
+		for _, t := range types {
+			if n := byType[t]; n >= minFailed {
+				out = append(out, alerting.Signal{Key: "job_failures:" + t, Severity: alerting.SevHigh,
+					Title:  fmt.Sprintf("Задачи «%s» падают: %d за %s", t, n, window),
+					Detail: "Подробности — во вкладке Jobs мониторинга", Link: "monitoring:jobs"})
+			}
+		}
+		return alerting.Result{Signals: out}, nil
+	}}
+}
+
+// JobsStuck fires when jobs wait in the queue longer than wait.
+func JobsStuck(src JobCounts, wait time.Duration) alerting.Rule {
+	return alerting.Rule{ID: "jobs_stuck", Evaluate: func(ctx context.Context) (alerting.Result, error) {
+		n, err := src.QueuedBefore(ctx, time.Now().Add(-wait))
+		if err != nil || n == 0 {
+			return alerting.Result{}, err
+		}
+		return alerting.Result{Signals: []alerting.Signal{{Key: "jobs_stuck", Severity: alerting.SevHigh,
+			Title:  fmt.Sprintf("В очереди %d задач ждут дольше %s", n, wait),
+			Detail: "Воркеры заняты или остановлены", Link: "monitoring:jobs"}}}, nil
+	}}
+}

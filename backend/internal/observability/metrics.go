@@ -33,6 +33,10 @@ type Metrics struct {
 	AIQueueWaiting prometheus.Gauge
 	// AICost — стоимость LLM-запросов в USD по провайдеру/модели/задаче/валюте.
 	AICost *prometheus.CounterVec // provider, model, purpose, currency
+	// DriftFindings — находки дрейфа по последним снимкам графов проектов.
+	DriftFindings *prometheus.GaugeVec // class, dimension
+	// AlertsFiring — открытые алерты по важности.
+	AlertsFiring *prometheus.GaugeVec // severity
 }
 
 // StartMetricsServer запускает внутренний HTTP-сервер /metrics (только для
@@ -114,11 +118,22 @@ func NewMetrics(reg *prometheus.Registry) *Metrics {
 			Name:      "ai_cost_total",
 			Help:      "Стоимость LLM-запросов в валюте по провайдеру/модели/задаче.",
 		}, []string{"provider", "model", "purpose", "currency"}),
+		DriftFindings: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+			Namespace: "arcspace",
+			Name:      "drift_findings",
+			Help:      "Находки дрейфа архитектуры (сумма по проектам) по классу и измерению.",
+		}, []string{"class", "dimension"}),
+		AlertsFiring: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+			Namespace: "arcspace",
+			Name:      "alerts_firing",
+			Help:      "Открытые алерты по важности.",
+		}, []string{"severity"}),
 	}
 	reg.MustRegister(
 		m.HTTPDuration, m.HTTPRequests,
 		m.JobsEnqueued, m.JobsFinished, m.JobDuration, m.JobsActive,
 		m.AIRequests, m.AIDuration, m.AITokens, m.AIQueueWaiting, m.AICost,
+		m.DriftFindings, m.AlertsFiring,
 	)
 	return m
 }

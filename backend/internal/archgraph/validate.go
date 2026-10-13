@@ -14,6 +14,8 @@ type Finding struct {
 	Dim      string   `json:"dim"`      // dimension of the drift matrix
 	Message  string   `json:"message"`
 	Nodes    []string `json:"nodes,omitempty"`
+	// Tab — схема, где находку чинят (c1…api); пусто — по измерению.
+	Tab string `json:"tab,omitempty"`
 }
 
 const (
@@ -28,6 +30,8 @@ const (
 	ClassControlGap = "control_gap"
 	// ClassInstability — элемент строят не все прогоны генерации.
 	ClassInstability = "instability"
+	// ClassImplementation — дизайн расходится с кодом (internal/codegraph).
+	ClassImplementation = "implementation_drift"
 )
 
 // edgeRules: which node kinds an edge kind may connect. Missing entry — any.

@@ -189,6 +189,29 @@ func (h *ProjectHandler) handlePassport(w http.ResponseWriter, r *http.Request, 
 	case len(rest) == 3 && rest[0] == "gaps" && rest[2] == "reopen" && r.Method == http.MethodPost:
 		h.mutatePassport(ctx, w, projectID, func(p *passport.Passport) error { return p.Reopen(rest[1]) })
 
+	// Решение из находки дрейфа: принять элемент, закрыть меру, снять находку.
+	// Паспорта может ещё не быть — решение архитектора от этого не зависит.
+	case len(rest) == 1 && rest[0] == "decisions" && r.Method == http.MethodPost:
+		var body struct {
+			Title     string   `json:"title"`
+			Choice    string   `json:"choice"`
+			Dim       string   `json:"dim"`
+			Rationale string   `json:"rationale"`
+			Nodes     []string `json:"nodes"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384)).Decode(&body); err != nil {
+			JSONError(w, "invalid json", http.StatusBadRequest)
+			return
+		}
+		h.mutatePassportOrNew(ctx, w, projectID, func(p *passport.Passport) error {
+			_, err := p.Record(passport.Decision{Title: body.Title, Choice: body.Choice, Dim: body.Dim,
+				Rationale: body.Rationale, Nodes: body.Nodes}, user, time.Now())
+			return err
+		})
+
+	case len(rest) == 3 && rest[0] == "decisions" && rest[2] == "revoke" && r.Method == http.MethodPost:
+		h.mutatePassport(ctx, w, projectID, func(p *passport.Passport) error { return p.Revoke(rest[1]) })
+
 	default:
 		JSONError(w, "not found", http.StatusNotFound)
 	}
@@ -196,14 +219,30 @@ func (h *ProjectHandler) handlePassport(w http.ResponseWriter, r *http.Request, 
 
 // mutatePassport — прочитать, изменить, сохранить, снять ревизию графа.
 func (h *ProjectHandler) mutatePassport(ctx context.Context, w http.ResponseWriter, projectID string, fn func(*passport.Passport) error) {
+	h.mutatePassportWith(ctx, w, projectID, false, fn)
+}
+
+// mutatePassportOrNew — то же, но без паспорта начинает пустой.
+func (h *ProjectHandler) mutatePassportOrNew(ctx context.Context, w http.ResponseWriter, projectID string, fn func(*passport.Passport) error) {
+	h.mutatePassportWith(ctx, w, projectID, true, fn)
+}
+
+func (h *ProjectHandler) mutatePassportWith(ctx context.Context, w http.ResponseWriter, projectID string, orNew bool, fn func(*passport.Passport) error) {
 	p, _, err := loadPassport(ctx, h.Pool, projectID)
-	if err != nil || p == nil {
+	if err != nil {
+		JSONError(w, "project not found", http.StatusNotFound)
+		return
+	}
+	if p == nil && orNew {
+		p = &passport.Passport{Version: 1, Facts: []passport.Fact{}, Gaps: []passport.Gap{}, CreatedAt: time.Now().UTC()}
+	}
+	if p == nil {
 		JSONError(w, "паспорт ещё не построен", http.StatusNotFound)
 		return
 	}
 	if err := fn(p); err != nil {
 		code := http.StatusBadRequest
-		if errors.Is(err, passport.ErrUnknownGap) || errors.Is(err, passport.ErrUnknownFact) {
+		if errors.Is(err, passport.ErrUnknownGap) || errors.Is(err, passport.ErrUnknownFact) || errors.Is(err, passport.ErrUnknownDecision) {
 			code = http.StatusNotFound
 		}
 		JSONError(w, err.Error(), code)

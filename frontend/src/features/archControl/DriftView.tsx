@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import type { Change, Finding } from "./types";
+import type { Change, DecisionDraft, Finding } from "./types";
+import { FindingActions, fixTabOf, type FixTab } from "./FindingActions";
 import { CLASS_LABEL, MATRIX_COLUMNS, SEVERITY_LABEL, columnOf, driftMatrix, matrixRows, type MatrixColumn } from "./metrics";
 
 interface Props {
@@ -7,6 +8,28 @@ interface Props {
   changes: Change[];
   baselineRev: number;
   nodeLabel: (id: string) => string;
+  busy?: boolean;
+  /** Адресная перегенерация схемы; нет — кнопка «Починить» скрыта. */
+  onFix?: (tab: FixTab, feedback: string) => void;
+  onDecide?: (d: DecisionDraft) => Promise<void>;
+  onPlan?: () => void;
+}
+
+/** Черновик решения по находке. */
+function findingDraft(f: Finding, nodeLabel: (id: string) => string): DecisionDraft {
+  const label = f.nodes?.[0] ? nodeLabel(f.nodes[0]) : "";
+  if (f.class === "hallucination" && label) return { title: `«${label}» без источника в PRD`, choice: `Принять «${label}»`, dim: f.dim, nodes: f.nodes };
+  if (f.class === "instability" && label) return { title: `Нестабильный элемент «${label}»`, choice: `Принять «${label}»`, dim: f.dim, nodes: f.nodes };
+  if (f.class === "control_gap") return { title: f.message.split(":")[0], choice: "", dim: f.dim };
+  return { title: f.message, choice: "", dim: f.dim, nodes: f.nodes };
+}
+
+/** Черновик решения по изменению к базе. */
+function changeDraft(c: Change, target: string): DecisionDraft {
+  const nodes = c.nodeId ? [c.nodeId] : [];
+  if (c.op === "added") return { title: `Добавлено: «${target}»`, choice: `Принять «${target}»`, dim: c.dim, nodes };
+  if (c.op === "removed") return { title: `Удалено: «${target}»`, choice: `Убрать «${target}»`, dim: c.dim, nodes };
+  return { title: `«${target}»: ${c.field}`, choice: `${c.field}: ${c.after ?? ""}`, dim: c.dim, nodes };
 }
 
 type Filter = "all" | "abnormal" | "normal";
@@ -20,7 +43,7 @@ function cellClass(abnormal: number, normal: number, worst: string | null): stri
   return "bg-[var(--success-bg)] text-success";
 }
 
-export function DriftView({ findings, changes, baselineRev, nodeLabel }: Props) {
+export function DriftView({ findings, changes, baselineRev, nodeLabel, busy = false, onFix, onDecide, onPlan }: Props) {
   const [cell, setCell] = useState<[string, MatrixColumn] | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
   const matrix = useMemo(() => driftMatrix(findings, changes), [findings, changes]);
@@ -101,6 +124,10 @@ export function DriftView({ findings, changes, baselineRev, nodeLabel }: Props) 
                   <span className="badge badge-neutral">{f.dim}</span>
                 </div>
                 <p className="text-[13px] text-primary">{f.message}</p>
+                {onDecide && (
+                  <FindingActions draft={findingDraft(f, nodeLabel)} fixTab={fixTabOf(f)} fixMessage={f.message} toPlan={f.class === "design_wbs_gap" || f.class === "control_gap"}
+                    busy={busy} onFix={onFix} onDecide={onDecide} onPlan={onPlan} />
+                )}
               </div>
             </li>
           ))}
@@ -117,6 +144,11 @@ export function DriftView({ findings, changes, baselineRev, nodeLabel }: Props) 
                     <span className="badge badge-neutral">{c.dim}</span>
                   </div>
                   <p className="text-[13px] text-primary">{what}: <b>{target}</b>{c.op === "changed" && <span className="text-secondary"> — «{c.before}» → «{c.after}»</span>}</p>
+                  {!c.normal && onDecide && (
+                    <FindingActions draft={changeDraft(c, target)} fixTab={fixTabOf({ dim: c.dim, class: "cross_view" })}
+                      fixMessage={`${what} без решения архитектора: «${target}» (база r${baselineRev}). Верни как в базе`}
+                      busy={busy} onFix={onFix} onDecide={onDecide} />
+                  )}
                 </div>
               </li>
             );

@@ -964,6 +964,10 @@ func generateTasksCore(ctx context.Context, pool *pgxpool.Pool, projectID string
 	if arch := tasksArchContext(consistencyInputFromResult(resultJSON)); arch != "" {
 		projectContext += "\n\n" + arch
 	}
+	// Решения и зафиксированные факты паспорта PRD — те же, что у схем.
+	if c := projectConstraints(ctx, pool, projectID); c != "" {
+		projectContext = c + "\n\n" + projectContext
+	}
 
 	tracks := []string{track}
 	if track == TrackBoth {
@@ -1024,6 +1028,7 @@ func generateTasksCore(ctx context.Context, pool *pgxpool.Pool, projectID string
 		return nil, fmt.Errorf("database error")
 	}
 	slog.Info("GenerateTasks saved to DB", "projectID", projectID, "task_count", len(resp.WBSTasks))
+	snapshotProjectGraph(ctx, pool, projectID, "", "wbs tasks")
 
 	payload := WBSFlatPayload{
 		Phases:   resp.WBSPhases,

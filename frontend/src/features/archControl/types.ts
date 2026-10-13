@@ -33,7 +33,8 @@ export interface GraphEdge {
 export interface Graph { nodes: GraphNode[]; edges: GraphEdge[] }
 
 export type FindingClass =
-  | "hallucination" | "prd_violation" | "cross_view" | "business_design_gap" | "design_wbs_gap" | "integrity" | "control_gap" | "instability";
+  | "hallucination" | "prd_violation" | "cross_view" | "business_design_gap" | "design_wbs_gap" | "integrity" | "control_gap" | "instability"
+  | "implementation_drift";
 
 export type Severity = "critical" | "high" | "medium" | "low";
 
@@ -43,6 +44,8 @@ export interface Finding {
   dim: string;
   message: string;
   nodes?: string[];
+  /** Схема, где находку чинят (c1…api); пусто — по измерению. */
+  tab?: string;
 }
 
 export interface Change {
@@ -140,7 +143,12 @@ export interface Decision {
   by?: string;
   at: string;
   superseded?: boolean;
+  /** Элементы графа, которые решение принимает или убирает (решение из находки). */
+  nodes?: string[];
 }
+
+/** Решение архитектора из находки дрейфа. */
+export interface DecisionDraft { title: string; choice: string; dim: string; rationale?: string; nodes?: string[] }
 
 export interface Passport {
   version: number;
@@ -156,3 +164,69 @@ export const DIMENSION_LABELS: Record<string, string> = {
   protocols: "Протоколы", contours: "Контуры", integrations: "Интеграции", security: "Безопасность",
   observability: "Наблюдаемость", nfr: "NFR", pipelines: "Пайплайны", scope: "Ограничения scope",
 };
+
+/** Обязательная работа из графа проекта (internal/wbsplan). */
+export interface PlanItem {
+  id: string;
+  area: string;
+  target: string;
+  targetLabel: string;
+  work: string;
+  basis?: string;
+  decided: boolean;
+  normId?: string;
+  normTitle?: string;
+  hours: number;
+  coveredBy?: string[];
+}
+
+export interface PlanArea { area: string; items: number; covered: number; missingHours: number }
+
+export interface WBSPlan {
+  items: PlanItem[];
+  covered: number;
+  missing: number;
+  undecided: number;
+  missingHours: number;
+  areas: PlanArea[];
+}
+
+export interface CalibrationArea { area: string; generated: number; reference: number; ratio: number; genTasks: number; refTasks: number }
+
+export interface PlanTask { phase?: string; epic?: string; story?: string; name: string; hours: number }
+
+export interface Calibration {
+  generatedHours: number;
+  referenceHours: number;
+  ratio: number;
+  generatedPhases: number;
+  referencePhases: number;
+  areas: CalibrationArea[];
+  unmatched: PlanTask[];
+  unmatchedHours: number;
+}
+
+export interface WBSPlanResponse { plan: WBSPlan; calibration?: Calibration; referenceTasks: number }
+
+/** Модель кода из внешнего инструмента (repowise или другой экспортёр). */
+export interface CodeModelUpload { structurizr?: string; openapi?: string; source?: string; commit?: string }
+
+export interface CodeMatch { design: string; code: string; name: string; codeName: string }
+
+/** Сверка «дизайн ↔ код». */
+export interface CodeDrift {
+  matched: CodeMatch[];
+  findings: Finding[];
+  designOps: number;
+  codeOps: number;
+  matchedOps: number;
+  hasModel: boolean;
+  hasOpenapi: boolean;
+  codeOnly: number;
+  notInCode: number;
+  designTotal: number;
+  source?: string;
+  commit?: string;
+  uploadedAt: string;
+  uploadedBy?: string;
+}

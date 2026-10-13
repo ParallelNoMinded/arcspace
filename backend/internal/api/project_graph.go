@@ -265,6 +265,19 @@ func buildProjectGraph(prd string, resp AnalysisResponse, pass *passport.Passpor
 		}
 	}
 	addPassport(b, pass)
+	// Решения из находок: перечисленные элементы без опоры на PRD получают
+	// источником решение (элемент принят архитектором).
+	if pass != nil {
+		for _, d := range pass.ActiveDecisions() {
+			for _, nid := range d.Nodes {
+				b.Update(nid, func(n *archgraph.Node) {
+					if n.Provenance.Source != archgraph.SourcePRD {
+						n.Provenance = archgraph.Provenance{Source: archgraph.SourceDecision, Ref: d.ID}
+					}
+				})
+			}
+		}
+	}
 	g := b.Graph()
 	// Решение → элементы, источником которых оно стало.
 	for _, n := range g.Nodes {
@@ -297,7 +310,8 @@ func addPassport(b *archgraph.Builder, pass *passport.Passport) {
 	}
 	for _, d := range pass.ActiveDecisions() {
 		nid := b.Node(archgraph.Node{ID: id(archgraph.KindDecision, d.ID), Kind: archgraph.KindDecision, Label: d.Title + ": " + d.Choice,
-			Props:      map[string]string{"dim": d.Dim, "hoursDelta": itoa(d.HoursDelta), "risk": d.Risk, "by": d.By},
+			Props: map[string]string{"dim": d.Dim, "hoursDelta": itoa(d.HoursDelta), "risk": d.Risk, "by": d.By,
+				"removes": strings.Join(d.Nodes, ",")},
 			Provenance: archgraph.Provenance{Source: archgraph.SourceArchitect, Ref: d.ID}, Status: archgraph.StatusAccepted})
 		for _, fid := range d.Constraints {
 			if c := id(archgraph.KindConstraint, fid); b.Has(c) {
@@ -405,4 +419,5 @@ func snapshotProjectGraph(ctx context.Context, pool *pgxpool.Pool, projectID, au
 	if _, err := newGraphStore(pool).Save(ctx, projectID, g, author, reason); err != nil {
 		slog.Warn("arch graph: snapshot failed", "project", projectID, "error", err)
 	}
+	observeProjectDrift(ctx, pool, projectID, g)
 }

@@ -4,19 +4,22 @@
 // только в свой API-клиент (./api).
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { AlertTriangle, FileSearch, GitCompare, Loader2, Network, RefreshCw, Shield, ShieldCheck, Stamp, Table2 } from "lucide-react";
+import { AlertTriangle, Code2, FileSearch, GitCompare, ListChecks, Loader2, Network, RefreshCw, Shield, ShieldCheck, Stamp, Table2 } from "lucide-react";
 import { ModelPickerModal } from "../../components/ModelPickerModal";
 import type { ModelChoice } from "../../domain/modelPick";
 import { archControlApi } from "./api";
 import { trustIndex } from "./metrics";
-import type { GraphResponse, Passport, Revision } from "./types";
+import type { DecisionDraft, GraphResponse, Passport, Revision } from "./types";
+import type { FixTab } from "./FindingActions";
 import { PassportView } from "./PassportView";
 import { DriftView } from "./DriftView";
 import { GraphView } from "./GraphView";
 import { TraceView } from "./TraceView";
 import { ControlViewsTab } from "./ControlViewsTab";
+import { WbsPlanTab } from "./WbsPlanTab";
+import { CodeDriftTab } from "./CodeDriftTab";
 
-type Tab = "overview" | "passport" | "drift" | "graph" | "views" | "trace";
+type Tab = "overview" | "passport" | "drift" | "graph" | "views" | "plan" | "code" | "trace";
 
 const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
   { id: "overview", label: "Обзор", icon: <ShieldCheck className="w-3.5 h-3.5" /> },
@@ -24,6 +27,8 @@ const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
   { id: "drift", label: "Дрейфы", icon: <GitCompare className="w-3.5 h-3.5" /> },
   { id: "graph", label: "Графы", icon: <Network className="w-3.5 h-3.5" /> },
   { id: "views", label: "Схемы контроля", icon: <Shield className="w-3.5 h-3.5" /> },
+  { id: "plan", label: "План работ", icon: <ListChecks className="w-3.5 h-3.5" /> },
+  { id: "code", label: "Код", icon: <Code2 className="w-3.5 h-3.5" /> },
   { id: "trace", label: "Трассировка", icon: <Table2 className="w-3.5 h-3.5" /> },
 ];
 
@@ -38,7 +43,7 @@ function Gauge({ score }: { score: number }) {
   );
 }
 
-export function ArchControlPage({ projectId }: { projectId: string }) {
+export function ArchControlPage({ projectId, onFix }: { projectId: string; onFix?: (tab: FixTab, feedback: string) => void }) {
   const [tab, setTab] = useState<Tab>("overview");
   const [data, setData] = useState<GraphResponse | null>(null);
   const [passport, setPassport] = useState<Passport | null>(null);
@@ -102,8 +107,13 @@ export function ArchControlPage({ projectId }: { projectId: string }) {
   const labels = useMemo(() => new Map((data?.graph.nodes ?? []).map((n) => [n.id, n.label])), [data]);
   const nodeLabel = (id: string) => labels.get(id) ?? id.replace(/^[a-z]+:/, "");
 
+  // Паспорт, созданный решением из находки, ещё не извлечён из PRD.
+  const built = !!passport && (passport.runs > 0 || passport.facts.length > 0 || passport.gaps.length > 0);
+  const recordDecision = (d: DecisionDraft) => run(() => archControlApi.recordDecision(projectId, d),
+    "Решение записано в паспорт: стало ограничением для генерации, граф пересчитан.");
+
   const queue = [
-    ...(passport ? [] : [{ text: "Паспорт PRD ещё не построен: схемам не на что опереться", go: "passport" as Tab, action: "построить" }]),
+    ...(built ? [] : [{ text: "Паспорт PRD ещё не построен: схемам не на что опереться", go: "passport" as Tab, action: "построить" }]),
     ...(passport?.gaps.filter((g) => g.status === "open" && g.escalate).map((g) => ({ text: `Пробел ${g.id}: ${g.title}`, go: "passport" as Tab, action: "выбрать альтернативу" })) ?? []),
     ...findings.filter((f) => f.severity === "critical").map((f) => ({ text: f.message, go: "drift" as Tab, action: "критичный дрейф" })),
     ...(data && data.baselineRev === 0 ? [{ text: "База не зафиксирована: дрейф между прогонами не отслеживается", go: "overview" as Tab, action: "зафиксировать" }] : []),
@@ -131,7 +141,7 @@ export function ArchControlPage({ projectId }: { projectId: string }) {
           <div><div className="text-[10.5px] uppercase tracking-wider text-muted">Prod-пакет</div>{trust.gateOpen ? <span className="badge badge-success">можно выпускать</span> : <span className="badge badge-danger">заблокирован</span>}</div>
           <div className="ml-auto flex gap-2">
             <button type="button" onClick={() => setPicker(true)} disabled={extracting || busy} className="inline-flex items-center gap-1.5 h-8 px-3 rounded-md border border-[var(--border-color)] text-[12.5px] text-primary hover:border-[var(--accent)] cursor-pointer disabled:opacity-50">
-              {extracting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}{passport ? "Обновить паспорт" : "Построить паспорт"}
+              {extracting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}{built ? "Обновить паспорт" : "Построить паспорт"}
             </button>
             <button type="button" onClick={fixBaseline} disabled={busy} title="Сохранить текущий граф и сделать его базой: дальнейшие изменения сравниваются с ним" className="inline-flex items-center gap-1.5 h-8 px-3 rounded-md bg-[var(--accent)] text-[var(--accent-contrast)] text-[12.5px] font-medium cursor-pointer disabled:opacity-50">
               <Stamp className="w-3.5 h-3.5" /> Зафиксировать базу
@@ -162,7 +172,7 @@ export function ArchControlPage({ projectId }: { projectId: string }) {
                 <ul>{queue.map((q, i) => (
                   <li key={i} className="flex items-center justify-between gap-3 px-4 py-2.5 border-t border-[var(--border-subtle)] first:border-t-0 text-[12.5px]">
                     <span className="text-primary">{q.text}</span>
-                    <button type="button" onClick={() => (q.go === "overview" ? fixBaseline() : q.go === "passport" && !passport ? setPicker(true) : setTab(q.go))} className="shrink-0 h-7 px-2.5 rounded-md border border-[var(--border-color)] text-secondary hover:text-primary cursor-pointer">{q.action}</button>
+                    <button type="button" onClick={() => (q.go === "overview" ? fixBaseline() : q.go === "passport" && !built ? setPicker(true) : setTab(q.go))} className="shrink-0 h-7 px-2.5 rounded-md border border-[var(--border-color)] text-secondary hover:text-primary cursor-pointer">{q.action}</button>
                   </li>
                 ))}</ul>
               )}
@@ -193,6 +203,7 @@ export function ArchControlPage({ projectId }: { projectId: string }) {
             onDecide={(g, a, why) => run(() => archControlApi.decide(projectId, g, a, why), `${g}: выбор зафиксирован и стал ограничением для генерации.`)}
             onReopen={(g) => run(() => archControlApi.reopen(projectId, g))}
             onFact={(f, st) => run(() => archControlApi.setFact(projectId, f, st))}
+            onRevoke={(id) => run(() => archControlApi.revokeDecision(projectId, id), `${id} отменено.`)}
           />
         ) : (
           <section className="rounded-lg border border-dashed border-[var(--border-color)] p-6 text-center space-y-3">
@@ -201,9 +212,14 @@ export function ArchControlPage({ projectId }: { projectId: string }) {
           </section>
         ))}
 
-        {tab === "drift" && data && <DriftView findings={findings} changes={changes} baselineRev={data.baselineRev} nodeLabel={nodeLabel} />}
+        {tab === "drift" && data && (
+          <DriftView findings={findings} changes={changes} baselineRev={data.baselineRev} nodeLabel={nodeLabel} busy={busy}
+            onFix={onFix} onDecide={recordDecision} onPlan={() => setTab("plan")} />
+        )}
         {tab === "graph" && data && <GraphView graph={data.graph} />}
         {tab === "views" && <ControlViewsTab projectId={projectId} />}
+        {tab === "plan" && <WbsPlanTab projectId={projectId} onChanged={load} />}
+        {tab === "code" && <CodeDriftTab projectId={projectId} onChanged={load} />}
         {tab === "trace" && data && <TraceView graph={data.graph} />}
       </div>
 

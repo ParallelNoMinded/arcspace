@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Header } from "../components/Header";
 import { DiagramEditor } from "../components/DiagramEditor";
@@ -10,7 +10,7 @@ import { RiskPanel } from "../components/RiskPanel";
 import { NormRiskPanel } from "../components/NormRiskPanel";
 import { RegenerateModal } from "../components/RegenerateModal";
 import { EditableProjectTitle } from "../components/EditableProjectTitle";
-import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, Wrench, Link as LinkIcon, MessageSquare, RefreshCw, Activity, Gauge, ShieldCheck, GraduationCap, ListTree, AlertTriangle, Users, SlidersHorizontal, BookOpen, Sparkles, Waves, Package } from "lucide-react";
+import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, Wrench, Link as LinkIcon, MessageSquare, RefreshCw, Activity, Gauge, ShieldCheck, GraduationCap, ListTree, AlertTriangle, Users, SlidersHorizontal, BookOpen, Sparkles, Waves, Package, Bell } from "lucide-react";
 import { useUIState, useUIActions } from "../context/DashboardContext";
 import { useDiagramState, useDiagramActions } from "../context/DiagramContext";
 import { useNormsState, useNormsActions } from "../context/NormsContext";
@@ -26,6 +26,7 @@ import { AgentChatProvider } from "../context/AgentChatContext";
 import { NormsPage } from "./NormsPage";
 import { SkillsPage } from "./SkillsPage";
 import { MonitoringPage, type MonitorTab } from "./MonitoringPage";
+import { AlertsBell } from "../features/monitoring";
 import { MCPPage } from "./MCPPage";
 import { ClaudeMdPage } from "./ClaudeMdPage";
 import { ProviderSelectPage } from "./ProviderSelectPage";
@@ -52,6 +53,9 @@ export const C4_TABS: { id: C4Tab; label: string; description: string }[] = [
 interface DashboardPageProps {
   projectName?: string;
 }
+
+// Ссылка алерта на раздел другого проекта: "<projectId>:<section>".
+const PENDING_SECTION_KEY = "arcspace_pending_section";
 
 export function DashboardPage({ projectName }: DashboardPageProps) {
   const s = { ...useUIState(), ...useDiagramState(), ...useNormsState() };
@@ -87,6 +91,30 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
   const [prdModalOpen, setPrdModalOpen] = useState(false);
   const [packageOpen, setPackageOpen] = useState<DocPackage | null>(null);
   // Анализ строит C1, C2 и WBS; остальные схемы — по клику на вкладку.
+  // Переход по ссылке алерта: "monitoring:<tab>" | "project:<id>:control".
+  const openAlertLink = (link: string) => {
+    const [kind, id, section] = link.split(":");
+    if (kind === "monitoring" && id) {
+      setMonitorTab(id as MonitorTab);
+      a.onSetActiveSection("monitoring");
+    } else if (kind === "project" && id) {
+      if (id === s.projectId && section === "control") a.onSetActiveSection("control");
+      else {
+        // Раздел откроется, когда проект загрузится (эффект ниже).
+        try { sessionStorage.setItem(PENDING_SECTION_KEY, `${id}:${section ?? ""}`); } catch { /* без хранилища — просто откроем проект */ }
+        navigate(`/p/${encodeURIComponent(id)}`);
+      }
+    }
+  };
+  const setSection = a.onSetActiveSection;
+  useEffect(() => {
+    if (!s.projectId) return;
+    let pending: string | null = null;
+    try { pending = sessionStorage.getItem(PENDING_SECTION_KEY); } catch { return; }
+    if (pending !== `${s.projectId}:control`) return;
+    try { sessionStorage.removeItem(PENDING_SECTION_KEY); } catch { /* ignore */ }
+    setSection("control");
+  }, [s.projectId, setSection]);
   const isTabReady = (tab: C4Tab) => !!(s.diagrams[tab]?.pumlCode || s.diagrams[tab]?.openapiSpec);
   const pendingTabs = C4_TABS.filter((t) => !isTabReady(t.id));
 
@@ -278,6 +306,20 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 active: s.activeSection === "monitoring" && (monitorTab ?? "overview") === "overview",
               },
               {
+                id: "monitoring-alerts",
+                label: "Алерты",
+                icon: <Bell className="w-3.5 h-3.5 text-amber-400" />,
+                onClick: () => { setMonitorTab("alerts"); a.onSetActiveSection("monitoring"); },
+                active: s.activeSection === "monitoring" && monitorTab === "alerts",
+              },
+              {
+                id: "monitoring-llm",
+                label: "LLM-вызовы",
+                icon: <Bot className="w-3.5 h-3.5 text-purple-400" />,
+                onClick: () => { setMonitorTab("llm"); a.onSetActiveSection("monitoring"); },
+                active: s.activeSection === "monitoring" && monitorTab === "llm",
+              },
+              {
                 id: "monitoring-jobs",
                 label: "AI Jobs",
                 icon: <RefreshCw className="w-3.5 h-3.5 text-emerald-400" />,
@@ -310,6 +352,11 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
               },
             ]}
           />
+          )}
+          {isAdmin && (
+            <div className="ml-auto self-center">
+              <AlertsBell onOpen={openAlertLink} onShowAll={() => { setMonitorTab("alerts"); a.onSetActiveSection("monitoring"); }} />
+            </div>
           )}
         </div>
 
@@ -528,13 +575,21 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
         )}
         {prdModalOpen && <PrdModal onClose={() => setPrdModalOpen(false)} />}
 
-        {s.activeSection === "monitoring" && <MonitoringPage key={monitorTab ?? "default"} initialTab={monitorTab ?? undefined} />}
+        {s.activeSection === "monitoring" && <MonitoringPage key={monitorTab ?? "default"} initialTab={monitorTab ?? undefined} onOpenLink={openAlertLink} />}
 
         {s.activeSection === "gpucalc" && <GpuCalcPage />}
         {s.activeSection === "calibration" && <CalibrationPage />}
         {s.activeSection === "control" && s.projectId && s.projectId !== "saving..." && (
           <Suspense fallback={<div className="flex-1 flex items-center justify-center text-secondary text-[13px]">Загрузка…</div>}>
-            <ArchControlPage projectId={s.projectId} />
+            <ArchControlPage projectId={s.projectId} onFix={(tab, feedback) => {
+              // Адресная починка: открыть схему и перегенерировать её с находкой в фидбеке
+              // (C1/C2 — через модель архитектуры, как кнопка «Перегенерировать» на схеме).
+              a.onSetActiveSection("architecture");
+              a.onSetDashboardTab("schema");
+              a.onSetActiveC4Tab(tab);
+              if (tab === "c1" || tab === "c2") a.onRegenerateFeedback?.(feedback);
+              else a.onRegenerateTab?.(tab, feedback);
+            }} />
           </Suspense>
         )}
 

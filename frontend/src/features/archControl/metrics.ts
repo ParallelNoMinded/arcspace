@@ -8,7 +8,7 @@ export const MATRIX_ROWS = [
   "Операции API", "Сценарии", "Безопасность", "Наблюдаемость", "Пайплайны", "WBS", "Контекст",
 ] as const;
 
-export type MatrixColumn = "prd" | "source" | "controls" | "cross" | "business" | "wbs" | "stability" | "baseline";
+export type MatrixColumn = "prd" | "source" | "controls" | "cross" | "business" | "wbs" | "code" | "stability" | "baseline";
 
 export const MATRIX_COLUMNS: { id: MatrixColumn; label: string; hint: string }[] = [
   { id: "prd", label: "Соответствие PRD", hint: "Схемы противоречат зафиксированным фактам PRD" },
@@ -17,6 +17,7 @@ export const MATRIX_COLUMNS: { id: MatrixColumn; label: string; hint: string }[]
   { id: "cross", label: "Схемы между собой", hint: "C2, C3, Deploy, Sequence, ER и API расходятся" },
   { id: "business", label: "Бизнес → дизайн", hint: "Истории без операций и элементов системы" },
   { id: "wbs", label: "Дизайн → WBS", hint: "Элементы системы без задач, задачи без элементов" },
+  { id: "code", label: "Дизайн ↔ код", hint: "Контейнеры, связи и операции API, которые расходятся с моделью кода (repowise или другой экспортёр)" },
   { id: "stability", label: "Стабильность", hint: "Элементы, которые строит меньшинство прогонов генерации" },
   { id: "baseline", label: "К базе", hint: "Изменения после зафиксированной базы: без решения — ненормальные" },
 ];
@@ -30,6 +31,7 @@ const CLASS_COLUMN: Record<FindingClass, MatrixColumn> = {
   design_wbs_gap: "wbs",
   control_gap: "controls",
   instability: "stability",
+  implementation_drift: "code",
 };
 
 export function columnOf(f: Finding): MatrixColumn {
@@ -162,6 +164,7 @@ export const CLASS_LABEL: Record<FindingClass, string> = {
   design_wbs_gap: "Дизайн ↔ WBS",
   control_gap: "Мера не задана",
   instability: "Нестабильно",
+  implementation_drift: "Дизайн ↔ код",
 };
 
 export const SEVERITY_LABEL: Record<Severity, string> = { critical: "критично", high: "высокий", medium: "средний", low: "низкий" };

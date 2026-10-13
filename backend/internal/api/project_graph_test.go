@@ -126,3 +126,53 @@ func TestProjectGraphPassportCausality(t *testing.T) {
 		t.Error("container without a source must be abnormal drift")
 	}
 }
+
+// Решение из находки: принятый архитектором элемент перестаёт быть
+// галлюцинацией и ненормальным дрейфом, удаление по решению — нормальное,
+// мера безопасности закрывается решением.
+func TestProjectGraphRecordedDecision(t *testing.T) {
+	base := &ArchModel{System: ArchNode{ID: "edu", Name: "Платформа"}, Containers: []ArchContainer{{ID: "api", Name: "API"}, {ID: "old", Name: "Legacy cache"}}}
+	base.Normalize()
+	before := buildProjectGraph("# PRD\n", AnalysisResponse{ArchModel: base}, nil)
+
+	next := base.clone()
+	next.Containers = []ArchContainer{{ID: "api", Name: "API"}, {ID: "gw", Name: "API Gateway", Tech: "Kong"}}
+	next.Normalize()
+	gw, old := archgraph.NodeID(archgraph.KindContainer, "gw"), archgraph.NodeID(archgraph.KindContainer, "old")
+
+	pass := &passport.Passport{}
+	for _, d := range []passport.Decision{
+		{Title: "Шлюз API", Choice: "Принять API Gateway", Dim: "Контейнеры", Nodes: []string{gw}},
+		{Title: "Кэш", Choice: "Убрать Legacy cache", Dim: "Хранилища", Nodes: []string{old}},
+		{Title: "WAF / защита периметра", Choice: "WAF провайдера на ingress", Dim: "Безопасность"},
+	} {
+		if _, err := pass.Record(d, "head", time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if pass.Decisions[0].Dim != "stack" || pass.Decisions[2].Dim != "security" {
+		t.Fatalf("dims: %+v", pass.Decisions)
+	}
+	after := buildProjectGraph("# PRD\n", AnalysisResponse{ArchModel: next}, pass)
+	for _, f := range archgraph.Validate(after) {
+		if f.Class == archgraph.ClassHallucination && len(f.Nodes) > 0 && f.Nodes[0] == gw {
+			t.Fatal("accepted element is still a hallucination")
+		}
+	}
+	for _, c := range archgraph.Diff(before, after) {
+		if c.Edge == nil && (c.NodeID == gw || c.NodeID == old) && !c.Normal {
+			t.Errorf("change of %s must be normal: %+v", c.NodeID, c)
+		}
+	}
+	for _, f := range controlGapFindings(after) {
+		if strings.HasPrefix(f.Message, "WAF") {
+			t.Errorf("WAF closed by a decision: %s", f.Message)
+		}
+	}
+	if err := pass.Revoke("ADR-P3"); err != nil || len(pass.ActiveDecisions()) != 2 {
+		t.Fatalf("revoke: %v", err)
+	}
+	if _, err := pass.Record(passport.Decision{Title: "x"}, "head", time.Now()); err == nil {
+		t.Fatal("empty choice must fail")
+	}
+}

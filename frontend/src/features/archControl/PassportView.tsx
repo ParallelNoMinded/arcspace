@@ -9,6 +9,7 @@ interface Props {
   onDecide: (gapId: string, altId: string, rationale: string) => void;
   onReopen: (gapId: string) => void;
   onFact: (factId: string, status: "locked" | "rejected" | "proposed") => void;
+  onRevoke?: (decisionId: string) => void;
 }
 
 const RISK: Record<string, string> = { low: "низкий", medium: "средний", high: "высокий" };
@@ -104,11 +105,32 @@ function GapCard({ gap, busy, onDecide, onReopen }: { gap: Gap; busy: boolean; o
   );
 }
 
-export function PassportView({ passport, busy, onDecide, onReopen, onFact }: Props) {
+export function PassportView({ passport, busy, onDecide, onReopen, onFact, onRevoke }: Props) {
   const open = passport.gaps.filter((g) => g.status === "open").length;
   const locked = passport.facts.filter((f) => f.status === "locked").length;
+  const recorded = (passport.decisions ?? []).filter((d) => !d.gapId && !d.superseded);
   return (
     <div className="space-y-5">
+      {recorded.length > 0 && (
+        <section className="rounded-lg border border-panel bg-panel">
+          <div className="flex items-baseline justify-between gap-3 px-4 py-3 border-b border-[var(--border-subtle)]">
+            <h2 className="text-[16px] font-semibold text-heading">Решения по находкам</h2>
+            <span className="text-[12px] text-muted">{recorded.length} действует · ограничения для генерации</span>
+          </div>
+          <ul>
+            {recorded.map((d) => (
+              <li key={d.id} className="flex items-start gap-3 px-4 py-2.5 border-t border-[var(--border-subtle)] first:border-t-0 text-[12.5px]">
+                <span className="font-mono text-[11px] text-[var(--accent)] shrink-0 pt-0.5">{d.id}</span>
+                <div className="min-w-0 flex-1">
+                  <div className="text-primary"><b>{d.title}:</b> {d.choice}</div>
+                  <div className="text-muted">{DIMENSION_LABELS[d.dim] ?? d.dim}{d.rationale && ` · ${d.rationale}`}{d.by && ` · ${d.by}`}</div>
+                </div>
+                {onRevoke && <button type="button" disabled={busy} onClick={() => onRevoke(d.id)} className="shrink-0 h-6 px-2 rounded border border-[var(--border-color)] text-[11.5px] text-secondary hover:text-primary cursor-pointer disabled:opacity-50">отменить</button>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <section className="space-y-3">
         <div className="flex items-baseline justify-between gap-3">
           <h2 className="text-[16px] font-semibold text-heading">Пробелы PRD</h2>
