@@ -1,0 +1,104 @@
+{
+  "uid": "arcspace-architecture",
+  "title": "ArcSpace — Архитектура, алерты и LLM-вызовы",
+  "tags": ["arcspace", "drift", "llm", "alerts"],
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "timezone": "browser",
+  "refresh": "30s",
+  "time": { "from": "now-24h", "to": "now" },
+  "templating": { "list": [] },
+  "annotations": { "list": [] },
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Открытые алерты",
+      "datasource": { "uid": "prometheus" },
+      "gridPos": { "h": 5, "w": 6, "x": 0, "y": 0 },
+      "options": { "colorMode": "background", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "fieldConfig": { "defaults": { "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 1 }] } }, "overrides": [] },
+      "targets": [{ "expr": "sum by (severity) (arcspace_alerts_firing)", "legendFormat": "{{severity}}", "refId": "A" }]
+    },
+    {
+      "type": "stat",
+      "title": "Ненормальные дрейфы (все проекты)",
+      "description": "Галлюцинации, нарушения PRD, расхождения между схемами и с WBS по последним снимкам графов проектов",
+      "datasource": { "uid": "prometheus" },
+      "gridPos": { "h": 5, "w": 6, "x": 6, "y": 0 },
+      "options": { "colorMode": "background", "graphMode": "area", "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "fieldConfig": { "defaults": { "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 1 }, { "color": "red", "value": 20 }] } }, "overrides": [] },
+      "targets": [{ "expr": "sum(arcspace_drift_findings{class=~\"hallucination|prd_violation|cross_view|business_design_gap|design_wbs_gap\"})", "legendFormat": "дрейфы", "refId": "A" }]
+    },
+    {
+      "type": "stat",
+      "title": "Расход на LLM за 24 ч, $",
+      "datasource": { "uid": "arcspace-pg" },
+      "gridPos": { "h": 5, "w": 6, "x": 12, "y": 0 },
+      "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "fieldConfig": { "defaults": { "unit": "currencyUSD", "decimals": 2 }, "overrides": [] },
+      "targets": [{ "format": "table", "rawQuery": true, "rawSql": "SELECT COALESCE(SUM(cost_usd), 0) AS cost FROM llm_calls WHERE at >= NOW() - INTERVAL '24 hours'", "refId": "A" }]
+    },
+    {
+      "type": "stat",
+      "title": "Доля ошибок LLM за 24 ч",
+      "datasource": { "uid": "arcspace-pg" },
+      "gridPos": { "h": 5, "w": 6, "x": 18, "y": 0 },
+      "options": { "colorMode": "background", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "decimals": 1, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 0.1 }, { "color": "red", "value": 0.3 }] } }, "overrides": [] },
+      "targets": [{ "format": "table", "rawQuery": true, "rawSql": "SELECT COALESCE(AVG(CASE WHEN outcome <> 'ok' THEN 1.0 ELSE 0 END), 0) AS errors FROM llm_calls WHERE at >= NOW() - INTERVAL '24 hours'", "refId": "A" }]
+    },
+    {
+      "type": "timeseries",
+      "title": "Дрейфы по классу",
+      "datasource": { "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 5 },
+      "targets": [{ "expr": "sum by (class) (arcspace_drift_findings)", "legendFormat": "{{class}}", "refId": "A" }]
+    },
+    {
+      "type": "bargauge",
+      "title": "Дрейфы по измерению",
+      "datasource": { "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 5 },
+      "options": { "orientation": "horizontal", "displayMode": "gradient", "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "targets": [{ "expr": "sort_desc(sum by (dimension) (arcspace_drift_findings))", "legendFormat": "{{dimension}}", "refId": "A", "instant": true }]
+    },
+    {
+      "type": "timeseries",
+      "title": "LLM-вызовы по версии промпта",
+      "description": "Сравнение версий системного промпта (promptcore.Version) по объёму и ошибкам",
+      "datasource": { "uid": "arcspace-pg" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 13 },
+      "targets": [{ "format": "time_series", "rawQuery": true, "rawSql": "SELECT date_trunc('hour', at) AS time, COALESCE(NULLIF(prompt_version, ''), 'без версии') || CASE WHEN outcome <> 'ok' THEN ' · ошибки' ELSE '' END AS metric, COUNT(*) AS value FROM llm_calls WHERE $__timeFilter(at) GROUP BY 1, 2 ORDER BY 1", "refId": "A" }]
+    },
+    {
+      "type": "timeseries",
+      "title": "Стоимость LLM по задаче, $/ч",
+      "datasource": { "uid": "arcspace-pg" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 13 },
+      "fieldConfig": { "defaults": { "unit": "currencyUSD", "custom": { "drawStyle": "bars", "stacking": { "mode": "normal" } } }, "overrides": [] },
+      "targets": [{ "format": "time_series", "rawQuery": true, "rawSql": "SELECT date_trunc('hour', at) AS time, COALESCE(NULLIF(purpose, ''), 'прочее') AS metric, SUM(cost_usd) AS value FROM llm_calls WHERE $__timeFilter(at) GROUP BY 1, 2 ORDER BY 1", "refId": "A" }]
+    },
+    {
+      "type": "table",
+      "title": "Модели: вызовы, ошибки, p95",
+      "datasource": { "uid": "arcspace-pg" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 21 },
+      "targets": [{ "format": "table", "rawQuery": true, "rawSql": "SELECT model AS \"Модель\", purpose AS \"Задача\", COUNT(*) AS \"Вызовов\", COUNT(*) FILTER (WHERE outcome <> 'ok') AS \"Ошибок\", ROUND((percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms) / 1000)::numeric, 1) AS \"p95, с\", ROUND(SUM(cost_usd)::numeric, 2) AS \"$\" FROM llm_calls WHERE $__timeFilter(at) GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 50", "refId": "A" }]
+    },
+    {
+      "type": "table",
+      "title": "Алерты (последние)",
+      "datasource": { "uid": "arcspace-pg" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 21 },
+      "targets": [{ "format": "table", "rawQuery": true, "rawSql": "SELECT fired_at AS \"Время\", severity AS \"Важность\", title AS \"Алерт\", status AS \"Статус\", ack_by AS \"Подтвердил\" FROM alerts ORDER BY (status = 'firing') DESC, fired_at DESC LIMIT 50", "refId": "A" }]
+    },
+    {
+      "type": "table",
+      "title": "Последние ошибки LLM",
+      "datasource": { "uid": "arcspace-pg" },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 29 },
+      "targets": [{ "format": "table", "rawQuery": true, "rawSql": "SELECT at AS \"Время\", model AS \"Модель\", purpose AS \"Задача\", prompt_version AS \"Промпт\", duration_ms AS \"мс\", error AS \"Ошибка\" FROM llm_calls WHERE outcome <> 'ok' AND $__timeFilter(at) ORDER BY at DESC LIMIT 100", "refId": "A" }]
+    }
+  ]
+}

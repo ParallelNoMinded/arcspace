@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Activity, BarChart3, Bot, FileJson, RefreshCw, ExternalLink, ShieldCheck, History, Waves } from "lucide-react";
+import { Activity, BarChart3, Bell, Bot, FileJson, RefreshCw, ExternalLink, ShieldCheck, History, Waves } from "lucide-react";
 import { fetchMonitoringStatus, fetchRecentJobs, checkConsistency, fetchConsistencyHistory } from "../services/api";
 import type { MonitoringStatus, RecentJob } from "../types";
 import type { ConsistencyReport, ConsistencyHistoryItem } from "../services/api";
@@ -9,11 +9,13 @@ import { useUIState } from "../context/DashboardContext";
 import { useDiagramActions } from "../context/DiagramContext";
 import { QualityCard, StabilityTabPanel, fmtTs, qVerdict } from "../components/QualityPanels";
 import type { C4Tab } from "../types";
+import { AlertsPanel, LlmCallsPanel } from "../features/monitoring";
 
-export type MonitorTab = "overview" | "jobs" | "llm" | "logs" | "consistency" | "stability";
+export type MonitorTab = "overview" | "alerts" | "jobs" | "llm" | "logs" | "consistency" | "stability";
 
 const TABS: { id: MonitorTab; label: string; icon: ReactNode }[] = [
   { id: "overview", label: "Обзор", icon: <Activity className="w-3.5 h-3.5" /> },
+  { id: "alerts", label: "Алерты", icon: <Bell className="w-3.5 h-3.5" /> },
   { id: "jobs", label: "Jobs", icon: <FileJson className="w-3.5 h-3.5" /> },
   { id: "llm", label: "LLM", icon: <Bot className="w-3.5 h-3.5" /> },
   { id: "logs", label: "Логи", icon: <BarChart3 className="w-3.5 h-3.5" /> },
@@ -244,7 +246,7 @@ function ConsistencyTabPanel() {
   );
 }
 
-export function MonitoringPage({ initialTab }: { initialTab?: MonitorTab }) {
+export function MonitoringPage({ initialTab, onOpenLink }: { initialTab?: MonitorTab; onOpenLink?: (link: string) => void }) {
   const [tab, setTab] = useState<MonitorTab>("overview");
   const [status, setStatus] = useState<MonitoringStatus | null>(null);
   const [jobs, setJobs] = useState<RecentJob[]>([]);
@@ -431,24 +433,10 @@ export function MonitoringPage({ initialTab }: { initialTab?: MonitorTab }) {
             )}
           </div>
         )}
-        {/* LLM: iframe Phoenix */}
-        {tab === "llm" && (
-          <div className="h-full w-full">
-            {phoenix ? (
-              <iframe
-                title="Phoenix LLM Traces"
-                src={phoenix}
-                className="w-full h-full rounded-xl border-2 border-panel bg-card"
-                sandbox="allow-scripts allow-same-origin allow-forms"
-              />
-            ) : (
-              <EmptyState
-                title="Phoenix не настроен"
-                hint="Поднимите стек (см. вкладку «Обзор») и добавьте PHOENIX_URL=http://localhost:4182 в .env — здесь появятся LLM-трейсы (Arize Phoenix OSS)."
-              />
-            )}
-          </div>
-        )}
+        {/* Алерты: правила бэкенда, подтверждение */}
+        {tab === "alerts" && isAdmin && <AlertsPanel onOpen={onOpenLink} />}
+        {/* LLM: журнал вызовов из БД; трейсы целиком — Phoenix */}
+        {tab === "llm" && isAdmin && <LlmCallsPanel phoenixUrl={phoenix || undefined} />}
 
         {/* Логи: Grafana Explore */}
         {tab === "logs" && (

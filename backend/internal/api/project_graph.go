@@ -405,4 +405,5 @@ func snapshotProjectGraph(ctx context.Context, pool *pgxpool.Pool, projectID, au
 	if _, err := newGraphStore(pool).Save(ctx, projectID, g, author, reason); err != nil {
 		slog.Warn("arch graph: snapshot failed", "project", projectID, "error", err)
 	}
+	observeProjectDrift(ctx, pool, projectID, g)
 }

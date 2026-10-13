@@ -15,13 +15,18 @@ import (
 	"time"
 
 	"arcspace/backend/internal/ai"
+	"arcspace/backend/internal/alerting"
+	alertstore "arcspace/backend/internal/alerting/pgstore"
 	"arcspace/backend/internal/api"
 	"arcspace/backend/internal/auth"
 	"arcspace/backend/internal/config"
 	"arcspace/backend/internal/db"
 	"arcspace/backend/internal/jobs"
+	"arcspace/backend/internal/llmlog"
+	llmlogstore "arcspace/backend/internal/llmlog/pgstore"
 	"arcspace/backend/internal/mcp"
 	"arcspace/backend/internal/observability"
+	"arcspace/backend/internal/promptcore"
 	"arcspace/backend/internal/vault"
 )
 
@@ -41,6 +46,9 @@ type Server struct {
 	skillsDir  string
 	authStore  *auth.Store
 	vault      *vault.Vault
+	// Журнал LLM-вызовов и алерты (nil без БД).
+	llmLog *llmlogstore.Store
+	alerts alerting.Store
 
 	// healthFailures — счётчик последовательных неудач health-check по провайдеру,
 	// чтобы транзиентный сбой не выключал провайдера навсегда.
@@ -226,6 +234,17 @@ func NewServer() (*Server, error) {
 
 	go startBackgroundHealthChecks(ctx, srv)
 
+	// Версия системного промпта — в LLM-спанах и журнале вызовов.
+	ai.PromptVersion = promptcore.Version
+	if dbConn != nil {
+		srv.llmLog = llmlogstore.New(dbConn.Pool)
+		llmlog.SetSink(srv.llmLog)
+		go srv.llmLog.Run(ctx)
+		srv.alerts = alertstore.New(dbConn.Pool)
+		engine := alerting.NewEngine(srv.alerts, api.AlertRules(dbConn.Pool, srv.llmLog)...)
+		go api.RunAlerting(ctx, engine, srv.alerts, time.Minute)
+	}
+
 	return srv, nil
 }
 
@@ -235,6 +254,9 @@ func (s *Server) Start() {
 	registerRoutes(mux, s.cfg, s.router, s.queue, s.dbConn,
 		s.skillStore, s.mcpHost, s.providers, s.mr, s.sfs, s.skillsDir, s.authStore,
 		s.jobManager, s.vault)
+	if s.llmLog != nil && s.alerts != nil {
+		registerMonitoringRoutes(mux, s.cfg, s.authStore, s.llmLog, s.alerts)
+	}
 
 	// Observability-обёртка: трейсы (otelhttp), HTTP-метрики, X-Request-Id,
 	// access-лог. В no-op режиме — только метрики и логи, поведение то же.

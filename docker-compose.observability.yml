@@ -128,6 +128,10 @@ services:
       - GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer
       - GF_AUTH_DISABLE_LOGIN_FORM=true
       - GF_USERS_DEFAULT_THEME=dark
+      # Источник «ArcSpace DB» (llm_calls, alerts); лучше пользователь только на чтение.
+      - GRAFANA_PG_USER=${GRAFANA_PG_USER:-${POSTGRES_USER:-arcspace}}
+      - GRAFANA_PG_PASSWORD=${GRAFANA_PG_PASSWORD:-${POSTGRES_PASSWORD:-}}
+      - GRAFANA_PG_DB=${POSTGRES_DB:-arcspace}
     volumes:
       - ./deploy/observability/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./deploy/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro

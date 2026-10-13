@@ -9,7 +9,9 @@ import (
 	"strings"
 	"time"
 
+	alertstore "arcspace/backend/internal/alerting/pgstore"
 	"arcspace/backend/internal/archgraph/pgstore"
+	llmlogstore "arcspace/backend/internal/llmlog/pgstore"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -177,6 +179,8 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		{"041_analysis_presets", analysisPresetsSQL},
 		{"042_saved_projects_architect", savedProjectsArchitectSQL},
 		{"043_arch_graph_revisions", pgstore.Schema},
+		{"044_llm_calls", llmlogstore.Schema},
+		{"045_alerts", alertstore.Schema},
 	}
 
 	for _, m := range migrations {

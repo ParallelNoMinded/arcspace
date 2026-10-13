@@ -9,12 +9,14 @@ import (
 	"strings"
 
 	"arcspace/backend/internal/ai"
+	"arcspace/backend/internal/alerting"
 	"arcspace/backend/internal/api"
 	"arcspace/backend/internal/auth"
 	"arcspace/backend/internal/config"
 	"arcspace/backend/internal/db"
 	"arcspace/backend/internal/gpucalc"
 	"arcspace/backend/internal/jobs"
+	"arcspace/backend/internal/llmlog"
 	"arcspace/backend/internal/mcp"
 	"arcspace/backend/internal/vault"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -49,6 +51,17 @@ func checkRoleRW(read, write auth.Role, next http.HandlerFunc) http.HandlerFunc 
 		}
 		next(w, r)
 	}
+}
+
+// registerMonitoringRoutes — алерты и журнал LLM-вызовов (admin).
+func registerMonitoringRoutes(mux *http.ServeMux, cfg *config.Config, authStore *auth.Store, llm llmlog.Store, alerts alerting.Store) {
+	authn := auth.Authenticate(auth.Mode(cfg.AuthMode), authStore)
+	gate := func(h http.HandlerFunc) http.HandlerFunc {
+		return api.CORS(cfg.CORSOrigin, authn(checkRole(auth.RoleAdmin, h)))
+	}
+	mux.HandleFunc("/api/monitoring/alerts", gate(api.AlertsHandler(alerts)))
+	mux.HandleFunc("/api/monitoring/alerts/", gate(api.AlertsHandler(alerts)))
+	mux.HandleFunc("/api/monitoring/llm/", gate(api.LLMCallsHandler(llm)))
 }
 
 func registerRoutes(

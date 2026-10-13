@@ -21,6 +21,7 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
+	"arcspace/backend/internal/llmlog"
 	"arcspace/backend/internal/observability"
 )
 
@@ -220,6 +221,10 @@ func (p *OpenAICompatibleProvider) genaiSpan(ctx context.Context, req Completion
 	if req.Purpose != "" {
 		attrs = append(attrs, attribute.String("arcspace.task", req.Purpose))
 	}
+	if PromptVersion != "" {
+		attrs = append(attrs, attribute.String("arcspace.prompt_version", PromptVersion),
+			attribute.String("llm.prompt_template.version", PromptVersion))
+	}
 	if req.MaxTokens > 0 {
 		attrs = append(attrs, attribute.Int("gen_ai.request.max_tokens", req.MaxTokens))
 	}
@@ -235,6 +240,14 @@ func (p *OpenAICompatibleProvider) genaiSpan(ctx context.Context, req Completion
 }
 
 func (p *OpenAICompatibleProvider) recordAIMetrics(duration time.Duration, usage Usage, err error, purpose string) {
+	call := llmlog.Call{Provider: p.providerLabel(), Model: p.model, Purpose: purpose, PromptVersion: PromptVersion, Outcome: "ok",
+		DurationMs: duration.Milliseconds(), PromptTokens: usage.PromptTokens, CompletionTokens: usage.CompletionTokens}
+	if err != nil {
+		call.Outcome, call.Error = "error", err.Error()
+	} else {
+		call.CostUSD = CostUSD(ResolveModelPrice(p.model), usage.PromptTokens, usage.CompletionTokens)
+	}
+	llmlog.Record(call)
 	m := observability.Global()
 	if m == nil || m.Metrics == nil {
 		return
@@ -262,6 +275,10 @@ func (p *OpenAICompatibleProvider) recordAIMetrics(duration time.Duration, usage
 		}
 	}
 }
+
+// PromptVersion — версия системного промпта (internal/promptcore), задаётся
+// при старте сервера: попадает в LLM-спаны и журнал вызовов.
+var PromptVersion string
 
 func truncateForSpan(s string, max int) string {
 	if len(s) <= max {

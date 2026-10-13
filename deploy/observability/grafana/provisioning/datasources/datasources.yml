@@ -32,3 +32,19 @@ datasources:
     access: proxy
     url: http://tempo:3200
     editable: false
+  # Журнал LLM-вызовов (llm_calls) и алерты (alerts) из БД приложения.
+  # Рекомендуется отдельный пользователь только на чтение: GRAFANA_PG_USER/GRAFANA_PG_PASSWORD.
+  - name: ArcSpace DB
+    uid: arcspace-pg
+    type: grafana-postgresql-datasource
+    access: proxy
+    url: postgres:5432
+    user: $GRAFANA_PG_USER
+    jsonData:
+      database: $GRAFANA_PG_DB
+      sslmode: disable
+      postgresVersion: 1500
+      timescaledb: false
+    secureJsonData:
+      password: $GRAFANA_PG_PASSWORD
+    editable: false

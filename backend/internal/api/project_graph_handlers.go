@@ -20,7 +20,17 @@ import (
 	"arcspace/backend/internal/archgraph"
 	"arcspace/backend/internal/auth"
 	"arcspace/backend/internal/views"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+// projectFindings — все находки проекта: граф, консистентность артефактов,
+// пробелы обязательных мер, нестабильные элементы.
+func projectFindings(ctx context.Context, pool *pgxpool.Pool, projectID string, g archgraph.Graph) []archgraph.Finding {
+	findings := append(archgraph.Validate(g), consistencyGraphFindings(ctx, pool, projectID)...)
+	findings = append(findings, controlGapFindings(g)...)
+	return append(findings, instabilityFindings(g)...)
+}
 
 const maxGraphChanges = 300
 
@@ -64,9 +74,7 @@ func (h *ProjectHandler) handleGraph(w http.ResponseWriter, r *http.Request, pro
 			JSONError(w, "project not found", http.StatusNotFound)
 			return
 		}
-		findings := append(archgraph.Validate(g), h.consistencyGraphFindings(ctx, projectID)...)
-		findings = append(findings, controlGapFindings(g)...)
-		resp := graphResponse{Graph: g, Findings: append(findings, instabilityFindings(g)...)}
+		resp := graphResponse{Graph: g, Findings: projectFindings(ctx, h.Pool, projectID, g)}
 		if latest, err := store.Get(ctx, projectID, 0); err == nil {
 			resp.LatestRev = latest.Rev
 		}
@@ -153,10 +161,10 @@ func (h *ProjectHandler) handleGraph(w http.ResponseWriter, r *http.Request, pro
 
 // consistencyGraphFindings — находки проверки консистентности (схемы против
 // PRD и друг друга) в классах матрицы дрейфа.
-func (h *ProjectHandler) consistencyGraphFindings(ctx context.Context, projectID string) []archgraph.Finding {
+func consistencyGraphFindings(ctx context.Context, pool *pgxpool.Pool, projectID string) []archgraph.Finding {
 	var prd string
 	var resultJSON []byte
-	if err := h.Pool.QueryRow(ctx,
+	if err := pool.QueryRow(ctx,
 		`SELECT COALESCE(requirements, ''), COALESCE(result, '{}'::jsonb) FROM saved_projects WHERE id=$1`, projectID).
 		Scan(&prd, &resultJSON); err != nil {
 		return nil
