@@ -444,6 +444,12 @@ func (s *JobProcessorSet) diagramProcessor(ctx context.Context, job *jobs.Job, e
 		}
 	}
 
+	// Перегенерация уже построенной LLM-схемы — новый ответ модели, а не тот же
+	// из кэша (иначе «Сгенерировать» без фидбека ничего не меняет).
+	if req.Mode != "repair" && s.tabGenerated(ctx, req.ProjectID, req.Type) {
+		ctx = WithFreshGeneration(ctx)
+	}
+
 	purpose := "diagram." + req.Type
 	var promptText string
 	if req.Mode == "repair" {
@@ -522,6 +528,18 @@ func (s *JobProcessorSet) projectArtifacts(ctx context.Context, projectID string
 	var stories []WBSStory
 	_ = json.Unmarshal(in.WBS.Stories, &stories)
 	return in, stories, true
+}
+
+// tabGenerated — у проекта уже сохранена схема вкладки.
+func (s *JobProcessorSet) tabGenerated(ctx context.Context, projectID, tab string) bool {
+	in, _, ok := s.projectArtifacts(ctx, projectID)
+	if !ok {
+		return false
+	}
+	if tab == "api" {
+		return strings.TrimSpace(in.Spec) != ""
+	}
+	return strings.TrimSpace(in.Diagrams[tab]) != ""
 }
 
 // callDiagramAI — вызов модели для диаграммы. OpenAPI-спека объёмная: для API
