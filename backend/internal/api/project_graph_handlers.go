@@ -214,7 +214,7 @@ func consistencyAsGraphFinding(f ConsistencyFinding) archgraph.Finding {
 	if f.Location != "" {
 		msg += " — " + f.Location
 	}
-	return archgraph.Finding{Class: class, Severity: consistencySeverity[f.Severity], Dim: dim, Message: msg}
+	return archgraph.Finding{Class: class, Severity: consistencySeverity[f.Severity], Dim: dim, Message: msg, Tab: tab}
 }
 
 // controlGapFindings — пробелы обязательных мер из схем контроля (views).

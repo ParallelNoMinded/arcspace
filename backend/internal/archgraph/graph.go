@@ -160,6 +160,15 @@ func (b *Builder) Node(n Node) string {
 
 func (b *Builder) Has(id string) bool { _, ok := b.nodes[id]; return ok }
 
+// Update changes a node already added; false — no such node.
+func (b *Builder) Update(id string, fn func(*Node)) bool {
+	i, ok := b.nodes[id]
+	if ok {
+		fn(&b.g.Nodes[i])
+	}
+	return ok
+}
+
 // Edge adds an edge; edges to unknown nodes are kept and reported by Validate.
 func (b *Builder) Edge(e Edge) {
 	if e.From == "" || e.To == "" || b.edges[e.key()] {

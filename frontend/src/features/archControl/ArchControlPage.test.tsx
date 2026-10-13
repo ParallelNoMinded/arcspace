@@ -24,6 +24,7 @@ const graph: GraphResponse = {
 const api = vi.hoisted(() => ({
   graph: vi.fn(), passport: vi.fn(), revisions: vi.fn(), decide: vi.fn(), setFact: vi.fn(),
   reopen: vi.fn(), snapshot: vi.fn(), setBaseline: vi.fn(), extractPassport: vi.fn(), diff: vi.fn(),
+  recordDecision: vi.fn(), revokeDecision: vi.fn(),
 }));
 vi.mock("./api", () => ({ archControlApi: api }));
 vi.mock("../../components/ModelPickerModal", () => ({ ModelPickerModal: () => null }));
@@ -59,6 +60,30 @@ describe("ArchControlPage", () => {
     fireEvent.click(screen.getByRole("button", { name: /Зафиксировать выбор/ }));
     await waitFor(() => expect(api.decide).toHaveBeenCalledWith("p1", "G1", "b", ""));
     expect(await screen.findByText(/решено · ADR-P1/)).toBeTruthy();
+  });
+
+  it("fixes a finding in its schema and records a decision for a hallucination", async () => {
+    api.graph.mockResolvedValue({
+      ...graph,
+      graph: { nodes: [{ id: "container:gw", kind: "container", label: "API Gateway" }], edges: [] },
+      findings: [
+        { class: "prd_violation", severity: "critical", dim: "Платформа", message: "Облако в Deploy не совпадает с PRD", tab: "deploy" },
+        { class: "hallucination", severity: "low", dim: "Контейнеры", message: "Контейнер «API Gateway» без источника в PRD или решении", nodes: ["container:gw"] },
+      ],
+    });
+    api.recordDecision.mockResolvedValue(passport);
+    const onFix = vi.fn();
+    render(<ArchControlPage projectId="p1" onFix={onFix} />);
+    fireEvent.click(await screen.findByRole("tab", { name: /Дрейфы/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Починить в DEPLOY/ }));
+    expect(onFix).toHaveBeenCalledWith("deploy", expect.stringContaining("Облако в Deploy не совпадает с PRD"));
+
+    fireEvent.click(screen.getAllByRole("button", { name: /Оформить решением/ })[1]);
+    expect((screen.getByDisplayValue("Принять «API Gateway»") as HTMLInputElement).value).toBe("Принять «API Gateway»");
+    fireEvent.click(screen.getByRole("button", { name: /Записать в паспорт/ }));
+    await waitFor(() => expect(api.recordDecision).toHaveBeenCalledWith("p1", expect.objectContaining({
+      choice: "Принять «API Gateway»", dim: "Контейнеры", nodes: ["container:gw"],
+    })));
   });
 
   it("offers to build the passport when there is none", async () => {

@@ -24,7 +24,70 @@ type Decision struct {
 	By          string    `json:"by,omitempty"`
 	At          time.Time `json:"at"`
 	Superseded  bool      `json:"superseded,omitempty"`
+	// Nodes — элементы графа, которые решение принимает или убирает
+	// (решение, оформленное из находки дрейфа; у выбора по пробелу пусто).
+	Nodes []string `json:"nodes,omitempty"`
 }
+
+// ErrEmptyDecision — у решения нет названия или выбора.
+var ErrEmptyDecision = errors.New("passport: decision needs a title and a choice")
+
+// Record records a decision that is not a choice among gap alternatives:
+// the architect accepts a drifted element, closes a missing control or
+// settles a finding. It is a constraint for later generations like any other.
+func (p *Passport) Record(d Decision, by string, now time.Time) (Decision, error) {
+	d.Title, d.Choice, d.Rationale, d.Dim = strings.TrimSpace(d.Title), strings.TrimSpace(d.Choice), strings.TrimSpace(d.Rationale), DimOf(d.Dim)
+	if d.Title == "" || d.Choice == "" {
+		return Decision{}, ErrEmptyDecision
+	}
+	d.ID, d.GapID, d.By, d.At, d.Superseded = fmt.Sprintf("ADR-P%d", len(p.Decisions)+1), "", by, now.UTC(), false
+	for _, f := range p.Facts {
+		if f.Dim == d.Dim && f.Status != "rejected" {
+			d.Constraints = append(d.Constraints, f.ID)
+		}
+	}
+	p.Decisions = append(p.Decisions, d)
+	return d, nil
+}
+
+// Revoke supersedes a recorded decision (decisions of gaps are reopened via
+// Reopen instead).
+func (p *Passport) Revoke(id string) error {
+	for i := range p.Decisions {
+		if p.Decisions[i].ID == id && p.Decisions[i].GapID == "" {
+			p.Decisions[i].Superseded = true
+			return nil
+		}
+	}
+	return ErrUnknownDecision
+}
+
+// rowDims maps rows of the drift matrix that are not passport dimensions.
+var rowDims = map[string]string{
+	"Контейнеры": "stack", "Компоненты": "stack", "Сущности": "stores", "Операции API": "integrations",
+	"Контекст": "integrations", "Связи": "protocols", "Сценарии": "scope", "WBS": "scope", "Решения": "scope",
+}
+
+// DimOf normalizes a dimension: a passport key, its label or a row of the
+// drift matrix. Unknown — "scope".
+func DimOf(s string) string {
+	s = strings.TrimSpace(s)
+	if _, ok := DimensionLabels[s]; ok {
+		return s
+	}
+	for k, l := range DimensionLabels {
+		if l == s {
+			return k
+		}
+	}
+	if d, ok := rowDims[s]; ok {
+		return d
+	}
+	return "scope"
+}
+
+// ErrUnknownDecision — no recorded decision with the id.
+var ErrUnknownDecision = errors.New("passport: unknown decision")
 
 var (
 	ErrUnknownGap         = errors.New("passport: unknown gap")

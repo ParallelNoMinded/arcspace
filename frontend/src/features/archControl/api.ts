@@ -3,7 +3,7 @@
 
 import { waitForJobResult } from "../../services/api";
 import type { ModelChoice } from "../../domain/modelPick";
-import type { ControlView, ControlViewKind, GraphDrift, GraphResponse, Passport, Revision, WBSPlanResponse } from "./types";
+import type { ControlView, ControlViewKind, DecisionDraft, GraphDrift, GraphResponse, Passport, Revision, WBSPlanResponse } from "./types";
 
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { headers: { "Content-Type": "application/json" }, ...init });
@@ -57,6 +57,11 @@ export const archControlApi = {
     }),
   reopen: (projectId: string, gapId: string) =>
     call<Passport>(`${base(projectId)}/passport/gaps/${encodeURIComponent(gapId)}/reopen`, { method: "POST" }),
+  /** Оформить находку решением архитектора (паспорт создаётся, если его нет). */
+  recordDecision: (projectId: string, d: DecisionDraft) =>
+    call<Passport>(`${base(projectId)}/passport/decisions`, { method: "POST", body: JSON.stringify(d) }),
+  revokeDecision: (projectId: string, id: string) =>
+    call<Passport>(`${base(projectId)}/passport/decisions/${encodeURIComponent(id)}/revoke`, { method: "POST" }),
 
   wbsPlan: (projectId: string) => call<WBSPlanResponse>(`${base(projectId)}/wbs-plan`),
   /** Эталонный WBS архитектора: выгрузка WBS или список задач {phase, name, hours}. */

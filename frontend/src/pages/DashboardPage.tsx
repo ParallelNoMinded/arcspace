@@ -565,7 +565,15 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
         {s.activeSection === "calibration" && <CalibrationPage />}
         {s.activeSection === "control" && s.projectId && s.projectId !== "saving..." && (
           <Suspense fallback={<div className="flex-1 flex items-center justify-center text-secondary text-[13px]">Загрузка…</div>}>
-            <ArchControlPage projectId={s.projectId} />
+            <ArchControlPage projectId={s.projectId} onFix={(tab, feedback) => {
+              // Адресная починка: открыть схему и перегенерировать её с находкой в фидбеке
+              // (C1/C2 — через модель архитектуры, как кнопка «Перегенерировать» на схеме).
+              a.onSetActiveSection("architecture");
+              a.onSetDashboardTab("schema");
+              a.onSetActiveC4Tab(tab);
+              if (tab === "c1" || tab === "c2") a.onRegenerateFeedback?.(feedback);
+              else a.onRegenerateTab?.(tab, feedback);
+            }} />
           </Suspense>
         )}
 

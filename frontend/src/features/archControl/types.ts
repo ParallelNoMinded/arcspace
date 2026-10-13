@@ -43,6 +43,8 @@ export interface Finding {
   dim: string;
   message: string;
   nodes?: string[];
+  /** Схема, где находку чинят (c1…api); пусто — по измерению. */
+  tab?: string;
 }
 
 export interface Change {
@@ -140,7 +142,12 @@ export interface Decision {
   by?: string;
   at: string;
   superseded?: boolean;
+  /** Элементы графа, которые решение принимает или убирает (решение из находки). */
+  nodes?: string[];
 }
+
+/** Решение архитектора из находки дрейфа. */
+export interface DecisionDraft { title: string; choice: string; dim: string; rationale?: string; nodes?: string[] }
 
 export interface Passport {
   version: number;
