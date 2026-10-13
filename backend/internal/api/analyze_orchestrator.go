@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"arcspace/backend/internal/ai"
+	"arcspace/backend/internal/artifacts"
 )
 
 type phaseResult struct {
@@ -198,6 +199,7 @@ func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router,
 		}
 		if err == nil {
 			attachPlatform(m, originalReq) // полный PRD: пересказ может потерять облако и среды
+			m.Basis = map[string]string{artifacts.Passport: artifacts.Hash(pr.constraints)}
 			tabs := renderAllModelTabs(m)
 			pr.mu.Lock()
 			pr.result.ArchModel = m

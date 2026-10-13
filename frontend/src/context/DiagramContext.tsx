@@ -22,7 +22,7 @@ export interface DiagramActions {
   onSetBackendSvg: (v: string) => void;
   onSetPumlCode: (code: string) => void;
   onSetDiagram: (tab: C4Tab, diagram?: C4Diagram) => void;
-  onRegenerateTab?: (tab: C4Tab, feedback?: string, fresh?: boolean, choice?: ModelChoice) => void;
+  onRegenerateTab?: (tab: C4Tab, feedback?: string, fresh?: boolean, choice?: ModelChoice) => Promise<void> | void;
   /** Догенерация недостающих схем (пакеты документов): по одной, выбранной моделью. */
   onGenerateTabs?: (tabs: C4Tab[], choice: ModelChoice) => Promise<void>;
   onRollbackTab?: (tab: C4Tab) => void;

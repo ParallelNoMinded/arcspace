@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"arcspace/backend/internal/ai"
+	"arcspace/backend/internal/artifacts"
 	"arcspace/backend/internal/db"
 	"arcspace/backend/internal/jobs"
 	"arcspace/backend/internal/passport"
@@ -438,6 +439,7 @@ func (s *JobProcessorSet) diagramProcessor(ctx context.Context, job *jobs.Job, e
 	if req.Mode != "repair" {
 		d = s.gateGeneratedTab(ctx, router, req.ProjectID, req.Type, req.Requirements, withoutFeedback(rawRequirements), d)
 	}
+	s.stampBasis(ctx, req.ProjectID, req.Type, d, req.Mode == "repair")
 
 	// Сохраняем в проект на сервере: генерация идёт минутами, и браузер
 	// пользователя к её концу может быть уже на другой странице.
@@ -599,6 +601,9 @@ func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job
 		arch.Diagrams = map[string]string{}
 	}
 	fromModel := s.batchModelTabs(ctx, router, req, arch, rawRequirements, diagramTypes, results)
+	// Отпечатки входов после модели: основание API и Sequence пакета.
+	stored, _ := loadStoredArtifacts(ctx, s.Pool, req.ProjectID)
+	fp := stored.fingerprints()
 
 	for i, diagType := range diagramTypes {
 		pt, ok := validTypes[diagType]
@@ -667,9 +672,13 @@ func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job
 		}
 
 		if d != nil {
+			if diagType == artifacts.API || diagType == artifacts.Sequence {
+				d.Basis = artifacts.BasisFor(diagType, fp)
+			}
 			results["_"+diagType] = d
 			if diagType == "api" {
 				arch.Spec = d.OpenAPISpec
+				fp[artifacts.API] = artifacts.Hash(d.OpenAPISpec)
 			} else {
 				arch.Diagrams[diagType] = d.PumlCode
 			}
@@ -756,6 +765,9 @@ func (s *JobProcessorSet) consistencyAutofix(ctx context.Context, router *ai.Rou
 			continue
 		}
 		if d := s.repairTab(ctx, router, req.Requirements, tab, cur, isSpec, msgsByTab[tab], "autofix"); d != nil {
+			if prev, ok := results["_"+tab].(*C4Diagram); ok && prev != nil {
+				d.Basis = prev.Basis // починка не меняет входов
+			}
 			results["_"+tab] = d
 			fixed++
 		}

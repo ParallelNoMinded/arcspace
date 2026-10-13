@@ -75,6 +75,7 @@ var errModelConflict = errors.New("модель архитектуры изме�
 // и открытие C3, бэкенд в нескольких репликах) не затирают друг друга.
 func saveModelPatch(ctx context.Context, s *JobProcessorSet, projectID string, baseRev int, m *ArchModel, tabs map[string]*C4Diagram) error {
 	m.Rev = baseRev + 1
+	m.Basis = modelBasis(ctx, s.Pool, projectID)
 	b, err := json.Marshal(modelResultPatch(m, tabs))
 	if err != nil {
 		return err

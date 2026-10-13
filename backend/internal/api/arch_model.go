@@ -93,6 +93,8 @@ type ArchModel struct {
 	// Unstable — элементы, которые построило меньшинство прогонов консенсуса
 	// (arch_consensus.go): в схемы не попали, ждут решения архитектора.
 	Unstable []string `json:"unstable,omitempty"`
+	// Basis — отпечаток паспорта, по которому построена модель (artifact_staleness.go).
+	Basis map[string]string `json:"basis,omitempty"`
 }
 
 var (

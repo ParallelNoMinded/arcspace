@@ -27,6 +27,7 @@ import { NormsPage } from "./NormsPage";
 import { SkillsPage } from "./SkillsPage";
 import { MonitoringPage, type MonitorTab } from "./MonitoringPage";
 import { AlertsBell } from "../features/monitoring";
+import { StaleBanner, staleReason, useStaleness } from "../features/staleness";
 import { MCPPage } from "./MCPPage";
 import { ClaudeMdPage } from "./ClaudeMdPage";
 import { ProviderSelectPage } from "./ProviderSelectPage";
@@ -115,6 +116,8 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
     try { sessionStorage.removeItem(PENDING_SECTION_KEY); } catch { /* ignore */ }
     setSection("control");
   }, [s.projectId, setSection]);
+  // Устаревшие схемы: изменились паспорт, модель, истории или контракт API.
+  const { stale, reload: reloadStale } = useStaleness(s.projectId, s.diagrams);
   const isTabReady = (tab: C4Tab) => !!(s.diagrams[tab]?.pumlCode || s.diagrams[tab]?.openapiSpec);
   const pendingTabs = C4_TABS.filter((t) => !isTabReady(t.id));
 
@@ -380,13 +383,14 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 const ready = isTabReady(t.id);
                 const generating = s.generatingTabs.has(t.id);
                 const active = s.dashboardTab === "schema" && s.activeC4Tab === t.id;
+                const outdated = ready ? stale[t.id] : undefined;
                 return (
                   <button
                     key={t.id}
                     role="tab"
                     aria-selected={active}
                     onClick={() => { a.onSetDashboardTab("schema"); a.onSetActiveC4Tab(t.id); }}
-                    title={`${t.label} — ${t.description}${ready ? "" : generating ? " (генерируется)" : " (ещё не сгенерирована — клик откроет выбор модели)"}`}
+                    title={`${t.label} — ${t.description}${outdated ? ` (устарела: изменились ${staleReason(outdated)})` : ready ? "" : generating ? " (генерируется)" : " (ещё не сгенерирована — клик откроет выбор модели)"}`}
                     className={`px-3 py-1 rounded-md text-[12.5px] font-mono transition-colors cursor-pointer border ${
                       active
                         ? "border-cyan-400 bg-cyan-950/30 text-cyan-300"
@@ -395,7 +399,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                           : "border-dashed border-panel text-muted hover:text-accent hover:border-accent/60"
                     }`}
                   >
-                    {generating ? "◌ " : ready ? "" : "+ "}{t.label}
+                    {generating ? "◌ " : outdated ? "⚠ " : ready ? "" : "+ "}{t.label}
                   </button>
                 );
               })}
@@ -409,6 +413,10 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
               {s.activeC4Tab === "er" && "ER: сущности и связи между ними."}
               {s.activeC4Tab === "api" && "API: контракты внешних интеграций."}
             </div>
+            {s.projectId && !s.productionPending && (
+              <StaleBanner stale={stale} onDone={reloadStale}
+                onRegenerate={(tab, feedback) => a.onRegenerateTab?.(tab, feedback)} />
+            )}
             {s.projectId && s.productionPending && (
               <div role="status" className="text-[12.5px] font-mono text-warning">
                 ◌ Production: остальные схемы ({pendingTabs.map((t) => t.label).join(", ")}) генерируются в фоне

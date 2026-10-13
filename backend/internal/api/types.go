@@ -65,6 +65,9 @@ type C4Diagram struct {
 	Summary     string `json:"summary"`
 	// Source — "model": схема нарисована из ArchModel (ADR-041), иначе пусто.
 	Source string `json:"source,omitempty"`
+	// Basis — отпечатки входов, из которых построена схема (internal/artifacts):
+	// по ним видно, что схема устарела.
+	Basis map[string]string `json:"basis,omitempty"`
 }
 
 type RiskItem struct {
