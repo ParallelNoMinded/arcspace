@@ -4,7 +4,7 @@
 // только в свой API-клиент (./api).
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { AlertTriangle, FileSearch, GitCompare, Loader2, Network, RefreshCw, Shield, ShieldCheck, Stamp, Table2 } from "lucide-react";
+import { AlertTriangle, FileSearch, GitCompare, ListChecks, Loader2, Network, RefreshCw, Shield, ShieldCheck, Stamp, Table2 } from "lucide-react";
 import { ModelPickerModal } from "../../components/ModelPickerModal";
 import type { ModelChoice } from "../../domain/modelPick";
 import { archControlApi } from "./api";
@@ -15,8 +15,9 @@ import { DriftView } from "./DriftView";
 import { GraphView } from "./GraphView";
 import { TraceView } from "./TraceView";
 import { ControlViewsTab } from "./ControlViewsTab";
+import { WbsPlanTab } from "./WbsPlanTab";
 
-type Tab = "overview" | "passport" | "drift" | "graph" | "views" | "trace";
+type Tab = "overview" | "passport" | "drift" | "graph" | "views" | "plan" | "trace";
 
 const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
   { id: "overview", label: "Обзор", icon: <ShieldCheck className="w-3.5 h-3.5" /> },
@@ -24,6 +25,7 @@ const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
   { id: "drift", label: "Дрейфы", icon: <GitCompare className="w-3.5 h-3.5" /> },
   { id: "graph", label: "Графы", icon: <Network className="w-3.5 h-3.5" /> },
   { id: "views", label: "Схемы контроля", icon: <Shield className="w-3.5 h-3.5" /> },
+  { id: "plan", label: "План работ", icon: <ListChecks className="w-3.5 h-3.5" /> },
   { id: "trace", label: "Трассировка", icon: <Table2 className="w-3.5 h-3.5" /> },
 ];
 
@@ -204,6 +206,7 @@ export function ArchControlPage({ projectId }: { projectId: string }) {
         {tab === "drift" && data && <DriftView findings={findings} changes={changes} baselineRev={data.baselineRev} nodeLabel={nodeLabel} />}
         {tab === "graph" && data && <GraphView graph={data.graph} />}
         {tab === "views" && <ControlViewsTab projectId={projectId} />}
+        {tab === "plan" && <WbsPlanTab projectId={projectId} onChanged={load} />}
         {tab === "trace" && data && <TraceView graph={data.graph} />}
       </div>
 

@@ -76,6 +76,10 @@ func (h *ProjectHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if len(parts) >= 2 && parts[1] == "wbs-plan" {
+		h.handleWBSPlan(w, r, projectID, parts)
+		return
+	}
 	if len(parts) >= 2 && parts[1] == "graph" {
 		h.handleGraph(w, r, projectID, parts)
 		return

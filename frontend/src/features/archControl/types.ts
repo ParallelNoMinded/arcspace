@@ -156,3 +156,46 @@ export const DIMENSION_LABELS: Record<string, string> = {
   protocols: "Протоколы", contours: "Контуры", integrations: "Интеграции", security: "Безопасность",
   observability: "Наблюдаемость", nfr: "NFR", pipelines: "Пайплайны", scope: "Ограничения scope",
 };
+
+/** Обязательная работа из графа проекта (internal/wbsplan). */
+export interface PlanItem {
+  id: string;
+  area: string;
+  target: string;
+  targetLabel: string;
+  work: string;
+  basis?: string;
+  decided: boolean;
+  normId?: string;
+  normTitle?: string;
+  hours: number;
+  coveredBy?: string[];
+}
+
+export interface PlanArea { area: string; items: number; covered: number; missingHours: number }
+
+export interface WBSPlan {
+  items: PlanItem[];
+  covered: number;
+  missing: number;
+  undecided: number;
+  missingHours: number;
+  areas: PlanArea[];
+}
+
+export interface CalibrationArea { area: string; generated: number; reference: number; ratio: number; genTasks: number; refTasks: number }
+
+export interface PlanTask { phase?: string; epic?: string; story?: string; name: string; hours: number }
+
+export interface Calibration {
+  generatedHours: number;
+  referenceHours: number;
+  ratio: number;
+  generatedPhases: number;
+  referencePhases: number;
+  areas: CalibrationArea[];
+  unmatched: PlanTask[];
+  unmatchedHours: number;
+}
+
+export interface WBSPlanResponse { plan: WBSPlan; calibration?: Calibration; referenceTasks: number }
