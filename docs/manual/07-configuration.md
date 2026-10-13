@@ -108,6 +108,7 @@
 | `GRAFANA_URL` | — | URL Grafana для iframe «Мониторинг → Обзор/Логи» (напр. `http://localhost:4181`) |
 | `PHOENIX_URL` | — | URL Phoenix для вкладки «LLM» (напр. `http://localhost:4182`) |
 | `TEMPO_URL` | — | URL Tempo для ссылок на трейсы из Jobs (напр. `http://localhost:3200`) |
+| `PRD_SUMMARY_TOKENS` | `0` | Сжимать PRD длиннее N токенов пересказом модели перед схемами. По умолчанию выключено: пересказ теряет факты PRD и даёт дрейф; включать только для моделей с маленьким контекстом |
 | `LLM_DAILY_BUDGET_USD` | `0` | Алерт «расход на LLM за сутки выше бюджета»; `0` — правило выключено |
 | `LLM_P95_LIMIT_SECONDS` | `180` | Алерт «модель отвечает медленно» (p95 за 15 минут) |
 | `GRAFANA_PG_USER` / `GRAFANA_PG_PASSWORD` | `POSTGRES_USER` / `POSTGRES_PASSWORD` | Источник «ArcSpace DB» в Grafana (таблицы `llm_calls`, `alerts`); лучше пользователь только на чтение |

@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"math"
+	"os"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -36,7 +39,17 @@ type pipelineEvent struct {
 	Data  interface{}
 }
 
-const maxSummaryTokens = 20000
+// summaryThreshold — PRD длиннее порога сжимается пересказом модели перед
+// схемами. По умолчанию выключено: пересказ теряет факты PRD (облако, среды,
+// ограничения), и схемы дрейфуют от паспорта, который цитирует полный текст.
+// PRD_SUMMARY_TOKENS > 0 включает сжатие — только для моделей с маленьким
+// контекстом.
+func summaryThreshold() int {
+	if n, err := strconv.Atoi(os.Getenv("PRD_SUMMARY_TOKENS")); err == nil && n > 0 {
+		return n
+	}
+	return math.MaxInt
+}
 
 // summarizeRequirements сжимает длинные требования в краткое резюме для архитектора.
 func summarizeRequirements(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, req string, providerName ...string) (string, error) {
@@ -132,10 +145,10 @@ func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router,
 	// result.RequirementsDigest): один PRD — один пересказ, иначе C1/C2
 	// перегенерации строились бы по другому тексту.
 	reqTokens := CountTokens(req)
-	if text := digestFor(pr.result.RequirementsDigest, req); reqTokens > maxSummaryTokens && text != "" {
+	if text := digestFor(pr.result.RequirementsDigest, req); reqTokens > summaryThreshold() && text != "" {
 		slog.Info("requirements digest reused", "original_tokens", reqTokens)
 		req = text
-	} else if reqTokens > maxSummaryTokens {
+	} else if reqTokens > summaryThreshold() {
 		pr.appendThought("Сжатие требований (превышен лимит контекста)...")
 		eventSink("thought", map[string]interface{}{
 			"text":          "Сжатие требований до ключевой информации...",

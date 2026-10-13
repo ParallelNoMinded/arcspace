@@ -138,7 +138,7 @@ type AnalysisResponse struct {
 	Thoughts           []string         `json:"thoughts"`
 	PumlCode             string           `json:"pumlCode"`
 	AnalysisSummary    string           `json:"analysisSummary"`
-	// Сжатый PRD (если исходный длиннее maxSummaryTokens) — его же берут схемы C3+.
+	// Сжатый PRD (если включено сжатие и исходный длиннее summaryThreshold) — его же берут схемы C3+.
 	RequirementsDigest *requirementsDigest `json:"requirementsDigest,omitempty"`
 	// Источник PRD: имя загруженного файла и время загрузки (текст — в requirements проекта).
 	PrdSource *PrdSource `json:"prdSource,omitempty"`

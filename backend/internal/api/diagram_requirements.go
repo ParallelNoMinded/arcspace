@@ -19,8 +19,8 @@ import (
 
 // Большой PRD и схемы C3+.
 //
-// При анализе C1/C2 строятся по сжатому PRD (summarizeRequirements, порог
-// maxSummaryTokens), а C3/Deploy/Sequence/ER/API генерировались по клику по
+// Если включено сжатие (PRD_SUMMARY_TOKENS), C1/C2 строятся по сжатому PRD (summarizeRequirements, порог
+// summaryThreshold), а C3/Deploy/Sequence/ER/API генерировались по клику по
 // полному тексту. На PRD в ~75 000 символов одна схема шла 7–10 минут и часто
 // упиралась в C4Timeout. Теперь сжатие сохраняется в проект
 // (result.requirementsDigest) и переиспользуется генерацией схем.
@@ -71,7 +71,7 @@ func loadProjectPRD(ctx context.Context, pool *pgxpool.Pool, projectID string) (
 // findDigestByHash — сохранённое сжатие того же PRD из любого проекта
 // (самое свежее); nil — нет.
 func findDigestByHash(ctx context.Context, pool *pgxpool.Pool, prd string) *requirementsDigest {
-	if pool == nil || CountTokens(prd) <= maxSummaryTokens {
+	if pool == nil || CountTokens(prd) <= summaryThreshold() {
 		return nil
 	}
 	qctx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -122,7 +122,7 @@ func digestFor(d *requirementsDigest, prd string) string {
 // (перегенерация с фидбеком), заменяется только PRD, хвост с фидбеком остаётся.
 // Любая ошибка — полный текст, как раньше.
 func (s *JobProcessorSet) diagramRequirements(ctx context.Context, router *ai.Router, projectID, reqText string) string {
-	if CountTokens(reqText) <= maxSummaryTokens {
+	if CountTokens(reqText) <= summaryThreshold() {
 		return reqText
 	}
 	prd, tail := reqText, ""
