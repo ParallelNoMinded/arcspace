@@ -546,7 +546,8 @@ export function SVGCanvas({
         onClose={() => setShowRegenerate(false)}
         onRegenerate={(feedback, fresh, choice) => {
           setShowRegenerate(false);
-          if (activeC4Tab && activeC4Tab !== "c1" && activeC4Tab !== "c2" && onRegenerateTab) {
+          // Все вкладки, включая C1/C2, — одним путём: задача схемы на сервере.
+          if (activeC4Tab && onRegenerateTab) {
             onRegenerateTab(activeC4Tab, feedback, fresh, choice);
           } else {
             onRegenerateFeedback?.(feedback, fresh, choice);

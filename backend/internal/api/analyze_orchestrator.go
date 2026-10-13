@@ -211,71 +211,15 @@ func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router,
 				eventSink("c2", tabs["c2"])
 			}
 			return
-		} else {
-			slog.Warn("arch model failed, LLM diagrams", "error", err)
-			pr.mu.Lock()
-			pr.result.ArchModelError = err.Error()
-			pr.mu.Unlock()
-			pr.appendThought(phaseErrMsg("Модель архитектуры", err) + " — схемы C1/C2 строятся напрямую")
 		}
-
-		c1Prompt := BuildPrompt(PTC1Context, req, "")
-		c1Resp, err := callAIWithChunkingPurpose(ctx, queue, router, c1Prompt, "diagram.c1", providerName...)
-		if err != nil || c1Resp == nil {
-			slog.Warn("C1 generation failed", "error", err)
-			pr.appendThought(phaseErrMsg("C1: System Context", err))
-			return
-		}
-
-		d := parseC4Response(ctx, c1Resp.Content)
-		if d == nil {
-			slog.Warn("C1 parse failed", "raw_preview", truncate(c1Resp.Content, 200))
-			pr.appendThought("C1: модель вернула неразборчивый ответ — C1 и C2 можно сгенерировать кликом по вкладке")
-			return
-		}
-
+		// Схемы C1/C2 рисует только модель: без неё — ошибка с причиной, повтор
+		// кликом по C1/C2 строит модель заново (LLM-схемы без модели не связаны
+		// с остальными и дают дрейф).
+		slog.Warn("arch model failed", "error", err)
 		pr.mu.Lock()
-		pr.result.C1Context = d
-		pr.result.PumlCode = d.PumlCode
-		pr.result.AnalysisSummary = d.Summary
+		pr.result.ArchModelError = err.Error()
 		pr.mu.Unlock()
-		pr.appendThought("Сгенерирован C1: System Context")
-
-		if !eventSink("c1", d) {
-			return
-		}
-
-		// C2 получает те же требования, что C1 (длинные уже сжаты), и реестр
-		// элементов C1: акторы, система, внешние системы с их id.
-		contextForC2 := diagramContextFor("c2", CheckInput{Diagrams: map[string]string{"c1": d.PumlCode}}, nil)
-		c2Prompt := BuildPrompt(PTC2Containers, req, contextForC2)
-		c2Resp, err := callAIWithChunkingPurpose(ctx, queue, router, c2Prompt, "diagram.c2", providerName...)
-		if err != nil || c2Resp == nil {
-			slog.Warn("C2 generation failed", "error", err)
-			pr.appendThought(phaseErrMsg("C2: Containers", err))
-			return
-		}
-		parsed := parseC4Response(ctx, c2Resp.Content)
-		if parsed == nil {
-			// Один повтор в обход кэша: модели иногда ломают JSON-обёртку ответа.
-			slog.Warn("C2 parse failed, retrying", "raw_preview", truncate(c2Resp.Content, 200))
-			if resp2, err2 := callAIWithChunkingPurpose(WithFreshGeneration(ctx), queue, router, c2Prompt, "diagram.c2", providerName...); err2 == nil && resp2 != nil {
-				parsed = parseC4Response(ctx, resp2.Content)
-			}
-		}
-		if parsed == nil {
-			pr.appendThought("C2: модель вернула неразборчивый ответ — сгенерируйте C2 кликом по вкладке")
-			return
-		}
-
-		pr.mu.Lock()
-		pr.result.C2Containers = parsed
-		pr.result.PumlCode = parsed.PumlCode
-		pr.result.AnalysisSummary = parsed.Summary
-		pr.mu.Unlock()
-		pr.appendThought("Сгенерирован C2: Containers")
-
-		eventSink("c2", parsed)
+		pr.appendThought(phaseErrMsg("Модель архитектуры", err) + " — нажмите C1 или C2, чтобы построить её повторно")
 	}()
 
 	wg.Add(1)

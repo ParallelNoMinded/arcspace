@@ -212,23 +212,9 @@ func (s *JobProcessorSet) batchModelTabs(ctx context.Context, router *ai.Router,
 		return nil
 	}
 	feedback := modelFeedback(rawRequirements)
-	m, tabs, err := s.refreshProjectModel(ctx, router, req.ProjectID, req.Requirements, feedback, needC3)
-	if errors.Is(err, errNoArchModel) {
-		m, err = generateArchModelConsensus(ctx, s.Queue, router, withoutFeedback(req.Requirements), existingRegistry(arch))
-		if err == nil {
-			m, tabs, _, err = s.applyModelChanges(ctx, router, m, req.Requirements, feedback, needC3)
-		}
-		// Модель и схемы — под каноническими ключами (c1Context, c2Containers…)
-		// и сразу: итоговое сохранение пакета модельные вкладки не пишет.
-		if err == nil && req.ProjectID != "" && s.Pool != nil {
-			if serr := saveModelPatch(ctx, s, req.ProjectID, 0, m, tabs); errors.Is(serr, errModelConflict) {
-				// Модель успела появиться (параллельная задача) — берём её.
-				m, tabs, err = s.refreshProjectModel(ctx, router, req.ProjectID, req.Requirements, feedback, needC3)
-			} else if serr != nil {
-				slog.Warn("arch model save failed", "project", req.ProjectID, "error", serr)
-			}
-		}
-	}
+	// Модель и схемы сохраняются сразу под каноническими ключами (c1Context,
+	// c2Containers…): итоговое сохранение пакета модельные вкладки не пишет.
+	_, tabs, err := s.projectModelTabs(ctx, router, req.ProjectID, req.Requirements, feedback, needC3)
 	if err != nil {
 		slog.Warn("diagram_all: arch model unavailable, LLM diagrams", "project", req.ProjectID, "error", err)
 		results["archModelError"] = err.Error()
@@ -284,4 +270,43 @@ func modelTabRepair(ctx context.Context, m *ArchModel, tab, current string) (*C4
 			"LLM-починка отключена, чтобы не испортить модель (%v)", strings.ToUpper(tab), rerr)
 	}
 	return d, true, nil
+}
+
+// projectModelTabs — модель проекта и все её схемы после фидбека. Модели нет —
+// она строится (поверх сохранённых C1/C2: их id сохраняются) и сохраняется.
+// Схемы модели (C1, C2, C3, Deploy, ER) LLM не рисует ни в каком случае: иначе
+// у проекта появились бы схемы, не связанные с моделью.
+func (s *JobProcessorSet) projectModelTabs(ctx context.Context, router *ai.Router, projectID, requirements, feedback string, needC3 bool) (*ArchModel, map[string]*C4Diagram, error) {
+	m, tabs, err := s.refreshProjectModel(ctx, router, projectID, requirements, feedback, needC3)
+	if !errors.Is(err, errNoArchModel) {
+		return m, tabs, err
+	}
+	arch, _, _ := s.projectArtifacts(ctx, projectID)
+	m, err = generateArchModelConsensus(s.withProjectConsensus(ctx, projectID), s.Queue, router, withoutFeedback(requirements), existingRegistry(arch))
+	if err != nil {
+		return nil, nil, fmt.Errorf("модель архитектуры: %w", err)
+	}
+	if m, tabs, _, err = s.applyModelChanges(ctx, router, m, requirements, feedback, needC3); err != nil {
+		return nil, nil, err
+	}
+	if projectID != "" && s.Pool != nil {
+		if serr := saveModelPatch(ctx, s, projectID, 0, m, tabs); errors.Is(serr, errModelConflict) {
+			// Модель успела появиться (параллельная задача) — берём её.
+			return s.refreshProjectModel(ctx, router, projectID, requirements, feedback, needC3)
+		} else if serr != nil {
+			slog.Warn("arch model save failed", "project", projectID, "error", serr)
+		}
+	}
+	return m, tabs, nil
+}
+
+// modelTabMissing — почему модель не дала схему вкладки.
+func modelTabMissing(tab string) error {
+	switch tab {
+	case "er":
+		return fmt.Errorf("в модели архитектуры нет таблиц: опишите сущности фидбеком к C2 или ER — ERD рисуется только из модели")
+	case "c3":
+		return fmt.Errorf("в модели архитектуры нет сервиса для C3")
+	}
+	return fmt.Errorf("модель архитектуры не дала схему %s", tab)
 }

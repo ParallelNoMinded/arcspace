@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -277,94 +276,32 @@ func (s *JobProcessorSet) reanalyzeProcessor(ctx context.Context, job *jobs.Job,
 	if len(req.TechMappings) > 0 {
 		modelFeedbackText = strings.TrimSpace(modelFeedbackText + "\n" + strings.TrimSpace(feedback))
 	}
-	if _, tabs, err := s.refreshProjectModel(ctx, router, req.ProjectID, req.Requirements, modelFeedbackText, false); err == nil {
-		parsed := &AnalysisResponse{Thoughts: []string{"Re-analysis complete: модель архитектуры обновлена"},
-			C1Context: tabs["c1"], C2Containers: tabs["c2"], C3: tabs["c3"], Deploy: tabs["deploy"], ER: tabs["er"]}
-		parsed.PumlCode, parsed.AnalysisSummary = tabs["c2"].PumlCode, tabs["c2"].Summary
-		if s.DB != nil {
-			enrichWithMatchedTasks(ctx, s.DB.Pool, parsed)
-			parsed.PumlCode = injectNormativeAnnotations(parsed.PumlCode, parsed.MatchedTasks)
-		}
-		resultJSON, err := json.Marshal(parsed)
-		if err != nil {
-			return nil, "", err
-		}
-		// Схемы и модель уже сохранены (под ревизией модели) — дописываем остальное.
-		rest, _ := json.Marshal(map[string]any{
-			"thoughts": parsed.Thoughts, "matchedTasks": parsed.MatchedTasks,
-			"pumlCode": parsed.PumlCode, "analysisSummary": parsed.AnalysisSummary,
-		})
-		projectID := ""
-		if pid, saveErr := updateProjectResult(ctx, s.Pool, req.ProjectID, req.ProjectName, rest); saveErr == nil {
-			projectID = pid
-		} else {
-			slog.Warn("reanalyze (model) save failed", "job", job.ID, "error", saveErr)
-		}
-		return resultJSON, projectID, nil
-	} else if !errors.Is(err, errNoArchModel) {
+	// Схемы C1/C2 рисует модель архитектуры; модели нет — она строится.
+	_, tabs, err := s.projectModelTabs(ctx, router, req.ProjectID, req.Requirements, modelFeedbackText, false)
+	if err != nil {
 		return nil, "", err
 	}
-
-	var c1Diagram *C4Diagram
-	c1Prompt := BuildPrompt(PTC1Context, req.Requirements, "") + feedback
-	if resp, err := callAIWithChunkingPurpose(ctx, s.Queue, router, c1Prompt, "diagram.c1"); err == nil {
-		c1Diagram = parseC4Response(ctx, resp.Content)
-		if c1Diagram == nil {
-			slog.Warn("C1 re-gen parse failed", "preview", truncate(resp.Content, 200))
-		}
-	} else {
-		slog.Warn("C1 re-gen failed", "error", err)
-	}
-
-	var c2Diagram *C4Diagram
-	c1PumlCode := ""
-	if c1Diagram != nil {
-		c1PumlCode = c1Diagram.PumlCode
-	}
-	c2Prompt := BuildPrompt(PTC2Containers, req.Requirements, c1PumlCode) + feedback
-	if resp, err := callAIWithChunkingPurpose(ctx, s.Queue, router, c2Prompt, "diagram.c2"); err == nil {
-		c2Diagram = parseC4Response(ctx, resp.Content)
-		if c2Diagram == nil {
-			slog.Warn("C2 re-gen parse failed", "err", truncate(resp.Content, 200))
-		}
-	} else {
-		slog.Warn("C2 re-gen failed", "error", err)
-	}
-
-	parsed := &AnalysisResponse{Thoughts: []string{"Re-analysis complete"}}
-	if c1Diagram != nil {
-		parsed.C1Context = c1Diagram
-	}
-	if c2Diagram != nil {
-		parsed.C2Containers = c2Diagram
-		parsed.PumlCode = c2Diagram.PumlCode
-		parsed.AnalysisSummary = c2Diagram.Summary
-	} else if c1Diagram != nil {
-		parsed.PumlCode = c1Diagram.PumlCode
-		parsed.AnalysisSummary = c1Diagram.Summary
-	}
-
-	if parsed.PumlCode != "" && s.DB != nil {
+	parsed := &AnalysisResponse{Thoughts: []string{"Re-analysis complete: модель архитектуры обновлена"},
+		C1Context: tabs["c1"], C2Containers: tabs["c2"], C3: tabs["c3"], Deploy: tabs["deploy"], ER: tabs["er"]}
+	parsed.PumlCode, parsed.AnalysisSummary = tabs["c2"].PumlCode, tabs["c2"].Summary
+	if s.DB != nil {
 		enrichWithMatchedTasks(ctx, s.DB.Pool, parsed)
 		parsed.PumlCode = injectNormativeAnnotations(parsed.PumlCode, parsed.MatchedTasks)
 	}
-	if parsed.PumlCode == "" {
-		parsed.Thoughts = append(parsed.Thoughts, "Не удалось сгенерировать C1 и C2. Проверьте AI-провайдер.")
-	}
-
 	resultJSON, err := json.Marshal(parsed)
 	if err != nil {
 		return nil, "", err
 	}
-
-	// Авто-сейв: если клиент указал проект — обновляем существующий.
+	// Схемы и модель уже сохранены (под ревизией модели) — дописываем остальное.
+	rest, _ := json.Marshal(map[string]any{
+		"thoughts": parsed.Thoughts, "matchedTasks": parsed.MatchedTasks,
+		"pumlCode": parsed.PumlCode, "analysisSummary": parsed.AnalysisSummary,
+	})
 	projectID := ""
-	if req.ProjectID != "" && s.Pool != nil {
-		if pid, saveErr := updateProjectResult(ctx, s.Pool, req.ProjectID, req.ProjectName, resultJSON); saveErr == nil {
-			projectID = pid
-		} else {
-			slog.Warn("reanalyze auto-update failed", "job", job.ID, "error", saveErr)
-		}
+	if pid, saveErr := updateProjectResult(ctx, s.Pool, req.ProjectID, req.ProjectName, rest); saveErr == nil {
+		projectID = pid
+	} else {
+		slog.Warn("reanalyze (model) save failed", "job", job.ID, "error", saveErr)
 	}
 	return resultJSON, projectID, nil
 }
@@ -419,17 +356,17 @@ func (s *JobProcessorSet) diagramProcessor(ctx context.Context, job *jobs.Job, e
 	defer cancel()
 
 	// Схема из модели архитектуры (ADR-041): без LLM-кода PlantUML; фидбек
-	// правит модель, и сохраняются все её схемы. Нет модели — прежний путь.
+	// правит модель, и сохраняются все её схемы. Модели нет — она строится.
 	if isModelTab(req.Type) && req.Mode != "repair" {
-		_, tabs, err := s.refreshProjectModel(ctx, router, req.ProjectID, req.Requirements, modelFeedback(rawRequirements), req.Type == "c3")
-		switch {
-		case err == nil && tabs[req.Type] != nil: // модель и все её схемы уже сохранены
-			resultJSON, err := json.Marshal(tabs[req.Type])
-			return resultJSON, "", err
-		case err != nil && !errors.Is(err, errNoArchModel):
+		_, tabs, err := s.projectModelTabs(ctx, router, req.ProjectID, req.Requirements, modelFeedback(rawRequirements), req.Type == "c3")
+		if err != nil {
 			return nil, "", err
 		}
-		// Модели нет или в ней нет данных для вкладки (ERD без таблиц) — LLM.
+		if tabs[req.Type] == nil {
+			return nil, "", modelTabMissing(req.Type)
+		}
+		resultJSON, err := json.Marshal(tabs[req.Type])
+		return resultJSON, "", err
 	}
 
 	// Починка схемы, нарисованной из модели: LLM её не правит — исправленный
@@ -680,6 +617,15 @@ func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job
 		if d := fromModel[diagType]; d != nil {
 			results["_"+diagType] = d
 			arch.Diagrams[diagType] = d.PumlCode
+			continue
+		}
+		// Схемы модели LLM не рисует: нет модели или данных для вкладки — ошибка.
+		if isModelTab(diagType) {
+			if msg, ok := results["archModelError"].(string); ok && msg != "" {
+				results["_"+diagType+"_error"] = msg
+			} else {
+				results["_"+diagType+"_error"] = modelTabMissing(diagType).Error()
+			}
 			continue
 		}
 
