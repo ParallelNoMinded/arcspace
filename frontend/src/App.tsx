@@ -6,6 +6,7 @@ import { LandingPage } from "./pages/LandingPage";
 import { AnalyzingPage } from "./pages/AnalyzingPage";
 import { DashboardPage, C4_TABS } from "./pages/DashboardPage";
 import { ModelPickerModal } from "./components/ModelPickerModal";
+import { ProposalModal } from "./features/proposal";
 import type { PresetSlot } from "./services/analysisPresetsApi";
 import { FrictionPage } from "./pages/FrictionPage";
 import { ProviderSelectPage } from "./pages/ProviderSelectPage";
@@ -105,6 +106,8 @@ export default function App() {
   // Анализ запущен без названия/архитектора — стартовая форма подсвечивает поля.
   const [requireProjectFields, setRequireProjectFields] = useState(false);
   // Окно выбора модели перед генерацией схемы по клику.
+  // Проект с предложенной ревизией модели (окно принятия изменений).
+  const [pendingProposal, setPendingProposal] = useState<string | null>(null);
   const [modelPrompt, setModelPrompt] = useState<{ title: string; description?: string; onConfirm: (choice: ModelChoice) => void } | null>(null);
   // Production: фоновая job досоздаёт остальные схемы проекта.
   const [productionJob, setProductionJob] = useState<{ jobId: string; projectId: string } | null>(null);
@@ -744,6 +747,12 @@ setActiveC4Tab("c1");
         tab === "api" ? diagramsRef.current.api?.openapiSpec : undefined
       );
       const result = await fetchDiagram(tab, prompt, { context, projectId: projectId ?? undefined, fresh, choice, ...opts });
+      // База зафиксирована: модель не изменилась, изменения ждут решения в окне.
+      if (result.proposal && projectId) {
+        setPendingProposal(projectId);
+        if (activeC4TabRef.current === tab && result.pumlCode) setBackendSvg(await renderPuml(result.pumlCode, theme));
+        return;
+      }
       if (tab === "api") {
         // Для API-вкладки контент — это OpenAPI YAML (openapiSpec), а не PlantUML.
         // Защитно извлекаем YAML из pumlCode — модели иногда кладут его туда.
@@ -774,7 +783,7 @@ setActiveC4Tab("c1");
     } finally {
       setIsRegenerating(false);
     }
-  }, [diagrams, activeRequirements, activeTabProjectId, setBackendSvg, setLoadingError, setSwaggerErrors, loadingError, swaggerErrors, buildRegenPrompt, renderOrRepair, applyGeneratedDiagram, renderErrors, syncModelTabs, flushEditedTabs]);
+  }, [diagrams, activeRequirements, activeTabProjectId, setBackendSvg, setLoadingError, setSwaggerErrors, loadingError, swaggerErrors, buildRegenPrompt, renderOrRepair, applyGeneratedDiagram, renderErrors, syncModelTabs, flushEditedTabs, renderPuml, theme]);
 
   // Генерация несгенерированной схемы выбранной моделью (клик по вкладке,
   // догенерация пакета документов).
@@ -1239,6 +1248,10 @@ setActiveC4Tab("c1");
 
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      {pendingProposal && (
+        <ProposalModal projectId={pendingProposal} onClose={() => setPendingProposal(null)}
+          onApplied={() => { void syncAllTabs(pendingProposal); }} />
+      )}
       {modelPrompt && (
         <ModelPickerModal
           title={modelPrompt.title}

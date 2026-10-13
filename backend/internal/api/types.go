@@ -70,6 +70,9 @@ type C4Diagram struct {
 	Basis map[string]string `json:"basis,omitempty"`
 	// Provenance — какой моделью, промптом, действием и кем сделана схема.
 	Provenance *SchemaProvenance `json:"provenance,omitempty"`
+	// Proposal — изменения модели ждут решения архитектора (arch_proposal.go);
+	// схема при этом прежняя. Только в ответе генерации, не в проекте.
+	Proposal *ProposalRef `json:"proposal,omitempty"`
 }
 
 type RiskItem struct {

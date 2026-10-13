@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -370,7 +371,12 @@ func (s *JobProcessorSet) diagramProcessor(ctx context.Context, job *jobs.Job, e
 	// Схема из модели архитектуры (ADR-041): без LLM-кода PlantUML; фидбек
 	// правит модель, и сохраняются все её схемы. Модели нет — она строится.
 	if isModelTab(req.Type) && req.Mode != "repair" {
-		_, tabs, err := s.projectModelTabs(ctx, router, req.ProjectID, req.Requirements, modelFeedback(rawRequirements), req.modelNeeds())
+		_, tabs, err := s.projectModelTabs(withProposals(ctx), router, req.ProjectID, req.Requirements, modelFeedback(rawRequirements), req.modelNeeds())
+		var proposed *errModelProposed
+		if errors.As(err, &proposed) {
+			resultJSON, err := json.Marshal(s.proposedTab(ctx, req.ProjectID, req.Type, proposed.P))
+			return resultJSON, "", err
+		}
 		if err != nil {
 			return nil, "", err
 		}

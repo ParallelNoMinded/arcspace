@@ -66,7 +66,7 @@ var wbsResultKeys = []string{"wbsPhases", "wbsEpics", "wbsStories", "wbsTasks", 
 // паспорт PRD (passport_flow.go) — копия из браузера могла устареть и
 // затёрла бы решения архитектора; эталонный WBS (wbs_plan.go); модель кода
 // (code_drift.go).
-var serverOwnedResultKeys = []string{"passport", "wbsReference", "codeModel"}
+var serverOwnedResultKeys = []string{"passport", "wbsReference", "codeModel", "modelProposal"}
 
 // withoutWBSKeys убирает из входящего патча result ключи WBS.
 func withoutWBSKeys(incoming json.RawMessage) (json.RawMessage, error) {

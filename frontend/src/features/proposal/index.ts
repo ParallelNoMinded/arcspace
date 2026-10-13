@@ -1,0 +1,1 @@
+export { ProposalModal } from "./ProposalModal";

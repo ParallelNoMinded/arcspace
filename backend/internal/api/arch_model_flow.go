@@ -142,9 +142,12 @@ func (s *JobProcessorSet) refreshProjectModel(ctx context.Context, router *ai.Ro
 		if freshModel, freshTabs, _, err = s.applyModelChanges(ctx, router, gm, requirements, feedback, need); err != nil {
 			return nil, nil, err
 		}
-		if restored := guardBaseline(stored, freshModel, baseline, feedback); len(restored) > 0 {
-			slog.Warn("arch model from scratch: baseline elements restored", "project", projectID, "elements", restored)
-			freshTabs = renderAllModelTabs(freshModel)
+		// С предложениями решение по базе принимает архитектор, без них — защита базы.
+		if !proposalsEnabled(ctx) {
+			if restored := guardBaseline(stored, freshModel, baseline, feedback); len(restored) > 0 {
+				slog.Warn("arch model from scratch: baseline elements restored", "project", projectID, "elements", restored)
+				freshTabs = renderAllModelTabs(freshModel)
+			}
 		}
 	}
 	for attempt := 0; ; attempt++ {
@@ -168,9 +171,17 @@ func (s *JobProcessorSet) refreshProjectModel(ctx context.Context, router *ai.Ro
 				return nil, nil, err
 			}
 			// Правка по фидбеку не меняет базу молча (arch_baseline.go).
-			if feedback != "" {
+			if feedback != "" && !proposalsEnabled(ctx) {
 				s.applyBaselineGuard(ctx, projectID, before, m, feedback)
 				tabs = renderAllModelTabs(m)
+			}
+		}
+		// База зафиксирована: фидбек и «с нуля» — предложение, а не изменение.
+		if feedback != "" || freshModel != nil {
+			if p, perr := s.proposeModel(ctx, projectID, stored, m, feedback); perr != nil {
+				return nil, nil, perr
+			} else if p != nil {
+				return nil, nil, &errModelProposed{P: p}
 			}
 		}
 		err = saveModelPatch(ctx, s, projectID, baseRev, m, tabs)

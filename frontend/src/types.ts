@@ -134,6 +134,9 @@ export interface C4Diagram {
   // Происхождение: модель LLM, версия промпта, действие, автор, время, входы.
   provenance?: SchemaProvenance;
 
+  // Изменения модели ждут решения архитектора (только в ответе генерации).
+  proposal?: { id: string; summary: string; changes: number };
+
 }
 
 
