@@ -13,7 +13,11 @@ import (
 	"strings"
 
 	"arcspace/backend/internal/ai"
+	plantumlLib "arcspace/backend/internal/plantuml"
 )
+
+// renderPlantUML — рендер PlantUML (переменная — для тестов).
+var renderPlantUML = plantumlLib.Render
 
 var errNoArchModel = errors.New("в проекте нет модели архитектуры")
 
@@ -235,4 +239,40 @@ func existingRegistry(in CheckInput) string {
 	b.WriteString(registrySection("Внешние системы", elemsOfKind(all, kindExternal)))
 	b.WriteString(registrySection("Контейнеры", elemsOfKind(all, kindContainer)))
 	return strings.TrimSpace(b.String())
+}
+
+// repairModelTab — «починка» схемы, которую рисует модель архитектуры.
+// handled=false — схема правлена вручную (код не совпадает с отрисовкой
+// модели) или модели нет: чинит LLM, как раньше. Иначе схема перерисовывается
+// из модели; если не рендерится и она — это ошибка отрисовки кода, о ней
+// сообщается, а модель не трогается.
+func (s *JobProcessorSet) repairModelTab(ctx context.Context, req EnqueueAnalysisReq) (*C4Diagram, bool, error) {
+	m, _, err := s.loadProjectModel(ctx, req.ProjectID)
+	if err != nil {
+		return nil, false, nil
+	}
+	d, handled, err := modelTabRepair(ctx, m, req.Type, req.CurrentCode)
+	if err != nil {
+		slog.Error("model tab does not render", "project", req.ProjectID, "tab", req.Type, "error", err)
+	}
+	if handled && err == nil {
+		s.saveDiagramToProject(ctx, req.ProjectID, req.Type, d)
+	}
+	return d, handled, err
+}
+
+// modelTabRepair — решение по починке схемы модели (без БД).
+func modelTabRepair(ctx context.Context, m *ArchModel, tab, current string) (*C4Diagram, bool, error) {
+	d := renderModelTab(m, tab)
+	if d == nil {
+		return nil, false, nil
+	}
+	if cur := strings.TrimSpace(current); cur != "" && cur != strings.TrimSpace(d.PumlCode) {
+		return nil, false, nil
+	}
+	if _, rerr := renderPlantUML(ctx, d.PumlCode); rerr != nil {
+		return nil, true, fmt.Errorf("схема %s нарисована из модели архитектуры и не рендерится — это ошибка отрисовки, а не модели; "+
+			"LLM-починка отключена, чтобы не испортить модель (%v)", strings.ToUpper(tab), rerr)
+	}
+	return d, true, nil
 }

@@ -432,6 +432,18 @@ func (s *JobProcessorSet) diagramProcessor(ctx context.Context, job *jobs.Job, e
 		// Модели нет или в ней нет данных для вкладки (ERD без таблиц) — LLM.
 	}
 
+	// Починка схемы, нарисованной из модели: LLM её не правит — исправленный
+	// код втянулся бы в модель как «ручная правка» и дал бы дрейф.
+	if isModelTab(req.Type) && req.Mode == "repair" {
+		if d, handled, err := s.repairModelTab(ctx, req); handled {
+			if err != nil {
+				return nil, "", err
+			}
+			resultJSON, err := json.Marshal(d)
+			return resultJSON, "", err
+		}
+	}
+
 	purpose := "diagram." + req.Type
 	var promptText string
 	if req.Mode == "repair" {
