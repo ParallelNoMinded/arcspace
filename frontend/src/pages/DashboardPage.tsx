@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Header } from "../components/Header";
 import { DiagramEditor } from "../components/DiagramEditor";
@@ -54,6 +54,9 @@ interface DashboardPageProps {
   projectName?: string;
 }
 
+// Ссылка алерта на раздел другого проекта: "<projectId>:<section>".
+const PENDING_SECTION_KEY = "arcspace_pending_section";
+
 export function DashboardPage({ projectName }: DashboardPageProps) {
   const s = { ...useUIState(), ...useDiagramState(), ...useNormsState() };
   const a = { ...useUIActions(), ...useDiagramActions(), ...useNormsActions() };
@@ -96,9 +99,22 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
       a.onSetActiveSection("monitoring");
     } else if (kind === "project" && id) {
       if (id === s.projectId && section === "control") a.onSetActiveSection("control");
-      else navigate(`/p/${encodeURIComponent(id)}`);
+      else {
+        // Раздел откроется, когда проект загрузится (эффект ниже).
+        try { sessionStorage.setItem(PENDING_SECTION_KEY, `${id}:${section ?? ""}`); } catch { /* без хранилища — просто откроем проект */ }
+        navigate(`/p/${encodeURIComponent(id)}`);
+      }
     }
   };
+  const setSection = a.onSetActiveSection;
+  useEffect(() => {
+    if (!s.projectId) return;
+    let pending: string | null = null;
+    try { pending = sessionStorage.getItem(PENDING_SECTION_KEY); } catch { return; }
+    if (pending !== `${s.projectId}:control`) return;
+    try { sessionStorage.removeItem(PENDING_SECTION_KEY); } catch { /* ignore */ }
+    setSection("control");
+  }, [s.projectId, setSection]);
   const isTabReady = (tab: C4Tab) => !!(s.diagrams[tab]?.pumlCode || s.diagrams[tab]?.openapiSpec);
   const pendingTabs = C4_TABS.filter((t) => !isTabReady(t.id));
 

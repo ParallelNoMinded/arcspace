@@ -49,6 +49,8 @@ type Server struct {
 	// Журнал LLM-вызовов и алерты (nil без БД).
 	llmLog *llmlogstore.Store
 	alerts alerting.Store
+	// stopLLMLog — остановить запись журнала и дождаться сброса буфера в БД.
+	stopLLMLog func()
 
 	// healthFailures — счётчик последовательных неудач health-check по провайдеру,
 	// чтобы транзиентный сбой не выключал провайдера навсегда.
@@ -239,7 +241,16 @@ func NewServer() (*Server, error) {
 	if dbConn != nil {
 		srv.llmLog = llmlogstore.New(dbConn.Pool)
 		llmlog.SetSink(srv.llmLog)
-		go srv.llmLog.Run(ctx)
+		logCtx, stopLog := context.WithCancel(ctx)
+		logDone := make(chan struct{})
+		go func() { srv.llmLog.Run(logCtx); close(logDone) }()
+		srv.stopLLMLog = func() {
+			stopLog()
+			select {
+			case <-logDone:
+			case <-time.After(5 * time.Second):
+			}
+		}
 		srv.alerts = alertstore.New(dbConn.Pool)
 		engine := alerting.NewEngine(srv.alerts, api.AlertRules(dbConn.Pool, srv.llmLog)...)
 		go api.RunAlerting(ctx, engine, srv.alerts, time.Minute)
@@ -291,6 +302,9 @@ func (s *Server) Shutdown() {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	s.httpSrv.Shutdown(shutdownCtx)
+	if s.stopLLMLog != nil {
+		s.stopLLMLog()
+	}
 }
 
 func (s *Server) Run() error {
