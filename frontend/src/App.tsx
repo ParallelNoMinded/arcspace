@@ -43,7 +43,7 @@ const DIAGRAM_RESULT_KEYS: Record<C4Tab, string> = {
 const C4_TAB_LABELS = Object.fromEntries(C4_TABS.map((t) => [t.id, `${t.label} — ${t.description}`])) as Record<C4Tab, string>;
 
 // Вкладки, которые сервер рисует из модели архитектуры (ADR-041).
-const MODEL_TABS: C4Tab[] = ["c1", "c2", "c3", "deploy", "er"];
+const MODEL_TABS: C4Tab[] = ["c1", "c2", "c3", "deploy", "er", "api", "sequence"];
 
 // Заглушки OpenAPI: если в сохранённом проекте поле _api не похоже на OpenAPI (пустое,
 // содержит дефолтную заглушку вида «юридический переводчик» и т.п.) — трактуем его
@@ -495,7 +495,7 @@ setActiveC4Tab("c1");
     for (const tab of MODEL_TABS) {
       if (tab === except) continue;
       const stored = res[DIAGRAM_RESULT_KEYS[tab]] as C4Diagram | null | undefined;
-      if (stored?.pumlCode) applyGeneratedDiagram(projectId, tab, stored, false);
+      if (stored?.pumlCode || stored?.openapiSpec) applyGeneratedDiagram(projectId, tab, stored, false);
       // C3 сервер очищает, когда у нового целевого контейнера ещё нет компонентов.
       else if (tab === "c3") applyGeneratedDiagram(projectId, tab, { pumlCode: "", summary: "" }, false);
     }
@@ -678,7 +678,8 @@ setActiveC4Tab("c1");
       .catch(() => setIsRendering(false));
   }, [prevDiagrams, applyGeneratedDiagram, activeTabProjectId, renderPuml, theme]);
 
-  const handleRegenerateTab = useCallback(async (tab: C4Tab, feedback?: string, fresh = false, choice: ModelChoice = null) => {
+  const handleRegenerateTab = useCallback(async (tab: C4Tab, feedback?: string, fresh = false, choice: ModelChoice = null,
+    opts?: { container?: string; rebuildComponents?: boolean }) => {
     const projectId = activeTabProjectId;
     const reqs = activeRequirements;
     if (!reqs) {
@@ -742,7 +743,7 @@ setActiveC4Tab("c1");
         tab === "api",
         tab === "api" ? diagramsRef.current.api?.openapiSpec : undefined
       );
-      const result = await fetchDiagram(tab, prompt, { context, projectId: projectId ?? undefined, fresh, choice });
+      const result = await fetchDiagram(tab, prompt, { context, projectId: projectId ?? undefined, fresh, choice, ...opts });
       if (tab === "api") {
         // Для API-вкладки контент — это OpenAPI YAML (openapiSpec), а не PlantUML.
         // Защитно извлекаем YAML из pumlCode — модели иногда кладут его туда.

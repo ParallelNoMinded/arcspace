@@ -28,6 +28,7 @@ import { SkillsPage } from "./SkillsPage";
 import { MonitoringPage, type MonitorTab } from "./MonitoringPage";
 import { AlertsBell } from "../features/monitoring";
 import { StaleBanner, staleReason, useStaleness } from "../features/staleness";
+import { C3Toolbar } from "../features/c3";
 import { MCPPage } from "./MCPPage";
 import { ClaudeMdPage } from "./ClaudeMdPage";
 import { ProviderSelectPage } from "./ProviderSelectPage";
@@ -413,6 +414,10 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
               {s.activeC4Tab === "er" && "ER: сущности и связи между ними."}
               {s.activeC4Tab === "api" && "API: контракты внешних интеграций."}
             </div>
+            {s.projectId && s.projectId !== "saving..." && s.activeC4Tab === "c3" && s.dashboardTab === "schema" && (
+              <C3Toolbar projectId={s.projectId} version={s.diagrams.c3}
+                onGenerate={(opts) => a.onRegenerateTab?.("c3", undefined, false, null, opts)} />
+            )}
             {s.projectId && !s.productionPending && (
               <StaleBanner stale={stale} onDone={reloadStale}
                 onRegenerate={(tab, feedback) => a.onRegenerateTab?.(tab, feedback)} />

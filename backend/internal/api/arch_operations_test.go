@@ -160,3 +160,26 @@ func TestC3ContainerChoice(t *testing.T) {
 		t.Fatal("rebuild drops components of the target")
 	}
 }
+
+// Граф проекта: история ← операция ← сервис и компонент.
+func TestProjectGraphOperationsTrace(t *testing.T) {
+	m := opsModel()
+	m.Components = []ArchComponent{{ID: "grading", ContainerID: "api", Name: "Оценки", Operations: []string{"approve"}}}
+	m.Normalize()
+	resp := AnalysisResponse{ArchModel: m, API: &C4Diagram{OpenAPISpec: renderAPISpec(m)},
+		WBSStories: []WBSStory{{ID: "ST-3", EpicID: "EP-1", Name: "Утверждение"}}}
+	g := buildProjectGraph("# PRD\n", resp, nil)
+	ix := g.Index()
+	op := "operation:POST /grades/{id}/approve"
+	served := map[string]bool{}
+	for _, e := range ix.In[op] {
+		served[e.From] = true
+	}
+	implements := false
+	for _, e := range ix.Out[op] {
+		implements = implements || e.To == "story:ST-3"
+	}
+	if !served["container:api"] || !served["component:grading"] || !implements {
+		t.Fatalf("trace: in=%v out=%v", ix.In[op], ix.Out[op])
+	}
+}

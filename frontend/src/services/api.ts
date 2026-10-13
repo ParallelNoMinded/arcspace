@@ -300,6 +300,9 @@ export interface FetchDiagramOptions {
   fresh?: boolean;
   // Модель из окна выбора (null/пусто — по умолчанию).
   choice?: ModelChoice;
+  // C3: сервис, который раскрыть, и пересборка его компонентов.
+  container?: string;
+  rebuildComponents?: boolean;
 }
 
 export async function fetchDiagram(type: string, requirements: string, opts?: FetchDiagramOptions | string, projectId?: string): Promise<C4Diagram> {
@@ -316,6 +319,8 @@ export async function fetchDiagram(type: string, requirements: string, opts?: Fe
     fresh: o.fresh,
     provider: o.choice?.provider,
     model: o.choice?.model,
+    container: o.container,
+    rebuildComponents: o.rebuildComponents,
   });
   const raw = await waitForJobResult<C4Diagram>(job.jobId);
   return raw
