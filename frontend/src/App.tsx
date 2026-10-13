@@ -162,6 +162,15 @@ export default function App() {
   useEffect(() => {
     diagramsRef.current = diagrams;
   }, [diagrams]);
+  // Вкладки, исправленные вручную (редактор PlantUML, Swagger) и ещё не
+  // сохранённые. Общее сохранение проекта пишет только их: остальные схемы
+  // сохраняет сервер (генерация, модель архитектуры), и снимок из браузера
+  // затёр бы их устаревшими версиями.
+  const dirtyTabsRef = useRef<Set<C4Tab>>(new Set());
+  const editDiagram = useCallback((tab: C4Tab, diagram?: C4Diagram) => {
+    dirtyTabsRef.current.add(tab);
+    setDiagram(tab, diagram);
+  }, [setDiagram]);
 
   // Маркер сборки: по коммиту в консоли всегда видно, какой код реально
   // обслуживает фронт (лечит класс «старый бандл vs сломанный код»).
@@ -403,6 +412,13 @@ setActiveC4Tab("c1");
 
   const saveCurrentProjectData = useCallback((overrides?: { apiDiagram?: C4Diagram }) => {
     if (!activeTabProjectId) return;
+    if (overrides?.apiDiagram) dirtyTabsRef.current.add("api");
+    // Схемы — только исправленные вручную, из ref (замыкание могло устареть).
+    const edited: Record<string, C4Diagram | undefined> = {};
+    for (const tab of dirtyTabsRef.current) {
+      edited[DIAGRAM_RESULT_KEYS[tab]] = tab === "api" && overrides?.apiDiagram ? overrides.apiDiagram : diagramsRef.current[tab];
+    }
+    dirtyTabsRef.current.clear();
     const data = {
       pumlCode, analysisSummary, thoughts, presentationSlides,
       risks, unrecognizedTech, matchedTasks, bddScenario,
@@ -410,13 +426,7 @@ setActiveC4Tab("c1");
       // WBS не пишем: ею владеет редактор WBS (PUT wbs-flat). Снимок из состояния
       // анализа устаревает после правок/генерации задач и пуст после перегенерации
       // архитектуры — затирал бы WBS проекта.
-      c1Context: diagrams.c1 ?? undefined,
-      c2Containers: diagrams.c2 ?? undefined,
-      _c3: diagrams.c3,
-      _deploy: diagrams.deploy,
-      _sequence: diagrams.sequence,
-      _er: diagrams.er,
-      _api: overrides?.apiDiagram ?? diagrams.api,
+      ...edited,
     };
     // Запоминаем текущие данные в открытых проектах (обновление через апдейтеры
     // выполняется асинхронно в React 18+, поэтому находим запись здесь, а не внутри setState).
@@ -431,7 +441,20 @@ setActiveC4Tab("c1");
         console.error("auto-save update", e)
       );
     }
-  }, [activeTabProjectId, openProjects, pumlCode, analysisSummary, thoughts, presentationSlides, risks, unrecognizedTech, matchedTasks, recipeSteps, bddScenario, diagrams]);
+  }, [activeTabProjectId, openProjects, pumlCode, analysisSummary, thoughts, presentationSlides, risks, unrecognizedTech, matchedTasks, recipeSteps, bddScenario]);
+
+  // Ручные правки схем — на сервер до перегенерации: модель архитектуры
+  // втягивает их, и синхронизация после генерации их не потеряет.
+  const flushEditedTabs = useCallback(async () => {
+    const projectId = activeTabProjectId;
+    const entry = openProjectsRef.current.find(p => p.id === projectId);
+    if (!projectId || projectId === "saving..." || !entry || dirtyTabsRef.current.size === 0) return;
+    const edited: Record<string, C4Diagram | undefined> = {};
+    for (const tab of dirtyTabsRef.current) edited[DIAGRAM_RESULT_KEYS[tab]] = diagramsRef.current[tab];
+    dirtyTabsRef.current.clear();
+    await updateProject(projectId, entry.projectName, entry.requirements, edited as unknown as AnalysisData)
+      .catch(e => console.error("save edited diagrams", e));
+  }, [activeTabProjectId]);
 
   // Сохраняет одну диаграмму в проект, для которого её генерировали: частичный
   // PUT (сервер сливает result по ключам) + запись в открытых проектах.
@@ -475,6 +498,19 @@ setActiveC4Tab("c1");
       if (stored?.pumlCode) applyGeneratedDiagram(projectId, tab, stored, false);
       // C3 сервер очищает, когда у нового целевого контейнера ещё нет компонентов.
       else if (tab === "c3") applyGeneratedDiagram(projectId, tab, { pumlCode: "", summary: "" }, false);
+    }
+  }, [applyGeneratedDiagram]);
+
+  // Все схемы проекта — с сервера (после перегенерации архитектуры): сервер
+  // уже сохранил свежие версии, браузер их только показывает.
+  const syncAllTabs = useCallback(async (projectId: string | null) => {
+    if (!projectId || projectId === "saving...") return;
+    const fresh = await getProject(projectId).catch(() => null);
+    const res = fresh?.result as Record<string, unknown> | null | undefined;
+    if (!res) return;
+    for (const tab of Object.keys(DIAGRAM_RESULT_KEYS) as C4Tab[]) {
+      const stored = res[DIAGRAM_RESULT_KEYS[tab]] as C4Diagram | null | undefined;
+      applyGeneratedDiagram(projectId, tab, stored?.pumlCode || stored?.openapiSpec ? stored : { pumlCode: "", summary: "" }, false);
     }
   }, [applyGeneratedDiagram]);
 
@@ -537,6 +573,7 @@ setActiveC4Tab("c1");
   const handleRegenerateWithFeedback = useCallback(async (feedback: string, fresh = false, choice: ModelChoice = null) => {
     setIsRegenerating(true);
     try {
+      await flushEditedTabs();
       const augmentedReq = buildRegenPrompt(activeRequirements, feedback, loadingError, null, false);
       const resData = await apiReAnalyze(augmentedReq, [], activeTabProjectId ?? undefined, fresh, choice);
       if (!resData) {
@@ -545,17 +582,15 @@ setActiveC4Tab("c1");
         return;
       }
       setState(prev => updateFromAnalysis(resData, prev ?? { pumlCode: "" }));
-      if (resData.c1Context) setDiagram("c1", resData.c1Context);
-      if (resData.c2Containers) setDiagram("c2", resData.c2Containers);
-      const c3Clear: C4Tab[] = ["c3", "deploy", "sequence", "er", "api"];
-      for (const t of c3Clear) setDiagram(t, { pumlCode: "", summary: "" });
+      // Сервер сохранил модель и все её схемы: показываем их, не сохраняя снимок браузера.
+      dirtyTabsRef.current.clear();
+      await syncAllTabs(activeTabProjectId);
       setIsRendering(true);
       const svg = resData.pumlCode ? await renderPuml(resData.pumlCode, theme) : "";
       setBackendSvg(svg);
       setIsRendering(false);
       setSelectedNormId(extractNormId(resData.pumlCode || ""));
       setActiveC4Tab("c1");
-      saveCurrentProjectData();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       console.error("[handleRegenerateWithFeedback]", msg);
@@ -563,11 +598,12 @@ setActiveC4Tab("c1");
     } finally {
       setIsRegenerating(false);
     }
-  }, [activeRequirements, updateFromAnalysis, renderPuml, theme, extractNormId, setState, setLoadingError, setDiagram, setBackendSvg, setSelectedNormId, setActiveC4Tab, loadingError, buildRegenPrompt, saveCurrentProjectData, activeTabProjectId]);
+  }, [activeRequirements, updateFromAnalysis, renderPuml, theme, extractNormId, setState, setLoadingError, setBackendSvg, setSelectedNormId, setActiveC4Tab, loadingError, buildRegenPrompt, syncAllTabs, flushEditedTabs, activeTabProjectId]);
 
   const handleRegenerate = useCallback(async (techMappings: TechMapping[], feedback?: string, choice: ModelChoice = null) => {
     setIsRegenerating(true);
     try {
+      await flushEditedTabs();
       const resData = await apiReAnalyze(buildRegenPrompt(activeRequirements, feedback, loadingError, null, false), techMappings, activeTabProjectId ?? undefined, false, choice);
       if (!resData) {
         setLoadingError("Пустой ответ от сервера");
@@ -575,16 +611,14 @@ setActiveC4Tab("c1");
         return;
       }
       setState(prev => updateFromAnalysis(resData, prev ?? { pumlCode: "" }));
-
-      if (resData.c1Context) setDiagram("c1", resData.c1Context);
-      if (resData.c2Containers) setDiagram("c2", resData.c2Containers);
+      dirtyTabsRef.current.clear();
+      await syncAllTabs(activeTabProjectId);
 
       setIsRendering(true);
       const svg = resData.pumlCode ? await renderPuml(resData.pumlCode, theme) : "";
       setBackendSvg(svg);
       setIsRendering(false);
       setSelectedNormId(extractNormId(resData.pumlCode || ""));
-      saveCurrentProjectData();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       console.error("[handleRegenerate]", msg);
@@ -592,7 +626,7 @@ setActiveC4Tab("c1");
     } finally {
       setIsRegenerating(false);
     }
-  }, [activeRequirements, updateFromAnalysis, renderPuml, theme, extractNormId, setState, setLoadingError, setDiagram, activeTabProjectId, loadingError, buildRegenPrompt, saveCurrentProjectData]);
+  }, [activeRequirements, updateFromAnalysis, renderPuml, theme, extractNormId, setState, setLoadingError, activeTabProjectId, loadingError, buildRegenPrompt, syncAllTabs, flushEditedTabs]);
 
   // renderOrRepair: пробует отрендерить результат; при ошибке рендера —
   // ОДНА авто-попытка repair (текущий код + текст ошибки), иначе проброс.
@@ -666,6 +700,7 @@ setActiveC4Tab("c1");
     setLoadingError(null);
     setBackendSvg("");
     try {
+      await flushEditedTabs();
       const context = diagrams.c1?.pumlCode || diagrams.c2?.pumlCode || "";
       // Ручной repair: есть неупавший результат или ошибка рендера —
       // чиним его (плюс фидбек), а не генерируем с нуля.
@@ -738,7 +773,7 @@ setActiveC4Tab("c1");
     } finally {
       setIsRegenerating(false);
     }
-  }, [diagrams, activeRequirements, activeTabProjectId, setBackendSvg, setLoadingError, setSwaggerErrors, loadingError, swaggerErrors, buildRegenPrompt, renderOrRepair, applyGeneratedDiagram, renderErrors, syncModelTabs]);
+  }, [diagrams, activeRequirements, activeTabProjectId, setBackendSvg, setLoadingError, setSwaggerErrors, loadingError, swaggerErrors, buildRegenPrompt, renderOrRepair, applyGeneratedDiagram, renderErrors, syncModelTabs, flushEditedTabs]);
 
   // Генерация несгенерированной схемы выбранной моделью (клик по вкладке,
   // догенерация пакета документов).
@@ -1037,7 +1072,7 @@ setActiveC4Tab("c1");
       actions={{
         onSetActiveC4Tab: handleC4TabChange,
         onSetBackendSvg: setBackendSvg, onSetPumlCode: setPumlCode,
-        onSetDiagram: setDiagram,
+        onSetDiagram: editDiagram,
         onRegenerateTab: handleRegenerateTab,
         onGenerateTabs: handleGenerateTabs,
         onRollbackTab: handleRollbackTab,
