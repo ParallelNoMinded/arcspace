@@ -56,6 +56,19 @@ type EnqueueAnalysisReq struct {
 	// BaseProjectID — проект прошлой версии PRD: анализ патчит его архитектуру и WBS
 	// (ADR-043). Для PRD из Сирина находится сам по документу.
 	BaseProjectID string `json:"baseProjectId,omitempty"`
+	// Container — сервис, который раскрывает C3; RebuildComponents — собрать
+	// его компоненты заново (иначе существующие только перерисовываются).
+	Container         string `json:"container,omitempty"`
+	RebuildComponents bool   `json:"rebuildComponents,omitempty"`
+}
+
+// modelNeeds — что достроить в модели архитектуры для вкладки запроса.
+func (r EnqueueAnalysisReq) modelNeeds() modelNeeds {
+	n := needsFor(r.Type)
+	if r.Type == "c3" {
+		n.C3Container, n.RebuildComponents = r.Container, r.RebuildComponents
+	}
+	return n
 }
 
 // enqueue — общий конвейер: Create → 202 + позиция в очереди.

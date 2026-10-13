@@ -56,6 +56,8 @@ type ArchComponent struct {
 	Name        string `json:"name"`
 	Tech        string `json:"tech,omitempty"`
 	Description string `json:"description,omitempty"`
+	// Operations — операции API (ArchOperation.ID), которые реализует компонент.
+	Operations []string `json:"operations,omitempty"`
 }
 
 type ArchField struct {
@@ -93,7 +95,14 @@ type ArchModel struct {
 	// Unstable — элементы, которые построило меньшинство прогонов консенсуса
 	// (arch_consensus.go): в схемы не попали, ждут решения архитектора.
 	Unstable []string `json:"unstable,omitempty"`
-	// Basis — отпечаток паспорта, по которому построена модель (artifact_staleness.go).
+	// Operations и Scenarios — операции API и ключевые сценарии
+	// (arch_operations.go, arch_scenarios.go): из них рисуются API и Sequence.
+	Operations []ArchOperation `json:"operations,omitempty"`
+	Scenarios  []ArchScenario  `json:"scenarios,omitempty"`
+	// C3Container — сервис, который раскрывает C3 (выбор архитектора); пусто —
+	// сервис с наибольшим числом связей.
+	C3Container string `json:"c3Container,omitempty"`
+	// Basis — отпечатки входов, по которым построена модель (artifact_staleness.go).
 	Basis map[string]string `json:"basis,omitempty"`
 }
 
@@ -280,6 +289,26 @@ func (m *ArchModel) Normalize() {
 		tables[i].Fields = fields
 	}
 	m.Tables = tables
+	m.normalizeOperations()
+	m.normalizeScenarios()
+	opIDs := map[string]bool{}
+	for _, op := range m.Operations {
+		opIDs[op.ID] = true
+	}
+	for i := range m.Components {
+		var ops []string
+		for _, id := range m.Components[i].Operations {
+			if id = canonID(id); opIDs[id] {
+				ops = append(ops, id)
+			}
+		}
+		m.Components[i].Operations = ops
+	}
+	if c, ok := m.container(canonID(m.C3Container)); ok && (c.Kind == ckService || c.Kind == ckUI) {
+		m.C3Container = c.ID
+	} else {
+		m.C3Container = ""
+	}
 }
 
 func normRels(rels []ArchRel, known map[string]bool) []ArchRel {
@@ -340,6 +369,9 @@ func (m *ArchModel) componentsOf(containerID string) []ArchComponent {
 // c3Target — контейнер для C3: сервис/UI с наибольшим числом связей, при
 // равенстве — первый по id (модель отсортирована).
 func (m *ArchModel) c3Target() (ArchContainer, bool) {
+	if c, ok := m.container(m.C3Container); ok && m.C3Container != "" {
+		return c, true
+	}
 	deg := map[string]int{}
 	for _, r := range m.Relations {
 		deg[r.From]++
@@ -460,6 +492,15 @@ func buildComponentsPrompt(m *ArchModel, target ArchContainer, requirements stri
 	b.WriteString("## Компоненты контейнера (C3) для модели архитектуры\n\n")
 	b.WriteString(fmt.Sprintf("Контейнер: %s «%s» [%s] — %s\n\n", target.ID, target.Name, target.Tech, target.Description))
 	b.WriteString("Связи контейнера (id соседей используй в relations 1-в-1):\n" + nb.String() + "\n")
+	var ob strings.Builder
+	for _, op := range m.Operations {
+		if op.ContainerID == target.ID {
+			ob.WriteString(fmt.Sprintf("- %s: %s %s — %s (истории %s)\n", op.ID, op.Method, op.Path, op.Summary, strings.Join(op.Stories, ", ")))
+		}
+	}
+	if ob.Len() > 0 {
+		b.WriteString("Операции API контейнера (каждая — в operations ровно одного компонента, id 1-в-1):\n" + ob.String() + "\n")
+	}
 	b.WriteString("## Requirements (PRD)\n" + requirements + "\n\n")
 	b.WriteString(`Разложи контейнер на 3-10 компонентов (контроллеры, сервисы, репозитории, клиенты интеграций).
 - id компонентов — lowercase snake_case латиницей, не совпадают с id соседей; name и description — по-русски; tech — технология.
@@ -467,7 +508,7 @@ func buildComponentsPrompt(m *ArchModel, target ArchContainer, requirements stri
 - relations: между компонентами и от компонентов к соседям из списка выше; каждый сосед связан хотя бы с одним компонентом.
 
 Return ONLY valid JSON without markdown fences:
-{"components": [{"id": "call_router", "name": "Маршрутизатор", "tech": "Python", "description": "Обязанность"}],
+{"components": [{"id": "call_router", "name": "Маршрутизатор", "tech": "Python", "description": "Обязанность", "operations": ["route_call"]}],
  "relations": [{"from": "call_router", "to": "pg_db", "label": "Сохраняет звонок", "protocol": "SQL"}]}
 `)
 	return b.String()

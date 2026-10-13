@@ -25,7 +25,7 @@ var ModelTabs = []string{"c1", "c2", "c3", "deploy", "er"}
 
 // Deps: artifact → inputs it is built from.
 var Deps = map[string][]string{
-	Model:    {Passport},
+	Model:    {Passport, Stories}, // истории — если в модели есть операции
 	API:      {Model, Stories, Passport},
 	Sequence: {Model, API, Stories, Passport},
 }

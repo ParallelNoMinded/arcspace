@@ -69,13 +69,23 @@ func projectStaleness(a storedArtifacts) map[string][]string {
 	if a.ArchModel != nil && a.ArchModel.Basis != nil {
 		bases[artifacts.Model] = a.ArchModel.Basis
 	}
-	if a.API != nil && a.API.Basis != nil {
-		bases[artifacts.API] = a.API.Basis
-	}
-	if a.Sequence != nil && a.Sequence.Basis != nil {
-		bases[artifacts.Sequence] = a.Sequence.Basis
+	// API и Sequence, нарисованные из модели, устаревают вместе с ней.
+	fromModel := map[string]bool{}
+	for tab, d := range map[string]*C4Diagram{artifacts.API: a.API, artifacts.Sequence: a.Sequence} {
+		switch {
+		case d == nil:
+		case d.Source == diagramSourceModel:
+			fromModel[tab] = true
+		case d.Basis != nil:
+			bases[tab] = d.Basis
+		}
 	}
 	out := artifacts.Stale(a.fingerprints(), bases)
+	if why, ok := out[artifacts.Model]; ok {
+		for tab := range fromModel {
+			out[tab] = why
+		}
+	}
 	delete(out, artifacts.Model) // не вкладка: устаревание модели видно на её схемах
 	return out
 }
@@ -99,9 +109,16 @@ func (s *JobProcessorSet) stampBasis(ctx context.Context, projectID, tab string,
 	d.Basis = artifacts.BasisFor(tab, a.fingerprints())
 }
 
-// modelBasis — отпечаток паспорта для сохраняемой модели.
-func modelBasis(ctx context.Context, pool *pgxpool.Pool, projectID string) map[string]string {
-	return map[string]string{artifacts.Passport: artifacts.Hash(projectConstraints(ctx, pool, projectID))}
+// modelBasis — отпечатки входов сохраняемой модели: паспорт, а если в модели
+// есть операции — и истории WBS, по которым они построены.
+func modelBasis(ctx context.Context, pool *pgxpool.Pool, projectID string, m *ArchModel) map[string]string {
+	b := map[string]string{artifacts.Passport: artifacts.Hash(projectConstraints(ctx, pool, projectID))}
+	if m != nil && len(m.Operations) > 0 {
+		if a, err := loadStoredArtifacts(ctx, pool, projectID); err == nil {
+			b[artifacts.Stories] = storiesFingerprint(a.Stories)
+		}
+	}
+	return b
 }
 
 func (h *ProjectHandler) handleStaleness(w http.ResponseWriter, r *http.Request, projectID string) {

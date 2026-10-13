@@ -278,7 +278,7 @@ func (s *JobProcessorSet) reanalyzeProcessor(ctx context.Context, job *jobs.Job,
 		modelFeedbackText = strings.TrimSpace(modelFeedbackText + "\n" + strings.TrimSpace(feedback))
 	}
 	// Схемы C1/C2 рисует модель архитектуры; модели нет — она строится.
-	_, tabs, err := s.projectModelTabs(ctx, router, req.ProjectID, req.Requirements, modelFeedbackText, false)
+	_, tabs, err := s.projectModelTabs(ctx, router, req.ProjectID, req.Requirements, modelFeedbackText, modelNeeds{})
 	if err != nil {
 		return nil, "", err
 	}
@@ -359,7 +359,7 @@ func (s *JobProcessorSet) diagramProcessor(ctx context.Context, job *jobs.Job, e
 	// Схема из модели архитектуры (ADR-041): без LLM-кода PlantUML; фидбек
 	// правит модель, и сохраняются все её схемы. Модели нет — она строится.
 	if isModelTab(req.Type) && req.Mode != "repair" {
-		_, tabs, err := s.projectModelTabs(ctx, router, req.ProjectID, req.Requirements, modelFeedback(rawRequirements), req.Type == "c3")
+		_, tabs, err := s.projectModelTabs(ctx, router, req.ProjectID, req.Requirements, modelFeedback(rawRequirements), req.modelNeeds())
 		if err != nil {
 			return nil, "", err
 		}

@@ -92,7 +92,10 @@ func TestRenderDeterministic(t *testing.T) {
 	m.Normalize()
 	b := renderAllModelTabs(m)
 	for _, tab := range modelTabs {
-		if a[tab] == nil || a[tab].PumlCode != b[tab].PumlCode {
+		if (tab == "api" || tab == "sequence") && a[tab] == nil && b[tab] == nil {
+			continue // в фикстуре нет операций и сценариев (arch_operations_test.go)
+		}
+		if a[tab] == nil || b[tab] == nil || a[tab].PumlCode != b[tab].PumlCode || a[tab].OpenAPISpec != b[tab].OpenAPISpec {
 			t.Errorf("%s differs after reorder", tab)
 		}
 	}

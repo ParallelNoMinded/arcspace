@@ -99,7 +99,7 @@ func specOperations(spec string) map[string][]string {
 		if op != "" && strings.Contains(l, "x-stories:") {
 			chunk := l
 			for j := i + 1; j < len(lines) && strings.HasPrefix(strings.TrimSpace(lines[j]), "-"); j++ {
-				chunk += " " + lines[j]
+				chunk += "\n" + strings.TrimRight(lines[j], "\r")
 			}
 			refs, _ := specStoryRefs(strings.TrimSpace(chunk) + "\n")
 			for id := range refs {

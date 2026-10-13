@@ -75,7 +75,7 @@ var errModelConflict = errors.New("модель архитектуры изме�
 // и открытие C3, бэкенд в нескольких репликах) не затирают друг друга.
 func saveModelPatch(ctx context.Context, s *JobProcessorSet, projectID string, baseRev int, m *ArchModel, tabs map[string]*C4Diagram) error {
 	m.Rev = baseRev + 1
-	m.Basis = modelBasis(ctx, s.Pool, projectID)
+	m.Basis = modelBasis(ctx, s.Pool, projectID, m)
 	b, err := json.Marshal(modelResultPatch(m, tabs))
 	if err != nil {
 		return err
@@ -118,8 +118,8 @@ const modelSaveAttempts = 3
 // refreshProjectModel — модель проекта после ручных правок и фидбека, все
 // схемы из неё; модель и схемы сохраняются в проект (с оптимистичной
 // блокировкой: при параллельном изменении — повтор поверх свежей модели).
-// needC3 — дорисовать компоненты. errNoArchModel — у проекта нет модели.
-func (s *JobProcessorSet) refreshProjectModel(ctx context.Context, router *ai.Router, projectID, requirements, feedback string, needC3 bool) (*ArchModel, map[string]*C4Diagram, error) {
+// need — что достроить в модели (C3, операции, сценарии). errNoArchModel — у проекта нет модели.
+func (s *JobProcessorSet) refreshProjectModel(ctx context.Context, router *ai.Router, projectID, requirements, feedback string, need modelNeeds) (*ArchModel, map[string]*C4Diagram, error) {
 	// «Сгенерировать с нуля»: новая модель по PRD (без блока фидбека — он
 	// применяется следом правкой), без опоры на прежнюю. Строится один раз:
 	// повтор сохранения при конфликте её не перестраивает.
@@ -138,7 +138,7 @@ func (s *JobProcessorSet) refreshProjectModel(ctx context.Context, router *ai.Ro
 		if err != nil {
 			return nil, nil, fmt.Errorf("модель архитектуры с нуля: %w", err)
 		}
-		if freshModel, freshTabs, _, err = s.applyModelChanges(ctx, router, gm, requirements, feedback, needC3); err != nil {
+		if freshModel, freshTabs, _, err = s.applyModelChanges(ctx, router, gm, requirements, feedback, need); err != nil {
 			return nil, nil, err
 		}
 		if restored := guardBaseline(stored, freshModel, baseline, feedback); len(restored) > 0 {
@@ -157,8 +157,13 @@ func (s *JobProcessorSet) refreshProjectModel(ctx context.Context, router *ai.Ro
 			m = stored.clone()
 			m.Normalize()
 			absorbDiagramEdits(m, in.Diagrams)
+			// Контракт, нарисованный из модели и исправленный вручную: новые
+			// операции переходят в модель (иначе перерисовка их сотрёт).
+			if a, err := loadStoredArtifacts(ctx, s.Pool, projectID); err == nil && a.API != nil && a.API.Source == diagramSourceModel {
+				absorbSpecEdits(m, a.API.OpenAPISpec)
+			}
 			before := m.clone()
-			if m, tabs, _, err = s.applyModelChanges(ctx, router, m, requirements, feedback, needC3); err != nil {
+			if m, tabs, _, err = s.applyModelChanges(ctx, router, m, requirements, feedback, need); err != nil {
 				return nil, nil, err
 			}
 			// Правка по фидбеку не меняет базу молча (arch_baseline.go).
@@ -180,7 +185,7 @@ func (s *JobProcessorSet) refreshProjectModel(ctx context.Context, router *ai.Ro
 
 // applyModelChanges — фидбек и компоненты C3 к модели, все схемы из неё.
 // changed — модель изменилась (её нужно сохранить вместе со схемами).
-func (s *JobProcessorSet) applyModelChanges(ctx context.Context, router *ai.Router, m *ArchModel, requirements, feedback string, needC3 bool) (*ArchModel, map[string]*C4Diagram, bool, error) {
+func (s *JobProcessorSet) applyModelChanges(ctx context.Context, router *ai.Router, m *ArchModel, requirements, feedback string, need modelNeeds) (*ArchModel, map[string]*C4Diagram, bool, error) {
 	changed := attachPlatform(m, requirements)
 	if feedback != "" {
 		upd, err := updateArchModel(ctx, s.Queue, router, m, feedback, requirements)
@@ -189,14 +194,11 @@ func (s *JobProcessorSet) applyModelChanges(ctx context.Context, router *ai.Rout
 		}
 		m, changed = upd, true
 	}
-	if needC3 {
-		added, err := ensureComponents(ctx, s.Queue, router, m, requirements)
-		if err != nil {
-			return nil, nil, false, fmt.Errorf("компоненты C3: %w", err)
-		}
-		changed = changed || added
+	more, err := completeModel(ctx, s.Queue, router, m, requirements, need)
+	if err != nil {
+		return nil, nil, false, err
 	}
-	return m, renderAllModelTabs(m), changed, nil
+	return m, renderAllModelTabs(m), changed || more, nil
 }
 
 // batchModelTabs — схемы модели для пакетной генерации: модель проекта (после
@@ -204,18 +206,18 @@ func (s *JobProcessorSet) applyModelChanges(ctx context.Context, router *ai.Rout
 // кладётся в results (сохранится вместе со схемами). nil — модель не
 // построена, все вкладки идут через LLM (причина — в results.archModelError).
 func (s *JobProcessorSet) batchModelTabs(ctx context.Context, router *ai.Router, req DiagramAllReq, arch CheckInput, rawRequirements string, types []string, results map[string]interface{}) map[string]*C4Diagram {
-	need, needC3 := false, false
+	anyModelTab := false
 	for _, t := range types {
-		need = need || isModelTab(t)
-		needC3 = needC3 || t == "c3"
+		anyModelTab = anyModelTab || isModelTab(t)
 	}
-	if !need {
+	if !anyModelTab {
 		return nil
 	}
+	need := needsFor(types...)
 	feedback := modelFeedback(rawRequirements)
 	// Модель и схемы сохраняются сразу под каноническими ключами (c1Context,
 	// c2Containers…): итоговое сохранение пакета модельные вкладки не пишет.
-	_, tabs, err := s.projectModelTabs(ctx, router, req.ProjectID, req.Requirements, feedback, needC3)
+	_, tabs, err := s.projectModelTabs(ctx, router, req.ProjectID, req.Requirements, feedback, need)
 	if err != nil {
 		slog.Warn("diagram_all: arch model unavailable, LLM diagrams", "project", req.ProjectID, "error", err)
 		results["archModelError"] = err.Error()
@@ -247,7 +249,11 @@ func (s *JobProcessorSet) repairModelTab(ctx context.Context, req EnqueueAnalysi
 	if err != nil {
 		return nil, false, nil
 	}
-	d, handled, err := modelTabRepair(ctx, m, req.Type, req.CurrentCode)
+	current := req.CurrentCode
+	if req.Type == "api" {
+		current = req.CurrentSpec
+	}
+	d, handled, err := modelTabRepair(ctx, m, req.Type, current)
 	if err != nil {
 		slog.Error("model tab does not render", "project", req.ProjectID, "tab", req.Type, "error", err)
 	}
@@ -263,8 +269,15 @@ func modelTabRepair(ctx context.Context, m *ArchModel, tab, current string) (*C4
 	if d == nil {
 		return nil, false, nil
 	}
-	if cur := strings.TrimSpace(current); cur != "" && cur != strings.TrimSpace(d.PumlCode) {
+	drawn := d.PumlCode
+	if tab == "api" {
+		drawn = d.OpenAPISpec
+	}
+	if cur := strings.TrimSpace(current); cur != "" && cur != strings.TrimSpace(drawn) {
 		return nil, false, nil
+	}
+	if tab == "api" { // контракт из модели — YAML кода, рендер PlantUML не нужен
+		return d, true, nil
 	}
 	if _, rerr := renderPlantUML(ctx, d.PumlCode); rerr != nil {
 		return nil, true, fmt.Errorf("схема %s нарисована из модели архитектуры и не рендерится — это ошибка отрисовки, а не модели; "+
@@ -277,8 +290,9 @@ func modelTabRepair(ctx context.Context, m *ArchModel, tab, current string) (*C4
 // она строится (поверх сохранённых C1/C2: их id сохраняются) и сохраняется.
 // Схемы модели (C1, C2, C3, Deploy, ER) LLM не рисует ни в каком случае: иначе
 // у проекта появились бы схемы, не связанные с моделью.
-func (s *JobProcessorSet) projectModelTabs(ctx context.Context, router *ai.Router, projectID, requirements, feedback string, needC3 bool) (*ArchModel, map[string]*C4Diagram, error) {
-	m, tabs, err := s.refreshProjectModel(ctx, router, projectID, requirements, feedback, needC3)
+func (s *JobProcessorSet) projectModelTabs(ctx context.Context, router *ai.Router, projectID, requirements, feedback string, need modelNeeds) (*ArchModel, map[string]*C4Diagram, error) {
+	need = s.withStories(ctx, projectID, need)
+	m, tabs, err := s.refreshProjectModel(ctx, router, projectID, requirements, feedback, need)
 	if !errors.Is(err, errNoArchModel) {
 		return m, tabs, err
 	}
@@ -287,13 +301,13 @@ func (s *JobProcessorSet) projectModelTabs(ctx context.Context, router *ai.Route
 	if err != nil {
 		return nil, nil, fmt.Errorf("модель архитектуры: %w", err)
 	}
-	if m, tabs, _, err = s.applyModelChanges(ctx, router, m, requirements, feedback, needC3); err != nil {
+	if m, tabs, _, err = s.applyModelChanges(ctx, router, m, requirements, feedback, need); err != nil {
 		return nil, nil, err
 	}
 	if projectID != "" && s.Pool != nil {
 		if serr := saveModelPatch(ctx, s, projectID, 0, m, tabs); errors.Is(serr, errModelConflict) {
 			// Модель успела появиться (параллельная задача) — берём её.
-			return s.refreshProjectModel(ctx, router, projectID, requirements, feedback, needC3)
+			return s.refreshProjectModel(ctx, router, projectID, requirements, feedback, need)
 		} else if serr != nil {
 			slog.Warn("arch model save failed", "project", projectID, "error", serr)
 		}
