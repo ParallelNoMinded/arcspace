@@ -22,6 +22,9 @@ type phaseResult struct {
 	diff     reqDiff
 	// production — плашка «Для Production»: задачи WBS по production-директиве.
 	production bool
+	// constraints — паспорт проекта-основы (зафиксированные факты и решения)
+	// для модели архитектуры новой версии PRD; пусто — паспорта нет.
+	constraints string
 }
 
 func newPhaseResult(r *AnalysisResponse) *phaseResult {
@@ -168,6 +171,11 @@ func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router,
 			pr.result.RequirementsDigest = newRequirementsDigest(originalReq, summary)
 			pr.mu.Unlock()
 		}
+	}
+
+	// Модель архитектуры видит решения архитектора; WBS разбирает чистый PRD.
+	if pr.constraints != "" {
+		req = pr.constraints + "\n" + req
 	}
 
 	var wg sync.WaitGroup

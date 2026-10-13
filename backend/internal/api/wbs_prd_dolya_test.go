@@ -241,3 +241,33 @@ func TestRunPipelineAlwaysBuildsBuiltinWBS(t *testing.T) {
 		})
 	}
 }
+
+// Новая версия PRD: решения паспорта проекта-основы идут в модель
+// архитектуры, но не в разбор WBS (там нужен чистый текст PRD).
+func TestRunPipelinePassportConstraintsReachModelOnly(t *testing.T) {
+	srv, reqs := fakeDolyaProvider(t, false)
+	router := newFakeRouter(t, srv.URL)
+	queue := ai.NewRequestQueue(4, time.Minute)
+	res := &AnalysisResponse{Thoughts: []string{}}
+	pr := newPhaseResult(res)
+	pr.constraints = "## Паспорт архитектуры (ОБЯЗАТЕЛЬНО)\n- [Платформа] Облако: Cloud.ru (решение ADR-P1)\n"
+	runPipeline(context.Background(), queue, router, "PRD: Фаза 1 — MVP", pr, func(string, interface{}) bool { return true }, "fake")
+
+	modelSeen, wbsSeen := false, false
+	for _, body := range *reqs {
+		msgs, _ := body["messages"].([]any)
+		if len(msgs) == 0 {
+			continue
+		}
+		user, _ := msgs[len(msgs)-1].(map[string]any)["content"].(string)
+		has := strings.Contains(user, "ADR-P1")
+		if msgs[0].(map[string]any)["content"] == dolyaPrdSystemPrompt {
+			wbsSeen = wbsSeen || has
+		} else if strings.Contains(user, "ArchModel") || strings.Contains(user, "модел") {
+			modelSeen = modelSeen || has
+		}
+	}
+	if !modelSeen || wbsSeen {
+		t.Errorf("constraints: model=%v (want true), wbs=%v (want false)", modelSeen, wbsSeen)
+	}
+}

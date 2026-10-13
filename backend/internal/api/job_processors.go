@@ -12,6 +12,7 @@ import (
 	"arcspace/backend/internal/ai"
 	"arcspace/backend/internal/db"
 	"arcspace/backend/internal/jobs"
+	"arcspace/backend/internal/passport"
 	"arcspace/backend/internal/vault"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -134,6 +135,13 @@ func (s *JobProcessorSet) analyzeProcessor(ctx context.Context, job *jobs.Job, e
 	if !req.Fresh {
 		baseline = findPrdBaseline(ctx, s.Pool, req)
 	}
+	// Паспорт проекта-основы: его решения обязательны и для новой версии PRD.
+	var basePassport *passport.Passport
+	if b := baseline; b != nil && s.Pool != nil {
+		if p, _, err := loadPassport(ctx, s.Pool, b.ProjectID); err == nil && p != nil {
+			basePassport, pr.constraints = p, p.Constraints()
+		}
+	}
 	if b := baseline; b != nil {
 		pr.baseline, pr.diff = b, diffRequirements(b.PRD, req.Requirements)
 		result.PrdPatch = &PrdPatch{BaseProjectID: b.ProjectID, Added: capList(pr.diff.Added, 100),
@@ -186,6 +194,13 @@ func (s *JobProcessorSet) analyzeProcessor(ctx context.Context, job *jobs.Job, e
 		if pid, saveErr := autoSaveProject(ctx, s.Pool, job.Author, req.ArchitectName, projectName, req.Requirements, resultJSON); saveErr == nil {
 			projectID = pid
 			slog.Info("analyze job auto-saved", "job", job.ID, "project", pid)
+			if basePassport != nil {
+				// Решения архитектора переходят в новую версию проекта; факты
+				// обновятся с Carry при следующем построении паспорта по новому PRD.
+				if err := savePassport(ctx, s.Pool, pid, basePassport); err != nil {
+					slog.Warn("carry base passport failed", "project", pid, "error", err)
+				}
+			}
 		} else {
 			slog.Warn("auto-save failed", "job", job.ID, "error", saveErr)
 		}
@@ -248,6 +263,8 @@ func (s *JobProcessorSet) reanalyzeProcessor(ctx context.Context, job *jobs.Job,
 	}
 
 	router := s.jobRouterWithModel(ctx, job.Author, req.Provider, req.Model)
+	// Перегенерация C1/C2 подчиняется паспорту так же, как остальные схемы.
+	req.Requirements = withPassportConstraints(ctx, s.Pool, req.ProjectID, req.Requirements)
 
 	feedback := buildFeedbackBlock(req.TechMappings)
 
