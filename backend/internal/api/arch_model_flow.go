@@ -76,6 +76,7 @@ var errModelConflict = errors.New("модель архитектуры изме�
 func saveModelPatch(ctx context.Context, s *JobProcessorSet, projectID string, baseRev int, m *ArchModel, tabs map[string]*C4Diagram) error {
 	m.Rev = baseRev + 1
 	m.Basis = modelBasis(ctx, s.Pool, projectID, m)
+	stampModelProvenance(ctx, m, tabs)
 	b, err := json.Marshal(modelResultPatch(m, tabs))
 	if err != nil {
 		return err
@@ -258,6 +259,7 @@ func (s *JobProcessorSet) repairModelTab(ctx context.Context, req EnqueueAnalysi
 		slog.Error("model tab does not render", "project", req.ProjectID, "tab", req.Type, "error", err)
 	}
 	if handled && err == nil {
+		d.Provenance = m.Provenance // перерисовка той же модели
 		s.saveDiagramToProject(ctx, req.ProjectID, req.Type, d)
 	}
 	return d, handled, err

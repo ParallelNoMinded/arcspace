@@ -131,6 +131,9 @@ export interface C4Diagram {
   // "model" — схема нарисована сервером из модели архитектуры (ADR-041).
   source?: string;
 
+  // Происхождение: модель LLM, версия промпта, действие, автор, время, входы.
+  provenance?: SchemaProvenance;
+
 }
 
 
@@ -663,4 +666,14 @@ export interface QuantAlternative {
   rps_capacity: number;
   fits_budget: boolean;
   sla_ok: boolean;
+}
+
+/** Происхождение схемы (сервер, artifact_provenance.go). */
+export interface SchemaProvenance {
+  llm?: string;
+  promptVersion?: string;
+  action?: string;
+  by?: string;
+  at: string;
+  inputs?: Record<string, string>;
 }

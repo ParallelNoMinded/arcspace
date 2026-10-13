@@ -68,6 +68,8 @@ type C4Diagram struct {
 	// Basis — отпечатки входов, из которых построена схема (internal/artifacts):
 	// по ним видно, что схема устарела.
 	Basis map[string]string `json:"basis,omitempty"`
+	// Provenance — какой моделью, промптом, действием и кем сделана схема.
+	Provenance *SchemaProvenance `json:"provenance,omitempty"`
 }
 
 type RiskItem struct {

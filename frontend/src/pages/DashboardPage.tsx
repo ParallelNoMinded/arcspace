@@ -14,7 +14,7 @@ import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, S
 import { useUIState, useUIActions } from "../context/DashboardContext";
 import { useDiagramState, useDiagramActions } from "../context/DiagramContext";
 import { useNormsState, useNormsActions } from "../context/NormsContext";
-import type { C4Tab } from "../types";
+import type { C4Tab, SchemaProvenance } from "../types";
 import type { Slide } from "../types";
 import { WBSEditor } from "../components/wbs/WBSEditor";
 import { GpuCalcPage } from "./GpuCalcPage";
@@ -54,6 +54,18 @@ export const C4_TABS: { id: C4Tab; label: string; description: string }[] = [
 
 interface DashboardPageProps {
   projectName?: string;
+}
+
+const ACTION_LABEL: Record<string, string> = {
+  analysis: "анализ", generate: "генерация", feedback: "правка по фидбеку", fresh: "с нуля",
+  repair: "перерисовка", batch: "пакет Production", "tech-mapping": "маппинг технологий",
+};
+
+/** «Сделано: правка по фидбеку · cloudru · GLM-5 · промпт core-v2 · head@… · 13.10.2026, 12:40». */
+function provenanceLine(p: SchemaProvenance): string {
+  const parts = [ACTION_LABEL[p.action ?? ""] ?? p.action, p.llm, p.promptVersion && `промпт ${p.promptVersion}`, p.by,
+    p.at && new Date(p.at).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" })];
+  return "Сделано: " + parts.filter(Boolean).join(" · ");
 }
 
 // Ссылка алерта на раздел другого проекта: "<projectId>:<section>".
@@ -432,6 +444,11 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
               <div className="text-[12.5px] font-mono text-secondary" data-testid="tabs-hint">
                 Сгенерировано: {C4_TABS.filter((t) => isTabReady(t.id)).map((t) => t.label).concat("WBS").join(", ")}.
                 Схемы со знаком «+» генерируются по клику на название — с выбором модели.
+              </div>
+            )}
+            {s.diagrams[s.activeC4Tab]?.provenance && (
+              <div className="text-[11.5px] font-mono text-muted" data-testid="schema-provenance">
+                {provenanceLine(s.diagrams[s.activeC4Tab]!.provenance!)}
               </div>
             )}
             {s.generatingTabs.has(s.activeC4Tab) && (

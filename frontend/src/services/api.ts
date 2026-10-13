@@ -324,7 +324,7 @@ export async function fetchDiagram(type: string, requirements: string, opts?: Fe
   });
   const raw = await waitForJobResult<C4Diagram>(job.jobId);
   return raw
-    ? { pumlCode: raw.pumlCode || "", openapiSpec: raw.openapiSpec || "", summary: raw.summary || "", source: raw.source }
+    ? { pumlCode: raw.pumlCode || "", openapiSpec: raw.openapiSpec || "", summary: raw.summary || "", source: raw.source, provenance: raw.provenance }
     : { pumlCode: "", openapiSpec: "", summary: "" };
 }
 

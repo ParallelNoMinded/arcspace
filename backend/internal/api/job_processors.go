@@ -158,6 +158,11 @@ func (s *JobProcessorSet) analyzeProcessor(ctx context.Context, job *jobs.Job, e
 
 	router := s.jobRouterWithModel(ctx, job.Author, req.Provider, req.Model)
 	runPipeline(ctx, s.Queue, router, req.Requirements, pr, sink, req.Provider)
+	if m := result.ArchModel; m != nil {
+		p := jobProvenance(ctx, router, req.Provider, "analysis", job.Author)
+		stampModelProvenance(withProvenance(ctx, p), m, map[string]*C4Diagram{
+			"c1": result.C1Context, "c2": result.C2Containers, "deploy": result.Deploy, "er": result.ER})
+	}
 	if b := pr.baseline; b != nil {
 		// Задачи неизменённых историй — из базового проекта (до постобработки:
 		// иначе она сгенерировала бы все задачи заново).
@@ -263,6 +268,11 @@ func (s *JobProcessorSet) reanalyzeProcessor(ctx context.Context, job *jobs.Job,
 	}
 
 	router := s.jobRouterWithModel(ctx, job.Author, req.Provider, req.Model)
+	action := "feedback"
+	if len(req.TechMappings) > 0 {
+		action = "tech-mapping"
+	}
+	ctx = withProvenance(ctx, jobProvenance(ctx, router, req.Provider, action, job.Author))
 	// Перегенерация C1/C2 подчиняется паспорту так же, как остальные схемы.
 	req.Requirements = withPassportConstraints(ctx, s.Pool, req.ProjectID, req.Requirements)
 
@@ -337,6 +347,7 @@ func (s *JobProcessorSet) diagramProcessor(ctx context.Context, job *jobs.Job, e
 	// Модель из окна выбора при генерации/перегенерации схемы (пусто — как раньше).
 	router := s.jobRouterWithModel(ctx, job.Author, req.Provider, req.Model)
 	rawRequirements := req.Requirements
+	ctx = withProvenance(ctx, jobProvenance(ctx, router, req.Provider, regenAction(req, modelFeedback(rawRequirements)), job.Author))
 	// Длинный PRD — сжатый, как у C1/C2 при анализе (diagram_requirements.go).
 	// Сжатие идёт до C4Timeout: у него свой бюджет.
 	if !(req.Mode == "repair" && req.Type == "api") {
@@ -586,6 +597,7 @@ func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job
 	}
 
 	router := s.jobRouterWithModel(ctx, job.Author, req.Provider, req.Model)
+	ctx = withProvenance(ctx, jobProvenance(ctx, router, req.Provider, "batch", job.Author))
 	if req.Production {
 		ctx = WithModelConsensus(ctx, 3)
 	}

@@ -104,6 +104,8 @@ type ArchModel struct {
 	C3Container string `json:"c3Container,omitempty"`
 	// Basis — отпечатки входов, по которым построена модель (artifact_staleness.go).
 	Basis map[string]string `json:"basis,omitempty"`
+	// Provenance — последнее изменение модели: модель LLM, промпт, действие, автор.
+	Provenance *SchemaProvenance `json:"provenance,omitempty"`
 }
 
 var (
