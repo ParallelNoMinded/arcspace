@@ -767,8 +767,39 @@ func (s *JobProcessorSet) consistencyAutofix(ctx context.Context, router *ai.Rou
 		}
 	}
 	fixed := 0
+	// Схемы из модели не чинятся LLM поштучно (правка разошлась бы с моделью):
+	// их находки — один адресный фидбек к модели, все её схемы перерисовываются.
+	var modelMsgs []string
+	var modelTabsHit []string
 	for _, tab := range tabs {
-		// Схемы из модели не чинятся LLM: правка разошлась бы с моделью.
+		if d, ok := results["_"+tab].(*C4Diagram); ok && d != nil && d.Source == diagramSourceModel {
+			modelTabsHit = append(modelTabsHit, tab)
+			for _, msg := range msgsByTab[tab] {
+				modelMsgs = append(modelMsgs, strings.ToUpper(tab)+": "+msg)
+			}
+		}
+	}
+	if len(modelMsgs) > 0 && req.ProjectID != "" {
+		feedback := "Исправь расхождения, найденные проверкой консистентности схем (остальное не меняй):\n- " + strings.Join(modelMsgs, "\n- ")
+		var types []string
+		for tab := range results {
+			if t := strings.TrimPrefix(tab, "_"); isModelTab(t) {
+				types = append(types, t)
+			}
+		}
+		if _, mtabs, err := s.projectModelTabs(ctx, router, req.ProjectID, req.Requirements, feedback, needsFor(types...)); err == nil {
+			for t, d := range mtabs {
+				if _, had := results["_"+t]; had && d != nil {
+					results["_"+t] = d
+				}
+			}
+			fixed += len(modelTabsHit)
+			slog.Info("consistency: model repaired by findings", "tabs", modelTabsHit, "findings", len(modelMsgs))
+		} else {
+			slog.Warn("consistency: model repair failed", "error", err)
+		}
+	}
+	for _, tab := range tabs {
 		if d, ok := results["_"+tab].(*C4Diagram); ok && d != nil && d.Source == diagramSourceModel {
 			continue
 		}
