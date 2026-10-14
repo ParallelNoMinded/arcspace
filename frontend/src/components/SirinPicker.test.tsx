@@ -111,7 +111,7 @@ describe("Из Сирин", () => {
     expect(await within(picker).findByText("Добавлено: 4, обновлено: 0")).toBeTruthy();
     expect(picker.textContent).toContain("1 августа 2026");
 
-    await act(async () => { fireEvent.click(within(picker).getByRole("button", { name: /сбросить на общую \(6 сентября 2026/ })); });
+    await act(async () => { fireEvent.click(within(picker).getByRole("button", { name: "Сбросить на 06.09.2026" })); });
     expect(calls).toContain('PUT /api/sirin/since {"since":""}');
     expect(calls.filter((c) => c === "POST /api/sirin/sync")).toHaveLength(1);
     await waitFor(() => expect(input.value).toBe("2026-09-06"));

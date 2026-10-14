@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CalendarDays, ExternalLink, FileText, Loader2, RefreshCw, Search } from "lucide-react";
+import { CalendarDays, ExternalLink, FileText, Loader2, RefreshCw, RotateCcw, Search } from "lucide-react";
 import { Modal } from "./ui/Modal";
 import {
   getSirinDocument,
@@ -142,8 +142,9 @@ export function SirinPicker({ open, onClose, onPick }: { open: boolean; onClose:
           </button>
           {status?.userSince ? (
             <button type="button" onClick={() => applySince("")} disabled={savingSince || syncing}
-              className="text-[11.5px] text-cyan-400 hover:underline cursor-pointer disabled:opacity-50">
-              сбросить на общую ({fmtDate(status.defaultSince ? `${status.defaultSince}T00:00:00` : null, false)})
+              title="Вернуть общую дату загрузки (как у всех)"
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-md border-2 border-panel bg-elevated text-[12px] font-mono text-primary hover:border-cyan-500/60 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
+              <RotateCcw className="w-3.5 h-3.5" /> Сбросить на {status.defaultSince?.split("-").reverse().join(".")}
             </button>
           ) : (
             <span className="text-[11px] text-muted">общая дата, меняется только для вас</span>
