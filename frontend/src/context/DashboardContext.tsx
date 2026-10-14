@@ -29,6 +29,8 @@ export interface UIState {
 
 export interface UIActions {
   onSetActiveSection: (tab: SectionTab) => void;
+  /** «Назад» внутри рабочей области: предыдущий раздел, иначе предыдущая страница. */
+  onSectionBack: () => void;
   onSetDashboardTab: (tab: "schema" | "wbs" | "risks") => void;
   onToggleTheme: () => void;
   onSetShowHelp: (v: boolean) => void;

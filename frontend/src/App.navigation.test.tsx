@@ -110,6 +110,24 @@ it("logo click returns to landing", async () => {
   unmount();
 });
 
+it("Назад in the workspace returns to the previously opened section", async () => {
+  const { unmount } = renderAt("/workspace");
+  await screen.findByText("Архитектура", {}, { timeout: 8000 });
+
+  fireEvent.click(screen.getByText("Расчет"));
+  fireEvent.click(await screen.findByText("Нормативы"));
+  await screen.findByPlaceholderText(/Поиск по ID/, {}, { timeout: 5000 });
+  fireEvent.click(screen.getAllByText("Чат")[0]);
+  fireEvent.click(await screen.findByText("Skills"));
+  await waitFor(() => expect(screen.queryByPlaceholderText(/Поиск по ID/)).toBeNull());
+  const back = await screen.findByRole("button", { name: /Назад/ });
+  fireEvent.click(back);
+  // Skills -> Нормативы (предыдущий раздел), не жёстко заданный «Чат».
+  await screen.findByPlaceholderText(/Поиск по ID/, {}, { timeout: 5000 });
+  expect(location()).toBe("/workspace");
+  unmount();
+});
+
 it("analyze PRD with text goes to model tiles", async () => {
   const { unmount } = renderAt("/");
   fireEvent.click(screen.getByRole("button", { name: "СТАРТ" }));

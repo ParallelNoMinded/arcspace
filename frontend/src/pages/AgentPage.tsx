@@ -10,10 +10,10 @@ import { createSkill, createMCPServer, updateMCPServer, getSkill, updateSkill, g
 import { logger } from "../utils/logger";
 
 interface Props {
-  onGoToArchitecture: () => void;
+  onBack: () => void;
 }
 
-export function AgentPage({ onGoToArchitecture }: Props) {
+export function AgentPage({ onBack }: Props) {
   const {
     msgs, input, setInput, busy, status,
     models, providers, skills, mcpServers, claudeMdFiles, projects,
@@ -91,11 +91,11 @@ export function AgentPage({ onGoToArchitecture }: Props) {
       <div className="h-12 border-b border-panel bg-panel/60 backdrop-blur-md flex items-center justify-between px-4 shrink-0">
         <div className="flex items-center gap-3">
           <button
-            onClick={onGoToArchitecture}
+            onClick={onBack}
             className="flex items-center gap-1.5 px-2 py-1 text-[12.5px] font-mono text-muted hover:text-cyan-400 transition-colors cursor-pointer"
           >
             <ArrowLeft className="w-3 h-3" />
-            Архитектура
+            Назад
           </button>
 
           <button

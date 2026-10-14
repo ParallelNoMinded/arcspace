@@ -15,6 +15,7 @@ import { ProviderSelectPage } from "./pages/ProviderSelectPage";
 import { ModelTilesPage } from "./pages/ModelTilesPage";
 import type { ModelChoice, ModelPick } from "./domain/modelPick";
 import { useAIStatus } from "./hooks/useAIStatus";
+import { useGoBack } from "./hooks/useGoBack";
 import { useNorms } from "./hooks/useNorms";
 import { useAnalyze } from "./hooks/useAnalyze";
 import { useDerivedData } from "./hooks/useDerivedData";
@@ -1058,15 +1059,27 @@ setActiveC4Tab("c1");
     setTimeout(() => setCopiedRecipe(false), 2000);
   }, []);
 
-  // Переход из меню лендинга в дашборд: секция + опционально таб/подвкладка.
   // «Назад» — на предыдущую страницу; при прямом заходе — на старт.
-  const goBack = useCallback(() => {
-    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
-    if (idx > 0) navigate(-1);
-    else navigate("/");
-  }, [navigate]);
+  const goBack = useGoBack();
 
+  // Разделы рабочей области не меняют URL: «Назад» внутри неё возвращает в
+  // предыдущий открытый раздел, а из первого — на предыдущую страницу.
+  const sectionStackRef = useRef<SectionTab[]>([]);
+  const activeSectionRef = useRef(activeSection);
+  activeSectionRef.current = activeSection;
+  const openSection = useCallback((next: SectionTab) => {
+    if (next !== activeSectionRef.current) sectionStackRef.current.push(activeSectionRef.current);
+    setActiveSection(next);
+  }, []);
+  const sectionBack = useCallback(() => {
+    const prev = sectionStackRef.current.pop();
+    if (prev) setActiveSection(prev);
+    else goBack();
+  }, [goBack]);
+
+  // Переход из меню лендинга в дашборд: секция + опционально таб/подвкладка.
   const handleLandingNavigate = useCallback((section: SectionTab, opts?: { dashboardTab?: "schema" | "wbs" | "risks"; c4Tab?: C4Tab }) => {
+    sectionStackRef.current = [];
     setActiveSection(section);
     if (opts?.dashboardTab) setDashboardTab(opts.dashboardTab);
     if (opts?.c4Tab) setActiveC4Tab(opts.c4Tab);
@@ -1116,7 +1129,8 @@ setActiveC4Tab("c1");
             swaggerErrors,
           }}
           actions={{
-            onSetActiveSection: setActiveSection,
+            onSetActiveSection: openSection,
+            onSectionBack: sectionBack,
             onSetDashboardTab: setDashboardTab, onToggleTheme: toggleTheme, onSetShowHelp: setShowHelp,
             onSetIsSlidesOpen: setIsSlidesOpen, onSetCurrentSlideIdx: setCurrentSlideIdx,
             onGoToLanding: () => navigate("/"),
@@ -1212,7 +1226,7 @@ setActiveC4Tab("c1");
             <div className="h-dvh flex flex-col items-center px-6 pt-20 pb-6 relative overflow-hidden">
               <div className="absolute top-6 left-6 z-10">
                 <button
-                  onClick={() => navigate("/")}
+                  onClick={goBack}
                   className="px-4 py-2 bg-elevated border-2 border-panel hover:border-cyan-500/60 text-xs text-primary font-mono rounded-lg transition-colors cursor-pointer"
                 >
                   ← Назад
@@ -1242,7 +1256,7 @@ setActiveC4Tab("c1");
           }
         />
 
-        <Route path="/friction" element={<FrictionPage onBack={() => navigate(-1)} />} />
+        <Route path="/friction" element={<FrictionPage onBack={goBack} />} />
         <Route path="/admin/feedback" element={<AdminFeedbackPage onBack={goBack} />} />
         <Route path="/guide" element={<Suspense fallback={null}><GuidePage /></Suspense>} />
         <Route path="/guide/:slug" element={<Suspense fallback={null}><GuidePage /></Suspense>} />

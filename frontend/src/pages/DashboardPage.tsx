@@ -629,32 +629,32 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
         )}
 
         {s.activeSection === "skills" && (
-          <SkillsPage onBack={() => a.onSetActiveSection("agents")} />
+          <SkillsPage onBack={a.onSectionBack} />
         )}
 
         {s.activeSection === "mcp" && (
-          <MCPPage onBack={() => a.onSetActiveSection("agents")} />
+          <MCPPage onBack={a.onSectionBack} />
         )}
 
 
         {s.activeSection === "agents" && (
           <AgentChatProvider>
             <AgentPage
-              onGoToArchitecture={() => a.onSetActiveSection("architecture")}
+              onBack={a.onSectionBack}
             />
           </AgentChatProvider>
         )}
 
          {s.activeSection === "providers" && (
-           <ProviderSelectPage mode="chat" onBack={() => a.onSetActiveSection("agents")} onStartAnalysis={(_prov, model) => { a.onSetActiveSection("agents"); a.onSetActiveModel(model); }} />
+           <ProviderSelectPage mode="chat" onBack={a.onSectionBack} onStartAnalysis={(_prov, model) => { a.onSetActiveSection("agents"); a.onSetActiveModel(model); }} />
          )}
 
         {s.activeSection === "norms" && (
-          <NormsPage onBack={() => a.onSetActiveSection("architecture")} />
+          <NormsPage onBack={a.onSectionBack} />
         )}
 
         {canEditMd && s.activeSection === "claude-md" && (
-          <ClaudeMdPage onBack={() => a.onSetActiveSection("agents")} />
+          <ClaudeMdPage onBack={a.onSectionBack} />
         )}
       </main>
 

@@ -6,6 +6,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, ArrowRight, BookOpen, Search, X } from "lucide-react";
 import { CHAPTERS, GROUPS, chapterBySlug } from "./chapters";
 import { plainText, renderGuide } from "./markdown";
+import { useGoBack } from "../../hooks/useGoBack";
 
 const PROSE = [
   "[&_h1]:text-[28px] [&_h1]:font-semibold [&_h1]:text-heading [&_h1]:mb-4",
@@ -22,6 +23,7 @@ const PROSE = [
 export function GuidePage() {
   const { slug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
+  const goBack = useGoBack();
   const chapter = chapterBySlug(slug);
   const { html, headings, title } = useMemo(() => renderGuide(chapter.md), [chapter]);
   const [query, setQuery] = useState("");
@@ -52,8 +54,8 @@ export function GuidePage() {
   return (
     <div ref={scrollRef} className="h-dvh overflow-y-auto bg-page text-primary">
       <header className="sticky top-0 z-20 h-14 border-b border-panel bg-panel/80 backdrop-blur flex items-center gap-4 px-5">
-        <button type="button" onClick={() => navigate("/")} className="flex items-center gap-2 text-[13px] text-secondary hover:text-primary cursor-pointer" title="Вернуться в ArcSpace">
-          <ArrowLeft className="w-4 h-4" />ArcSpace
+        <button type="button" onClick={goBack} className="flex items-center gap-2 text-[13px] text-secondary hover:text-primary cursor-pointer" title="На предыдущую страницу">
+          <ArrowLeft className="w-4 h-4" />Назад
         </button>
         <div className="flex items-center gap-2 text-heading font-semibold"><BookOpen className="w-4 h-4 text-[var(--accent)]" />Руководство</div>
         <div className="relative ml-auto w-full max-w-sm">
@@ -105,13 +107,13 @@ export function GuidePage() {
           <div className="max-w-3xl mt-10 pt-5 border-t border-[var(--border-subtle)] grid grid-cols-2 gap-3">
             {prev ? (
               <button type="button" onClick={() => open(prev.slug)} className="text-left rounded-lg border border-panel px-4 py-3 hover:border-[var(--accent)] cursor-pointer">
-                <div className="text-[11.5px] text-muted flex items-center gap-1"><ArrowLeft className="w-3 h-3" />Назад</div>
+                <div className="text-[11.5px] text-muted flex items-center gap-1"><ArrowLeft className="w-3 h-3" />Предыдущая статья</div>
                 <div className="text-[13.5px] text-primary">{prev.nav}</div>
               </button>
             ) : <span />}
             {next && (
               <button type="button" onClick={() => open(next.slug)} className="text-right rounded-lg border border-panel px-4 py-3 hover:border-[var(--accent)] cursor-pointer">
-                <div className="text-[11.5px] text-muted flex items-center justify-end gap-1">Дальше<ArrowRight className="w-3 h-3" /></div>
+                <div className="text-[11.5px] text-muted flex items-center justify-end gap-1">Следующая статья<ArrowRight className="w-3 h-3" /></div>
                 <div className="text-[13.5px] text-primary">{next.nav}</div>
               </button>
             )}
