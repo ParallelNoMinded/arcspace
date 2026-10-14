@@ -7,7 +7,6 @@ import { Splash } from "./Splash";
 import { DotSwarm } from "./DotSwarm";
 import { LandingNav, type LandingNavTarget } from "./LandingNav";
 import { AccessModal } from "./AccessModal";
-import { PrdModalView } from "./PrdModal";
 import type { SectionTab } from "../types";
 import { listProjects, type ProjectListItem } from "../services/api";
 
@@ -79,7 +78,6 @@ export function Landing({
   const [sirinOpen, setSirinOpen] = useState(false);
   const [srcOpen, setSrcOpen] = useState(false);
   const [accessOpen, setAccessOpen] = useState(false);
-  const [prdModalOpen, setPrdModalOpen] = useState(false);
   // Подсказка вместо молчаливого disabled: пусто или переполнение лимита.
   const [notice, setNotice] = useState<string | null>(null);
   const srcRef = useRef<HTMLDivElement>(null);
@@ -253,7 +251,6 @@ export function Landing({
           <LandingNav
             onNavigateSection={onNavigateSection}
             onOpenAccess={() => setAccessOpen(true)}
-            onOpenPrd={() => setPrdModalOpen(true)}
             onOpenFriction={onOpenFriction}
             onGoToProjects={onGoToProjects}
             onOpenModelPresets={onOpenModelPresets}
@@ -485,12 +482,6 @@ export function Landing({
             </div>
           </div>
         </div>
-      )}
-      {prdModalOpen && (
-        <PrdModalView
-          data={{ requirements: requirementsInput, source: prdSource, projectName }}
-          onClose={() => setPrdModalOpen(false)}
-        />
       )}
     </div>
   );

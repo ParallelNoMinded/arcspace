@@ -1,7 +1,6 @@
-import { Layers, Bot, MessageSquare, Wrench, Link as LinkIcon, Cpu, Calculator, ListTree, AlertTriangle, FileText, FolderOpen, GraduationCap, Activity, Gauge, RefreshCw, ShieldCheck, Users, SlidersHorizontal, BookOpen } from "lucide-react";
+import { Bot, MessageSquare, Wrench, Link as LinkIcon, Cpu, Calculator, FileText, FolderOpen, GraduationCap, Activity, Gauge, RefreshCw, ShieldCheck, Users, SlidersHorizontal } from "lucide-react";
 import { Settings as SettingsIcon } from "lucide-react";
 import { NavDropdown } from "./NavDropdown";
-import { C4_TABS } from "../pages/DashboardPage";
 import { useAuth } from "../hooks/useAuth";
 import type { SectionTab, C4Tab } from "../types";
 
@@ -14,34 +13,21 @@ interface LandingNavProps {
   /** Переход в дашборд: секция + опционально таб/подвкладка. */
   onNavigateSection: (section: SectionTab, opts?: LandingNavTarget) => void;
   onOpenAccess: () => void;
-  onOpenPrd: () => void;
   onOpenFriction: () => void;
   onGoToProjects: () => void;
   /** «Подбор модели» — плашки и модели для задач (админ). */
   onOpenModelPresets?: () => void;
 }
 
-// LandingNav — то же меню, что в ряду вкладок дашборда, для PRD-страницы.
-// Активных пунктов нет (мы вне дашборда); пункты ведут в дашборд.
-export function LandingNav({ onNavigateSection, onOpenAccess, onOpenPrd, onOpenFriction, onGoToProjects, onOpenModelPresets }: LandingNavProps) {
+// LandingNav — меню страницы загрузки PRD. Здесь ещё нет проекта, поэтому только
+// разделы, не привязанные к проекту: схемы, WBS, риски, PRD и консистентность —
+// в меню дашборда открытого проекта (иначе они показывали чужое/пустое состояние).
+export function LandingNav({ onNavigateSection, onOpenAccess, onOpenFriction, onGoToProjects, onOpenModelPresets }: LandingNavProps) {
   const { isAdmin } = useAuth();
   const go = (section: SectionTab, opts?: LandingNavTarget) => () => onNavigateSection(section, opts);
 
   return (
     <div className="flex gap-1 justify-start sm:justify-center flex-nowrap overflow-x-auto max-w-full py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-      <NavDropdown
-        label="Архитектура"
-        large
-        icon={<Layers className="w-3.5 h-3.5" />}
-        active={false}
-        activeClass="border-cyan-400 text-cyan-300 bg-cyan-950/20"
-        items={C4_TABS.map((tab) => ({
-          id: `nav-schema-${tab.id}`,
-          label: tab.label,
-          title: `${tab.label} — ${tab.description}`,
-          onClick: go("architecture", { c4Tab: tab.id, dashboardTab: "schema" }),
-        }))}
-      />
       <NavDropdown
         label="Расчет"
         large
@@ -49,18 +35,6 @@ export function LandingNav({ onNavigateSection, onOpenAccess, onOpenPrd, onOpenF
         active={false}
         activeClass="border-emerald-400 text-emerald-300 bg-emerald-950/20"
         items={[
-          {
-            id: "nav-calc-wbs",
-            label: "WBS",
-            icon: <ListTree className="w-3.5 h-3.5 text-emerald-400" />,
-            onClick: go("wbs"),
-          },
-          {
-            id: "nav-calc-risks",
-            label: "Риски",
-            icon: <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />,
-            onClick: go("risks"),
-          },
           {
             id: "nav-calc-friction",
             label: "Friction",
@@ -136,20 +110,6 @@ export function LandingNav({ onNavigateSection, onOpenAccess, onOpenPrd, onOpenF
             icon: <GraduationCap className="w-3.5 h-3.5 text-[var(--accent)]" />,
             onClick: go("calibration"),
             title: "Сравнить WBS проекта с оценкой «Доли» и обучить Hermes",
-          },
-          {
-            id: "nav-projects-consistency",
-            label: "Консистентность",
-            icon: <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />,
-            onClick: go("monitoring"),
-            title: "Дрейф артефактов проекта",
-          },
-          {
-            id: "nav-projects-prd",
-            label: "PRD",
-            icon: <BookOpen className="w-3.5 h-3.5 text-cyan-400" />,
-            onClick: onOpenPrd,
-            title: "Требования проекта в отдельном окне",
           },
         ]}
       />

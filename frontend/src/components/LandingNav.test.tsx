@@ -7,13 +7,6 @@ vi.mock("../hooks/useAuth", () => ({
   useAuth: vi.fn(),
 }));
 
-vi.mock("../pages/DashboardPage", () => ({
-  C4_TABS: [
-    { id: "c1", label: "C1", description: "d1" },
-    { id: "c2", label: "C2", description: "d2" },
-  ],
-}));
-
 const mockedAuth = vi.mocked(useAuth);
 
 function renderNav() {
@@ -21,7 +14,6 @@ function renderNav() {
     <LandingNav
       onNavigateSection={() => {}}
       onOpenAccess={() => {}}
-      onOpenPrd={() => {}}
       onOpenFriction={() => {}}
       onGoToProjects={() => {}}
       onOpenModelPresets={() => {}}
@@ -34,6 +26,20 @@ const openMenu = async (label: string) => {
   return screen.findByRole("menu");
 };
 
+// На странице загрузки PRD проекта ещё нет: пунктов, привязанных к проекту
+// (схемы, WBS, риски, PRD, консистентность), в меню быть не должно.
+function expectNoProjectItems() {
+  expect(screen.queryByRole("button", { name: "Архитектура" })).toBeNull();
+  for (const [menuLabel, items] of [["Расчет", ["WBS", "Риски"]], ["Проекты", ["PRD", "Консистентность"]]] as const) {
+    fireEvent.click(screen.getByRole("button", { name: menuLabel }));
+    const menu = screen.getByRole("menu");
+    for (const item of items) expect(within(menu).queryByRole("menuitem", { name: item })).toBeNull();
+    fireEvent.keyDown(document, { key: "Escape" });
+    cleanup();
+    renderNav();
+  }
+}
+
 describe("LandingNav для админа", () => {
   beforeEach(() => {
     mockedAuth.mockReturnValue({ auth: { email: "a@x.y", role: "admin" }, isAdmin: true, loading: false });
@@ -42,10 +48,9 @@ describe("LandingNav для админа", () => {
   it("все дропдауны открываются со всеми пунктами", async () => {
     renderNav();
     const cases: [string, string[]][] = [
-      ["Архитектура", ["C1", "C2"]],
-      ["Расчет", ["WBS", "Риски", "Friction", "Нормативы", "GPU калькулятор"]],
+      ["Расчет", ["Friction", "Нормативы", "GPU калькулятор"]],
       ["Чат", ["Чат", "Skills", "MCP", "Мои модели"]],
-      ["Проекты", ["Список проектов", "Калибровка Hermes", "PRD", "Консистентность"]],
+      ["Проекты", ["Список проектов", "Калибровка Hermes"]],
       ["Мониторинг", ["Дашборды", "AI Jobs"]],
       ["Администрирование", ["Доступы", "Подбор модели"]],
     ];
@@ -58,6 +63,7 @@ describe("LandingNav для админа", () => {
       cleanup();
       renderNav();
     }
+    expectNoProjectItems();
   });
 });
 
@@ -69,10 +75,9 @@ describe("LandingNav для разработчика (ADR-044)", () => {
   it("рабочие пункты открыты, Мониторинг и Администрирование скрыты", async () => {
     renderNav();
     const cases: [string, string[]][] = [
-      ["Архитектура", ["C1", "C2"]],
-      ["Расчет", ["WBS", "Риски", "Friction", "Нормативы", "GPU калькулятор"]],
+      ["Расчет", ["Friction", "Нормативы", "GPU калькулятор"]],
       ["Чат", ["Чат", "Skills", "MCP", "Мои модели"]],
-      ["Проекты", ["Список проектов", "Калибровка Hermes", "PRD", "Консистентность"]],
+      ["Проекты", ["Список проектов", "Калибровка Hermes"]],
     ];
     for (const [menuLabel, items] of cases) {
       const menu = await openMenu(menuLabel);
@@ -85,5 +90,6 @@ describe("LandingNav для разработчика (ADR-044)", () => {
     }
     expect(screen.queryByRole("button", { name: "Мониторинг" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Администрирование" })).toBeNull();
+    expectNoProjectItems();
   });
 });
