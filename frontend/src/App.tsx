@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useMemo, useRef } from "react";
+import { lazy, Suspense, useState, useCallback, useEffect, useMemo, useRef } from "react";
 import type { ReactNode } from "react";
 import { Routes, Route, Navigate, useNavigate, useParams } from "react-router-dom";
 
@@ -7,6 +7,8 @@ import { AnalyzingPage } from "./pages/AnalyzingPage";
 import { DashboardPage, C4_TABS } from "./pages/DashboardPage";
 import { ModelPickerModal } from "./components/ModelPickerModal";
 import { ProposalModal } from "./features/proposal";
+// Руководство — отдельный чанк: статьи и рендер Markdown грузятся только по запросу.
+const GuidePage = lazy(() => import("./features/guide/GuidePage").then((m) => ({ default: m.GuidePage })));
 import type { PresetSlot } from "./services/analysisPresetsApi";
 import { FrictionPage } from "./pages/FrictionPage";
 import { ProviderSelectPage } from "./pages/ProviderSelectPage";
@@ -1242,6 +1244,8 @@ setActiveC4Tab("c1");
 
         <Route path="/friction" element={<FrictionPage onBack={() => navigate(-1)} />} />
         <Route path="/admin/feedback" element={<AdminFeedbackPage onBack={goBack} />} />
+        <Route path="/guide" element={<Suspense fallback={null}><GuidePage /></Suspense>} />
+        <Route path="/guide/:slug" element={<Suspense fallback={null}><GuidePage /></Suspense>} />
 
         <Route path="/workspace" element={dashboard} />
 

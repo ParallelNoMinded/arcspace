@@ -4,6 +4,7 @@ import { Sun, Moon, User, Share2, Check } from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../hooks/useAuth";
 import { FeedbackButton } from "./FeedbackHost";
+import { GuideButton } from "../features/guide/GuideButton";
 
 interface HeaderProps {
   onGoToLanding: () => void;
@@ -103,6 +104,7 @@ export function Header({
         )}
 
         <FeedbackButton />
+        <GuideButton />
 
         <button
           id="toggle_theme_btn"
