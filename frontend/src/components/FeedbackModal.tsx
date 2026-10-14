@@ -8,6 +8,10 @@ import { FEEDBACK_KINDS, submitFeedback, type FeedbackKind } from "../services/f
 
 interface Props {
   onClose: () => void;
+  /** «Мои обращения» — где отправленное и какой у него статус. */
+  onOpenMine?: () => void;
+  /** Админу — сразу во входящие бэклога. */
+  onOpenBacklog?: () => void;
   projectId?: string;
   projectTitle?: string;
 }
@@ -111,7 +115,7 @@ async function captureScreen(): Promise<string> {
   return shrinkCanvas(canvas, canvas.width, canvas.height);
 }
 
-export function FeedbackModal({ onClose, projectId, projectTitle }: Props) {
+export function FeedbackModal({ onClose, onOpenMine, onOpenBacklog, projectId, projectTitle }: Props) {
   const [kind, setKind] = useState<FeedbackKind>("idea");
   const [text, setText] = useState("");
   const [shot, setShot] = useState<string | null>(null);
@@ -191,10 +195,27 @@ export function FeedbackModal({ onClose, projectId, projectTitle }: Props) {
             <div className="p-6 flex flex-col items-center gap-3 text-center">
               <CheckCircle2 className="w-8 h-8 text-emerald-400" />
               <p className="text-sm text-primary">Спасибо! Обращение попало во входящие бэклога ArcSpace.</p>
-              <button type="button" onClick={onClose}
-                className="h-8 px-4 text-xs rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white cursor-pointer">
-                Закрыть
-              </button>
+              <p className="text-xs text-secondary">
+                Администратор разберёт его: задаст раздел, приоритет и исполнителя. Статус видно в «Моих обращениях».
+              </p>
+              <div className="flex flex-wrap justify-center gap-2">
+                {onOpenMine && (
+                  <button type="button" onClick={() => { onClose(); onOpenMine(); }}
+                    className="h-8 px-4 text-xs rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white cursor-pointer">
+                    Мои обращения
+                  </button>
+                )}
+                {onOpenBacklog && (
+                  <button type="button" onClick={() => { onClose(); onOpenBacklog(); }}
+                    className="h-8 px-4 text-xs rounded-lg border border-panel bg-elevated text-primary hover:border-cyan-500/60 cursor-pointer">
+                    Бэклог обращений
+                  </button>
+                )}
+                <button type="button" onClick={onClose}
+                  className="h-8 px-4 text-xs rounded-lg border border-panel bg-elevated text-secondary hover:border-cyan-500/60 cursor-pointer">
+                  Закрыть
+                </button>
+              </div>
             </div>
           ) : (
             <div className="p-4 flex flex-col gap-3">
@@ -258,7 +279,13 @@ export function FeedbackModal({ onClose, projectId, projectTitle }: Props) {
 
               {error && <p className="text-xs text-red-400">{error}</p>}
 
-              <div className="flex justify-end gap-2">
+              <div className="flex items-center justify-end gap-2">
+                {onOpenMine && (
+                  <button type="button" onClick={() => { onClose(); onOpenMine(); }}
+                    className="mr-auto text-xs text-cyan-400 hover:underline cursor-pointer">
+                    Мои обращения
+                  </button>
+                )}
                 <button type="button" onClick={onClose}
                   className="h-8 px-3 text-xs rounded-lg border border-panel bg-elevated text-secondary cursor-pointer">
                   Отмена

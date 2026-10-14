@@ -32,6 +32,7 @@ import type { PrdSource } from "./domain/prd";
 import { ProjectList } from "./components/ProjectList";
 import { FeedbackHost } from "./components/FeedbackHost";
 import { AdminFeedbackPage } from "./pages/AdminFeedbackPage";
+import { MyFeedbackPage } from "./pages/MyFeedbackPage";
 
 interface OpenProjectEntry {
   id: string;
@@ -1258,6 +1259,7 @@ setActiveC4Tab("c1");
 
         <Route path="/friction" element={<FrictionPage onBack={goBack} />} />
         <Route path="/admin/feedback" element={<AdminFeedbackPage onBack={goBack} />} />
+        <Route path="/feedback" element={<MyFeedbackPage />} />
         <Route path="/guide" element={<Suspense fallback={null}><GuidePage /></Suspense>} />
         <Route path="/guide/:slug" element={<Suspense fallback={null}><GuidePage /></Suspense>} />
 

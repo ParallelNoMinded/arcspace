@@ -18,6 +18,7 @@ import (
 // Обратная связь по ArcSpace (ADR-047) и бэклог обращений (ADR-048):
 //
 //	POST  /api/feedback                       — отправить обращение (developer+)
+//	GET   /api/feedback                       — мои обращения и их статус (developer+)
 //	GET   /api/admin/feedback?status=         — список и счётчики по статусам (admin)
 //	GET   /api/admin/feedback/{id}/screenshot — скриншот обращения (admin)
 //	PATCH /api/admin/feedback/{id}            — {status,note,area,priority,assignee} (admin)
@@ -101,16 +102,20 @@ func decodeScreenshot(dataURL string) ([]byte, string, error) {
 	return raw, mime, nil
 }
 
-// FeedbackSubmitHandler — POST /api/feedback.
+// FeedbackSubmitHandler — POST /api/feedback (отправить), GET — свои обращения.
 func FeedbackSubmitHandler(pool *pgxpool.Pool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
+		if r.Method != http.MethodPost && r.Method != http.MethodGet {
 			JSONError(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
 		email := strings.ToLower(strings.TrimSpace(auth.ContextEmail(r.Context())))
 		if email == "" {
 			JSONError(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if r.Method == http.MethodGet {
+			listMyFeedback(w, r, pool, email)
 			return
 		}
 		var body struct {
@@ -230,6 +235,29 @@ func listFeedback(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool) {
 		crow.Close()
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "counts": counts})
+}
+
+// listMyFeedback — обращения автора: где они в бэклоге (статус, раздел,
+// приоритет). Заметка админа автору не показывается.
+func listMyFeedback(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, email string) {
+	rows, err := pool.Query(r.Context(), `SELECT `+feedbackCols+` FROM feedback
+		WHERE author = $1 ORDER BY created_at DESC LIMIT 200`, email)
+	if err != nil {
+		JSONError(w, "database error", http.StatusInternalServerError)
+		return
+	}
+	defer rows.Close()
+	items := []Feedback{}
+	for rows.Next() {
+		f, err := scanFeedback(rows)
+		if err != nil {
+			JSONError(w, "database error", http.StatusInternalServerError)
+			return
+		}
+		f.AdminNote, f.UpdatedBy = "", ""
+		items = append(items, f)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
 func feedbackScreenshot(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, id string) {
