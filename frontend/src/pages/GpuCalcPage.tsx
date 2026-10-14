@@ -132,9 +132,9 @@ function CalculatorTab() {
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <span className="text-xs text-muted font-medium mr-1">Пресеты:</span>
-          <button onClick={() => applyPreset("chat")} className="px-3 py-1.5 bg-elevated hover:border-teal-500 text-primary text-xs font-medium rounded-md border border-panel transition">Чат-бот</button>
-          <button onClick={() => applyPreset("rag")} className="px-3 py-1.5 bg-elevated hover:border-teal-500 text-primary text-xs font-medium rounded-md border border-panel transition">RAG (8k)</button>
-          <button onClick={() => applyPreset("summary")} className="px-3 py-1.5 bg-elevated hover:border-teal-500 text-primary text-xs font-medium rounded-md border border-panel transition">Саммаризация (16k)</button>
+          <button onClick={() => applyPreset("chat")} className="px-3 py-1.5 bg-elevated hover:border-teal-500 text-primary dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-white text-xs font-medium rounded-md border border-panel transition">Чат-бот</button>
+          <button onClick={() => applyPreset("rag")} className="px-3 py-1.5 bg-elevated hover:border-teal-500 text-primary dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-white text-xs font-medium rounded-md border border-panel transition">RAG (8k)</button>
+          <button onClick={() => applyPreset("summary")} className="px-3 py-1.5 bg-elevated hover:border-teal-500 text-primary dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-white text-xs font-medium rounded-md border border-panel transition">Саммаризация (16k)</button>
         </div>
       </div>
 

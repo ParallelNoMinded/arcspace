@@ -73,7 +73,7 @@ function FeedbackCard({ item, onSaved }: { item: FeedbackItem; onSaved: (f: Feed
   };
 
   return (
-    <li className="p-4 rounded-xl border border-panel bg-card shadow-card flex flex-col gap-2" data-testid="feedback-item">
+    <li className="p-4 rounded-xl border border-panel bg-card/40 flex flex-col gap-2" data-testid="feedback-item">
       <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
         <span className={`px-1.5 py-0.5 rounded uppercase tracking-wider ${KIND_STYLE[item.kind] ?? ""}`}>{kindLabel(item.kind)}</span>
         {item.priority && <span className={PRIORITY_STYLE[item.priority]}>{priorityLabel(item.priority)}</span>}
@@ -133,7 +133,7 @@ function FeedbackCard({ item, onSaved }: { item: FeedbackItem; onSaved: (f: Feed
           placeholder="Исполнитель (email)"
           aria-label="Исполнитель"
           maxLength={200}
-          className="h-7 w-52 px-2 text-xs rounded-lg bg-input border border-panel text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500/60"
+          className="h-7 w-52 px-2 text-xs rounded-lg bg-elevated border border-panel text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500/60"
         />
         {item.status === "new" && (
           <button type="button" disabled={saving} onClick={() => save({ status: "backlog" })}
@@ -150,7 +150,7 @@ function FeedbackCard({ item, onSaved }: { item: FeedbackItem; onSaved: (f: Feed
           placeholder="Заметка админа (видна только админам)"
           aria-label="Заметка админа"
           maxLength={2000}
-          className="flex-1 h-8 px-2.5 text-xs rounded-lg bg-input border border-panel text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500/60"
+          className="flex-1 h-8 px-2.5 text-xs rounded-lg bg-elevated border border-panel text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500/60"
         />
         <button type="button" disabled={saving || note.trim() === item.adminNote} onClick={() => save({ note })}
           className="h-8 px-3 text-xs rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">

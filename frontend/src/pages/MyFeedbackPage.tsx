@@ -77,7 +77,7 @@ export function MyFeedbackPage() {
         ) : (
           <ul className="flex flex-col gap-3">
             {items?.map((f) => (
-              <li key={f.id} data-testid="my-feedback-item" className="p-4 rounded-xl border border-panel bg-card shadow-card flex flex-col gap-2">
+              <li key={f.id} data-testid="my-feedback-item" className="p-4 rounded-xl border border-panel bg-card/40 flex flex-col gap-2">
                 <div className="flex flex-wrap items-center gap-2 text-[11px]">
                   <span className={STATUS_STYLE[f.status] ?? "badge"} title={STATUS_HINT[f.status]}>{label(FEEDBACK_STATUSES, f.status)}</span>
                   <span className="text-muted font-mono">{label(FEEDBACK_KINDS, f.kind)}</span>
