@@ -1,4 +1,4 @@
-import { Bot, MessageSquare, Wrench, Link as LinkIcon, Cpu, Calculator, FileText, FolderOpen, GraduationCap, Activity, Gauge, RefreshCw, ShieldCheck, Users, SlidersHorizontal } from "lucide-react";
+import { Bot, MessageSquare, Wrench, Link as LinkIcon, Cpu, Calculator, FileText, FolderOpen, GraduationCap, Activity, Gauge, RefreshCw, ShieldCheck, Users, SlidersHorizontal, MessageSquarePlus } from "lucide-react";
 import { Settings as SettingsIcon } from "lucide-react";
 import { NavDropdown } from "./NavDropdown";
 import { useAuth } from "../hooks/useAuth";
@@ -17,12 +17,14 @@ interface LandingNavProps {
   onGoToProjects: () => void;
   /** «Подбор модели» — плашки и модели для задач (админ). */
   onOpenModelPresets?: () => void;
+  /** «Обратная связь» — обращения пользователей (админ). */
+  onOpenFeedbackAdmin?: () => void;
 }
 
 // LandingNav — меню страницы загрузки PRD. Здесь ещё нет проекта, поэтому только
 // разделы, не привязанные к проекту: схемы, WBS, риски, PRD и консистентность —
 // в меню дашборда открытого проекта (иначе они показывали чужое/пустое состояние).
-export function LandingNav({ onNavigateSection, onOpenAccess, onOpenFriction, onGoToProjects, onOpenModelPresets }: LandingNavProps) {
+export function LandingNav({ onNavigateSection, onOpenAccess, onOpenFriction, onGoToProjects, onOpenModelPresets, onOpenFeedbackAdmin }: LandingNavProps) {
   const { isAdmin } = useAuth();
   const go = (section: SectionTab, opts?: LandingNavTarget) => () => onNavigateSection(section, opts);
 
@@ -158,6 +160,15 @@ export function LandingNav({ onNavigateSection, onOpenAccess, onOpenFriction, on
                   icon: <SlidersHorizontal className="w-3.5 h-3.5 text-cyan-400" />,
                   onClick: onOpenModelPresets,
                   title: "Плашки RnD/MVP/Prod и модели для задач",
+                }]
+              : []),
+            ...(onOpenFeedbackAdmin
+              ? [{
+                  id: "nav-admin-feedback",
+                  label: "Обратная связь",
+                  icon: <MessageSquarePlus className="w-3.5 h-3.5 text-cyan-400" />,
+                  onClick: onOpenFeedbackAdmin,
+                  title: "Идеи, ошибки и неудобства от пользователей",
                 }]
               : []),
           ]}

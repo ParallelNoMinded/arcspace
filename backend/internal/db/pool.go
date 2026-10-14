@@ -181,6 +181,7 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		{"043_arch_graph_revisions", pgstore.Schema},
 		{"044_llm_calls", llmlogstore.Schema},
 		{"045_alerts", alertstore.Schema},
+		{"046_feedback", feedbackSQL},
 		{"047_sirin_user_since", sirinUserSinceSQL},
 	}
 
@@ -421,6 +422,29 @@ CREATE TABLE IF NOT EXISTS analysis_presets (
     updated_by TEXT NOT NULL DEFAULT '',
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+`
+
+// feedbackSQL — обращения пользователей «Обратная связь» (ADR-047): тип,
+// текст, страница и проект, скриншот (PNG/JPEG, ограничен по размеру),
+// статус обработки админом.
+const feedbackSQL = `
+CREATE TABLE IF NOT EXISTS feedback (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    author TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    text TEXT NOT NULL,
+    page TEXT NOT NULL DEFAULT '',
+    project_id TEXT NOT NULL DEFAULT '',
+    project_title TEXT NOT NULL DEFAULT '',
+    screenshot BYTEA,
+    screenshot_type TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'new',
+    admin_note TEXT NOT NULL DEFAULT '',
+    updated_by TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS feedback_status_created_idx ON feedback (status, created_at DESC);
 `
 
 // sirinUserSinceSQL — личная дата отсечки синхронизации «Из Сирин»: у
