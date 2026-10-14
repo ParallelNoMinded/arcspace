@@ -27,6 +27,8 @@ import { ProjectTabs } from "./components/ProjectTabs";
 import { MAX_PROJECT_TITLE } from "./components/EditableProjectTitle";
 import type { PrdSource } from "./domain/prd";
 import { ProjectList } from "./components/ProjectList";
+import { FeedbackHost } from "./components/FeedbackHost";
+import { AdminFeedbackPage } from "./pages/AdminFeedbackPage";
 
 interface OpenProjectEntry {
   id: string;
@@ -1170,6 +1172,7 @@ setActiveC4Tab("c1");
               onOpenFriction={() => navigate("/friction")}
               onGoToProjects={() => navigate("/projects")}
               onOpenModelPresets={() => navigate("/model-presets")}
+              onOpenFeedbackAdmin={() => navigate("/admin/feedback")}
             />
           }
         />
@@ -1238,6 +1241,7 @@ setActiveC4Tab("c1");
         />
 
         <Route path="/friction" element={<FrictionPage onBack={() => navigate(-1)} />} />
+        <Route path="/admin/feedback" element={<AdminFeedbackPage onBack={goBack} />} />
 
         <Route path="/workspace" element={dashboard} />
 
@@ -1248,6 +1252,7 @@ setActiveC4Tab("c1");
 
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      <FeedbackHost projectTitle={activeProjectName || projectName} />
       {pendingProposal && (
         <ProposalModal projectId={pendingProposal} onClose={() => setPendingProposal(null)}
           onApplied={() => { void syncAllTabs(pendingProposal); }} />

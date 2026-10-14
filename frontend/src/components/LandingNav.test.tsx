@@ -17,6 +17,7 @@ function renderNav() {
       onOpenFriction={() => {}}
       onGoToProjects={() => {}}
       onOpenModelPresets={() => {}}
+      onOpenFeedbackAdmin={() => {}}
     />
   );
 }
@@ -52,7 +53,7 @@ describe("LandingNav для админа", () => {
       ["Чат", ["Чат", "Skills", "MCP", "Мои модели"]],
       ["Проекты", ["Список проектов", "Калибровка Hermes"]],
       ["Мониторинг", ["Дашборды", "AI Jobs"]],
-      ["Администрирование", ["Доступы", "Подбор модели"]],
+      ["Администрирование", ["Доступы", "Подбор модели", "Обратная связь"]],
     ];
     for (const [menuLabel, items] of cases) {
       const menu = await openMenu(menuLabel);
