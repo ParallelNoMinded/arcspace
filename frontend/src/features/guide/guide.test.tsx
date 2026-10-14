@@ -1,22 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { CHAPTERS } from "./chapters";
+import { CHAPTERS, chapterBySlug } from "./chapters";
 import { renderGuide, slugify } from "./markdown";
 import { GuidePage } from "./GuidePage";
 
 describe("guide content", () => {
-  it("has unique slugs, a title in every chapter, as-is and to-be in every section", () => {
+  it("has unique slugs and a title in every chapter; plans live only in the backlog", () => {
     expect(new Set(CHAPTERS.map((c) => c.slug)).size).toBe(CHAPTERS.length);
     for (const c of CHAPTERS) {
       const { title, headings } = renderGuide(c.md);
       expect(title, c.slug).not.toBe("");
-      if (c.slug.startsWith("section-") || c.slug === "roles") {
-        const h2 = headings.filter((h) => h.level === 2).map((h) => h.text);
-        expect(h2, c.slug).toContain("Как сейчас");
-        expect(h2, c.slug).toContain("Как будет");
-      }
+      expect(headings.map((h) => h.text), c.slug).not.toContain("Как будет");
     }
+    const backlog = renderGuide(chapterBySlug("backlog").md).headings.map((h) => h.text);
+    expect(backlog).toContain("Входящие от пользователей");
+    expect(chapterBySlug("roadmap").slug).toBe("backlog");
   });
 
   it("renders headings with anchors", () => {
@@ -44,8 +43,7 @@ describe("GuidePage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Архитектура → Схемы" }));
     expect(screen.getByRole("heading", { level: 1, name: "Архитектура → Схемы" })).toBeTruthy();
     const outline = screen.getByRole("complementary", { name: "На этой странице" });
-    expect(outline.textContent).toContain("Как сейчас");
-    expect(outline.textContent).toContain("Как будет");
+    expect(outline.textContent).toContain("Одна модель — все схемы");
   });
 
   it("searches across chapters", () => {

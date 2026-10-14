@@ -51,6 +51,7 @@ All architectural decisions for ArcSpace are recorded as ADR files in this direc
 | [045](045-hermes-user-runtime.md) | Личный рантайм Hermes — своя подписка Claude или ChatGPT | Accepted | 2026-10-10 |
 | [046](046-analysis-presets.md) | Плашки моделей для запуска анализа (RnD / MVP / Production) | Accepted | 2026-10-11 |
 | [047](047-feedback.md) | Обратная связь по ArcSpace: форма и разбор у админа | Accepted | 2026-10-14 |
+| [048](048-feedback-backlog.md) | Бэклог обращений: входящие, раздел, приоритет, исполнитель | Accepted | 2026-10-14 |
 
 ## ADR Lifecycle
 

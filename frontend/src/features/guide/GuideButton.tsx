@@ -1,7 +1,7 @@
 import { BookOpen } from "lucide-react";
 import { useInRouterContext, useNavigate } from "react-router-dom";
 
-const TITLE = "Руководство: сценарии и разделы ArcSpace — как сейчас и как будет";
+const TITLE = "Руководство: сценарии, разделы и бэклог ArcSpace";
 
 function cls(compact: boolean) {
   return `${compact ? "w-9 h-9 justify-center" : "h-8 px-2.5"} flex-shrink-0 flex items-center gap-1.5 text-xs rounded-lg border border-panel bg-elevated text-primary hover:border-cyan-500/60 transition-all cursor-pointer`;

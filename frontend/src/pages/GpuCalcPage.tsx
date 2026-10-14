@@ -122,7 +122,7 @@ function CalculatorTab() {
     <div className="bg-card text-primary rounded-xl border border-panel">
       <div className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-panel">
         <div>
-          <h1 className="text-lg font-bold flex items-center gap-2 text-white">
+          <h1 className="text-lg font-bold flex items-center gap-2 text-heading">
             <Cpu className="text-teal-400 w-5 h-5" />
             GPU Sizing: физическая модель vLLM/TRT-LLM
           </h1>
@@ -132,9 +132,9 @@ function CalculatorTab() {
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <span className="text-xs text-muted font-medium mr-1">Пресеты:</span>
-          <button onClick={() => applyPreset("chat")} className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-white text-xs font-medium rounded-md border border-panel transition">Чат-бот</button>
-          <button onClick={() => applyPreset("rag")} className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-white text-xs font-medium rounded-md border border-panel transition">RAG (8k)</button>
-          <button onClick={() => applyPreset("summary")} className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-white text-xs font-medium rounded-md border border-panel transition">Саммаризация (16k)</button>
+          <button onClick={() => applyPreset("chat")} className="px-3 py-1.5 bg-elevated hover:border-teal-500 text-primary text-xs font-medium rounded-md border border-panel transition">Чат-бот</button>
+          <button onClick={() => applyPreset("rag")} className="px-3 py-1.5 bg-elevated hover:border-teal-500 text-primary text-xs font-medium rounded-md border border-panel transition">RAG (8k)</button>
+          <button onClick={() => applyPreset("summary")} className="px-3 py-1.5 bg-elevated hover:border-teal-500 text-primary text-xs font-medium rounded-md border border-panel transition">Саммаризация (16k)</button>
         </div>
       </div>
 
@@ -163,7 +163,7 @@ function CalculatorTab() {
                     onClick={() => setSelectedModelId(m.id)}
                     className={`p-3 rounded-lg border text-left transition flex flex-col justify-between ${
                       isSelected
-                        ? "border-teal-500 bg-teal-950/40 text-white"
+                        ? "border-teal-500 bg-teal-950/40 text-heading"
                         : "border-panel bg-card/50 text-secondary hover:bg-elevated"
                     }`}
                   >
@@ -205,7 +205,7 @@ function CalculatorTab() {
                   onClick={() => setQuant(q.bits)}
                   className={`p-2.5 rounded-lg border text-center transition ${
                     quant === q.bits
-                      ? "border-teal-500 bg-teal-950/40 text-white"
+                      ? "border-teal-500 bg-teal-950/40 text-heading"
                       : "border-panel bg-card/50 text-muted hover:bg-elevated"
                   }`}
                 >
@@ -232,7 +232,7 @@ function CalculatorTab() {
                   onClick={() => setKvQuant(q.bits)}
                   className={`p-2.5 rounded-lg border text-center transition ${
                     kvQuant === q.bits
-                      ? "border-teal-500 bg-teal-950/40 text-white"
+                      ? "border-teal-500 bg-teal-950/40 text-heading"
                       : "border-panel bg-card/50 text-muted hover:bg-elevated"
                   }`}
                 >
@@ -449,7 +449,7 @@ function CalculatorTab() {
                 <div className="text-xs font-bold text-teal-400 tracking-wider uppercase">
                   {currentResult.feasible ? "Рекомендуемая конфигурация" : "Конфигурация не помещается"}
                 </div>
-                <div className="text-3xl font-extrabold text-white mt-1">
+                <div className="text-3xl font-extrabold text-heading mt-1">
                   {currentResult.feasible ? currentResult.gpu || "—" : "Нет допустимой топологии"}
                 </div>
                 <p className="text-sm text-muted mt-2">
@@ -471,7 +471,7 @@ function CalculatorTab() {
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-6 pt-5 border-t border-panel">
                   <div className="bg-card/60 rounded-lg p-3">
                     <div className="text-[11px] text-muted font-medium">Полная задержка</div>
-                    <div className="text-xl font-bold text-white mt-0.5">{currentResult.avg_latency_sec} c</div>
+                    <div className="text-xl font-bold text-heading mt-0.5">{currentResult.avg_latency_sec} c</div>
                     <div className="text-[10px] text-muted">1 запрос</div>
                   </div>
                   <div className="bg-card/60 rounded-lg p-3">
@@ -486,7 +486,7 @@ function CalculatorTab() {
                   </div>
                   <div className="bg-card/60 rounded-lg p-3">
                     <div className="text-[11px] text-muted font-medium">Ёмкость кластера</div>
-                    <div className="text-xl font-bold text-white mt-0.5">{currentResult.rps_capacity}</div>
+                    <div className="text-xl font-bold text-heading mt-0.5">{currentResult.rps_capacity}</div>
                     <div className="text-[10px] text-muted">макс RPS</div>
                   </div>
                 </div>
@@ -601,7 +601,7 @@ function CalculatorTab() {
                     {currentResult.quant_alternatives.map((a) => (
                       <div key={a.quant} className="bg-card/60 rounded-lg p-4 border border-panel">
                         <div className="flex items-center justify-between">
-                          <span className="text-sm font-bold text-white">{a.quant === 8 ? "FP8" : "INT4"}</span>
+                          <span className="text-sm font-bold text-heading">{a.quant === 8 ? "FP8" : "INT4"}</span>
                           <div className="flex gap-1.5">
                             <span className={`text-[10px] px-1.5 py-0.5 rounded border ${a.fits_budget ? "bg-emerald-950/40 text-emerald-300 border-emerald-800/60" : "bg-elevated text-muted border-panel"}`}>
                               {a.total_gpus} GPU

@@ -183,6 +183,7 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		{"045_alerts", alertstore.Schema},
 		{"046_feedback", feedbackSQL},
 		{"047_sirin_user_since", sirinUserSinceSQL},
+		{"048_feedback_backlog", feedbackBacklogSQL},
 	}
 
 	for _, m := range migrations {
@@ -445,6 +446,15 @@ CREATE TABLE IF NOT EXISTS feedback (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS feedback_status_created_idx ON feedback (status, created_at DESC);
+`
+
+// feedbackBacklogSQL — обращения как бэклог (ADR-048): раздел продукта,
+// приоритет и исполнитель для сортировки входящих. Статус «backlog» —
+// принято в бэклог; «new» — входящие, ждут сортировки.
+const feedbackBacklogSQL = `
+ALTER TABLE feedback ADD COLUMN IF NOT EXISTS area TEXT NOT NULL DEFAULT '';
+ALTER TABLE feedback ADD COLUMN IF NOT EXISTS priority TEXT NOT NULL DEFAULT '';
+ALTER TABLE feedback ADD COLUMN IF NOT EXISTS assignee TEXT NOT NULL DEFAULT '';
 `
 
 // sirinUserSinceSQL — личная дата отсечки синхронизации «Из Сирин»: у

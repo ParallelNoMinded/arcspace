@@ -190,7 +190,7 @@ export function FeedbackModal({ onClose, projectId, projectTitle }: Props) {
           {sent ? (
             <div className="p-6 flex flex-col items-center gap-3 text-center">
               <CheckCircle2 className="w-8 h-8 text-emerald-400" />
-              <p className="text-sm text-primary">Спасибо! Обращение отправлено команде ArcSpace.</p>
+              <p className="text-sm text-primary">Спасибо! Обращение попало во входящие бэклога ArcSpace.</p>
               <button type="button" onClick={onClose}
                 className="h-8 px-4 text-xs rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white cursor-pointer">
                 Закрыть
