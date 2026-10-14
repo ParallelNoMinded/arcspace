@@ -101,6 +101,11 @@ export function submitFeedback(draft: FeedbackDraft): Promise<{ id: string }> {
   }).then((r) => json<{ id: string }>(r));
 }
 
+/** Мои обращения: где они в бэклоге (статус, раздел, приоритет). */
+export function fetchMyFeedback(): Promise<{ items: FeedbackItem[] }> {
+  return fetch("/api/feedback").then((r) => json<{ items: FeedbackItem[] }>(r));
+}
+
 export function fetchFeedback(status?: FeedbackStatus): Promise<FeedbackList> {
   const q = status ? `?status=${status}` : "";
   return fetch(`/api/admin/feedback${q}`).then((r) => json<FeedbackList>(r));

@@ -13,7 +13,8 @@ describe("FeedbackModal", () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(JSON.stringify({ id: "1" }), { status: 201 }),
     );
-    render(<FeedbackModal onClose={() => {}} projectId="abc" projectTitle="Демо" />);
+    const onOpenMine = vi.fn();
+    render(<FeedbackModal onClose={() => {}} onOpenMine={onOpenMine} projectId="abc" projectTitle="Демо" />);
 
     const send = screen.getByRole("button", { name: "Отправить" }) as HTMLButtonElement;
     expect(send.disabled).toBe(true);
@@ -23,6 +24,9 @@ describe("FeedbackModal", () => {
     fireEvent.click(send);
 
     await screen.findByText(/Спасибо/);
+    // После отправки видно, где искать обращение.
+    fireEvent.click(screen.getByRole("button", { name: "Мои обращения" }));
+    expect(onOpenMine).toHaveBeenCalled();
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("/api/feedback");
     expect(JSON.parse(String(init?.body))).toEqual({

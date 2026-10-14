@@ -144,6 +144,16 @@ func TestFeedback_RoundTrip(t *testing.T) {
 		t.Fatalf("patch: %d %+v", rec.Code, upd)
 	}
 
+	// Автор видит своё обращение и статус, но не заметку админа.
+	rec = httptest.NewRecorder()
+	submit(rec, feedbackReq(http.MethodGet, "/api/feedback", ""))
+	var mine struct{ Items []Feedback }
+	_ = json.Unmarshal(rec.Body.Bytes(), &mine)
+	if rec.Code != 200 || len(mine.Items) != 1 || mine.Items[0].ID != created.ID ||
+		mine.Items[0].Status != "in_progress" || mine.Items[0].AdminNote != "" {
+		t.Fatalf("mine: %d %+v", rec.Code, mine.Items)
+	}
+
 	// Сортировка входящих: раздел, приоритет, исполнитель, перенос в бэклог.
 	rec = httptest.NewRecorder()
 	admin(rec, feedbackReq(http.MethodPatch, "/api/admin/feedback/"+created.ID,

@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { MessageSquarePlus } from "lucide-react";
 import { FeedbackModal } from "./FeedbackModal";
 import { openFeedback } from "../services/feedbackApi";
+import { useAuth } from "../hooks/useAuth";
 
 // Обратная связь (ADR-047): кнопка в шапке, модалка открывается событием
 // arcspace:open-feedback. Хост живёт в корне приложения, поэтому форма
@@ -30,9 +31,22 @@ function hasHeaderButton(path: string) {
   return path === "/" || path === "/workspace" || path.startsWith("/p/");
 }
 
+/** Форма со ссылками «Мои обращения» и (админу) «Бэклог обращений»; роль
+ * запрашивается только при открытии формы. */
+function RoutedFeedbackModal(props: { onClose: () => void; projectId?: string; projectTitle?: string }) {
+  const navigate = useNavigate();
+  const { isAdmin } = useAuth();
+  return (
+    <FeedbackModal {...props}
+      onOpenMine={() => navigate("/feedback")}
+      onOpenBacklog={isAdmin ? () => navigate("/admin/feedback") : undefined} />
+  );
+}
+
 export function FeedbackHost({ projectTitle }: { projectTitle?: string }) {
   const [open, setOpen] = useState(false);
   const { pathname } = useLocation();
+
   useEffect(() => {
     const onOpen = () => setOpen(true);
     window.addEventListener("arcspace:open-feedback", onOpen);
@@ -55,7 +69,7 @@ export function FeedbackHost({ projectTitle }: { projectTitle?: string }) {
         </button>
       )}
       {open && (
-        <FeedbackModal
+        <RoutedFeedbackModal
           onClose={() => setOpen(false)}
           projectId={projectId ? decodeURIComponent(projectId) : undefined}
           projectTitle={projectId ? projectTitle : undefined}
