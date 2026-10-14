@@ -3,11 +3,11 @@
 ![React](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react)
 ![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)
 
-# ArcSpace — AI-инструмент системного архитектора
+# ArcSpace — рабочее пространство системного архитектора
 
-**ArcSpace** превращает требования на естественном языке в профессиональные C4-диаграммы архитектуры, WBS-сметы, анализ рисков и слайды для презентаций — за секунды.
+**ArcSpace** превращает PRD в архитектуру проекта, оценку работ и пакет документов для защиты — и показывает, насколько этим артефактам можно доверять: каждый элемент связан с пунктом PRD или решением архитектора, любое изменение видно как нормальный или ненормальный дрейф.
 
-Напишите _«Сделайте RAG-структуру с семантическим чанкингом и JWT-аутентификацией»_ — получите полную архитектуру с диаграммами, нормативным маппингом задач и сметой.
+> **Руководство пользователя** — в приложении: кнопка «Руководство» в шапке (`/guide`). Сценарии и все разделы: как работает сейчас и что запланировано.
 
 ---
 
@@ -15,77 +15,62 @@
 
 | Функция | Описание |
 |---|---|
-| **C4-диаграммы** | Генерация контекстных (C1), контейнерных (C2), компонентных (C3), deployment, sequence, ER и API map-диаграмм в PlantUML (C4-PlantUML) |
-| **Multi-Provider AI** | Маршрутизация запросов между NVIDIA NIM, GitHub Models, OpenRouter, Groq, Ollama, Claude — с автоматическим fallback и health-check |
-| **WBS-оценка** | Сопоставление технологий архитектуры с нормативным каталогом задач (Supabase/PostgreSQL): базовые часы, коэффициенты vibecoding, DOR/DOD |
-| **Анализ рисков** | Выявление технологий вне нормативного каталога, классификация как клиентских рисков, отслеживание статуса |
-| **Агентный чат** | Встроенный MCP-хост с файловыми инструментами — чат с AI-агентами, которые читают файлы, ищут по grep и исследуют проект |
-| **Anthropic-совместимый API** | Полноценный прокси Messages API — используйте любой OpenAI-совместимый бэкенд с Anthropic SDK |
-| **Презентационный режим** | Автоматически сгенерированные слайды архитектурного ревью со сводкой, рисками и рецептом внедрения |
-| **Стриминг и Tool Calls** | SSE-стриминг для ответов в реальном времени, multi-round выполнение инструментов, интеграция MCP-скиллов |
+| **Модель архитектуры и 7 схем** | C1, C2, C3, Deploy, ER, контракт API (OpenAPI) и Sequence рисуются кодом из одной модели — согласованы по построению. Платформа (облако, среды, песочница, секреты) — из PRD, не от LLM |
+| **Паспорт PRD** | Факты с проверенными цитатами, пробелы с ≥3 альтернативами (влияние на часы, риск, конфликт с PRD), решения архитектора — обязательные ограничения для всех генераций |
+| **Контроль архитектуры** | Граф проекта (система, бизнес, причинность), матрица дрейфов, индекс доверия, база и предложения изменений с поштучным принятием, устаревшие схемы, сверка дизайна с кодом (Structurizr DSL, OpenAPI) |
+| **Схемы контроля** | Безопасность, наблюдаемость, пайплайны — из графа, каждая мера с источником или пометкой «пробел» |
+| **WBS и оценка** | Фазы → эпики → истории → задачи; оценка по нормативам для полной и AI-разработки, обоснование часов, риски без норматива, план обязательных работ по архитектуре, калибровка по эталону и по «Доле», экспорт в «Долю», Estimator, GitLab |
+| **Пакеты документов** | POC / MVP / Production: схемы `.puml`+`.svg`, `api.yaml`, WBS `.xlsx`, отчёты |
+| **PRD из Сирин** | Загрузка PRD из SalesWiki; новая версия PRD — патч от прошлой |
+| **Мониторинг** | Алерты (LLM, задачи, дрейф), журнал LLM-вызовов с версией промпта, задачи генерации, консистентность и стабильность; внешний стек Grafana / Loki / Tempo / Phoenix опционально |
+| **Чат и агенты** | Ассистент с инструментами, Skills, MCP; Hermes — экспериментальная генерация WBS на личной подписке |
+| **Модели** | Мультипровайдерный роутер, плашки RnD / MVP / Production, ключи и модели по группам задач, кэш генерации, консенсус прогонов для Production |
 
 ---
 
 ## 🏗 Архитектура
 
 ```
-┌──────────────┐     ┌──────────────────┐     ┌──────────────────┐
-│   React SPA  │────▶│   Go API Server  │────▶│   AI-провайдеры  │
-│  (Vite 6 +   │     │  (net/http, pgx) │     │  (NVIDIA, Groq,  │
-│  Tailwind 4) │◀────│   :8080          │◀────│   OpenRouter...) │
-└──────────────┘     └──────┬───────────┘     └──────────────────┘
-                            │
-                    ┌───────┴────────┐
-                    │   Supabase DB  │
-                    │  (PostgreSQL + │
-                    │   pgvector)    │
-                    └────────────────┘
+Браузер ──▶ oauth2-proxy (GitLab OIDC) ──▶ [Envoy] ──▶ ArcSpace (Go, :8080)
+                                                         │   ├─ React SPA (встроен в бинарник)
+                                                         │   ├─ очередь задач генерации
+                                                         │   └─ /metrics, OTLP (опционально)
+                                                         ├──▶ PostgreSQL
+                                                         ├──▶ AI-провайдеры (роутер, fallback)
+                                                         ├──▶ PlantUML (рендер SVG)
+                                                         └──▶ Hermes, Сирин, Estimator, GitLab
 ```
 
-**Бэкенд** (`/backend`): Go 1.25, чистая архитектура — HTTP-обработчики, AI-роутер, MCP-хост, рендерер PlantUML, клиент Supabase.
+**Бэкенд** (`/backend`) — Go 1.25. Предметные модули — отдельные пакеты за своими интерфейсами, `internal/api` — адаптеры HTTP и задач.
 
-**Фронтенд** (`/frontend`): React 19 + TypeScript + Vite 6 + Tailwind CSS v4 — интерактивный редактор диаграмм, панель нормативных задач, агентный чат.
-
-**Диаграммы**: Все диаграммы рендерятся серверно через PlantUML CLI, кэшируются и дебаунсятся на клиенте.
+**Фронтенд** (`/frontend`) — React 19, TypeScript 5.8, Vite 6, Tailwind CSS 4; крупные экраны — модули `src/features/*`, грузятся отдельными чанками.
 
 ---
 
 ## 🚀 Быстрый старт
 
 ### Требования
-- Go 1.25+
-- Node.js 22+
-- Docker (опционально)
+- Go 1.25+, Node.js 22+, Java 17+ (PlantUML), PostgreSQL 16+
 - API-ключ хотя бы одного AI-провайдера
 
-### Запуск одной командой
+### Docker Compose
 ```bash
-# Клонировать и настроить
-cp .env.example .env   # Добавьте свои API-ключи
-
-# Запуск через docker-compose
-docker compose up -d
-# Открыть http://localhost:8080
+cp .env.example .env   # ключи провайдеров, DATABASE_URL, AUTH_MODE
+docker compose up -d   # http://localhost:8080
 ```
 
-### Разработка (бэкенд + фронтенд отдельно)
+### Разработка
 ```bash
-# Терминал 1: Бэкенд
-cd backend
-go mod tidy
-go run ./cmd/server        # API на :8080
+# Бэкенд
+cd backend && go run ./cmd/server          # :8080
 
-# Терминал 2: Фронтенд
-cd frontend
-npm install
-npm run dev                # UI на :5173 (проксирует /api → :8080)
+# Фронтенд
+cd frontend && npm install && npm run dev  # :5173, /api → :8080
 ```
 
-### Сборка для продакшена
+### Сборка
 ```bash
-# Сборка фронтенда
-cd frontend && npm run build
-# Бэкенд собирается и встраивает фронтенд автоматически
+cd frontend && npm run build               # dist встраивается в бинарник
 cd backend && go build -o arcspace ./cmd/server
 ```
 
@@ -93,71 +78,23 @@ cd backend && go build -o arcspace ./cmd/server
 
 ## 🔧 Конфигурация
 
-Создайте `.env` из `.env.example`:
+Все переменные — в [`docs/manual/07-configuration.md`](docs/manual/07-configuration.md). Главное:
 
 ```env
-# AI-провайдеры (нужен хотя бы один)
-NVIDIA_API_KEY=nvapi-...
-GITHUB_MODELS_TOKEN=ghp_...
-OPENROUTER_API_KEY=sk-or-v1-...
-GROQ_API_KEY=gsk_...
-OLLAMA_BASE_URL=http://localhost:11434/v1
-
-# Supabase (опционально — для нормативного каталога)
-SUPABASE_URL=https://project.supabase.co
-SUPABASE_SERVICE_ROLE_KEY=eyJ...
-
-# Сервер
-SERVER_PORT=8080
-CORS_ORIGIN=*
-
-# Аутентификация и роли (обязательно)
+DATABASE_URL=postgres://...
 AUTH_MODE=dev                     # dev — локально; oidc — за oauth2-proxy (prod)
-ADMIN_EMAILS=admin@raftds.com     # админы через запятую
+ADMIN_EMAILS=admin@raftds.com     # администраторы через запятую
+# ключи провайдеров: GROQ_API_KEY, OPENROUTER_API_KEY, NVIDIA_API_KEY, ANTHROPIC_API_KEY, …
 ```
 
-### Аутентификация и роли
-
-Все API (кроме `/api/health`) требуют аутентификацию. Идентичность задаёт внешний
-провайдер заголовком:
-
-| Режим | Заголовок | Кто выставляет |
-|---|---|---|
-| `AUTH_MODE=oidc` (prod) | `X-Auth-Request-Email` | oauth2-proxy (GitLab OIDC) |
-| `AUTH_MODE=dev` (локально) | `X-Dev-Email` | Vite-прокси из `VITE_DEV_EMAIL` |
-
-Роли (иерархия): `viewer` < `architect` (по умолчанию) < `catalog_editor` < `admin`.
+### Роли
 
 | Роль | Доступ |
 |---|---|
-| `viewer` | Просмотр схем, нормативов, проектов, статусов |
-| `architect` | Анализ требований, генерация диаграмм, чат с агентом |
-| `catalog_editor` | Правка каталога нормативов и GPU-каталога |
-| `admin` | Провайдеры, MCP, скиллы, файловые инструменты, пользователи |
+| `developer` (по умолчанию) | Вся работа над проектами: Архитектура, Чат, Расчёт, Проекты |
+| `admin` | Плюс Мониторинг и Администрирование (доступы, подбор моделей, обратная связь) |
 
-Новые пользователи создаются автоматически с ролью `architect` при первом входе.
-Управление ролями: админ через UI или `PATCH /api/admin/users/{email}`.
-В prod за OIDC отвечает oauth2-proxy — см. `deploy/oauth2-proxy.yaml` и
-`docker-compose.yml` (сервис `oauth2-proxy`, секреты `OAUTH2_CLIENT_ID`,
-`OAUTH2_CLIENT_SECRET`, `OAUTH2_COOKIE_SECRET`).
-
-### Маршрутизация AI-провайдеров
-
-| Провайдер | Переменная окружения | Модель по умолчанию |
-|---|---|---|
-| **Groq** | `GROQ_API_KEY` | `qwen/qwen3.6-27b` |
-| **OpenRouter** | `OPENROUTER_API_KEY` | `nvidia/nemotron-3.5-lightning:free` |
-| **Together** | `TOGETHER_API_KEY` | `Prism-ML/Ternary-Bonsai-27B` |
-| **NVIDIA NIM** | `NVIDIA_API_KEY` | `nvidia/nemotron-3.5-lightning-30b-a3b` |
-| **Ollama** | `OLLAMA_BASE_URL` | `qwen2.5-coder:3b` |
-
-Также поддерживаются ключи `CEREBRAS_API_KEY`, `SAMBANOVA_API_KEY`, `HUGGINGFACE_API_KEY`,
-`DEEPSEEK_API_KEY`, `MISTRAL_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`, `ANTHROPIC_API_KEY`
-и кастомные `CUSTOM_PROVIDER_{1..5}_*`. Роли FCC (`MODEL`, `MODEL_OPUS`, `MODEL_SONNET`,
-`MODEL_HAIKU`) резолвятся через `ModelRouter`; роль HAIKU по умолчанию отведена на
-бесплатный OpenRouter как резервный маршрут при недоступности Groq.
-
-Роутер автоматически переключается на следующий доступный провайдер при ошибке.
+Идентичность: `X-Auth-Request-Email` от oauth2-proxy (prod) или `X-Dev-Email` из Vite-прокси (локально).
 
 ---
 
@@ -165,119 +102,93 @@ ADMIN_EMAILS=admin@raftds.com     # админы через запятую
 
 ```
 arcspace/
-├── backend/                 # Go-сервер
-│   ├── cmd/server/          # Точка входа + маршруты + встроенные MCP-инструменты
-│   ├── internal/
-│   │   ├── ai/              # AI-роутер, Anthropic-прокси, очередь запросов
-│   │   ├── api/             # HTTP-обработчики (по доменам), промпты
-│   │   ├── config/          # Конфигурация окружения
-│   │   ├── plantuml/        # Рендеринг PlantUML → SVG
-│   │   ├── db/              # Клиент Supabase, сессии агентов, vault
-│   │   ├── mcp/             # MCP-хост, загрузчик скиллов, хранилище провайдеров
-│   │   ├── gpucalc/         # GPU-калькулятор (модели, железо, VRAM)
-│   │   └── friction/        # Enterprise Friction Matrix
-│   ├── migrations/          # Схемы PostgreSQL
-│   └── Dockerfile           # Multi-stage Docker-сборка
-│
-├── frontend/                # React SPA
-│   ├── src/
-│   │   ├── components/      # Переиспользуемые UI-компоненты
-│   │   ├── context/         # React-контексты (тема, нормы, диаграммы)
-│   │   ├── hooks/           # Кастомные хуки (useAnalyze, useNorms и др.)
-│   │   ├── pages/           # Страницы (Landing, Analyze, Dashboard, Agent и др.)
-│   │   ├── services/        # API-клиент
-│   │   ├── utils/           # CSV-экспорт, логгер
-│   │   ├── types.ts         # TypeScript-типы
-│   │   └── App.tsx          # Корневой компонент
-│   └── vite.config.ts
-│
-├── architecture/            # ADR, C4-диаграммы, архитектурная документация
-├── docs/                    # Changelog, доп. документация
-├── scripts/                 # Python-утилиты для БД
-├── skills/                  # MCP-скиллы
-└── docker-compose.yml       # Docker-стек (один сервис)
+├── backend/
+│   ├── cmd/server/            # точка входа, маршруты, встроенные MCP-инструменты
+│   └── internal/
+│       ├── api/               # HTTP-обработчики, задачи генерации, адаптеры модулей
+│       ├── ai/                # роутер провайдеров, очередь, Anthropic-совместимый прокси
+│       ├── promptcore/        # единый системный промпт (версия → трейсы и журнал)
+│       ├── passport/          # паспорт PRD: факты, пробелы, альтернативы, решения
+│       ├── archgraph/         # граф проекта, валидация, дифф ревизий (+ pgstore)
+│       ├── views/             # схемы безопасности, наблюдаемости, пайплайнов
+│       ├── artifacts/         # зависимости артефактов и устаревание
+│       ├── wbsplan/           # обязательные работы по графу, калибровка по эталону
+│       ├── codegraph/         # сверка дизайна с кодом (Structurizr DSL, OpenAPI)
+│       ├── alerting/          # движок алертов, правила (+ pgstore)
+│       ├── llmlog/            # журнал LLM-вызовов (+ pgstore)
+│       ├── observability/     # OTel, Prometheus, логи
+│       ├── jobs/ db/ auth/ mcp/ plantuml/ vault/ gpucalc/ friction/ config/
+├── frontend/src/
+│   ├── features/              # archControl, monitoring, proposal, staleness, c3, guide
+│   ├── pages/ components/ context/ hooks/ services/
+├── deploy/                    # observability (compose-стек), hermes, k8s-манифесты (не используются)
+├── docs/                      # manual/, adr/ (47 ADR), api/, CHANGELOG
+├── docker-compose.yml         # ArcSpace, PostgreSQL, oauth2-proxy, Hermes
+└── docker-compose.observability.yml  # Grafana, Loki, Tempo, Prometheus, Phoenix, otel-collector
 ```
 
 ---
 
 ## 📡 API
 
-Интерактивная документация API доступна по `/api/docs` (Redoc UI).
+Полная спецификация — [`docs/api/openapi.yaml`](docs/api/openapi.yaml), интерактивно — `/api/docs`. Основное:
 
-| Метод | Endpoint | Описание |
-|---|---|---|
-| `GET` | `/api/health` | Health check сервера |
-| `GET` | `/api/ai/status` | Статусы провайдеров |
-| `POST` | `/api/analyze` | Многошаговый анализ (C1→C2→Epics→Stories→Slides) |
-| `POST` | `/api/analyze/stream` | Анализ через SSE-стриминг |
-| `POST` | `/api/re-analyze` | Перегенерация с маппингом технологий |
-| `POST` | `/api/render-puml` | Рендер PlantUML → SVG |
-| `POST` | `/api/diagram/{type}` | Генерация C3/deploy/sequence/ER/API по требованию |
-| `GET` | `/api/normative-tasks` | Список нормативных задач |
-| `POST` | `/api/normative-tasks/create` | Создание нормативной задачи |
-| `POST` | `/api/bdd/evaluate` | Оценка BDD-сценария |
-| `POST` | `/api/fcc/v1/messages` | Anthropic-совместимый Messages API |
-| `GET` | `/api/fcc/v1/models` | Список доступных моделей |
-| `GET/POST` | `/api/projects` | CRUD проектов |
-| `GET/POST` | `/api/gpu-calc/models` | GPU-калькулятор: модели |
-| `GET/POST` | `/api/gpu-calc/gpus` | GPU-калькулятор: железо |
-| `POST` | `/api/gpu-calc/calculate` | Расчёт GPU-сайзинга |
-| `GET/POST/DELETE` | `/api/agent/sessions` | Агентные сессии CRUD |
-| `GET` | `/api/friction-config` | Enterprise Friction Matrix |
-
-Полная OpenAPI-спецификация: [`/api/openapi.yaml`](docs/api/openapi.yaml)
+| Endpoint | Описание |
+|---|---|
+| `POST /api/analyze/stream` | Анализ PRD (задача в очереди, SSE) |
+| `POST /api/diagram/{type}` | Генерация / перегенерация схемы |
+| `GET/PUT /api/projects/{id}` | Проект |
+| `/api/projects/{id}/passport` | Паспорт PRD, решения |
+| `/api/projects/{id}/graph` | Граф, находки, ревизии, база, дифф |
+| `/api/projects/{id}/views/{kind}` | Схемы контроля |
+| `/api/projects/{id}/staleness` | Устаревшие схемы |
+| `/api/projects/{id}/model-proposal` | Предложение изменений модели |
+| `/api/projects/{id}/wbs-plan` | План работ, эталон, калибровка |
+| `/api/projects/{id}/code-model`, `/code-drift` | Сверка с кодом |
+| `/api/projects/{id}/wbs-flat` | WBS |
+| `/api/monitoring/status`, `/alerts`, `/llm/*` | Мониторинг (admin) |
+| `/api/fcc/v1/messages` | Anthropic-совместимый Messages API |
 
 ---
 
 ## 🧪 Тестирование
 
 ```bash
-# Бэкенд
-cd backend
-go test -v -count=1 ./...
-go test -v -tags=integration ./internal/ai/   # Интеграционные тесты (нужны API-ключи)
-
-# Фронтенд (линтер)
-cd frontend
-npm run lint                                    # tsc --noEmit
+cd backend && go test ./internal/<пакет>/...      # точечно; полный прогон — перед релизом
+cd frontend && npx tsc --noEmit && npx vitest run src/features
 ```
 
-CI запускается на каждый push через GitLab CI: lint-backend, lint-frontend, test-backend, docker-build.
+Регрессия конвейера схем на реальных PRD: `backend/internal/api/pipeline_golden_test.go` по папкам `testdata/golden/<проект>/` (`prd.md`, `c2.puml`, `er.puml`, `expect.json`). Новый эталонный PRD — новая папка.
+
+Тесты с БД — при `TEST_DATABASE_URL`.
 
 ---
 
-## 🛠 Технологический стек
+## 🚢 Деплой
 
-| Слой | Технология |
-|---|---|
-| **Бэкенд** | Go 1.25, `net/http`, `pgx/v5` (PostgreSQL), `go-openai` |
-| **Фронтенд** | React 19, TypeScript 5.8, Vite 6, Tailwind CSS v4, Lucide Icons |
-| **База данных** | Supabase (PostgreSQL + pgvector) |
-| **Диаграммы** | PlantUML (C4-PlantUML) |
-| **AI** | Multi-provider роутер (NVIDIA NIM, GitHub Models, OpenRouter, Groq, Ollama, Claude) |
-| **MCP** | Встроенный MCP-хост с JSON-RPC stdio транспортом |
-| **Деплой** | Docker, Kubernetes (on-prem, air-gap опционально) |
+GitLab CI: сборка образа из `main` → Harbor (`harbor.raftds.com/arcspace/arcspace`) → ручной деплой по SSH через `docker compose` на прод-сервер. Миграции применяются при старте.
+
+Стек наблюдаемости на проде — [`deploy/README.md`](deploy/README.md), раздел 4 (образы из Harbor, Grafana и Phoenix под `/grafana` и `/phoenix` за авторизацией).
+
+---
+
+## 📚 Документация
+
+- **Руководство в приложении** — `/guide` (сценарии, разделы как сейчас и как будет)
+- [`docs/manual`](docs/manual/README.md) — сущности, архитектура, сервисы, конфигурация, БД
+- [`docs/adr`](docs/adr) — архитектурные решения
+- [`docs/CHANGELOG.md`](docs/CHANGELOG.md)
 
 ---
 
 ## 🤝 Участие в разработке
 
-1. Форкните репозиторий
-2. Создайте ветку: `git checkout -b feat/my-feature`
-3. Коммитьте с conventional commits: `feat:`, `fix:`, `refactor:`, `docs:`, `test:`
-4. Запушьте и откройте Pull Request
-
-**Стиль кода:**
-- Go: форматирование `gofumpt`, чистота `go vet`
-- TypeScript: strict mode, без `any`, без `console.log` в production-коде
-- Русские подписи в диаграммах, английский в коде
+- Ветка от `main`, коммиты с префиксом задачи (`[NO JIRA] …`), MR в `main`.
+- Go: `gofmt`, `go vet`. TypeScript: strict, без `any`.
+- Код, комментарии в коде на английском или русском по месту, подписи в интерфейсе и схемах — по-русски.
 
 ---
 
 ## 📄 Лицензия
 
-MIT — см. [LICENSE](LICENSE).
-
----
-
-**Сделано с ☕️ архитекторами для архитекторов.**
+MIT (файл `LICENSE` в репозиторий пока не добавлен).

@@ -8,6 +8,7 @@ import { DotSwarm } from "./DotSwarm";
 import { LandingNav, type LandingNavTarget } from "./LandingNav";
 import { AccessModal } from "./AccessModal";
 import { FeedbackButton } from "./FeedbackHost";
+import { GuideButton } from "../features/guide/GuideButton";
 import type { SectionTab } from "../types";
 import { listProjects, type ProjectListItem } from "../services/api";
 
@@ -263,6 +264,7 @@ export function Landing({
         </div>
         <div className="shrink-0 flex justify-end gap-2" aria-hidden={false}>
           <FeedbackButton compact />
+          <GuideButton compact />
           <button
             id="toggle_theme_btn"
             onClick={toggleTheme}
