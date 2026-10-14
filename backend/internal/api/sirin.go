@@ -6,12 +6,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"errors"
 	"log/slog"
 	"net/http"
 	"os"
 	"regexp"
 	"strings"
 	"time"
+
+	"arcspace/backend/internal/auth"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -24,6 +27,10 @@ import (
 // добавляются, изменённые обновляются до новой ревизии. Анализа нет —
 // пользователь выбирает PRD из списка на стартовом экране, текст попадает в
 // поле PRD, а выбранная ревизия фиксируется в проекте (prdSource) при анализе.
+//
+// Личная дата: пользователь может задать свою дату отсечки (таблица
+// sirin_user_since) — тогда «Обновить» забирает PRD с его даты, а список
+// показывает ему документы с его даты. Остальные видят список с общей даты.
 
 const sirinDefaultSince = "2026-09-06"
 
@@ -179,12 +186,12 @@ func sirinSelect(cfg SirinConfig, d outlineDoc) bool {
 
 // syncSirin — PRD, изменённые с даты отсечки, в таблицу sirin_documents:
 // новые добавляются, изменённые обновляются (новая ревизия), остальное не трогается.
-func syncSirin(ctx context.Context, pool *pgxpool.Pool, client *outlineClient) (*SirinSyncResult, error) {
-	docs, err := client.changedSince(ctx, client.cfg.Since)
+func syncSirin(ctx context.Context, pool *pgxpool.Pool, client *outlineClient, since time.Time) (*SirinSyncResult, error) {
+	docs, err := client.changedSince(ctx, since)
 	if err != nil {
 		return nil, err
 	}
-	res := &SirinSyncResult{Since: client.cfg.Since.Format("2006-01-02")}
+	res := &SirinSyncResult{Since: since.Format("2006-01-02")}
 	for _, d := range docs {
 		if !sirinSelect(client.cfg, d) {
 			continue
@@ -214,10 +221,12 @@ func syncSirin(ctx context.Context, pool *pgxpool.Pool, client *outlineClient) (
 	return res, nil
 }
 
-func listSirinDocuments(ctx context.Context, pool *pgxpool.Pool) ([]SirinDocument, error) {
+// listSirinDocuments — документы, изменённые не раньше since (дата пользователя
+// или общая): ранние PRD, загруженные кем-то по своей дате, другим не видны.
+func listSirinDocuments(ctx context.Context, pool *pgxpool.Pool, since time.Time) ([]SirinDocument, error) {
 	rows, err := pool.Query(ctx,
 		`SELECT document_id, title, url, revision, doc_updated_at, synced_at, char_length(text)
-		 FROM sirin_documents ORDER BY doc_updated_at DESC LIMIT 500`)
+		 FROM sirin_documents WHERE doc_updated_at >= $1 ORDER BY doc_updated_at DESC LIMIT 500`, since)
 	if err != nil {
 		return nil, err
 	}
@@ -239,6 +248,39 @@ func (d SirinDocument) source(revisionID string) *PrdSource {
 		URL: d.URL, Revision: d.Revision, RevisionID: revisionID, DocUpdated: d.UpdatedAt.UTC()}
 }
 
+// sirinUserSince — личная дата отсечки пользователя (nil — общая).
+func sirinUserSince(ctx context.Context, pool *pgxpool.Pool, email string) (*time.Time, error) {
+	var t time.Time
+	err := pool.QueryRow(ctx, `SELECT since FROM sirin_user_since WHERE email=$1`, email).Scan(&t)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	t = time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
+	return &t, nil
+}
+
+// sirinMinSince — раньше этой даты синхронизировать не даём: SalesWiki
+// читается постранично от новых к старым, слишком ранняя дата — тысячи документов.
+var sirinMinSince = time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+
+// parseSirinSince — YYYY-MM-DD не раньше sirinMinSince и не позже сегодняшнего дня.
+func parseSirinSince(s string, now time.Time) (time.Time, error) {
+	t, err := time.Parse("2006-01-02", strings.TrimSpace(s))
+	if err != nil {
+		return time.Time{}, errors.New("дата в формате ГГГГ-ММ-ДД")
+	}
+	if t.Before(sirinMinSince) {
+		return time.Time{}, fmt.Errorf("дата не раньше %s", sirinMinSince.Format("02.01.2006"))
+	}
+	if t.After(now.UTC()) {
+		return time.Time{}, errors.New("дата не может быть в будущем")
+	}
+	return t, nil
+}
+
 // sirinLockKey — advisory-блокировка: одна синхронизация за раз.
 const sirinLockKey = 35035
 
@@ -252,9 +294,10 @@ func sirinTitle(title string) string {
 
 var sirinTitlePrefix = regexp.MustCompile(`(?i)^\s*PRD\s*[:\-—–]\s*`)
 
-// SirinHandler — /api/sirin (статус), POST /api/sirin/sync (обновить из
-// SalesWiki), GET /api/sirin/documents (список), GET /api/sirin/documents/{id}
-// (текст и источник для стартового экрана).
+// SirinHandler — /api/sirin (статус), PUT /api/sirin/since {since} (личная
+// дата, пусто — общая), POST /api/sirin/sync (обновить из SalesWiki с даты
+// пользователя), GET /api/sirin/documents (список с даты пользователя),
+// GET /api/sirin/documents/{id} (текст и источник для стартового экрана).
 func SirinHandler(pool *pgxpool.Pool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		cfg := SirinConfigFromEnv()
@@ -262,11 +305,57 @@ func SirinHandler(pool *pgxpool.Pool) http.HandlerFunc {
 		parts := strings.Split(path, "/")
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 		defer cancel()
+		email := strings.ToLower(strings.TrimSpace(auth.ContextEmail(r.Context())))
+		var userSince *time.Time
+		if email != "" && r.Method != http.MethodPut {
+			var err error
+			if userSince, err = sirinUserSince(ctx, pool, email); err != nil {
+				JSONError(w, "database error", http.StatusInternalServerError)
+				return
+			}
+		}
+		since := cfg.Since
+		if userSince != nil {
+			since = *userSince
+		}
 		switch {
 		case path == "" && r.Method == http.MethodGet:
 			var last *time.Time
 			_ = pool.QueryRow(ctx, `SELECT max(synced_at) FROM sirin_documents`).Scan(&last)
-			writeJSON(w, http.StatusOK, map[string]any{"enabled": cfg.Enabled(), "url": cfg.URL, "since": cfg.Since.Format("2006-01-02"), "lastSync": last})
+			writeSirinStatus(w, cfg, userSince, last)
+		case path == "since" && r.Method == http.MethodPut:
+			if email == "" {
+				JSONError(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+			var body struct {
+				Since string `json:"since"`
+			}
+			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&body); err != nil {
+				JSONError(w, "invalid JSON", http.StatusBadRequest)
+				return
+			}
+			if strings.TrimSpace(body.Since) == "" {
+				if _, err := pool.Exec(ctx, `DELETE FROM sirin_user_since WHERE email=$1`, email); err != nil {
+					JSONError(w, "database error", http.StatusInternalServerError)
+					return
+				}
+				writeSirinStatus(w, cfg, nil, nil)
+				return
+			}
+			t, err := parseSirinSince(body.Since, time.Now())
+			if err != nil {
+				JSONError(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			if _, err := pool.Exec(ctx,
+				`INSERT INTO sirin_user_since (email, since) VALUES ($1, $2)
+				 ON CONFLICT (email) DO UPDATE SET since=$2, updated_at=NOW()`, email, t); err != nil {
+				JSONError(w, "database error", http.StatusInternalServerError)
+				return
+			}
+			slog.Info("sirin user since", "email", email, "since", t.Format("2006-01-02"))
+			writeSirinStatus(w, cfg, &t, nil)
 		case path == "sync" && r.Method == http.MethodPost:
 			if !cfg.Enabled() {
 				JSONError(w, "Сирин не подключён: задайте SALESWIKI_API_TOKEN", http.StatusServiceUnavailable)
@@ -284,7 +373,7 @@ func SirinHandler(pool *pgxpool.Pool) http.HandlerFunc {
 				return
 			}
 			defer conn.Exec(context.Background(), `SELECT pg_advisory_unlock($1)`, sirinLockKey)
-			res, err := syncSirin(ctx, pool, newOutlineClient(cfg))
+			res, err := syncSirin(ctx, pool, newOutlineClient(cfg), since)
 			if err != nil {
 				slog.Warn("sirin sync", "error", err)
 				JSONError(w, "синхронизация с Сирин не удалась: "+truncate(err.Error(), 300), http.StatusBadGateway)
@@ -292,12 +381,12 @@ func SirinHandler(pool *pgxpool.Pool) http.HandlerFunc {
 			}
 			writeJSON(w, http.StatusOK, res)
 		case path == "documents" && r.Method == http.MethodGet:
-			docs, err := listSirinDocuments(ctx, pool)
+			docs, err := listSirinDocuments(ctx, pool, since)
 			if err != nil {
 				JSONError(w, "database error", http.StatusInternalServerError)
 				return
 			}
-			writeJSON(w, http.StatusOK, map[string]any{"since": cfg.Since.Format("2006-01-02"), "documents": docs})
+			writeJSON(w, http.StatusOK, map[string]any{"since": since.Format("2006-01-02"), "documents": docs})
 		case len(parts) == 2 && parts[0] == "documents" && r.Method == http.MethodGet:
 			var d SirinDocument
 			var revisionID string
@@ -314,4 +403,15 @@ func SirinHandler(pool *pgxpool.Pool) http.HandlerFunc {
 			JSONError(w, "not found", http.StatusNotFound)
 		}
 	}
+}
+
+// writeSirinStatus — since: действующая дата пользователя; defaultSince —
+// общая (SIRIN_SYNC_SINCE); userSince — личная или пусто.
+func writeSirinStatus(w http.ResponseWriter, cfg SirinConfig, userSince, last *time.Time) {
+	st := map[string]any{"enabled": cfg.Enabled(), "url": cfg.URL, "since": cfg.Since.Format("2006-01-02"),
+		"defaultSince": cfg.Since.Format("2006-01-02"), "userSince": nil, "lastSync": last}
+	if userSince != nil {
+		st["since"], st["userSince"] = userSince.Format("2006-01-02"), userSince.Format("2006-01-02")
+	}
+	writeJSON(w, http.StatusOK, st)
 }

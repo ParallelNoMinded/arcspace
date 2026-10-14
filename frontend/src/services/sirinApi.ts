@@ -6,7 +6,12 @@ import type { PrdSource } from "../domain/prd";
 export interface SirinStatus {
   enabled: boolean;
   url: string;
+  /** Действующая дата отсечки для текущего пользователя (личная или общая). */
   since: string;
+  /** Общая дата (SIRIN_SYNC_SINCE). */
+  defaultSince?: string;
+  /** Личная дата пользователя; null — используется общая. */
+  userSince?: string | null;
   lastSync?: string | null;
 }
 
@@ -38,6 +43,15 @@ async function json<T>(res: Response): Promise<T> {
 
 export function getSirinStatus(): Promise<SirinStatus> {
   return fetch("/api/sirin").then((r) => json<SirinStatus>(r));
+}
+
+/** Личная дата отсечки (YYYY-MM-DD); пустая строка — вернуть общую. */
+export function setSirinSince(since: string): Promise<SirinStatus> {
+  return fetch("/api/sirin/since", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ since }),
+  }).then((r) => json<SirinStatus>(r));
 }
 
 export function syncSirin(): Promise<SirinSyncResult> {

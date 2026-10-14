@@ -2,6 +2,7 @@ import type React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Landing } from "./Landing";
+import { SirinPicker } from "./SirinPicker";
 import { ThemeProvider } from "../context/ThemeContext";
 
 vi.mock("../hooks/useParticleAnimation", () => ({ useParticleAnimation: () => ({ rings: [], stars: [], phase: 0, forwardCount: 0, reverseCount: 0, innerCount: 0, speedMultiplier: 1 }) }));
@@ -74,5 +75,45 @@ describe("Из Сирин", () => {
     // Убрать PRD — сбрасывается и источник.
     fireEvent.click(screen.getByRole("button", { name: "Убрать PRD" }));
     expect(onPrdSourceChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it("личная дата: «Загрузить с даты» сохраняет её и синхронизирует, «сбросить» возвращает общую", async () => {
+    let userSince: string | null = null;
+    const calls: string[] = [];
+    global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      calls.push(`${init?.method ?? "GET"} ${url}${init?.body ? " " + String(init.body) : ""}`);
+      const status = () => ({ enabled: true, url: "https://saleswiki.example", since: userSince ?? "2026-09-06",
+        defaultSince: "2026-09-06", userSince, lastSync: null });
+      const reply = (v: unknown) => ({ ok: true, status: 200, json: async () => v }) as Response;
+      if (url === "/api/sirin/since") {
+        userSince = JSON.parse(String(init?.body)).since || null;
+        return reply(status());
+      }
+      if (url === "/api/sirin") return reply(status());
+      if (url === "/api/sirin/documents") return reply({ since: userSince ?? "2026-09-06", documents: [] });
+      if (url === "/api/sirin/sync") return reply({ since: userSince ?? "2026-09-06", created: 4, updated: 0, unchanged: 0 });
+      return reply({});
+    }) as typeof fetch;
+
+    render(<SirinPicker open onClose={() => {}} onPick={() => {}} />);
+    const picker = await screen.findByTestId("sirin-picker");
+    const input = within(picker).getByLabelText("Загружать PRD с даты") as HTMLInputElement;
+    await waitFor(() => expect(input.value).toBe("2026-09-06"));
+    expect(picker.textContent).toContain("меняется только для вас");
+    const apply = within(picker).getByRole("button", { name: /Загрузить с даты/ }) as HTMLButtonElement;
+    expect(apply.disabled).toBe(true);
+
+    fireEvent.change(input, { target: { value: "2026-08-01" } });
+    await act(async () => { fireEvent.click(apply); });
+    expect(calls).toContain('PUT /api/sirin/since {"since":"2026-08-01"}');
+    expect(calls).toContain("POST /api/sirin/sync");
+    expect(await within(picker).findByText("Добавлено: 4, обновлено: 0")).toBeTruthy();
+    expect(picker.textContent).toContain("1 августа 2026");
+
+    await act(async () => { fireEvent.click(within(picker).getByRole("button", { name: "Сбросить на 06.09.2026" })); });
+    expect(calls).toContain('PUT /api/sirin/since {"since":""}');
+    expect(calls.filter((c) => c === "POST /api/sirin/sync")).toHaveLength(1);
+    await waitFor(() => expect(input.value).toBe("2026-09-06"));
   });
 });

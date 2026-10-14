@@ -182,6 +182,7 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		{"044_llm_calls", llmlogstore.Schema},
 		{"045_alerts", alertstore.Schema},
 		{"046_feedback", feedbackSQL},
+		{"047_sirin_user_since", sirinUserSinceSQL},
 	}
 
 	for _, m := range migrations {
@@ -444,6 +445,17 @@ CREATE TABLE IF NOT EXISTS feedback (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS feedback_status_created_idx ON feedback (status, created_at DESC);
+`
+
+// sirinUserSinceSQL — личная дата отсечки синхронизации «Из Сирин»: у
+// пользователя список и «Обновить» работают с его даты, а не с общей
+// SIRIN_SYNC_SINCE (ADR-035).
+const sirinUserSinceSQL = `
+CREATE TABLE IF NOT EXISTS sirin_user_since (
+    email TEXT PRIMARY KEY,
+    since DATE NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 `
 
 // sirinDocumentsSQL — PRD, синхронизированные из Сирин (SalesWiki): текст и
