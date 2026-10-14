@@ -181,6 +181,7 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		{"043_arch_graph_revisions", pgstore.Schema},
 		{"044_llm_calls", llmlogstore.Schema},
 		{"045_alerts", alertstore.Schema},
+		{"047_sirin_user_since", sirinUserSinceSQL},
 	}
 
 	for _, m := range migrations {
@@ -418,6 +419,17 @@ CREATE TABLE IF NOT EXISTS analysis_presets (
     provider TEXT NOT NULL,
     model TEXT NOT NULL,
     updated_by TEXT NOT NULL DEFAULT '',
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+`
+
+// sirinUserSinceSQL — личная дата отсечки синхронизации «Из Сирин»: у
+// пользователя список и «Обновить» работают с его даты, а не с общей
+// SIRIN_SYNC_SINCE (ADR-035).
+const sirinUserSinceSQL = `
+CREATE TABLE IF NOT EXISTS sirin_user_since (
+    email TEXT PRIMARY KEY,
+    since DATE NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 `

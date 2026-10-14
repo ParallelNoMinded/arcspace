@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ExternalLink, FileText, Loader2, RefreshCw, Search } from "lucide-react";
+import { CalendarDays, ExternalLink, FileText, Loader2, RefreshCw, Search } from "lucide-react";
 import { Modal } from "./ui/Modal";
 import {
   getSirinDocument,
   getSirinStatus,
   listSirinDocuments,
+  setSirinSince,
   syncSirin,
   type SirinDocument,
   type SirinStatus,
@@ -14,6 +15,8 @@ import type { PrdSource } from "../domain/prd";
 // Выбор PRD из Сирин (SalesWiki, ADR-035): синхронизированные документы,
 // «Обновить» — забрать из SalesWiki новые и изменённые PRD с даты отсечки.
 // Выбранный PRD подставляется в поле на стартовом экране, анализа нет.
+// «Загружать с даты» — личная дата отсечки: только у этого пользователя
+// синхронизация и список работают с выбранной даты.
 
 export interface SirinPick {
   text: string;
@@ -36,11 +39,14 @@ export function SirinPicker({ open, onClose, onPick }: { open: boolean; onClose:
   const [picking, setPicking] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [sinceDraft, setSinceDraft] = useState("");
+  const [savingSince, setSavingSince] = useState(false);
 
   const load = useCallback(async () => {
     try {
       const [st, list] = await Promise.all([getSirinStatus(), listSirinDocuments()]);
       setStatus(st);
+      setSinceDraft(st.since);
       setDocs(list.documents);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -71,6 +77,25 @@ export function SirinPicker({ open, onClose, onPick }: { open: boolean; onClose:
       setSyncing(false);
     }
   };
+
+  // Личная дата: сохранить и сразу загрузить PRD с неё. Пусто — вернуть общую
+  // дату: синхронизация не нужна, список только сужается.
+  const applySince = async (value: string) => {
+    setSavingSince(true);
+    setError(null);
+    setNote(null);
+    try {
+      const st = await setSirinSince(value);
+      setStatus(st);
+      if (value && st.enabled) await sync();
+      else await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSavingSince(false);
+    }
+  };
+  const today = new Date().toISOString().slice(0, 10);
 
   const pick = async (d: SirinDocument) => {
     setPicking(d.documentId);
@@ -103,6 +128,26 @@ export function SirinPicker({ open, onClose, onPick }: { open: boolean; onClose:
             className="inline-flex items-center gap-1.5 h-8 px-3 rounded-md border-2 border-panel bg-elevated text-[12px] font-mono text-primary hover:border-cyan-500/60 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
             {syncing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />} Обновить
           </button>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-[12px] text-secondary">
+          <CalendarDays className="w-3.5 h-3.5 text-cyan-400" />
+          <span>Загружать с даты</span>
+          <input type="date" value={sinceDraft} min="2020-01-01" max={today}
+            onChange={(e) => setSinceDraft(e.target.value)} aria-label="Загружать PRD с даты"
+            className="h-8 px-2 rounded-md border border-[var(--border-color)] bg-[var(--bg-input)] text-[12px] font-mono text-primary" />
+          <button type="button" onClick={() => applySince(sinceDraft)}
+            disabled={!sinceDraft || sinceDraft === status?.since || savingSince || syncing}
+            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-md border-2 border-panel bg-elevated text-[12px] font-mono text-primary hover:border-cyan-500/60 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
+            {savingSince && <Loader2 className="w-3.5 h-3.5 animate-spin" />} Загрузить с даты
+          </button>
+          {status?.userSince ? (
+            <button type="button" onClick={() => applySince("")} disabled={savingSince || syncing}
+              className="text-[11.5px] text-cyan-400 hover:underline cursor-pointer disabled:opacity-50">
+              сбросить на общую ({fmtDate(status.defaultSince ? `${status.defaultSince}T00:00:00` : null, false)})
+            </button>
+          ) : (
+            <span className="text-[11px] text-muted">общая дата, меняется только для вас</span>
+          )}
         </div>
         {status?.enabled === false && (
           <p role="alert" className="text-[12px] text-warning">Сирин не подключён на сервере: нужен токен SalesWiki (SALESWIKI_API_TOKEN).</p>
