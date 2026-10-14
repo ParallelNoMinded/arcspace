@@ -193,6 +193,11 @@ func registerRoutes(
 	modelRouting := api.ModelRoutingHandler(router.TaskRouting(), providers, vlt)
 	mux.HandleFunc("/api/admin/model-routing", gate(auth.RoleAdmin, modelRouting))
 	mux.HandleFunc("/api/admin/model-routing/", gate(auth.RoleAdmin, modelRouting))
+	// Обратная связь (ADR-047): отправить — любой пользователь, разбор — admin.
+	mux.HandleFunc("/api/feedback", gate(auth.RoleDeveloper, api.FeedbackSubmitHandler(pool)))
+	adminFeedback := api.AdminFeedbackHandler(pool)
+	mux.HandleFunc("/api/admin/feedback", gate(auth.RoleAdmin, adminFeedback))
+	mux.HandleFunc("/api/admin/feedback/", gate(auth.RoleAdmin, adminFeedback))
 	// Пресеты моделей для запуска анализа (ADR-046): чтение — developer+,
 	// назначение — admin.
 	analysisPresets := api.AnalysisPresetsHandler(pool, providers)

@@ -10,7 +10,7 @@ import { RiskPanel } from "../components/RiskPanel";
 import { NormRiskPanel } from "../components/NormRiskPanel";
 import { RegenerateModal } from "../components/RegenerateModal";
 import { EditableProjectTitle } from "../components/EditableProjectTitle";
-import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, Wrench, Link as LinkIcon, MessageSquare, RefreshCw, Activity, Gauge, ShieldCheck, GraduationCap, ListTree, AlertTriangle, Users, SlidersHorizontal, BookOpen, Sparkles, Waves, Package, Bell } from "lucide-react";
+import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, Wrench, Link as LinkIcon, MessageSquare, RefreshCw, Activity, Gauge, ShieldCheck, GraduationCap, ListTree, AlertTriangle, Users, SlidersHorizontal, MessageSquarePlus, BookOpen, Sparkles, Waves, Package, Bell } from "lucide-react";
 import { useUIState, useUIActions } from "../context/DashboardContext";
 import { useDiagramState, useDiagramActions } from "../context/DiagramContext";
 import { useNormsState, useNormsActions } from "../context/NormsContext";
@@ -365,6 +365,13 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 icon: <SlidersHorizontal className="w-3.5 h-3.5 text-cyan-400" />,
                 onClick: () => navigate("/model-presets"),
                 title: "Плашки RnD/MVP/Prod и модели для задач",
+              },
+              {
+                id: "admin-feedback",
+                label: "Обратная связь",
+                icon: <MessageSquarePlus className="w-3.5 h-3.5 text-cyan-400" />,
+                onClick: () => navigate("/admin/feedback"),
+                title: "Идеи, ошибки и неудобства от пользователей",
               },
             ]}
           />

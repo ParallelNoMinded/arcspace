@@ -7,6 +7,7 @@ import { Splash } from "./Splash";
 import { DotSwarm } from "./DotSwarm";
 import { LandingNav, type LandingNavTarget } from "./LandingNav";
 import { AccessModal } from "./AccessModal";
+import { FeedbackButton } from "./FeedbackHost";
 import type { SectionTab } from "../types";
 import { listProjects, type ProjectListItem } from "../services/api";
 
@@ -32,6 +33,8 @@ interface LandingProps {
   onOpenFriction: () => void;
   onGoToProjects: () => void;
   onOpenModelPresets?: () => void;
+  /** Администрирование → «Обратная связь». */
+  onOpenFeedbackAdmin?: () => void;
   /** Анализ запущен без обязательных полей (из окна выбора модели) — подсветить их. */
   showRequiredFields?: boolean;
   /** Поля заполнены и проверены — сбросить внешний флаг подсветки. */
@@ -69,6 +72,7 @@ export function Landing({
   onOpenFriction,
   onGoToProjects,
   onOpenModelPresets,
+  onOpenFeedbackAdmin,
   showRequiredFields = false,
   onFieldsValidated,
 }: LandingProps) {
@@ -254,9 +258,11 @@ export function Landing({
             onOpenFriction={onOpenFriction}
             onGoToProjects={onGoToProjects}
             onOpenModelPresets={onOpenModelPresets}
+            onOpenFeedbackAdmin={onOpenFeedbackAdmin}
           />
         </div>
-        <div className="w-9 shrink-0 flex justify-end" aria-hidden={false}>
+        <div className="shrink-0 flex justify-end gap-2" aria-hidden={false}>
+          <FeedbackButton compact />
           <button
             id="toggle_theme_btn"
             onClick={toggleTheme}

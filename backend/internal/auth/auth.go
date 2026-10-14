@@ -93,6 +93,13 @@ func ContextRole(ctx context.Context) Role {
 	return v
 }
 
+// WithIdentity — контекст с email и ролью, как после middleware (для тестов
+// хендлеров).
+func WithIdentity(ctx context.Context, email string, role Role) context.Context {
+	ctx = context.WithValue(ctx, ctxKeyEmail, email)
+	return context.WithValue(ctx, ctxKeyRole, role)
+}
+
 // Store — репозиторий ролей: Postgres + in-memory кэш.
 type Store struct {
 	pool        *pgxpool.Pool

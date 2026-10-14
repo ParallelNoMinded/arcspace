@@ -3,6 +3,7 @@ import { AccountModal } from "./AccountModal";
 import { Sun, Moon, User, Share2, Check } from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../hooks/useAuth";
+import { FeedbackButton } from "./FeedbackHost";
 
 interface HeaderProps {
   onGoToLanding: () => void;
@@ -100,6 +101,8 @@ export function Header({
             <span>{shared ? "Скопировано" : "Поделиться"}</span>
           </button>
         )}
+
+        <FeedbackButton />
 
         <button
           id="toggle_theme_btn"
