@@ -34,6 +34,12 @@ const STATUS_COLOR: Record<string, string> = {
   canceled: "badge badge-neutral",
 };
 
+/** Трейс в Grafana Explore (источник Tempo): у Tempo нет своего интерфейса. */
+function grafanaTraceUrl(base: string, traceId: string): string {
+  const panes = { a: { datasource: "tempo", queries: [{ refId: "A", datasource: { type: "tempo", uid: "tempo" }, queryType: "traceql", query: traceId }], range: { from: "now-24h", to: "now" } } };
+  return `${base.replace(/\/$/, "")}/explore?schemaVersion=1&panes=${encodeURIComponent(JSON.stringify(panes))}`;
+}
+
 function grafanaKioskUrl(base: string, theme: string): string {
   const sep = base.includes("?") ? "&" : "?";
   return `${base}${sep}kiosk&theme=${theme}`;
@@ -415,9 +421,9 @@ export function MonitoringPage({ initialTab, onOpenLink }: { initialTab?: Monito
                         </td>
                         <td className="px-3 py-2 text-red-400/90 max-w-[300px] truncate" title={j.error}>{j.error || "—"}</td>
                         <td className="px-3 py-2">
-                          {j.traceId && status?.tempo ? (
+                          {j.traceId && (status?.grafana || status?.tempo) ? (
                             <a
-                              href={`${status.urls.tempo}/#/explore/use/${j.traceId}`}
+                              href={status?.grafana ? grafanaTraceUrl(status.urls.grafana, j.traceId) : `${status!.urls.tempo}/#/explore/use/${j.traceId}`}
                               target="_blank"
                               rel="noreferrer"
                               className="text-accent hover:underline"

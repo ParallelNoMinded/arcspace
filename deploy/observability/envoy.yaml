@@ -1,4 +1,5 @@
-# Envoy: внутренний шлюз oauth2-proxy → arcspace.
+# Envoy: внутренний шлюз oauth2-proxy → arcspace, Grafana (/grafana) и Phoenix
+# (/phoenix) — всё за авторизацией oauth2-proxy, отдельных портов наружу нет.
 # Даёт access-логи (ALS → otel-collector → Loki) и трейс-пропагацию (OTLP → Tempo).
 admin:
   address:
@@ -35,6 +36,23 @@ static_resources:
                     - name: arcspace
                       domains: ["*"]
                       routes:
+                        # Grafana отдаёт себя под /grafana сама (GF_SERVER_SERVE_FROM_SUB_PATH).
+                        - match:
+                            prefix: "/grafana"
+                          route:
+                            cluster: grafana
+                            timeout: 0s
+                        # Phoenix: префикс срезается, ссылки строятся с PHOENIX_HOST_ROOT_PATH.
+                        - match:
+                            prefix: "/phoenix/"
+                          route:
+                            cluster: phoenix
+                            prefix_rewrite: "/"
+                            timeout: 0s
+                        - match:
+                            path: "/phoenix"
+                          redirect:
+                            path_redirect: "/phoenix/"
                         # timeout: 0 — обязательно для SSE (/api/jobs/{id}/stream).
                         - match:
                             prefix: "/"
@@ -70,6 +88,32 @@ static_resources:
                     socket_address:
                       address: arcspace
                       port_value: 8080
+
+    - name: grafana
+      connect_timeout: 2s
+      type: STRICT_DNS
+      load_assignment:
+        cluster_name: grafana
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address:
+                      address: grafana
+                      port_value: 3000
+
+    - name: phoenix
+      connect_timeout: 2s
+      type: STRICT_DNS
+      load_assignment:
+        cluster_name: phoenix
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address:
+                      address: phoenix
+                      port_value: 6006
 
     - name: otel_collector
       connect_timeout: 2s

@@ -72,9 +72,16 @@ func urlComponent(ctx context.Context, id, name, env, path, affects, container s
 		c.Fix = "Поднимите стек наблюдаемости (" + stackUp + "), задайте " + env + " в .env и перезапустите сервер ArcSpace"
 		return c
 	}
-	if err := probeHTTP(ctx, base+path); err != nil {
+	// Публичный адрес за oauth2-proxy сервер проверить не может (редирект на
+	// вход) — проверяется внутренний адрес сети compose, если он задан.
+	probe, probeEnv := base, env
+	internalEnv := strings.TrimSuffix(env, "_URL") + "_INTERNAL_URL"
+	if in := strings.TrimRight(strings.TrimSpace(os.Getenv(internalEnv)), "/"); in != "" {
+		probe, probeEnv = in, internalEnv
+	}
+	if err := probeHTTP(ctx, probe+path); err != nil {
 		c.State = stateUnreachable
-		c.Detail = fmt.Sprintf("%s=%s задана, но сервис не отвечает: %v", env, base, err)
+		c.Detail = fmt.Sprintf("%s=%s задана, но сервис не отвечает: %v", probeEnv, probe, err)
 		c.Fix = "Проверьте, что контейнер " + container + " запущен: docker compose -f docker-compose.yml -f docker-compose.observability.yml ps " + container
 		return c
 	}

@@ -8,11 +8,16 @@
 #
 # Ретеншн: логи+трейсы 7дн (Loki/Tempo compactor), метрики 7дн (Prometheus TSDB).
 # Хранение — SeaweedFS S3 (отдельный инстанс, чужие стеки не трогаются).
+#
+# Прод (deploy/README.md, «Наблюдаемость на проде»): образы — из Harbor
+# (OBS_REGISTRY, CI-джоба mirror-observability-images), Grafana и Phoenix —
+# под /grafana и /phoenix того же домена за oauth2-proxy → Envoy. Порты стека
+# публикуются только на 127.0.0.1: наружу — только через авторизацию.
 # =============================================================================
 
 services:
   seaweedfs:
-    image: chrislusf/seaweedfs:3.80
+    image: ${OBS_REGISTRY:-docker.io}/chrislusf/seaweedfs:3.80
     command: "server -dir=/data -ip=seaweedfs -master.volumeSizeLimitMB=4096 -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json -volume.max=0"
     volumes:
       - seaweed-data:/data
@@ -29,7 +34,7 @@ services:
     restart: unless-stopped
 
   seaweedfs-init-buckets:
-    image: python:3.11-alpine
+    image: ${OBS_REGISTRY:-docker.io}/python:3.11-alpine
     depends_on:
       seaweedfs:
         condition: service_healthy
@@ -47,7 +52,7 @@ services:
     restart: "no"
 
   otel-collector:
-    image: otel/opentelemetry-collector-contrib:0.127.0
+    image: ${OBS_REGISTRY:-docker.io}/otel/opentelemetry-collector-contrib:0.127.0
     command: ["--config=/etc/otelcol/config.yaml"]
     volumes:
       - ./deploy/observability/otel-collector.yaml:/etc/otelcol/config.yaml:ro
@@ -59,8 +64,8 @@ services:
     ports:
       # ТЗ п.4: приём OTLP от нативно запущенного бэкенда (start-dev.ps1) —
       # без публикации портов на хост трейсы/логи из-вне сети compose не доходят.
-      - "4317:4317"
-      - "4318:4318"
+      - "127.0.0.1:4317:4317"
+      - "127.0.0.1:4318:4318"
     depends_on:
       seaweedfs-init-buckets:
         condition: service_completed_successfully
@@ -73,7 +78,7 @@ services:
     restart: unless-stopped
 
   loki:
-    image: grafana/loki:3.4.2
+    image: ${OBS_REGISTRY:-docker.io}/grafana/loki:3.4.2
     command: ["-config.file=/etc/loki/config.yaml"]
     volumes:
       - ./deploy/observability/loki.yaml:/etc/loki/config.yaml:ro
@@ -86,30 +91,32 @@ services:
     restart: unless-stopped
 
   tempo:
-    image: grafana/tempo:2.7.2
+    image: ${OBS_REGISTRY:-docker.io}/grafana/tempo:2.7.2
     command: ["-config.file=/etc/tempo/config.yaml"]
     volumes:
       - ./deploy/observability/tempo.yaml:/etc/tempo/config.yaml:ro
       - tempo-data:/var/tempo
     ports:
-      - "3200:3200"
+      - "127.0.0.1:3200:3200"
     depends_on:
       seaweedfs-init-buckets:
         condition: service_completed_successfully
     restart: unless-stopped
 
   phoenix:
-    image: arizephoenix/phoenix:version-8.10.0
+    image: ${OBS_REGISTRY:-docker.io}/arizephoenix/phoenix:version-8.10.0
     environment:
       - PHOENIX_WORKING_DIR=/data
+      # Под подпутём (прод: /phoenix) — Envoy срезает префикс, Phoenix строит ссылки с ним.
+      - PHOENIX_HOST_ROOT_PATH=${PHOENIX_ROOT_PATH:-}
     volumes:
       - phoenix-data:/data
     ports:
-      - "4182:6006"
+      - "127.0.0.1:4182:6006"
     restart: unless-stopped
 
   prometheus:
-    image: prom/prometheus:v3.3.1
+    image: ${OBS_REGISTRY:-docker.io}/prom/prometheus:v3.3.1
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.retention.time=7d
@@ -121,13 +128,16 @@ services:
     restart: unless-stopped
 
   grafana:
-    image: grafana/grafana:11.6.1
+    image: ${OBS_REGISTRY:-docker.io}/grafana/grafana:11.6.1
     environment:
       - GF_SECURITY_ALLOW_EMBEDDING=true
       - GF_AUTH_ANONYMOUS_ENABLED=true
       - GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer
       - GF_AUTH_DISABLE_LOGIN_FORM=true
       - GF_USERS_DEFAULT_THEME=dark
+      # Прод: GRAFANA_ROOT_URL=https://<домен>/grafana/, GRAFANA_SUB_PATH=true.
+      - GF_SERVER_ROOT_URL=${GRAFANA_ROOT_URL:-http://localhost:4181/}
+      - GF_SERVER_SERVE_FROM_SUB_PATH=${GRAFANA_SUB_PATH:-false}
       # Источник «ArcSpace DB» (llm_calls, alerts); лучше пользователь только на чтение.
       - GRAFANA_PG_USER=${GRAFANA_PG_USER:-${POSTGRES_USER:-arcspace}}
       - GRAFANA_PG_PASSWORD=${GRAFANA_PG_PASSWORD:-${POSTGRES_PASSWORD:-}}
@@ -137,7 +147,7 @@ services:
       - ./deploy/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
       - grafana-data:/var/lib/grafana
     ports:
-      - "4181:3000"
+      - "127.0.0.1:4181:3000"
     depends_on:
       - prometheus
       - loki
@@ -145,7 +155,7 @@ services:
     restart: unless-stopped
 
   envoy:
-    image: envoyproxy/envoy:v1.33-latest
+    image: ${OBS_REGISTRY:-docker.io}/envoyproxy/envoy:v1.33-latest
     command: ["-c", "/etc/envoy/envoy.yaml", "--service-cluster", "arcspace"]
     volumes:
       - ./deploy/observability/envoy.yaml:/etc/envoy/envoy.yaml:ro
@@ -168,6 +178,11 @@ services:
       - GRAFANA_URL=${GRAFANA_URL:-http://localhost:4181}
       - PHOENIX_URL=${PHOENIX_URL:-http://localhost:4182}
       - TEMPO_URL=${TEMPO_URL:-http://localhost:3200}
+      # Адреса для проверки состояния изнутри сети compose (вкладка «Обзор»):
+      # публичные URL за oauth2-proxy сервер проверить не может.
+      - GRAFANA_INTERNAL_URL=${GRAFANA_INTERNAL_URL:-http://grafana:3000}
+      - PHOENIX_INTERNAL_URL=http://phoenix:6006
+      - TEMPO_INTERNAL_URL=http://tempo:3200
     expose:
       - "8080"
       - "9090"
@@ -180,7 +195,5 @@ volumes:
   prometheus-data:
   grafana-data:
 
-networks:
-  default:
-    name: arcspace_default
-    external: true
+# Сеть — общая сеть проекта compose: override подключается к базовому
+# docker-compose.yml (-f … -f … или COMPOSE_FILE), отдельная внешняя сеть не нужна.
