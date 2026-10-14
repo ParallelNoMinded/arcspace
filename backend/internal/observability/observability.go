@@ -139,6 +139,12 @@ func Init(ctx context.Context, cfg Config) (*Runtime, error) {
 // MetricsAddr возвращает адрес внутреннего /metrics-сервера.
 func (rt *Runtime) MetricsAddr() string { return rt.cfg.MetricsAddr }
 
+// OTLPEndpoint — адрес приёма трейсов и логов ("" — не задан).
+func (rt *Runtime) OTLPEndpoint() string { return rt.cfg.OTLPEndpoint }
+
+// OTLPEnabled — экспорт трейсов в OTLP включён.
+func (rt *Runtime) OTLPEnabled() bool { return rt.otlpOn }
+
 // Global возвращает текущий Runtime (nil-safe: метрики могут отсутствовать до Init).
 func Global() *Runtime { return globalRuntime }
 

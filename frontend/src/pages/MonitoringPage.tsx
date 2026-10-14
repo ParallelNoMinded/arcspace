@@ -9,7 +9,7 @@ import { useUIState } from "../context/DashboardContext";
 import { useDiagramActions } from "../context/DiagramContext";
 import { QualityCard, StabilityTabPanel, fmtTs, qVerdict } from "../components/QualityPanels";
 import type { C4Tab } from "../types";
-import { AlertsPanel, LlmCallsPanel } from "../features/monitoring";
+import { AlertsPanel, LlmCallsPanel, NativeOverview, ObservabilityStatus, stackSummary } from "../features/monitoring";
 
 export type MonitorTab = "overview" | "alerts" | "jobs" | "llm" | "logs" | "consistency" | "stability";
 
@@ -33,6 +33,12 @@ const STATUS_COLOR: Record<string, string> = {
   queued: "badge badge-warning",
   canceled: "badge badge-neutral",
 };
+
+/** Трейс в Grafana Explore (источник Tempo): у Tempo нет своего интерфейса. */
+function grafanaTraceUrl(base: string, traceId: string): string {
+  const panes = { a: { datasource: "tempo", queries: [{ refId: "A", datasource: { type: "tempo", uid: "tempo" }, queryType: "traceql", query: traceId }], range: { from: "now-24h", to: "now" } } };
+  return `${base.replace(/\/$/, "")}/explore?schemaVersion=1&panes=${encodeURIComponent(JSON.stringify(panes))}`;
+}
 
 function grafanaKioskUrl(base: string, theme: string): string {
   const sep = base.includes("?") ? "&" : "?";
@@ -61,17 +67,6 @@ function EmptyLokiPanel({ base }: { base: string }) {
   );
 }
 
-function EmptyState({ title, hint }: { title: string; hint: string }) {
-  return (
-    <div className="flex h-full flex-col gap-3 items-center justify-center text-center p-8">
-      <div className="w-12 h-12 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center">
-        <Activity className="w-5 h-5 text-amber-400" />
-      </div>
-      <div className="text-sm font-mono text-heading">{title}</div>
-      <div className="text-xs font-mono text-muted max-w-[420px]">{hint}</div>
-    </div>
-  );
-}
 
 const SEV_STYLE: Record<string, string> = {
   blocker: "border-red-500/50 bg-red-950/20 text-red-300",
@@ -119,6 +114,13 @@ function ConsistencyTabPanel() {
     loadHistory();
   }, [loadHistory]);
 
+  // Без ручной проверки показываем последнюю сохранённую — с разбором Q и находками.
+  const [pickedId, setPickedId] = useState<string | null>(null);
+  const shown: ConsistencyReport | null = report ?? (() => {
+    const h = history.find((x) => x.id === pickedId) ?? history[0];
+    return h ? { score: h.score, verdict: h.verdict, findings: h.findings, quality: h.quality } : null;
+  })();
+
   const tabForLocation = (loc?: string): C4Tab | null => {
     if (!loc) return null;
     const head = loc.split(":")[0].trim().toLowerCase();
@@ -128,15 +130,15 @@ function ConsistencyTabPanel() {
     return null;
   };
 
-  const findings = (report?.findings ?? []).filter(
+  const findings = (shown?.findings ?? []).filter(
     (f) => sevFilter === "all" || f.severity === sevFilter
   );
   const scoreColor =
-    report == null
+    shown == null
       ? "text-muted"
-      : report.score >= 85 && report.verdict === "pass"
+      : shown.score >= 85 && shown.verdict === "pass"
         ? "text-emerald-400"
-        : report.score >= 60
+        : shown.score >= 60
           ? "text-amber-400"
           : "text-red-400";
 
@@ -156,6 +158,10 @@ function ConsistencyTabPanel() {
           {loading ? "Проверка..." : "Перепроверить"}
         </button>
       </div>
+      <p className="text-[12px] font-mono text-muted">
+        Оценка (0–100) — насколько схемы, контракт API и WBS согласованы между собой и с PRD: 100 — противоречий не найдено, принимается от 85 без блокеров.
+        Q — полнота и качество артефактов по измерениям (покрытие PRD, связность схем, трассировка в WBS, нормативы): pass от 85. Нажмите измерение, чтобы увидеть, что тянет Q вниз.
+      </p>
       {!projectId && (
         <div className="text-xs font-mono text-muted border border-dashed border-panel rounded-lg px-3 py-4 text-center">
           Откройте проект, чтобы проверить консистентность его артефактов.
@@ -166,15 +172,15 @@ function ConsistencyTabPanel() {
           {error}
         </div>
       )}
-      {report && (
+      {shown && (
         <div className="rounded-xl border border-panel bg-card p-4 flex items-center gap-4">
-          <div className={`text-4xl font-mono font-bold ${scoreColor}`}>{report.score}</div>
+          <div className={`text-4xl font-mono font-bold ${scoreColor}`}>{shown.score}</div>
           <div>
             <div className={`text-xs font-mono uppercase tracking-wider ${scoreColor}`}>
-              {report.verdict === "pass" ? "принят" : "не принят"}
+              {shown.verdict === "pass" ? "принят" : "не принят"}
             </div>
             <div className="text-[11px] font-mono text-muted mt-1">
-              порог 85 без блокеров · находок: {report.findings.length}
+              порог 85 без блокеров · находок: {shown.findings.length}{!report && " · последняя сохранённая проверка"}
             </div>
           </div>
           <div className="ml-auto flex items-center gap-1">
@@ -194,7 +200,10 @@ function ConsistencyTabPanel() {
           </div>
         </div>
       )}
-      {report?.quality && <QualityCard quality={report.quality} />}
+      {shown?.quality && <QualityCard quality={shown.quality} />}
+      {shown && shown.findings.length === 0 && (
+        <p className="text-[12px] font-mono text-muted">Противоречий нет. Если Q ниже 85 — причина в полноте артефактов, а не в противоречиях: смотрите измерения Q выше.</p>
+      )}
       {findings.map((f, i) => {
         const tab = tabForLocation(f.location);
         return (
@@ -226,7 +235,9 @@ function ConsistencyTabPanel() {
           </div>
           <div className="flex flex-col gap-1">
             {history.map((h) => (
-              <div key={h.id} className="flex items-center gap-2 text-[11.5px] font-mono text-secondary border border-panel rounded-lg px-3 py-1.5">
+              <button type="button" key={h.id} onClick={() => { setReport(null); setPickedId(h.id); }}
+                aria-pressed={!report && (pickedId ?? history[0]?.id) === h.id}
+                className={`flex items-center gap-2 text-left text-[11.5px] font-mono text-secondary border rounded-lg px-3 py-1.5 cursor-pointer hover:text-primary ${!report && (pickedId ?? history[0]?.id) === h.id ? "border-cyan-500/60" : "border-panel"}`}>
                 <span className={h.verdict === "pass" ? "text-emerald-400" : "text-red-400"}>
                   {h.score}
                 </span>
@@ -237,7 +248,7 @@ function ConsistencyTabPanel() {
                   </span>
                 )}
                 <span className="ml-auto text-muted">{h.findings.length} находок · {fmtTs(h.createdAt)}</span>
-              </div>
+              </button>
             ))}
           </div>
         </div>
@@ -318,21 +329,15 @@ export function MonitoringPage({ initialTab, onOpenLink }: { initialTab?: Monito
         ))}
         <div className="ml-auto text-[11px] font-mono text-muted mr-2">
           {status ? (
-            <span className="flex items-center gap-2">
-              {status.grafana && <span className="text-success">● Grafana</span>}
-              {status.phoenix && <span className="text-info">● Phoenix</span>}
-              {status.tempo && <span className="text-accent">● Tempo</span>}
-              {!status.grafana && !status.phoenix && (
-                <span
-                  className="text-warning"
-                  title="Поднимите стек: docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d, затем добавьте GRAFANA_URL/PHOENIX_URL/TEMPO_URL в .env и перезапустите сервер"
-                >
-                  observability-стек не подключён
-                </span>
-              )}
-            </span>
+            <button type="button" onClick={() => setTab("overview")} className="flex items-center gap-2 cursor-pointer"
+              title="Состояние каждого компонента — во вкладке «Обзор»">
+              {(status.components ?? []).filter((c) => c.id !== "builtin").map((c) => (
+                <span key={c.id} className={c.state === "ok" ? "text-success" : c.state === "unreachable" ? "text-danger" : "text-muted"}>● {c.name.split(" ")[0]}</span>
+              ))}
+              <span className={stackSummary(status.components).ok ? "text-success" : "text-warning"}>{stackSummary(status.components).text}</span>
+            </button>
           ) : (
-            <span className="text-amber-400">статус недоступен</span>
+            <span className="text-amber-400">статус недоступен: сервер не ответил на /api/monitoring/status</span>
           )}
         </div>
       </div>
@@ -341,7 +346,7 @@ export function MonitoringPage({ initialTab, onOpenLink }: { initialTab?: Monito
         {/* Обзор: iframe Grafana kiosk */}
         {tab === "overview" && (
           <div className="h-full w-full">
-            {grafana ? (
+            {status?.grafana ? (
               <iframe
                 title="Grafana Overview"
                 src={grafanaKioskUrl(grafana, isDark ? "dark" : "light")}
@@ -349,10 +354,15 @@ export function MonitoringPage({ initialTab, onOpenLink }: { initialTab?: Monito
                 sandbox="allow-scripts allow-same-origin allow-forms"
               />
             ) : (
-              <EmptyState
-                title="Grafana не настроена"
-                hint="Поднимите стек: docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d, затем добавьте GRAFANA_URL=http://localhost:4181 в .env и перезапустите сервер."
-              />
+              // Без Grafana — сводка из данных ArcSpace и почему внешний стек не работает.
+              <div className="flex flex-col gap-4 max-w-5xl">
+                <NativeOverview onOpenTab={(t) => setTab(t)} />
+                <div>
+                  <h3 className="text-sm font-semibold text-heading mb-2">Наблюдаемость: что работает и почему</h3>
+                  {status?.components ? <ObservabilityStatus components={status.components} />
+                    : <p className="text-[12.5px] text-warning">Сервер не вернул состояние компонентов.</p>}
+                </div>
+              </div>
             )}
           </div>
         )}
@@ -411,9 +421,9 @@ export function MonitoringPage({ initialTab, onOpenLink }: { initialTab?: Monito
                         </td>
                         <td className="px-3 py-2 text-red-400/90 max-w-[300px] truncate" title={j.error}>{j.error || "—"}</td>
                         <td className="px-3 py-2">
-                          {j.traceId && status?.tempo ? (
+                          {j.traceId && (status?.grafana || status?.tempo) ? (
                             <a
-                              href={`${status.urls.tempo}/#/explore/use/${j.traceId}`}
+                              href={status?.grafana ? grafanaTraceUrl(status.urls.grafana, j.traceId) : `${status!.urls.tempo}/#/explore/use/${j.traceId}`}
                               target="_blank"
                               rel="noreferrer"
                               className="text-accent hover:underline"
@@ -436,18 +446,21 @@ export function MonitoringPage({ initialTab, onOpenLink }: { initialTab?: Monito
         {/* Алерты: правила бэкенда, подтверждение */}
         {tab === "alerts" && isAdmin && <AlertsPanel onOpen={onOpenLink} />}
         {/* LLM: журнал вызовов из БД; трейсы целиком — Phoenix */}
-        {tab === "llm" && isAdmin && <LlmCallsPanel phoenixUrl={phoenix || undefined} />}
+        {tab === "llm" && isAdmin && <LlmCallsPanel phoenixUrl={status?.phoenix ? phoenix : undefined} />}
 
         {/* Логи: Grafana Explore */}
         {tab === "logs" && (
           <div className="h-full w-full">
-            {grafana ? (
+            {status?.grafana ? (
               <EmptyLokiPanel base={grafana} />
             ) : (
-              <EmptyState
-                title="Grafana не настроена"
-                hint="Логи ArcSpace (slog → otel-collector → Loki) смотрятся через Grafana Explore. Поднимите стек и добавьте GRAFANA_URL=http://localhost:4181 в .env."
-              />
+              <div className="flex flex-col gap-3 max-w-3xl">
+                <p className="text-[12.5px] text-secondary">
+                  Логи ArcSpace идут цепочкой: сервер → otel-collector → Loki → Grafana Explore. Сейчас цепочка не работает — ниже, на каком шаге.
+                  Пока её нет, ошибки моделей видны во вкладке «LLM», ошибки задач генерации — в «Jobs».
+                </p>
+                {status?.components && <ObservabilityStatus components={status.components} only={["otlp", "grafana"]} />}
+              </div>
             )}
           </div>
         )}

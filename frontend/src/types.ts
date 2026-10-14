@@ -460,6 +460,9 @@ export interface MonitoringStatus {
 
   urls: { grafana: string; phoenix: string; tempo: string };
 
+  /** Состояние компонентов: работает / не настроен / не отвечает, что затронуто и как починить. */
+  components?: ObservabilityComponent[];
+
 }
 
 
@@ -679,4 +682,14 @@ export interface SchemaProvenance {
   by?: string;
   at: string;
   inputs?: Record<string, string>;
+}
+
+/** Компонент наблюдаемости (сервер: monitoring_status.go). */
+export interface ObservabilityComponent {
+  id: string;
+  name: string;
+  state: "ok" | "not_configured" | "unreachable";
+  detail: string;
+  affects: string;
+  fix?: string;
 }
