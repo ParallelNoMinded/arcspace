@@ -81,6 +81,13 @@ func TestAdminFeedback_Validation(t *testing.T) {
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("empty patch: %d", rec.Code)
 	}
+	for _, body := range []string{`{"area":"kitchen"}`, `{"priority":"p0"}`} {
+		rec = httptest.NewRecorder()
+		h(rec, feedbackReq(http.MethodPatch, "/api/admin/feedback/x", body))
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s: %d", body, rec.Code)
+		}
+	}
 }
 
 // TestFeedback_RoundTrip — отправка, список, скриншот, смена статуса (с БД).
@@ -135,6 +142,17 @@ func TestFeedback_RoundTrip(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &upd)
 	if rec.Code != 200 || upd.Status != "in_progress" || upd.AdminNote != "берём" || upd.UpdatedBy != "dev@raftds.com" {
 		t.Fatalf("patch: %d %+v", rec.Code, upd)
+	}
+
+	// Сортировка входящих: раздел, приоритет, исполнитель, перенос в бэклог.
+	rec = httptest.NewRecorder()
+	admin(rec, feedbackReq(http.MethodPatch, "/api/admin/feedback/"+created.ID,
+		`{"status":"backlog","area":"schemas","priority":"high","assignee":" Lead@Raftds.com "}`))
+	upd = Feedback{}
+	_ = json.Unmarshal(rec.Body.Bytes(), &upd)
+	if rec.Code != 200 || upd.Status != "backlog" || upd.Area != "schemas" || upd.Priority != "high" ||
+		upd.Assignee != "lead@raftds.com" || upd.AdminNote != "берём" {
+		t.Fatalf("triage: %d %+v", rec.Code, upd)
 	}
 
 	rec = httptest.NewRecorder()

@@ -1,8 +1,9 @@
 // Обратная связь по ArcSpace (ADR-047): POST /api/feedback — любой
-// пользователь; /api/admin/feedback — список и статусы для админа.
+// пользователь; /api/admin/feedback — бэклог обращений для админа (ADR-048).
 
 export type FeedbackKind = "idea" | "bug" | "ux";
-export type FeedbackStatus = "new" | "in_progress" | "done" | "rejected";
+export type FeedbackStatus = "new" | "backlog" | "in_progress" | "done" | "rejected";
+export type FeedbackPriority = "critical" | "high" | "medium" | "low";
 
 export const FEEDBACK_KINDS: { id: FeedbackKind; label: string }[] = [
   { id: "idea", label: "Идея" },
@@ -10,12 +11,45 @@ export const FEEDBACK_KINDS: { id: FeedbackKind; label: string }[] = [
   { id: "ux", label: "Неудобство" },
 ];
 
+/** «new» — входящие, ждут сортировки; «backlog» — принято в бэклог. */
 export const FEEDBACK_STATUSES: { id: FeedbackStatus; label: string }[] = [
-  { id: "new", label: "Новое" },
+  { id: "new", label: "Входящие" },
+  { id: "backlog", label: "Бэклог" },
   { id: "in_progress", label: "В работе" },
   { id: "done", label: "Сделано" },
   { id: "rejected", label: "Отклонено" },
 ];
+
+export const FEEDBACK_PRIORITIES: { id: FeedbackPriority; label: string }[] = [
+  { id: "critical", label: "Критично" },
+  { id: "high", label: "Высокий" },
+  { id: "medium", label: "Средний" },
+  { id: "low", label: "Низкий" },
+];
+
+/** Разделы продукта — как в руководстве (/guide). */
+export const FEEDBACK_AREAS: { id: string; label: string }[] = [
+  { id: "start", label: "Стартовый экран" },
+  { id: "schemas", label: "Схемы" },
+  { id: "control", label: "Контроль архитектуры" },
+  { id: "packages", label: "Пакеты" },
+  { id: "chat", label: "Чат, Skills, MCP" },
+  { id: "calc", label: "Расчёт" },
+  { id: "projects", label: "Проекты" },
+  { id: "monitoring", label: "Мониторинг" },
+  { id: "admin", label: "Администрирование" },
+  { id: "header", label: "Верхняя панель" },
+  { id: "other", label: "Другое" },
+];
+
+export interface FeedbackPatch {
+  status?: FeedbackStatus;
+  note?: string;
+  area?: string;
+  /** "" — снять приоритет */
+  priority?: FeedbackPriority | "";
+  assignee?: string;
+}
 
 export interface FeedbackDraft {
   kind: FeedbackKind;
@@ -37,6 +71,9 @@ export interface FeedbackItem {
   projectTitle: string;
   hasScreenshot: boolean;
   status: FeedbackStatus;
+  area: string;
+  priority: FeedbackPriority | "";
+  assignee: string;
   adminNote: string;
   updatedBy: string;
   createdAt: string;
@@ -69,7 +106,7 @@ export function fetchFeedback(status?: FeedbackStatus): Promise<FeedbackList> {
   return fetch(`/api/admin/feedback${q}`).then((r) => json<FeedbackList>(r));
 }
 
-export function updateFeedback(id: string, patch: { status?: FeedbackStatus; note?: string }): Promise<FeedbackItem> {
+export function updateFeedback(id: string, patch: FeedbackPatch): Promise<FeedbackItem> {
   return fetch(`/api/admin/feedback/${encodeURIComponent(id)}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },

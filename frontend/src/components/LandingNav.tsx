@@ -17,7 +17,7 @@ interface LandingNavProps {
   onGoToProjects: () => void;
   /** «Подбор модели» — плашки и модели для задач (админ). */
   onOpenModelPresets?: () => void;
-  /** «Обратная связь» — обращения пользователей (админ). */
+  /** «Бэклог обращений» — обращения из «Обратной связи» (админ). */
   onOpenFeedbackAdmin?: () => void;
 }
 
@@ -165,10 +165,10 @@ export function LandingNav({ onNavigateSection, onOpenAccess, onOpenFriction, on
             ...(onOpenFeedbackAdmin
               ? [{
                   id: "nav-admin-feedback",
-                  label: "Обратная связь",
+                  label: "Бэклог обращений",
                   icon: <MessageSquarePlus className="w-3.5 h-3.5 text-cyan-400" />,
                   onClick: onOpenFeedbackAdmin,
-                  title: "Идеи, ошибки и неудобства от пользователей",
+                  title: "Обращения из «Обратной связи»: сортировка, приоритет, исполнитель",
                 }]
               : []),
           ]}

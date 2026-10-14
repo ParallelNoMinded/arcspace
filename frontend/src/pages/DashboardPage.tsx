@@ -368,10 +368,10 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
               },
               {
                 id: "admin-feedback",
-                label: "Обратная связь",
+                label: "Бэклог обращений",
                 icon: <MessageSquarePlus className="w-3.5 h-3.5 text-cyan-400" />,
                 onClick: () => navigate("/admin/feedback"),
-                title: "Идеи, ошибки и неудобства от пользователей",
+                title: "Обращения из «Обратной связи»: сортировка, приоритет, исполнитель",
               },
             ]}
           />

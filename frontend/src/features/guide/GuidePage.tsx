@@ -25,12 +25,12 @@ export function GuidePage() {
   const chapter = chapterBySlug(slug);
   const { html, headings, title } = useMemo(() => renderGuide(chapter.md), [chapter]);
   const [query, setQuery] = useState("");
-  const articleRef = useRef<HTMLElement>(null);
+  // Корень приложения — h-screen overflow-hidden: страница прокручивает себя сама.
+  const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     document.title = `${title} — Руководство ArcSpace`;
-    articleRef.current?.scrollTo?.({ top: 0 });
-    window.scrollTo?.({ top: 0 });
+    scrollRef.current?.scrollTo?.({ top: 0 });
   }, [title]);
 
   const index = useMemo(() => CHAPTERS.map((c) => ({ c, text: plainText(c.md).toLowerCase() })), []);
@@ -50,7 +50,7 @@ export function GuidePage() {
   const open = (s: string) => { setQuery(""); navigate(`/guide/${s}`); };
 
   return (
-    <div className="min-h-screen bg-page text-primary">
+    <div ref={scrollRef} className="h-dvh overflow-y-auto bg-page text-primary">
       <header className="sticky top-0 z-20 h-14 border-b border-panel bg-panel/80 backdrop-blur flex items-center gap-4 px-5">
         <button type="button" onClick={() => navigate("/")} className="flex items-center gap-2 text-[13px] text-secondary hover:text-primary cursor-pointer" title="Вернуться в ArcSpace">
           <ArrowLeft className="w-4 h-4" />ArcSpace
@@ -94,7 +94,7 @@ export function GuidePage() {
           ))}
         </nav>
 
-        <main ref={articleRef} className="py-8 min-w-0">
+        <main className="py-8 min-w-0">
           <div className="lg:hidden mb-4">
             <select aria-label="Статья" value={chapter.slug} onChange={(e) => open(e.target.value)} className="w-full h-9 px-2 rounded-md border border-[var(--border-color)] bg-transparent text-[13px]">
               {CHAPTERS.map((c) => <option key={c.slug} value={c.slug}>{c.group} · {c.nav}</option>)}

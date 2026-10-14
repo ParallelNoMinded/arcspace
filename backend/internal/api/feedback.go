@@ -15,17 +15,20 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Обратная связь по ArcSpace (ADR-047):
+// Обратная связь по ArcSpace (ADR-047) и бэклог обращений (ADR-048):
 //
-//	POST  /api/feedback                          — отправить обращение (developer+)
-//	GET   /api/admin/feedback?status=            — список и счётчики по статусам (admin)
-//	GET   /api/admin/feedback/{id}/screenshot    — скриншот обращения (admin)
-//	PATCH /api/admin/feedback/{id} {status,note} — статус и заметка админа (admin)
+//	POST  /api/feedback                       — отправить обращение (developer+)
+//	GET   /api/admin/feedback?status=         — список и счётчики по статусам (admin)
+//	GET   /api/admin/feedback/{id}/screenshot — скриншот обращения (admin)
+//	PATCH /api/admin/feedback/{id}            — {status,note,area,priority,assignee} (admin)
 
-// Типы и статусы обращений.
+// Типы, статусы, разделы продукта и приоритеты обращений. «new» — входящие
+// (ждут сортировки), «backlog» — принято в бэклог.
 var (
-	FeedbackKinds    = []string{"idea", "bug", "ux"}
-	FeedbackStatuses = []string{"new", "in_progress", "done", "rejected"}
+	FeedbackKinds      = []string{"idea", "bug", "ux"}
+	FeedbackStatuses   = []string{"new", "backlog", "in_progress", "done", "rejected"}
+	FeedbackAreas      = []string{"start", "schemas", "control", "packages", "chat", "calc", "projects", "monitoring", "admin", "header", "other"}
+	FeedbackPriorities = []string{"critical", "high", "medium", "low"}
 )
 
 const (
@@ -45,6 +48,9 @@ type Feedback struct {
 	ProjectTitle  string `json:"projectTitle"`
 	HasScreenshot bool   `json:"hasScreenshot"`
 	Status        string `json:"status"`
+	Area          string `json:"area"`
+	Priority      string `json:"priority"`
+	Assignee      string `json:"assignee"`
 	AdminNote     string `json:"adminNote"`
 	UpdatedBy     string `json:"updatedBy"`
 	CreatedAt     string `json:"createdAt"`
@@ -170,13 +176,17 @@ func AdminFeedbackHandler(pool *pgxpool.Pool) http.HandlerFunc {
 }
 
 const feedbackCols = `id::text, author, kind, text, page, project_id, project_title,
-	screenshot IS NOT NULL, status, admin_note, updated_by, created_at, updated_at`
+	screenshot IS NOT NULL, status, area, priority, assignee, admin_note, updated_by, created_at, updated_at`
+
+// feedbackOrder — бэклог по приоритету, внутри приоритета новые сверху.
+const feedbackOrder = `ORDER BY CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1
+	WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END, created_at DESC`
 
 func scanFeedback(row pgx.Row) (Feedback, error) {
 	var f Feedback
 	var created, updated time.Time
 	err := row.Scan(&f.ID, &f.Author, &f.Kind, &f.Text, &f.Page, &f.ProjectID, &f.ProjectTitle,
-		&f.HasScreenshot, &f.Status, &f.AdminNote, &f.UpdatedBy, &created, &updated)
+		&f.HasScreenshot, &f.Status, &f.Area, &f.Priority, &f.Assignee, &f.AdminNote, &f.UpdatedBy, &created, &updated)
 	f.CreatedAt, f.UpdatedAt = created.UTC().Format(time.RFC3339), updated.UTC().Format(time.RFC3339)
 	return f, err
 }
@@ -184,11 +194,11 @@ func scanFeedback(row pgx.Row) (Feedback, error) {
 func listFeedback(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool) {
 	status := r.URL.Query().Get("status")
 	if status != "" && !oneOf(status, FeedbackStatuses) {
-		JSONError(w, "status: new|in_progress|done|rejected", http.StatusBadRequest)
+		JSONError(w, "status: "+strings.Join(FeedbackStatuses, "|"), http.StatusBadRequest)
 		return
 	}
 	rows, err := pool.Query(r.Context(), `SELECT `+feedbackCols+` FROM feedback
-		WHERE $1 = '' OR status = $1 ORDER BY created_at DESC LIMIT 500`, status)
+		WHERE $1 = '' OR status = $1 `+feedbackOrder+` LIMIT 500`, status)
 	if err != nil {
 		JSONError(w, "database error", http.StatusInternalServerError)
 		return
@@ -238,31 +248,50 @@ func feedbackScreenshot(w http.ResponseWriter, r *http.Request, pool *pgxpool.Po
 
 func patchFeedback(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, id string) {
 	var body struct {
-		Status *string `json:"status"`
-		Note   *string `json:"note"`
+		Status   *string `json:"status"`
+		Note     *string `json:"note"`
+		Area     *string `json:"area"`
+		Priority *string `json:"priority"`
+		Assignee *string `json:"assignee"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&body); err != nil {
 		JSONError(w, "invalid JSON", http.StatusBadRequest)
 		return
 	}
-	if body.Status == nil && body.Note == nil {
-		JSONError(w, "status or note required", http.StatusBadRequest)
+	if body.Status == nil && body.Note == nil && body.Area == nil && body.Priority == nil && body.Assignee == nil {
+		JSONError(w, "status, note, area, priority or assignee required", http.StatusBadRequest)
 		return
 	}
-	if body.Status != nil && !oneOf(*body.Status, FeedbackStatuses) {
-		JSONError(w, "status: new|in_progress|done|rejected", http.StatusBadRequest)
+	// Пустые area и priority — «не задано».
+	switch {
+	case body.Status != nil && !oneOf(*body.Status, FeedbackStatuses):
+		JSONError(w, "status: "+strings.Join(FeedbackStatuses, "|"), http.StatusBadRequest)
+		return
+	case body.Area != nil && *body.Area != "" && !oneOf(*body.Area, FeedbackAreas):
+		JSONError(w, "area: "+strings.Join(FeedbackAreas, "|"), http.StatusBadRequest)
+		return
+	case body.Priority != nil && *body.Priority != "" && !oneOf(*body.Priority, FeedbackPriorities):
+		JSONError(w, "priority: "+strings.Join(FeedbackPriorities, "|"), http.StatusBadRequest)
 		return
 	}
-	var note *string
-	if body.Note != nil {
-		n := clip(strings.TrimSpace(*body.Note), 2000)
-		note = &n
+	trimmed := func(p *string, n int) *string {
+		if p == nil {
+			return nil
+		}
+		v := clip(strings.TrimSpace(*p), n)
+		return &v
+	}
+	note := trimmed(body.Note, 2000)
+	assignee := trimmed(body.Assignee, 200)
+	if assignee != nil {
+		*assignee = strings.ToLower(*assignee)
 	}
 	email := strings.ToLower(strings.TrimSpace(auth.ContextEmail(r.Context())))
 	f, err := scanFeedback(pool.QueryRow(r.Context(), `
 		UPDATE feedback SET status = COALESCE($2, status), admin_note = COALESCE($3, admin_note),
+			area = COALESCE($5, area), priority = COALESCE($6, priority), assignee = COALESCE($7, assignee),
 			updated_by = $4, updated_at = NOW()
-		WHERE id::text = $1 RETURNING `+feedbackCols, id, body.Status, note, email))
+		WHERE id::text = $1 RETURNING `+feedbackCols, id, body.Status, note, email, body.Area, body.Priority, assignee))
 	if errors.Is(err, pgx.ErrNoRows) {
 		JSONError(w, "not found", http.StatusNotFound)
 		return

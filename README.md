@@ -7,7 +7,7 @@
 
 **ArcSpace** превращает PRD в архитектуру проекта, оценку работ и пакет документов для защиты — и показывает, насколько этим артефактам можно доверять: каждый элемент связан с пунктом PRD или решением архитектора, любое изменение видно как нормальный или ненормальный дрейф.
 
-> **Руководство пользователя** — в приложении: кнопка «Руководство» в шапке (`/guide`). Сценарии и все разделы: как работает сейчас и что запланировано.
+> **Руководство пользователя** — в приложении: кнопка «Руководство» на верхней панели (`/guide`). Сценарии, все разделы и бэклог развития.
 
 ---
 
@@ -92,7 +92,7 @@ ADMIN_EMAILS=admin@raftds.com     # администраторы через за
 | Роль | Доступ |
 |---|---|
 | `developer` (по умолчанию) | Вся работа над проектами: Архитектура, Чат, Расчёт, Проекты |
-| `admin` | Плюс Мониторинг и Администрирование (доступы, подбор моделей, обратная связь) |
+| `admin` | Плюс Мониторинг и Администрирование (доступы, подбор моделей, бэклог обращений) |
 
 Идентичность: `X-Auth-Request-Email` от oauth2-proxy (prod) или `X-Dev-Email` из Vite-прокси (локально).
 
@@ -122,7 +122,7 @@ arcspace/
 │   ├── features/              # archControl, monitoring, proposal, staleness, c3, guide
 │   ├── pages/ components/ context/ hooks/ services/
 ├── deploy/                    # observability (compose-стек), hermes, k8s-манифесты (не используются)
-├── docs/                      # manual/, adr/ (47 ADR), api/, CHANGELOG
+├── docs/                      # manual/, adr/ (48 ADR), api/, CHANGELOG
 ├── docker-compose.yml         # ArcSpace, PostgreSQL, oauth2-proxy, Hermes
 └── docker-compose.observability.yml  # Grafana, Loki, Tempo, Prometheus, Phoenix, otel-collector
 ```
@@ -174,7 +174,7 @@ GitLab CI: сборка образа из `main` → Harbor (`harbor.raftds.com/
 
 ## 📚 Документация
 
-- **Руководство в приложении** — `/guide` (сценарии, разделы как сейчас и как будет)
+- **Руководство в приложении** — `/guide` (сценарии, разделы, бэклог)
 - [`docs/manual`](docs/manual/README.md) — сущности, архитектура, сервисы, конфигурация, БД
 - [`docs/adr`](docs/adr) — архитектурные решения
 - [`docs/CHANGELOG.md`](docs/CHANGELOG.md)
