@@ -184,6 +184,7 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		{"046_feedback", feedbackSQL},
 		{"047_sirin_user_since", sirinUserSinceSQL},
 		{"048_feedback_backlog", feedbackBacklogSQL},
+		{"049_user_onboarding", userOnboardingSQL},
 	}
 
 	for _, m := range migrations {
@@ -446,6 +447,17 @@ CREATE TABLE IF NOT EXISTS feedback (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS feedback_status_created_idx ON feedback (status, created_at DESC);
+`
+
+// userOnboardingSQL — пройденное обучение при первом входе (ADR-049): какую
+// версию тура пользователь прошёл и когда. Нет строки или версия ниже
+// текущей — обучение показывается принудительно.
+const userOnboardingSQL = `
+CREATE TABLE IF NOT EXISTS user_onboarding (
+    email TEXT PRIMARY KEY,
+    version INT NOT NULL,
+    completed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 `
 
 // feedbackBacklogSQL — обращения как бэклог (ADR-048): раздел продукта,

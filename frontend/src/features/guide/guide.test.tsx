@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { CHAPTERS, chapterBySlug } from "./chapters";
@@ -53,5 +53,15 @@ describe("GuidePage", () => {
     expect(results.textContent).toContain("Сверка дизайна с кодом");
     fireEvent.click(screen.getAllByRole("option")[0]);
     expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("«Пройти обучение» открывает тур", () => {
+    const open = vi.fn();
+    window.addEventListener("arcspace:open-onboarding", open);
+    renderAt("/guide/onboarding");
+    expect(screen.getByRole("heading", { level: 1, name: "Первый вход и обучение" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Пройти обучение/ }));
+    expect(open).toHaveBeenCalledTimes(1);
+    window.removeEventListener("arcspace:open-onboarding", open);
   });
 });

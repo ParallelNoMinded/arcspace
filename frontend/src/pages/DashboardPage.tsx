@@ -142,7 +142,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
       />
 
       <div className="flex flex-col border-b border-panel bg-panel/80">
-        <div className="flex gap-1 px-4">
+        <div className="flex gap-1 px-4" data-tour="nav">
           <NavDropdown
             label="Архитектура"
             icon={<Layers className="w-3.5 h-3.5" />}

@@ -31,6 +31,7 @@ import { MAX_PROJECT_TITLE } from "./components/EditableProjectTitle";
 import type { PrdSource } from "./domain/prd";
 import { ProjectList } from "./components/ProjectList";
 import { FeedbackHost } from "./components/FeedbackHost";
+import { OnboardingHost } from "./features/onboarding";
 import { AdminFeedbackPage } from "./pages/AdminFeedbackPage";
 import { MyFeedbackPage } from "./pages/MyFeedbackPage";
 
@@ -1273,6 +1274,7 @@ setActiveC4Tab("c1");
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       <FeedbackHost projectTitle={activeProjectName || projectName} />
+      <OnboardingHost />
       {pendingProposal && (
         <ProposalModal projectId={pendingProposal} onClose={() => setPendingProposal(null)}
           onApplied={() => { void syncAllTabs(pendingProposal); }} />

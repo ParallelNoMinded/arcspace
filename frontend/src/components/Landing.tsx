@@ -94,6 +94,12 @@ export function Landing({
   // Сплит лендинга: сначала сплэш (анимация + логотип + «СТАРТ»),
   // затем этот блок загрузки PRD.
   const [started, setStarted] = useState(false);
+  // Обучение при первом входе показывает сам стартовый экран, а не заставку.
+  useEffect(() => {
+    const show = () => setStarted(true);
+    window.addEventListener("arcspace:show-start", show);
+    return () => window.removeEventListener("arcspace:show-start", show);
+  }, []);
   // Проекты для выбора базовой версии PRD — грузим, когда PRD загружен.
   const [projects, setProjects] = useState<ProjectListItem[] | null>(null);
   // Обязательные поля: подсветка после попытки запуска; имя занято — подсказка версии.
