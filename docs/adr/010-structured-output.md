@@ -1,4 +1,5 @@
-# ADR-001: Стандартизация на Structured Output (Gemini JSON Mode)
+# ADR-010: Стандартизация на Structured Output (Gemini JSON Mode)
+> Номер в реестре: 010 (в тексте документа ранее значился как ADR-001).
 
 **Статус:** Принято
 **Дата:** 30 июня 2026 г.

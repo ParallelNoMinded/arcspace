@@ -1,4 +1,5 @@
-# ADR-009: NVIDIA GLM Pipeline + FCC Agent + C4 Architecture Split
+# ADR-018: NVIDIA GLM Pipeline + FCC Agent + C4 Architecture Split
+> Номер в реестре: 018 (в тексте документа ранее значился как ADR-009).
 
 **Статус:** Принято
 **Дата:** 12 июля 2026 г.

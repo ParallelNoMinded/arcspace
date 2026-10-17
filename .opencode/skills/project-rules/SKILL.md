@@ -13,7 +13,7 @@ Permanent rules for the ArcSpace project. This skill is auto-loaded at the start
    - Do NOT update the changelog for trivial/refactoring-only changes; use judgment.
 
 2. **Architecture Decision Records (ADR)** — when introducing a notable architectural/technical decision:
-   - Create a new ADR in `docs/adr/adr-NNN-title.md`
+   - Create a new ADR in `docs/adr/NNN-title.md` (file number = ADR number, header `# ADR-NNN: …`)
    - Use the template: Title, Status, Date, Author, Context, Decision, Consequences, Files Affected
    - Update the index table in `docs/adr/README.md`
    - ADR numbering: increment from the highest existing number

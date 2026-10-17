@@ -1,5 +1,7 @@
 # Технический отчёт: Архитектура ArcSpace
 
+> **Исторический документ (MVP, июнь 2026).** Описывает первую версию: Supabase, on-prem Kubernetes, роутер Gemini/OpenAI/vLLM. Актуальная архитектура — [`README.md`](../../README.md), [`docs/manual/02-architecture.md`](../manual/02-architecture.md) и [ADR](../adr/README.md).
+
 **Версия:** 1.0  
 **Дата:** 30 июня 2026 г.  
 **Статус:** Утверждено (MVP)

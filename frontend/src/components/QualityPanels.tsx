@@ -4,7 +4,7 @@ import { fetchGenerationRuns, fetchRunsDrift } from "../services/api";
 import type { DriftSection, GenerationRun, QualityReport, RunsDriftResult } from "../services/api";
 import { useUIState } from "../context/DashboardContext";
 
-// Метрики качества Q и дрейфа D (ADR-039, ADR-044) в интерфейсе мониторинга.
+// Метрики качества Q и дрейфа D (ADR-039, ADR-050) в интерфейсе мониторинга.
 
 const Q_VERDICT: Record<string, { label: string; cls: string }> = {
   pass: { label: "принят", cls: "text-emerald-400" },

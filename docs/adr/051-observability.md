@@ -1,4 +1,4 @@
-# ADR-015: Observability — OpenTelemetry + Loki/Tempo/Phoenix/Prometheus/Grafana + вкладка «Мониторинг»
+# ADR-051: Observability — OpenTelemetry + Loki/Tempo/Phoenix/Prometheus/Grafana + вкладка «Мониторинг»
 
 **Status:** Accepted
 **Date:** 2026-08-30

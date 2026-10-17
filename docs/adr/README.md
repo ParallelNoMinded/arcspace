@@ -40,19 +40,29 @@ All architectural decisions for ArcSpace are recorded as ADR files in this direc
 | [034](034-hermes-llm-proxy.md) | Модель Hermes через ArcSpace с глобальным ключом OpenRouter | Accepted | 2026-10-09 |
 | [035](035-sirin-prd-sync.md) | PRD из Сирин (SalesWiki) на стартовом экране | Accepted | 2026-10-09 |
 | [036](036-task-model-routing.md) | Ключи и модели по типам задач | Accepted | 2026-10-10 |
+| [037](037-hermes-cost.md) | Стоимость генерации WBS в Hermes — кеш промпта и меньше ходов | Accepted | 2026-10-10 |
 | [038](038-hermes-on-demand.md) | Hermes — экспериментальная генерация WBS по кнопке | Accepted | 2026-10-10 |
 | [039](039-quality-drift-metrics.md) | Мера качества Q и метрика дрейфа D | Accepted | 2026-10-10 |
 | [040](040-prompt-connectivity-determinism.md) | Реестр архитектуры в промптах и детерминированная генерация | Accepted | 2026-10-10 |
 | [041](041-arch-model.md) | Единая модель архитектуры (ArchModel) и схемы из неё | Accepted | 2026-10-10 |
 | [042](042-generation-cache-runs.md) | Кэш генерации, «с нуля» и история прогонов | Accepted | 2026-10-11 |
 | [043](043-prd-patch.md) | Новая версия PRD — патч от базового проекта | Accepted | 2026-10-11 |
-| [044](044-quality-calibration.md) | Калибровка Q и D на эталонном проекте | Accepted | 2026-10-11 |
 | [044](044-developer-tools-monitoring.md) | Рабочие инструменты разработчика, мониторинг и админка — только админу | Accepted | 2026-10-11 |
 | [045](045-hermes-user-runtime.md) | Личный рантайм Hermes — своя подписка Claude или ChatGPT | Accepted | 2026-10-10 |
 | [046](046-analysis-presets.md) | Плашки моделей для запуска анализа (RnD / MVP / Production) | Accepted | 2026-10-11 |
 | [047](047-feedback.md) | Обратная связь по ArcSpace: форма и разбор у админа | Accepted | 2026-10-14 |
 | [048](048-feedback-backlog.md) | Бэклог обращений: входящие, раздел, приоритет, исполнитель | Accepted | 2026-10-14 |
 | [049](049-onboarding.md) | Обязательное обучение при первом входе | Accepted | 2026-10-16 |
+| [050](050-quality-calibration.md) | Калибровка Q и D на эталонном проекте (ранее второй ADR-044) | Accepted | 2026-10-11 |
+| [051](051-observability.md) | Observability — OpenTelemetry, Loki/Tempo/Phoenix/Prometheus/Grafana (ранее `adr-015-observability.md`) | Accepted | 2026-08-30 |
+| [052](052-product-funnel-analytics.md) | Продуктовая аналитика воронки и North Star | Accepted | 2026-10-17 |
+
+## Нумерация
+
+Номер ADR — номер файла, один номер — один документ. Новый ADR берёт следующий свободный номер после максимального.
+
+- 2026-10-17: номер 044 был занят двумя ADR — «Калибровка Q и D» перенесена в 050 (ссылки на неё в коде и ADR-039 обновлены); ADR-044 — рабочие инструменты разработчика. `adr-015-observability.md` конфликтовал с 015 (air-gapped) — теперь 051.
+- В файлах 010–023 заголовок исторически содержал другой номер (ADR-001…ADR-014) — заголовки приведены к номеру файла, прежний номер указан в начале документа. Ссылки «ADR-00N» внутри этих старых документов — их собственная прежняя нумерация.
 
 ## ADR Lifecycle
 

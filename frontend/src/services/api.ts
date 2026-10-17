@@ -1037,7 +1037,7 @@ export async function fetchConsistencyHistory(projectId: string): Promise<Consis
   return res.reports ?? [];
 }
 
-// --- Stability: generation runs & drift (ADR-039, ADR-044) ---
+// --- Stability: generation runs & drift (ADR-039, ADR-050) ---
 
 export interface DriftComponent {
   key: string;
