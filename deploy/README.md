@@ -35,6 +35,15 @@ kubectl edit ingress -n arcspace arcspace
 переменными в ENV_FILE сервера. Без них работает только встроенный мониторинг
 («Алерты», «LLM», «Jobs», «Обзор» из данных ArcSpace).
 
+**Быстрый путь — wizard.** Шаги 1–3 ниже он проводит интерактивно и пишет
+значения в ENV_FILE сам:
+
+```bash
+scp scripts/observability-wizard.sh <сервер>:<каталог деплоя>/
+ssh <сервер>
+cd <каталог деплоя> && ENV_FILE=<ENV_FILE деплоя> bash observability-wizard.sh
+```
+
 1. **Образы в Harbor.** В пайплайне `main` вручную запустить
    `mirror-observability-images` (повторять при смене версий образов).
 2. **ENV_FILE сервера** (домен — ваш, пример для as.raftds.com):
