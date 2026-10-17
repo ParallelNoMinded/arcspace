@@ -3,10 +3,11 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, ArrowRight, BookOpen, Search, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, GraduationCap, Search, X } from "lucide-react";
 import { CHAPTERS, GROUPS, chapterBySlug } from "./chapters";
 import { plainText, renderGuide } from "./markdown";
 import { useGoBack } from "../../hooks/useGoBack";
+import { openOnboarding } from "../../services/onboardingApi";
 
 const PROSE = [
   "[&_h1]:text-[28px] [&_h1]:font-semibold [&_h1]:text-heading [&_h1]:mb-4",
@@ -58,7 +59,11 @@ export function GuidePage() {
           <ArrowLeft className="w-4 h-4" />Назад
         </button>
         <div className="flex items-center gap-2 text-heading font-semibold"><BookOpen className="w-4 h-4 text-[var(--accent)]" />Руководство</div>
-        <div className="relative ml-auto w-full max-w-sm">
+        <button type="button" onClick={openOnboarding} title="Пройти обучение ещё раз: всплывающие подсказки по интерфейсу"
+          className="ml-auto shrink-0 h-8 px-3 flex items-center gap-1.5 rounded-md border border-panel bg-elevated text-[13px] text-primary hover:border-[var(--accent)] cursor-pointer">
+          <GraduationCap className="w-4 h-4 text-[var(--accent)]" /><span className="hidden sm:inline">Пройти обучение</span>
+        </button>
+        <div className="relative w-full max-w-sm">
           <Search className="w-4 h-4 absolute left-2.5 top-2 text-muted" />
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Поиск по руководству" aria-label="Поиск по руководству"
             className="w-full h-8 pl-8 pr-8 rounded-md border border-[var(--border-color)] bg-transparent text-[13px]" />

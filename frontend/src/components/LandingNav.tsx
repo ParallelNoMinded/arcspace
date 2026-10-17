@@ -29,7 +29,7 @@ export function LandingNav({ onNavigateSection, onOpenAccess, onOpenFriction, on
   const go = (section: SectionTab, opts?: LandingNavTarget) => () => onNavigateSection(section, opts);
 
   return (
-    <div className="flex gap-1 justify-start sm:justify-center flex-nowrap overflow-x-auto max-w-full py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <div data-tour="nav" className="flex gap-1 justify-start sm:justify-center flex-nowrap overflow-x-auto max-w-full py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       <NavDropdown
         label="Расчет"
         large

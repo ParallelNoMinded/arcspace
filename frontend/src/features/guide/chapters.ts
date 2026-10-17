@@ -3,6 +3,7 @@
 
 import overview from "./content/overview.md?raw";
 import quickstart from "./content/quickstart.md?raw";
+import onboarding from "./content/onboarding.md?raw";
 import roles from "./content/roles.md?raw";
 import scenarioNewProject from "./content/scenario-new-project.md?raw";
 import scenarioControl from "./content/scenario-control.md?raw";
@@ -32,6 +33,7 @@ export interface Chapter {
 
 export const CHAPTERS: Chapter[] = [
   { slug: "overview", group: "Начало работы", nav: "Что такое ArcSpace", md: overview },
+  { slug: "onboarding", group: "Начало работы", nav: "Первый вход и обучение", md: onboarding },
   { slug: "quickstart", group: "Начало работы", nav: "Быстрый старт", md: quickstart },
   { slug: "roles", group: "Начало работы", nav: "Роли и доступ", md: roles },
   { slug: "scenario-new-project", group: "Сценарии", nav: "Новый проект из PRD", md: scenarioNewProject },
