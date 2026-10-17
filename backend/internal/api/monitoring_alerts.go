@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"arcspace/backend/internal/ai"
 	"arcspace/backend/internal/alerting"
 	"arcspace/backend/internal/alerting/rules"
 	"arcspace/backend/internal/archgraph"
@@ -136,6 +137,7 @@ func AlertRules(pool *pgxpool.Pool, llm rules.LLMStats) []alerting.Rule {
 		rules.LLMErrorRate(llm, 15*time.Minute, 5, 0.3),
 		rules.LLMLatency(llm, 15*time.Minute, 5, time.Duration(envFloat("LLM_P95_LIMIT_SECONDS", 180))*time.Second),
 		rules.LLMDailyBudget(llm, envFloat("LLM_DAILY_BUDGET_USD", 0)),
+		rules.LLMUnpriced(llm, ai.IsPriced),
 		rules.JobFailures(jobs, 30*time.Minute, 3),
 		rules.JobsStuck(jobs, 10*time.Minute),
 		driftRule.Rule(),

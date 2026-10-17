@@ -42,7 +42,8 @@ type pricingState struct {
 var pricing = newPricingState()
 
 func newPricingState() *pricingState {
-	p := &pricingState{byModel: make(map[string]ModelPrice, len(defaultPricing))}
+	// -1 = env fallback not set. A zero value here used to zero out every price.
+	p := &pricingState{byModel: make(map[string]ModelPrice, len(defaultPricing)), envPrompt: -1, envCompletion: -1}
 	for k, v := range defaultPricing {
 		p.byModel[k] = v
 	}
@@ -81,20 +82,40 @@ func LoadPricing() {
 	}
 }
 
-func ResolveModelPrice(model string) ModelPrice {
+// LookupModelPrice returns the model's price and whether it is known. The
+// table (defaults + AI_PRICING_JSON) wins; AI_PRICE_INPUT/OUTPUT_USD_PER_M
+// is only a fallback for models missing from it. An unknown model costs 0
+// but reports ok=false, so callers can flag the call instead of hiding spend.
+func LookupModelPrice(model string) (ModelPrice, bool) {
 	pricing.mu.RLock()
 	defer pricing.mu.RUnlock()
-	mp, ok := pricing.byModel[model]
-	if !ok {
-		mp = ModelPrice{}
+	if mp, ok := pricing.byModel[model]; ok {
+		return mp, true
 	}
-	if pricing.envPrompt >= 0 {
-		mp.PromptUSDPerM = pricing.envPrompt
+	if pricing.envPrompt < 0 && pricing.envCompletion < 0 {
+		return ModelPrice{}, false
 	}
-	if pricing.envCompletion >= 0 {
-		mp.CompletionUSDPerM = pricing.envCompletion
-	}
+	return ModelPrice{PromptUSDPerM: max(pricing.envPrompt, 0), CompletionUSDPerM: max(pricing.envCompletion, 0)}, true
+}
+
+func ResolveModelPrice(model string) ModelPrice {
+	mp, _ := LookupModelPrice(model)
 	return mp
+}
+
+// IsPriced reports whether calls to the model have a known price.
+func IsPriced(model string) bool {
+	_, ok := LookupModelPrice(model)
+	return ok
+}
+
+var unpricedWarned sync.Map
+
+// warnUnpriced logs once per model that its calls are recorded at $0.
+func warnUnpriced(model string) {
+	if _, seen := unpricedWarned.LoadOrStore(model, true); !seen {
+		slog.Warn("pricing: no price for model, cost recorded as 0", "model", model)
+	}
 }
 
 func CostUSD(mp ModelPrice, promptTokens, completionTokens int) float64 {
