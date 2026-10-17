@@ -55,7 +55,7 @@ All architectural decisions for ArcSpace are recorded as ADR files in this direc
 | [049](049-onboarding.md) | Обязательное обучение при первом входе | Accepted | 2026-10-16 |
 | [050](050-quality-calibration.md) | Калибровка Q и D на эталонном проекте (ранее второй ADR-044) | Accepted | 2026-10-11 |
 | [051](051-observability.md) | Observability — OpenTelemetry, Loki/Tempo/Phoenix/Prometheus/Grafana (ранее `adr-015-observability.md`) | Accepted | 2026-08-30 |
-| [052](052-product-funnel-analytics.md) | Продуктовая аналитика воронки и North Star | Proposed | 2026-10-17 |
+| [052](052-product-funnel-analytics.md) | Продуктовая аналитика воронки и North Star | Accepted | 2026-10-17 |
 
 ## Нумерация
 
