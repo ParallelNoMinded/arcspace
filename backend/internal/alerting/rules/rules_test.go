@@ -48,6 +48,25 @@ func TestLLMRules(t *testing.T) {
 	}
 }
 
+func TestLLMUnpriced(t *testing.T) {
+	ctx := context.Background()
+	stats := fakeStats{
+		{Model: "glm-5", Purpose: "arch_model", Tokens: 1000},
+		{Model: "glm-5", Purpose: "passport", Tokens: 500},
+		{Model: "gpt-4o", Purpose: "wbs", Tokens: 700, CostUSD: 0.01},
+		{Model: "idle", Purpose: "wbs", Calls: 2}, // no tokens spent
+	}
+	priced := func(m string) bool { return m == "gpt-4o" }
+	res, _ := LLMUnpriced(stats, priced).Evaluate(ctx)
+	if len(res.Signals) != 1 || res.Signals[0].Key != "llm_unpriced:glm-5" || !strings.Contains(res.Signals[0].Title, "1500") {
+		t.Fatalf("unpriced: %+v", res.Signals)
+	}
+	res, _ = LLMUnpriced(stats, func(string) bool { return true }).Evaluate(ctx)
+	if len(res.Signals) != 0 {
+		t.Fatal("all priced: no signals")
+	}
+}
+
 func TestJobRules(t *testing.T) {
 	ctx := context.Background()
 	src := fakeJobs{failed: map[string]int{"diagram_all": 4, "wbs": 1}, queued: 2}

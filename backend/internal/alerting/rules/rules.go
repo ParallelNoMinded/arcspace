@@ -125,6 +125,36 @@ func LLMDailyBudget(src LLMStats, budgetUSD float64) alerting.Rule {
 	}}
 }
 
+// LLMUnpriced fires per model that spent tokens today (UTC) without a known
+// price: its calls are recorded at $0, so spend and the budget are understated.
+func LLMUnpriced(src LLMStats, isPriced func(model string) bool) alerting.Rule {
+	return alerting.Rule{ID: "llm_unpriced", Evaluate: func(ctx context.Context) (alerting.Result, error) {
+		day := time.Now().UTC().Truncate(24 * time.Hour)
+		stats, err := src.Stats(ctx, day)
+		if err != nil {
+			return alerting.Result{}, err
+		}
+		tokens := map[string]int64{}
+		for _, s := range stats {
+			if s.Tokens > 0 && !isPriced(s.Model) {
+				tokens[s.Model] += s.Tokens
+			}
+		}
+		names := make([]string, 0, len(tokens))
+		for m := range tokens {
+			names = append(names, m)
+		}
+		sort.Strings(names)
+		var out []alerting.Signal
+		for _, m := range names {
+			out = append(out, alerting.Signal{Key: "llm_unpriced:" + m, Severity: alerting.SevMedium,
+				Title:  fmt.Sprintf("Нет цены модели %s: %d токенов за сегодня учтены как $0", m, tokens[m]),
+				Detail: "Цена задаётся в AI_PRICING_JSON (или запасная AI_PRICE_INPUT/OUTPUT_USD_PER_M)", Link: "monitoring:llm"})
+		}
+		return alerting.Result{Signals: out}, nil
+	}}
+}
+
 // JobCounts is the part of the job queue the rules need.
 type JobCounts interface {
 	// FailedSince — failed jobs by type since the time.

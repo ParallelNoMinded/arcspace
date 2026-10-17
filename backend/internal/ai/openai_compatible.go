@@ -242,10 +242,14 @@ func (p *OpenAICompatibleProvider) genaiSpan(ctx context.Context, req Completion
 func (p *OpenAICompatibleProvider) recordAIMetrics(duration time.Duration, usage Usage, err error, purpose string) {
 	call := llmlog.Call{Provider: p.providerLabel(), Model: p.model, Purpose: purpose, PromptVersion: PromptVersion, Outcome: "ok",
 		DurationMs: duration.Milliseconds(), PromptTokens: usage.PromptTokens, CompletionTokens: usage.CompletionTokens}
+	price, priced := LookupModelPrice(p.model)
 	if err != nil {
 		call.Outcome, call.Error = "error", err.Error()
 	} else {
-		call.CostUSD = CostUSD(ResolveModelPrice(p.model), usage.PromptTokens, usage.CompletionTokens)
+		call.CostUSD = CostUSD(price, usage.PromptTokens, usage.CompletionTokens)
+		if !priced && usage.PromptTokens+usage.CompletionTokens > 0 {
+			warnUnpriced(p.model)
+		}
 	}
 	llmlog.Record(call)
 	m := observability.Global()
@@ -269,8 +273,7 @@ func (p *OpenAICompatibleProvider) recordAIMetrics(duration time.Duration, usage
 		if usage.TotalTokens > 0 {
 			m.Metrics.AITokens.WithLabelValues(provider, model, "total").Add(float64(usage.TotalTokens))
 		}
-		cost := CostUSD(ResolveModelPrice(p.model), usage.PromptTokens, usage.CompletionTokens)
-		if cost > 0 {
+		if cost := call.CostUSD; cost > 0 {
 			m.Metrics.AICost.WithLabelValues(provider, model, purpose, "USD").Add(cost)
 		}
 	}
@@ -727,9 +730,39 @@ func (p *OpenAICompatibleProvider) completeAnthropic(ctx context.Context, req Co
 	}, nil
 }
 
+// streamUsage — usage потокового вызова: что сообщил провайдер, остальное
+// оценивается в токенах (не байтах) по промпту и полученному тексту.
+func streamUsage(reported Usage, msgs []Message, completion string) Usage {
+	u := reported
+	if u.PromptTokens == 0 {
+		for _, m := range msgs {
+			u.PromptTokens += countTokens(m.Content) + 4
+		}
+	}
+	if u.CompletionTokens == 0 && completion != "" {
+		u.CompletionTokens = countTokens(completion)
+	}
+	u.TotalTokens = u.PromptTokens + u.CompletionTokens
+	return u
+}
+
+// mergeUsage переносит в dst ненулевые поля, сообщённые провайдером.
+func mergeUsage(dst *Usage, src *Usage) {
+	if src == nil {
+		return
+	}
+	if src.PromptTokens > 0 {
+		dst.PromptTokens = src.PromptTokens
+	}
+	if src.CompletionTokens > 0 {
+		dst.CompletionTokens = src.CompletionTokens
+	}
+}
+
 // ssePump качает SSE-поток, отдавая текстовые дельты в канал.
 // extract разбирает пару (event, data): возвращает текст, признак конца,
-// текст фатальной ошибки (пусто — всё штатно).
+// текст фатальной ошибки (пусто — всё штатно) и usage, если провайдер его
+// прислал в этом событии.
 // Конец потока (EOF) всегда закрывает канал Done.
 func (p *OpenAICompatibleProvider) ssePump(
 	ctx context.Context,
@@ -737,7 +770,8 @@ func (p *OpenAICompatibleProvider) ssePump(
 	start time.Time,
 	span trace.Span,
 	purpose string,
-	extract func(event, data string) (text string, done bool, failed string),
+	msgs []Message,
+	extract func(event, data string) (text string, done bool, failed string, usage *Usage),
 	ch chan<- StreamChunk,
 ) {
 	defer close(ch)
@@ -748,7 +782,9 @@ func (p *OpenAICompatibleProvider) ssePump(
 	scanner := bufio.NewScanner(httpResp.Body)
 	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
 	var event, data string
-	var completionLen int
+	var completion strings.Builder
+	var reported Usage
+	usage := func() Usage { return streamUsage(reported, msgs, completion.String()) }
 	var firstToken bool
 	flush := func() bool {
 		if event == "" && data == "" {
@@ -758,9 +794,10 @@ func (p *OpenAICompatibleProvider) ssePump(
 		if data == "[DONE]" {
 			return true
 		}
-		text, done, failed := extract(event, data)
+		text, done, failed, u := extract(event, data)
+		mergeUsage(&reported, u)
 		if failed != "" {
-			p.recordAIMetrics(time.Since(start), Usage{CompletionTokens: completionLen}, errors.New(failed), purpose)
+			p.recordAIMetrics(time.Since(start), usage(), errors.New(failed), purpose)
 			ch <- StreamChunk{Done: true, Error: p.wrapUpstream("complete stream", errors.New(failed))}
 			return true
 		}
@@ -771,7 +808,7 @@ func (p *OpenAICompatibleProvider) ssePump(
 					attribute.Int("ttf_ms", int(time.Since(start).Milliseconds())),
 				))
 			}
-			completionLen += len(text)
+			completion.WriteString(text)
 			ch <- StreamChunk{Content: text}
 		}
 		return done
@@ -779,7 +816,7 @@ func (p *OpenAICompatibleProvider) ssePump(
 	for scanner.Scan() {
 		select {
 		case <-ctx.Done():
-			p.recordAIMetrics(time.Since(start), Usage{CompletionTokens: completionLen}, ctx.Err(), purpose)
+			p.recordAIMetrics(time.Since(start), usage(), ctx.Err(), purpose)
 			ch <- StreamChunk{Done: true, Error: ctx.Err()}
 			return
 		default:
@@ -787,7 +824,7 @@ func (p *OpenAICompatibleProvider) ssePump(
 		line := scanner.Text()
 		if line == "" {
 			if flush() {
-				p.recordAIMetrics(time.Since(start), Usage{CompletionTokens: completionLen}, nil, purpose)
+				p.recordAIMetrics(time.Since(start), usage(), nil, purpose)
 				ch <- StreamChunk{Done: true}
 				return
 			}
@@ -810,7 +847,7 @@ func (p *OpenAICompatibleProvider) ssePump(
 		}
 	}
 	flush()
-	p.recordAIMetrics(time.Since(start), Usage{CompletionTokens: completionLen}, nil, purpose)
+	p.recordAIMetrics(time.Since(start), usage(), nil, purpose)
 	ch <- StreamChunk{Done: true}
 }
 
@@ -871,33 +908,42 @@ func (p *OpenAICompatibleProvider) streamResponses(ctx context.Context, req Comp
 		close(ch)
 		return
 	}
-	p.ssePump(ctx, httpResp, start, span, req.Purpose, func(event, data string) (string, bool, string) {
+	p.ssePump(ctx, httpResp, start, span, req.Purpose, msgs, func(event, data string) (string, bool, string, *Usage) {
 		var ev struct {
-			Type  string `json:"type"`
-			Delta string `json:"delta"`
+			Type     string `json:"type"`
+			Delta    string `json:"delta"`
+			Response *struct {
+				Usage *struct {
+					InputTokens  int `json:"input_tokens"`
+					OutputTokens int `json:"output_tokens"`
+				} `json:"usage"`
+			} `json:"response"`
 			Error *struct {
 				Message string `json:"message"`
 			} `json:"error"`
 		}
 		if err := json.Unmarshal([]byte(data), &ev); err != nil {
-			return "", false, ""
+			return "", false, "", nil
 		}
 		if ev.Error != nil && ev.Error.Message != "" {
-			return "", true, ev.Error.Message
+			return "", true, ev.Error.Message, nil
 		}
 		switch ev.Type {
 		case "response.output_text.delta":
-			return ev.Delta, false, ""
+			return ev.Delta, false, "", nil
 		case "response.completed":
-			return "", true, ""
+			if ev.Response != nil && ev.Response.Usage != nil {
+				return "", true, "", &Usage{PromptTokens: ev.Response.Usage.InputTokens, CompletionTokens: ev.Response.Usage.OutputTokens}
+			}
+			return "", true, "", nil
 		case "response.failed", "response.incomplete":
 			msg := ev.Type
 			if ev.Error != nil && ev.Error.Message != "" {
 				msg += ": " + ev.Error.Message
 			}
-			return "", true, msg
+			return "", true, msg, nil
 		default:
-			return "", false, ""
+			return "", false, "", nil
 		}
 	}, ch)
 }
@@ -977,9 +1023,9 @@ func (p *OpenAICompatibleProvider) streamAnthropic(ctx context.Context, req Comp
 		close(ch)
 		return
 	}
-	p.ssePump(ctx, httpResp, start, span, req.Purpose, func(event, data string) (string, bool, string) {
+	p.ssePump(ctx, httpResp, start, span, req.Purpose, msgs, func(event, data string) (string, bool, string, *Usage) {
 		if event == "message_stop" {
-			return "", true, ""
+			return "", true, "", nil
 		}
 		var ev struct {
 			Type  string `json:"type"`
@@ -987,20 +1033,31 @@ func (p *OpenAICompatibleProvider) streamAnthropic(ctx context.Context, req Comp
 				Type string `json:"type"`
 				Text string `json:"text"`
 			} `json:"delta"`
+			// message_start: message.usage.input_tokens; message_delta: usage.output_tokens.
+			Message *struct {
+				Usage *anthropicUsage `json:"usage"`
+			} `json:"message"`
+			Usage *anthropicUsage `json:"usage"`
 			Error *struct {
 				Message string `json:"message"`
 			} `json:"error"`
 		}
 		if err := json.Unmarshal([]byte(data), &ev); err != nil {
-			return "", false, ""
+			return "", false, "", nil
 		}
 		if ev.Error != nil && ev.Error.Message != "" {
-			return "", true, ev.Error.Message
+			return "", true, ev.Error.Message, nil
 		}
 		if ev.Type == "content_block_delta" && ev.Delta != nil && ev.Delta.Type == "text_delta" {
-			return ev.Delta.Text, false, ""
+			return ev.Delta.Text, false, "", nil
 		}
-		return "", false, ""
+		if ev.Message != nil && ev.Message.Usage != nil {
+			return "", false, "", &Usage{PromptTokens: ev.Message.Usage.InputTokens, CompletionTokens: ev.Message.Usage.OutputTokens}
+		}
+		if ev.Usage != nil {
+			return "", false, "", &Usage{PromptTokens: ev.Usage.InputTokens, CompletionTokens: ev.Usage.OutputTokens}
+		}
+		return "", false, "", nil
 	}, ch)
 }
 
@@ -1094,7 +1151,9 @@ func (p *OpenAICompatibleProvider) CompleteStream(ctx context.Context, req Compl
 				span.End()
 			}
 		}()
-		var completionLen int
+		var completion strings.Builder
+		var reported Usage
+		usage := func() Usage { return streamUsage(reported, msgs, completion.String()) }
 		var firstToken bool
 		for {
 			resp, err := stream.Recv()
@@ -1102,12 +1161,15 @@ func (p *OpenAICompatibleProvider) CompleteStream(ctx context.Context, req Compl
 				if span != nil && err.Error() != "EOF" && err.Error() != "io: EOF" {
 					span.SetStatus(codes.Error, err.Error())
 				}
-				p.recordAIMetrics(time.Since(start), Usage{CompletionTokens: completionLen}, err, req.Purpose)
+				p.recordAIMetrics(time.Since(start), usage(), err, req.Purpose)
 				ch <- StreamChunk{Done: true, Error: p.wrapUpstream("complete stream recv", err)}
 				return
 			}
+			if resp.Usage != nil {
+				mergeUsage(&reported, &Usage{PromptTokens: resp.Usage.PromptTokens, CompletionTokens: resp.Usage.CompletionTokens})
+			}
 			if len(resp.Choices) == 0 {
-				p.recordAIMetrics(time.Since(start), Usage{CompletionTokens: completionLen}, nil, req.Purpose)
+				p.recordAIMetrics(time.Since(start), usage(), nil, req.Purpose)
 				ch <- StreamChunk{Done: true}
 				return
 			}
@@ -1119,11 +1181,11 @@ func (p *OpenAICompatibleProvider) CompleteStream(ctx context.Context, req Compl
 						attribute.Int("ttf_ms", int(time.Since(start).Milliseconds())),
 					))
 				}
-				completionLen += len(delta.Content)
+				completion.WriteString(delta.Content)
 				ch <- StreamChunk{Content: delta.Content}
 			}
 			if resp.Choices[0].FinishReason != "" {
-				p.recordAIMetrics(time.Since(start), Usage{CompletionTokens: completionLen}, nil, req.Purpose)
+				p.recordAIMetrics(time.Since(start), usage(), nil, req.Purpose)
 				ch <- StreamChunk{Done: true}
 				return
 			}

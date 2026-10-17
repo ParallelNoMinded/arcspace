@@ -16,7 +16,9 @@ import (
 
 	"arcspace/backend/internal/auth"
 	"arcspace/backend/internal/db"
+	"arcspace/backend/internal/llmlog"
 	"arcspace/backend/internal/mcp"
+	"arcspace/backend/internal/observability"
 	"arcspace/backend/internal/vault"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pkoukk/tiktoken-go"
@@ -464,6 +466,30 @@ func containsStr(list []string, v string) bool {
 	return false
 }
 
+// proxyPurpose — назначение вызовов чата через Anthropic-совместимый прокси.
+const proxyPurpose = "chat.proxy"
+
+// recordProxyCall пишет вызов прокси в журнал LLM и метрику стоимости.
+// Прокси ходит к провайдеру напрямую, мимо OpenAICompatibleProvider, и раньше
+// его расход не попадал ни в журнал, ни в бюджет.
+func recordProxyCall(req *anthropicRequest, d time.Duration, in, out int, err error) {
+	call := llmlog.Call{Provider: req.provider, Model: req.model, Purpose: proxyPurpose, PromptVersion: PromptVersion,
+		Outcome: "ok", DurationMs: d.Milliseconds(), PromptTokens: in, CompletionTokens: out}
+	if err != nil {
+		call.Outcome, call.Error = "error", err.Error()
+	} else {
+		price, priced := LookupModelPrice(req.model)
+		call.CostUSD = CostUSD(price, in, out)
+		if !priced && in+out > 0 {
+			warnUnpriced(req.model)
+		}
+	}
+	llmlog.Record(call)
+	if m := observability.Global(); m != nil && m.Metrics != nil && call.CostUSD > 0 {
+		m.Metrics.AICost.WithLabelValues(req.provider, req.model, proxyPurpose, "USD").Add(call.CostUSD)
+	}
+}
+
 // persistAssistantMessage saves the final assistant reply into the thread.
 func persistAssistantMessage(req *anthropicRequest, content, model string, tokensIn, tokensOut int) {
 	if req == nil || req.session == nil || req.deps == nil || req.deps.Agent == nil {
@@ -516,6 +542,7 @@ func handleAnthropicStream(w http.ResponseWriter, r *http.Request, req *anthropi
 	}
 
 	msgs := truncateMessages(req.msgs, req.tools, MaxContextBytes)
+	start := time.Now()
 
 	oaiReq := map[string]interface{}{
 		"model":       req.model,
@@ -549,6 +576,7 @@ func handleAnthropicStream(w http.ResponseWriter, r *http.Request, req *anthropi
 		httpResp, err = doRequest(req.model)
 	}
 	if err != nil {
+		recordProxyCall(req, time.Since(start), 0, 0, err)
 		http.Error(w, `{"error":"upstream unavailable"}`, http.StatusBadGateway)
 		return
 	}
@@ -558,6 +586,7 @@ func handleAnthropicStream(w http.ResponseWriter, r *http.Request, req *anthropi
 	// and the chat returned an empty reply. Check before message_start.
 	if httpResp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(httpResp.Body, 8192))
+		recordProxyCall(req, time.Since(start), 0, 0, fmt.Errorf("upstream %d", httpResp.StatusCode))
 		writeUpstreamError(w, httpResp.StatusCode, req, body)
 		return
 	}
@@ -570,6 +599,7 @@ func handleAnthropicStream(w http.ResponseWriter, r *http.Request, req *anthropi
 
 	decoder := json.NewDecoder(httpResp.Body)
 	var fullContent strings.Builder
+	var reported Usage
 	for {
 		var streamLine struct {
 			Choices []struct {
@@ -578,9 +608,16 @@ func handleAnthropicStream(w http.ResponseWriter, r *http.Request, req *anthropi
 				} `json:"delta"`
 				FinishReason string `json:"finish_reason"`
 			} `json:"choices"`
+			Usage *struct {
+				PromptTokens     int `json:"prompt_tokens"`
+				CompletionTokens int `json:"completion_tokens"`
+			} `json:"usage"`
 		}
 		if err := decoder.Decode(&streamLine); err != nil {
 			break
+		}
+		if streamLine.Usage != nil {
+			mergeUsage(&reported, &Usage{PromptTokens: streamLine.Usage.PromptTokens, CompletionTokens: streamLine.Usage.CompletionTokens})
 		}
 		if len(streamLine.Choices) == 0 {
 			continue
@@ -598,15 +635,29 @@ func handleAnthropicStream(w http.ResponseWriter, r *http.Request, req *anthropi
 		}
 	}
 
-	fmt.Fprintf(w, "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":%d}}\n\n", len(fullContent.String()))
+	// Usage: что сообщил провайдер, иначе оценка в токенах (раньше output_tokens
+	// был длиной текста в байтах, prompt не считался вовсе).
+	if reported.PromptTokens == 0 {
+		for _, m := range msgs {
+			reported.PromptTokens += msgTokens(m)
+		}
+		for _, t := range req.tools {
+			reported.PromptTokens += toolTokens(t)
+		}
+	}
+	if reported.CompletionTokens == 0 {
+		reported.CompletionTokens = countTokens(fullContent.String())
+	}
+	fmt.Fprintf(w, "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":%d}}\n\n", reported.CompletionTokens)
 	fmt.Fprintf(w, "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")
 	flusher.Flush()
+	recordProxyCall(req, time.Since(start), reported.PromptTokens, reported.CompletionTokens, nil)
 
 	content := fullContent.String()
 	if content == "" {
 		content = "(инструменты вызваны — уточните вопрос, чтобы продолжить)"
 	}
-	persistAssistantMessage(req, content, req.model, 0, 0)
+	persistAssistantMessage(req, content, req.model, reported.PromptTokens, reported.CompletionTokens)
 }
 
 func handleAnthropicNonStreaming(w http.ResponseWriter, r *http.Request, req *anthropicRequest) {
@@ -619,6 +670,7 @@ func handleAnthropicNonStreaming(w http.ResponseWriter, r *http.Request, req *an
 	usedModel2 := false
 	modelAttempts := 0
 	const maxModelAttempts = 3
+	start := time.Now()
 
 	for round := 0; round < maxRounds; round++ {
 		// Truncate oldest messages if the request exceeds the upstream size limit
@@ -669,6 +721,7 @@ func handleAnthropicNonStreaming(w http.ResponseWriter, r *http.Request, req *an
 				round = -1
 				continue
 			}
+			recordProxyCall(req, time.Since(start), totalInput, totalOutput, err)
 			http.Error(w, `{"error":"upstream unavailable"}`, http.StatusBadGateway)
 			return
 		}
@@ -698,6 +751,7 @@ func handleAnthropicNonStreaming(w http.ResponseWriter, r *http.Request, req *an
 				round = -1
 				continue
 			}
+			recordProxyCall(req, time.Since(start), totalInput, totalOutput, fmt.Errorf("upstream %d", httpResp.StatusCode))
 			writeUpstreamError(w, httpResp.StatusCode, req, body)
 			return
 		}
@@ -748,6 +802,7 @@ func handleAnthropicNonStreaming(w http.ResponseWriter, r *http.Request, req *an
 				},
 			}
 			persistAssistantMessage(req, content, finalModel, totalInput, totalOutput)
+			recordProxyCall(req, time.Since(start), totalInput, totalOutput, nil)
 			w.Header().Set("Content-Type", "application/json")
 			json.NewEncoder(w).Encode(resp)
 			return
