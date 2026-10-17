@@ -1,4 +1,5 @@
-# ADR-011: Типы связей в PlantUML C4
+# ADR-020: Типы связей в PlantUML C4
+> Номер в реестре: 020 (в тексте документа ранее значился как ADR-011).
 
 **Status:** Superseded (D2 replaced by PlantUML)  
 **Date:** 2026-07-14  

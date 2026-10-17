@@ -1,4 +1,5 @@
-# ADR-005: Multi-Provider AI Router (Google / OpenAI / vLLM / Ollama)
+# ADR-014: Multi-Provider AI Router (Google / OpenAI / vLLM / Ollama)
+> Номер в реестре: 014 (в тексте документа ранее значился как ADR-005).
 
 **Статус:** Принято
 **Дата:** 30 июня 2026 г.
