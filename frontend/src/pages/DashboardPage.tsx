@@ -41,6 +41,7 @@ import { DOC_PACKAGES, type DocPackage } from "../domain/docPackages";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../hooks/useAuth";
 import { useSlidesWithDiagrams } from "../hooks/useSlidesWithDiagrams";
+import { setDashboardSection } from "../features/onboarding/sectionStore";
 
 export const C4_TABS: { id: C4Tab; label: string; description: string }[] = [
   { id: "c1", label: "C1", description: "System Context" },
@@ -101,6 +102,19 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
   const [showRegenerateApi, setShowRegenerateApi] = useState(false);
   const [monitorTab, setMonitorTab] = useState<MonitorTab | null>(null);
   const isProjectMonitorTab = monitorTab === "consistency" || monitorTab === "stability";
+  // Тур раздела при первом заходе (ADR-049): какой раздел сейчас открыт.
+  const tourSection = (() => {
+    switch (s.activeSection) {
+      case "architecture": return s.dashboardTab === "schema" ? "schemas" : s.dashboardTab;
+      case "agents": return "chat";
+      case "providers": return "models";
+      case "monitoring": return isProjectMonitorTab ? monitorTab : "monitoring";
+      default: return s.activeSection;
+    }
+  })();
+  useEffect(() => {
+    setDashboardSection(tourSection);
+  }, [tourSection]);
   const [accessOpen, setAccessOpen] = useState(false);
   const [prdModalOpen, setPrdModalOpen] = useState(false);
   const [packageOpen, setPackageOpen] = useState<DocPackage | null>(null);

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowLeft, ArrowRight, Check, GraduationCap, Loader2, X } from "lucide-react";
-import type { TourStep } from "./steps";
+import type { TourStep } from "./tours";
 
 // Тур обучения (ADR-049): всплывающие окна по шагам, элемент шага
 // подсвечивается. forced — первый проход: закрыть или пропустить нельзя,
@@ -9,6 +9,8 @@ import type { TourStep } from "./steps";
 
 interface Props {
   steps: TourStep[];
+  /** Подпись над заголовком: «Обучение» (первый вход) или «Раздел». */
+  label?: string;
   forced: boolean;
   /** Последний шаг: отметить прохождение (forced) — ошибка показывается в окне. */
   onFinish: () => Promise<void> | void;
@@ -42,7 +44,7 @@ function cardPosition(rect: Rect | null, cardH: number): React.CSSProperties {
   return { top, left, width: w };
 }
 
-export function OnboardingTour({ steps, forced, onFinish, onClose }: Props) {
+export function OnboardingTour({ steps, label = "Обучение", forced, onFinish, onClose }: Props) {
   const [idx, setIdx] = useState(0);
   const [rect, setRect] = useState<Rect | null>(null);
   const [cardH, setCardH] = useState(240);
@@ -117,7 +119,7 @@ export function OnboardingTour({ steps, forced, onFinish, onClose }: Props) {
         ref={cardRef}
         role="dialog"
         aria-modal="true"
-        aria-label={`Обучение: ${step.title}`}
+        aria-label={`${label}: ${step.title}`}
         className="absolute bg-panel border border-cyan-500/40 rounded-xl shadow-2xl p-5 flex flex-col gap-3"
         style={{ width: Math.min(CARD_W, window.innerWidth - 32), ...cardPosition(rect, cardH) }}
       >
@@ -125,7 +127,7 @@ export function OnboardingTour({ steps, forced, onFinish, onClose }: Props) {
           <GraduationCap className="w-5 h-5 text-cyan-400 shrink-0 mt-0.5" />
           <div className="flex-1 min-w-0">
             <div className="text-[11px] font-mono uppercase tracking-wider text-muted">
-              Обучение · шаг {idx + 1} из {steps.length}
+              {label}{steps.length > 1 && <> · шаг {idx + 1} из {steps.length}</>}
             </div>
             <h2 className="text-base font-semibold text-heading">{step.title}</h2>
           </div>
@@ -137,16 +139,16 @@ export function OnboardingTour({ steps, forced, onFinish, onClose }: Props) {
         </div>
         {step.body.map((p, i) => <p key={i} className="text-[13.5px] leading-relaxed text-secondary">{p}</p>)}
 
-        <div className="flex items-center gap-1" aria-hidden>
+        {steps.length > 1 && <div className="flex items-center gap-1" aria-hidden>
           {steps.map((s, i) => (
             <span key={s.id} className={`h-1.5 rounded-full transition-all ${i === idx ? "w-5 bg-cyan-400" : i < idx ? "w-1.5 bg-cyan-700" : "w-1.5 bg-[var(--border-color)]"}`} />
           ))}
-        </div>
+        </div>}
 
         {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
 
         <div className="flex items-center gap-2">
-          {forced && idx === 0 && <span className="text-[11.5px] text-muted">Обязательно при первом входе</span>}
+          {forced && idx === 0 && <span className="text-[11.5px] text-muted">{label === "Обучение" ? "Обязательно при первом входе" : "Один раз при первом заходе"}</span>}
           <div className="ml-auto flex gap-2">
             {idx > 0 && (
               <button type="button" onClick={() => setIdx(idx - 1)} disabled={saving}
@@ -158,7 +160,7 @@ export function OnboardingTour({ steps, forced, onFinish, onClose }: Props) {
               <button type="button" onClick={finish} disabled={saving} autoFocus
                 className="h-8 px-4 text-xs rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white cursor-pointer flex items-center gap-1.5 disabled:opacity-60">
                 {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-                {error ? "Повторить" : "Завершить обучение"}
+                {error ? "Повторить" : label === "Обучение" ? "Завершить обучение" : "Понятно"}
               </button>
             ) : (
               <button type="button" onClick={() => setIdx(idx + 1)} autoFocus

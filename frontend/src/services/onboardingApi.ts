@@ -1,11 +1,9 @@
-// Обучение при первом входе (ADR-049): GET /api/me/onboarding — пройдено ли,
-// POST — отметить прохождение текущей версии тура.
+// Обучение (ADR-049): GET /api/me/tours — пройденные туры (первый вход и
+// разделы), POST — отметить прохождение версии тура.
 
-export interface OnboardingStatus {
-  completed: boolean;
+export interface TourMark {
   version: number;
-  current: number;
-  completedAt?: string;
+  completedAt: string;
 }
 
 async function json<T>(res: Response): Promise<T> {
@@ -16,16 +14,21 @@ async function json<T>(res: Response): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-export function getOnboarding(): Promise<OnboardingStatus> {
-  return fetch("/api/me/onboarding").then((r) => json<OnboardingStatus>(r));
+export function getTours(): Promise<Record<string, TourMark>> {
+  return fetch("/api/me/tours")
+    .then((r) => json<{ tours?: Record<string, TourMark> }>(r))
+    .then((d) => {
+      if (!d || typeof d.tours !== "object" || d.tours === null) throw new Error("bad response");
+      return d.tours;
+    });
 }
 
-export function completeOnboarding(version: number): Promise<OnboardingStatus> {
-  return fetch("/api/me/onboarding", {
+export function completeTour(tour: string, version: number): Promise<void> {
+  return fetch("/api/me/tours", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ version }),
-  }).then((r) => json<OnboardingStatus>(r));
+    body: JSON.stringify({ tour, version }),
+  }).then((r) => json(r)).then(() => undefined);
 }
 
 /** Пройти обучение заново (кнопка в руководстве); закрыть такой тур можно. */

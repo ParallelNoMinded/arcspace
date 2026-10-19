@@ -38,7 +38,6 @@ func TestOnboarding_Validation(t *testing.T) {
 	}
 }
 
-// TestOnboarding_RoundTrip — новый пользователь не прошёл, после отметки прошёл (с БД).
 func TestOnboarding_RoundTrip(t *testing.T) {
 	pool := testPool(t)
 	defer pool.Close()
@@ -62,7 +61,6 @@ func TestOnboarding_RoundTrip(t *testing.T) {
 	if st := get(); !st.Completed || st.Version != OnboardingVersion || st.CompletedAt == nil {
 		t.Fatalf("after: %+v", st)
 	}
-	// Старая версия в БД — тур снова обязателен.
 	_, _ = pool.Exec(t.Context(), `UPDATE user_onboarding SET version=$1 WHERE email='onb@raftds.com'`, OnboardingVersion-1)
 	if st := get(); st.Completed {
 		t.Fatalf("stale version must require tour: %+v", st)

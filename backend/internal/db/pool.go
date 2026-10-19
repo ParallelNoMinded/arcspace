@@ -185,6 +185,7 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		{"047_sirin_user_since", sirinUserSinceSQL},
 		{"048_feedback_backlog", feedbackBacklogSQL},
 		{"049_user_onboarding", userOnboardingSQL},
+		{"050_user_tours", userToursSQL},
 	}
 
 	for _, m := range migrations {
@@ -449,15 +450,32 @@ CREATE TABLE IF NOT EXISTS feedback (
 CREATE INDEX IF NOT EXISTS feedback_status_created_idx ON feedback (status, created_at DESC);
 `
 
-// userOnboardingSQL — пройденное обучение при первом входе (ADR-049): какую
-// версию тура пользователь прошёл и когда. Нет строки или версия ниже
-// текущей — обучение показывается принудительно.
+// userOnboardingSQL — прежняя отметка общего тура. Миграция 049 уже применена
+// на стендах, поэтому её имя и SQL нельзя переиспользовать для новой таблицы.
 const userOnboardingSQL = `
 CREATE TABLE IF NOT EXISTS user_onboarding (
     email TEXT PRIMARY KEY,
     version INT NOT NULL,
     completed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+`
+
+// userToursSQL — общий тур первого входа (tour = 'intro') и туры разделов.
+// Переносим старую отметку, чтобы уже обученные пользователи не проходили
+// общий тур повторно после обновления.
+const userToursSQL = `
+CREATE TABLE IF NOT EXISTS user_tours (
+    email TEXT NOT NULL,
+    tour TEXT NOT NULL,
+    version INT NOT NULL,
+    completed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (email, tour)
+);
+INSERT INTO user_tours (email, tour, version, completed_at)
+SELECT email, 'intro', version, completed_at FROM user_onboarding
+ON CONFLICT (email, tour) DO UPDATE SET
+    version = GREATEST(user_tours.version, EXCLUDED.version),
+    completed_at = GREATEST(user_tours.completed_at, EXCLUDED.completed_at);
 `
 
 // feedbackBacklogSQL — обращения как бэклог (ADR-048): раздел продукта,
