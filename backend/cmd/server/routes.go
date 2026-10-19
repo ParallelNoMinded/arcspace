@@ -264,8 +264,10 @@ func registerRoutes(
 		// Личный кабинет → «Рантайм Hermes»: своя подписка Claude/Codex (ADR-045).
 		mux.HandleFunc("/api/me/hermes-runtime", gate(auth.RoleDeveloper, api.HermesRuntimeHandler(dbConn.Pool)))
 		mux.HandleFunc("/api/me/hermes-runtime/", gate(auth.RoleDeveloper, api.HermesRuntimeHandler(dbConn.Pool)))
-		// Обучение при первом входе: пройдено ли и отметка о прохождении (ADR-049).
+		// Старый endpoint общего тура оставлен для уже загруженных клиентов;
+		// новый хранит общий тур и обучение по разделам (ADR-049).
 		mux.HandleFunc("/api/me/onboarding", gate(auth.RoleDeveloper, api.OnboardingHandler(dbConn.Pool)))
+		mux.HandleFunc("/api/me/tours", gate(auth.RoleDeveloper, api.ToursHandler(dbConn.Pool)))
 		// PRD из Сирин (SalesWiki): список, импорт для анализа, новая версия в проекте (ADR-035).
 		mux.HandleFunc("/api/sirin", gate(auth.RoleDeveloper, api.SirinHandler(dbConn.Pool)))
 		mux.HandleFunc("/api/sirin/", gate(auth.RoleDeveloper, api.SirinHandler(dbConn.Pool)))

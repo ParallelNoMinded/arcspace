@@ -1,16 +1,20 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { OnboardingTour } from "./OnboardingTour";
 import { OnboardingHost } from "./OnboardingHost";
-import { TOUR_STEPS } from "./steps";
+import { INTRO_TOUR, LANDING_TOUR_ROUTE, SECTION_TOURS, routeSection } from "./tours";
+import { setDashboardSection } from "./sectionStore";
 import { openOnboarding } from "../../services/onboardingApi";
+import type { SectionTab } from "../../types";
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  setDashboardSection(null);
 });
 
-const steps = TOUR_STEPS.slice(0, 3);
+const steps = INTRO_TOUR.steps.slice(0, 3);
 const next = () => fireEvent.click(screen.getByRole("button", { name: /Далее/ }));
 
 describe("OnboardingTour", () => {
@@ -57,7 +61,7 @@ describe("OnboardingTour", () => {
     el.id = "guide_btn";
     el.getBoundingClientRect = () => ({ top: 10, left: 900, width: 36, height: 36, right: 936, bottom: 46, x: 900, y: 10, toJSON: () => ({}) });
     document.body.appendChild(el);
-    const guide = TOUR_STEPS.find((s) => s.id === "guide")!;
+    const guide = INTRO_TOUR.steps.find((s) => s.id === "guide")!;
     render(<OnboardingTour steps={[guide]} forced onFinish={() => {}} onClose={() => {}} />);
     const ring = screen.getByTestId("onboarding-tour").querySelector(".ring-2") as HTMLElement;
     expect(ring.style.top).toBe("4px");
@@ -66,36 +70,91 @@ describe("OnboardingTour", () => {
   });
 });
 
+describe("tours", () => {
+  it("у каждого тура уникальные шаги и текст", () => {
+    for (const t of [INTRO_TOUR, ...Object.values(SECTION_TOURS)]) {
+      expect(t.steps.length, t.id).toBeGreaterThan(0);
+      expect(new Set(t.steps.map((s) => s.id)).size, t.id).toBe(t.steps.length);
+      for (const s of t.steps) expect(s.body.join("").length, `${t.id}/${s.id}`).toBeGreaterThan(20);
+    }
+    expect(Object.entries(SECTION_TOURS).every(([k, t]) => k === t.id)).toBe(true);
+    expect(new Set(LANDING_TOUR_ROUTE.map((d) => d.tour)).size).toBe(LANDING_TOUR_ROUTE.length);
+    for (const destination of LANDING_TOUR_ROUTE) expect(SECTION_TOURS[destination.tour]).toBeTruthy();
+    expect(routeSection("/projects")).toBe("projects");
+    expect(routeSection("/guide")).toBeNull();
+  });
+});
+
 describe("OnboardingHost", () => {
-  const mockApi = (completed: boolean) => {
+  const mockApi = (tours: Record<string, number>, role = "developer") => {
     const calls: string[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       calls.push(`${init?.method ?? "GET"} ${String(input)} ${init?.body ?? ""}`.trim());
-      if (init?.method === "POST") return new Response(JSON.stringify({ completed: true, version: 1, current: 1 }));
-      return new Response(JSON.stringify({ completed, version: completed ? 1 : 0, current: 1 }));
+      if (init?.method === "POST") return new Response("{}");
+      if (String(input) === "/api/me") return new Response(JSON.stringify({ email: "user@example.com", role }));
+      const marks = Object.fromEntries(Object.entries(tours).map(([k, v]) => [k, { version: v, completedAt: "2026-10-16T00:00:00Z" }]));
+      return new Response(JSON.stringify({ tours: marks }));
     });
     return calls;
   };
+  const renderAt = (path: string, onNavigateSection?: (section: SectionTab) => void) =>
+    render(<MemoryRouter initialEntries={[path]}><OnboardingHost onNavigateSection={onNavigateSection} /></MemoryRouter>);
+  const finishTour = async (button: RegExp) => {
+    while (screen.queryByRole("button", { name: /Далее/ })) next();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: button })); });
+  };
 
-  it("не пройдено — тур принудительно; завершение отмечается в API", async () => {
-    const calls = mockApi(false);
+  it("первый вход — общий тур, затем автоматический маршрут по пунктам страницы PRD", async () => {
+    const calls = mockApi({});
     const showStart = vi.fn();
+    const navigateSection = vi.fn();
     window.addEventListener("arcspace:show-start", showStart);
-    render(<OnboardingHost />);
-    await screen.findByTestId("onboarding-tour");
-    expect(showStart).toHaveBeenCalled();
+    setDashboardSection("schemas");
+    renderAt("/p/abc", navigateSection);
+    await screen.findByRole("dialog", { name: `Обучение: ${INTRO_TOUR.steps[0].title}` });
+    await waitFor(() => expect(showStart).toHaveBeenCalled());
     window.removeEventListener("arcspace:show-start", showStart);
     expect(screen.queryByRole("button", { name: "Закрыть обучение" })).toBeNull();
-    for (let i = 1; i < TOUR_STEPS.length; i++) next();
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Завершить обучение/ })); });
-    expect(calls).toContain('POST /api/me/onboarding {"version":1}');
-    await waitFor(() => expect(screen.queryByTestId("onboarding-tour")).toBeNull());
+    await finishTour(/Завершить обучение/);
+    expect(calls).toContain(`POST /api/me/tours {"tour":"intro","version":${INTRO_TOUR.version}}`);
+
+    // Сначала внешний маршрут, затем следующий внутренний раздел дашборда.
+    await screen.findByRole("dialog", { name: "Раздел: Расчёт → Friction" });
+    expect(screen.getByText("Один раз при первом заходе")).toBeTruthy();
+    await finishTour(/Понятно/);
+    expect(calls).toContain('POST /api/me/tours {"tour":"friction","version":1}');
+    expect(navigateSection).toHaveBeenCalledWith("norms");
+    await screen.findByRole("dialog", { name: "Раздел: Расчёт → Нормативы" });
   });
 
-  it("пройдено — тура нет; «Пройти обучение» открывает закрываемый тур без записи в API", async () => {
-    const calls = mockApi(true);
-    render(<OnboardingHost />);
-    await waitFor(() => expect(calls).toContain("GET /api/me/onboarding"));
+  it("проектные разделы обучают при первом фактическом заходе и не повторяются", async () => {
+    mockApi({ intro: INTRO_TOUR.version });
+    setDashboardSection("schemas");
+    renderAt("/p/abc");
+    await screen.findByRole("dialog", { name: "Раздел: Архитектура → Схемы" });
+    await finishTour(/Понятно/);
+    act(() => setDashboardSection("wbs"));
+    await screen.findByRole("dialog", { name: "Раздел: Расчёт → WBS" });
+    await finishTour(/Понятно/);
+    act(() => setDashboardSection("schemas"));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(screen.queryByTestId("onboarding-tour")).toBeNull();
+  });
+
+  it("раздел вне дашборда — по адресу; пройденный не показывается", async () => {
+    mockApi({ intro: INTRO_TOUR.version, projects: 1 });
+    const { unmount } = renderAt("/friction");
+    await screen.findByRole("dialog", { name: "Раздел: Расчёт → Friction" });
+    unmount();
+    renderAt("/projects");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByTestId("onboarding-tour")).toBeNull();
+  });
+
+  it("всё пройдено — тура нет; «Пройти обучение» открывает закрываемый тур без записи в API", async () => {
+    const calls = mockApi({ intro: INTRO_TOUR.version });
+    renderAt("/");
+    await waitFor(() => expect(calls).toContain("GET /api/me/tours"));
     expect(screen.queryByTestId("onboarding-tour")).toBeNull();
     act(() => openOnboarding());
     expect(await screen.findByTestId("onboarding-tour")).toBeTruthy();
@@ -106,7 +165,7 @@ describe("OnboardingHost", () => {
 
   it("API недоступен — работу не блокирует", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 401 }));
-    render(<OnboardingHost />);
+    renderAt("/");
     await new Promise((r) => setTimeout(r, 20));
     expect(screen.queryByTestId("onboarding-tour")).toBeNull();
   });

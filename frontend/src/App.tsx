@@ -1274,7 +1274,7 @@ setActiveC4Tab("c1");
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       <FeedbackHost projectTitle={activeProjectName || projectName} />
-      <OnboardingHost />
+      <OnboardingHost onNavigateSection={(section) => handleLandingNavigate(section)} />
       {pendingProposal && (
         <ProposalModal projectId={pendingProposal} onClose={() => setPendingProposal(null)}
           onApplied={() => { void syncAllTabs(pendingProposal); }} />

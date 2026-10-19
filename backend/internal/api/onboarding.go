@@ -14,13 +14,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Обучение при первом входе (ADR-049):
-//
-//	GET  /api/me/onboarding            — {completed, version, current, completedAt}
-//	POST /api/me/onboarding {version}  — отметить, что пользователь прошёл тур
-//
-// OnboardingVersion — версия тура. Поднять её, когда обучение заметно
-// изменилось: всем, кто проходил старую версию, тур покажется снова.
+// Совместимый API общего тура для клиентов, загруженных до появления
+// /api/me/tours. Новая версия фронтенда использует ToursHandler.
 const OnboardingVersion = 1
 
 type onboardingStatus struct {
@@ -30,7 +25,6 @@ type onboardingStatus struct {
 	CompletedAt *time.Time `json:"completedAt,omitempty"`
 }
 
-// OnboardingHandler — статус и отметка обучения текущего пользователя.
 func OnboardingHandler(pool *pgxpool.Pool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		email := strings.ToLower(strings.TrimSpace(auth.ContextEmail(r.Context())))
