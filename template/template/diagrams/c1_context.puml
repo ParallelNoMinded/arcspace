@@ -1,0 +1,8 @@
+@startuml
+title Система — C1 System Context
+actor Пользователь
+rectangle "Система\n[Software System]" as system
+cloud "Внешняя система" as external
+Пользователь --> system : пользуется
+system --> external : вызывает
+@enduml

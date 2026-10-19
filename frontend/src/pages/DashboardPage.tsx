@@ -37,6 +37,7 @@ import { PrdModal } from "../components/PrdModal";
 import { PrdPatchBadge } from "../components/PrdPatchSummary";
 import { NavDropdown } from "../components/NavDropdown";
 import { PackageDialog } from "../components/PackageDialog";
+import { ProjectDocsPanel } from "../components/ProjectDocsPanel";
 import { DOC_PACKAGES, type DocPackage } from "../domain/docPackages";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../hooks/useAuth";
@@ -271,7 +272,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
           <NavDropdown
             label="Проекты"
             icon={<FolderOpen className="w-3.5 h-3.5" />}
-            active={s.activeSection === "calibration" || (s.activeSection === "monitoring" && isProjectMonitorTab)}
+            active={s.activeSection === "calibration" || s.activeSection === "docs" || (s.activeSection === "monitoring" && isProjectMonitorTab)}
             activeClass="border-amber-400 text-amber-300 bg-amber-950/20"
             items={[
               {
@@ -288,6 +289,14 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 onClick: () => a.onSetActiveSection("calibration"),
                 active: s.activeSection === "calibration",
                 title: "Сравнить WBS проекта с оценкой «Доли» и обучить Hermes",
+              },
+              {
+                id: "projects-docs",
+                label: "Документация",
+                icon: <BookOpen className="w-3.5 h-3.5 text-cyan-400" />,
+                onClick: () => { if (s.projectId && s.projectId !== "saving...") a.onSetActiveSection("docs"); },
+                active: s.activeSection === "docs",
+                title: "GitLab Docs и синхронизация проектной документации",
               },
               {
                 id: "projects-consistency",
@@ -630,6 +639,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
 
         {s.activeSection === "gpucalc" && <GpuCalcPage />}
         {s.activeSection === "calibration" && <CalibrationPage />}
+        {s.activeSection === "docs" && s.projectId && s.projectId !== "saving..." && <ProjectDocsPanel projectId={s.projectId} projectName={s.projectName || projectName || ""} />}
         {s.activeSection === "control" && s.projectId && s.projectId !== "saving..." && (
           <Suspense fallback={<div className="flex-1 flex items-center justify-center text-secondary text-[13px]">Загрузка…</div>}>
             <ArchControlPage projectId={s.projectId} onFix={(tab, feedback) => {

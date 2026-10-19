@@ -303,6 +303,7 @@ export function WBSArcspaceActions({ projectId, projectName, estimateMode = "ful
         )}
       </div>
       <Button
+        data-tour="wbs-export-dolya"
         size="sm"
         variant="outline"
         onClick={push}
@@ -311,7 +312,7 @@ export function WBSArcspaceActions({ projectId, projectName, estimateMode = "ful
       >
         <Upload className={`h-3.5 w-3.5 ${pushing ? "animate-bounce" : ""}`} /> {pushing ? "..." : "В Долю"}
       </Button>
-      <Button size="sm" variant="outline" onClick={openGitLab}>
+      <Button size="sm" variant="outline" onClick={openGitLab} data-tour="wbs-export-gitlab">
         <GitBranch className="h-3.5 w-3.5" /> В GitLab
       </Button>
 

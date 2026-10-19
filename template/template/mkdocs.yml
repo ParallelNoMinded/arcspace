@@ -1,0 +1,94 @@
+# Шаблон архитектурного портала. Заменить site_name, site_description, repo_url и наполнить docs/.
+# Схемы хранятся исходниками .puml в diagrams/ и рендерятся в CI в docs/images/*.svg.
+site_name: Архитектура системы
+site_description: Схемы и решения по архитектуре системы
+
+# Адрес портала. Переопределяется CI-переменной DOCS_SITE_URL при своём домене,
+# иначе берётся адрес GitLab Pages проекта.
+site_url: !ENV [DOCS_SITE_URL, CI_PAGES_URL, "http://127.0.0.1:8000/"]
+
+repo_url: https://gitlab.example.com/group/project
+repo_name: project
+edit_uri: -/edit/main/docs/
+
+docs_dir: docs
+
+theme:
+  name: material
+  language: ru
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: blue
+      accent: blue
+      toggle:
+        icon: material/weather-night
+        name: Тёмная тема
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: blue
+      accent: blue
+      toggle:
+        icon: material/weather-sunny
+        name: Светлая тема
+  features:
+    - navigation.instant
+    - navigation.tracking
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - search.suggest
+    - search.highlight
+    - search.share
+    - content.code.copy
+    - content.tabs.link
+    - toc.follow
+
+extra_css:
+  - stylesheets/diagrams.css
+
+plugins:
+  - search:
+      lang:
+        - ru
+        - en
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+      # кириллические якоря в заголовках
+      slugify: !!python/object/apply:pymdownx.slugs.slugify
+        kwds:
+          case: lower
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+
+nav:
+  - Обзор: index.md
+  - Архитектура:
+      - Контекст (C1): architecture/context.md
+      - Контейнеры (C2): architecture/containers.md
+      - Компоненты (C3): architecture/components.md
+      - Потоки (Sequence): architecture/sequence.md
+      - Потоки данных (DFD): architecture/dfd.md
+      - Схема деплоя: architecture/deployment.md
+  - Решения (ADR):
+      - Журнал решений: decisions/index.md
+      - Шаблон ADR: decisions/adr-0000-template.md
+  - Сайзинги: sizing/index.md
+  - Эксплуатация:
+      - Наблюдаемость: operations/observability.md
+      - Безопасность и доступы: operations/security.md
+  - Стандарты:
+      - Правила построения сервисов: standards/services.md
+  - Технологии и лицензии: technologies.md
+  - История изменений: changelog.md

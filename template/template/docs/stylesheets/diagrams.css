@@ -1,0 +1,22 @@
+/* Схемы: во всю ширину колонки, клик по картинке открывает SVG в полном размере (ссылка в markdown). */
+.md-typeset .diagram {
+  display: block;
+  margin: 1em 0;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: 4px;
+  background: #ffffff;
+  padding: 0.5em;
+}
+.md-typeset .diagram img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+[data-md-color-scheme="slate"] .md-typeset .diagram {
+  background: #ffffff;
+}
+.md-typeset .diagram-meta {
+  font-size: 0.75rem;
+  color: var(--md-default-fg-color--light);
+  margin-top: -0.5em;
+}

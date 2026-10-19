@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { MemoryRouter } from "react-router-dom";
 import { OnboardingTour } from "./OnboardingTour";
 import { OnboardingHost } from "./OnboardingHost";
-import { INTRO_TOUR, LANDING_TOUR_ROUTE, SECTION_TOURS, routeSection } from "./tours";
+import { INTRO_TOUR, LANDING_TOUR_ROUTE, PROJECT_TOUR_ROUTE, SECTION_TOURS, routeSection } from "./tours";
 import { setDashboardSection } from "./sectionStore";
 import { openOnboarding } from "../../services/onboardingApi";
 import type { SectionTab } from "../../types";
@@ -80,6 +80,7 @@ describe("tours", () => {
     expect(Object.entries(SECTION_TOURS).every(([k, t]) => k === t.id)).toBe(true);
     expect(new Set(LANDING_TOUR_ROUTE.map((d) => d.tour)).size).toBe(LANDING_TOUR_ROUTE.length);
     for (const destination of LANDING_TOUR_ROUTE) expect(SECTION_TOURS[destination.tour]).toBeTruthy();
+    for (const destination of PROJECT_TOUR_ROUTE) expect(SECTION_TOURS[destination.tour]).toBeTruthy();
     expect(routeSection("/projects")).toBe("projects");
     expect(routeSection("/guide")).toBeNull();
   });
@@ -122,15 +123,15 @@ describe("OnboardingHost", () => {
     await screen.findByRole("dialog", { name: "Раздел: Расчёт → Friction" });
     expect(screen.getByText("Один раз при первом заходе")).toBeTruthy();
     await finishTour(/Понятно/);
-    expect(calls).toContain('POST /api/me/tours {"tour":"friction","version":1}');
+    expect(calls).toContain(`POST /api/me/tours {"tour":"friction","version":${SECTION_TOURS.friction.version}}`);
     expect(navigateSection).toHaveBeenCalledWith("norms");
     await screen.findByRole("dialog", { name: "Раздел: Расчёт → Нормативы" });
   });
 
-  it("проектные разделы обучают при первом фактическом заходе и не повторяются", async () => {
+  it("разделы дашборда обучают при первом фактическом заходе и не повторяются", async () => {
     mockApi({ intro: INTRO_TOUR.version });
     setDashboardSection("schemas");
-    renderAt("/p/abc");
+    renderAt("/workspace");
     await screen.findByRole("dialog", { name: "Раздел: Архитектура → Схемы" });
     await finishTour(/Понятно/);
     act(() => setDashboardSection("wbs"));
@@ -141,8 +142,27 @@ describe("OnboardingHost", () => {
     expect(screen.queryByTestId("onboarding-tour")).toBeNull();
   });
 
+  it("первый вход в готовый проект проводит маршрут его разделов", async () => {
+    const projectId = "11111111-1111-1111-1111-111111111111";
+    const calls = mockApi({ intro: INTRO_TOUR.version });
+    const navigateSection = vi.fn();
+    renderAt(`/p/${projectId}`, navigateSection);
+    await screen.findByRole("dialog", { name: "Раздел: Архитектура → Схемы" });
+    await finishTour(/Понятно/);
+    expect(calls).toContain(`POST /api/me/tours {"tour":"schemas","version":${SECTION_TOURS.schemas.version}}`);
+    expect(navigateSection).toHaveBeenCalledWith("control");
+    await screen.findByRole("dialog", { name: "Раздел: Контроль архитектуры" });
+  });
+
+  it("пройденный маршрут не запускается в другом проекте", async () => {
+    mockApi({ intro: INTRO_TOUR.version, schemas: SECTION_TOURS.schemas.version, control: SECTION_TOURS.control.version, wbs: SECTION_TOURS.wbs.version, risks: SECTION_TOURS.risks.version, docs: SECTION_TOURS.docs.version });
+    renderAt("/p/22222222-2222-2222-2222-222222222222");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByTestId("onboarding-tour")).toBeNull();
+  });
+
   it("раздел вне дашборда — по адресу; пройденный не показывается", async () => {
-    mockApi({ intro: INTRO_TOUR.version, projects: 1 });
+    mockApi({ intro: INTRO_TOUR.version, projects: SECTION_TOURS.projects.version });
     const { unmount } = renderAt("/friction");
     await screen.findByRole("dialog", { name: "Раздел: Расчёт → Friction" });
     unmount();
