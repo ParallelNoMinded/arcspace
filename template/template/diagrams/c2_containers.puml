@@ -1,0 +1,10 @@
+@startuml
+title Система — C2 Containers
+actor Пользователь
+rectangle "Приложение\n[Container]" as app
+rectangle "Сервис\n[Container]" as svc
+database "Хранилище" as db
+Пользователь --> app : HTTPS
+app --> svc : протокол
+svc --> db : протокол
+@enduml

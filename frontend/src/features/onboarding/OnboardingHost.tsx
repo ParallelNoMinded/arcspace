@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { OnboardingTour } from "./OnboardingTour";
-import { INTRO_TOUR, LANDING_TOUR_ROUTE, SECTION_TOURS, routeSection, type Tour, type TourDestination } from "./tours";
+import { INTRO_TOUR, LANDING_TOUR_ROUTE, PROJECT_TOUR_ROUTE, SECTION_TOURS, routeSection, type Tour, type TourDestination } from "./tours";
 import { getDashboardSection, subscribeDashboardSection } from "./sectionStore";
 import { completeTour, getTours, type TourMark } from "../../services/onboardingApi";
 import { useAuth } from "../../hooks/useAuth";
@@ -25,7 +25,7 @@ export function OnboardingHost({ onNavigateSection }: Props = {}) {
   const navigate = useNavigate();
   const { isAdmin } = useAuth();
   const [marks, setMarks] = useState<Record<string, TourMark> | null>(null);
-  const [active, setActive] = useState<{ tour: Tour; forced: boolean; guided?: boolean } | null>(null);
+  const [active, setActive] = useState<{ tour: Tour; forced: boolean; guided?: "landing" | "project" } | null>(null);
   const [dashSection, setDashSection] = useState(getDashboardSection);
 
   useEffect(() => subscribeDashboardSection(setDashSection), []);
@@ -54,6 +54,15 @@ export function OnboardingHost({ onNavigateSection }: Props = {}) {
       setActive({ tour: INTRO_TOUR, forced: true });
       return;
     }
+    if (pathname.startsWith("/p/")) {
+      const next = nextProjectGuided(marks);
+      if (next) {
+        openGuided(next, "project");
+      }
+      // Проектный маршрут полностью заменяет общие подсказки разделов на
+      // странице проекта, чтобы не показывать их второй раз после обхода.
+      return;
+    }
     const key = routeSection(pathname) ?? (isDashboard(pathname) ? dashSection : null);
     const tour = key ? SECTION_TOURS[key] : undefined;
     if (tour && !passed(marks, tour)) setActive({ tour, forced: true });
@@ -62,11 +71,19 @@ export function OnboardingHost({ onNavigateSection }: Props = {}) {
   const nextGuided = (nextMarks: Record<string, TourMark>): TourDestination | undefined =>
     LANDING_TOUR_ROUTE.find((d) => (!d.adminOnly || isAdmin) && !passed(nextMarks, SECTION_TOURS[d.tour]));
 
-  const openGuided = (destination: TourDestination) => {
+  const nextProjectGuided = (nextMarks: Record<string, TourMark>): TourDestination | undefined =>
+    PROJECT_TOUR_ROUTE.find((d) => {
+      const tour = SECTION_TOURS[d.tour];
+      return tour && !passed(nextMarks, tour);
+    });
+
+  const openGuided = (destination: TourDestination, guided: "landing" | "project" = "landing") => {
     if ("path" in destination) navigate(destination.path);
     else if (onNavigateSection) onNavigateSection(destination.section as SectionTab);
     else navigate("/workspace");
-    setActive({ tour: SECTION_TOURS[destination.tour], forced: true, guided: true });
+    const baseTour = SECTION_TOURS[destination.tour];
+    if (!baseTour) return;
+    setActive({ tour: baseTour, forced: true, guided });
   };
 
   const returnToPrd = () => {
@@ -91,12 +108,19 @@ export function OnboardingHost({ onNavigateSection }: Props = {}) {
           setMarks(nextMarks);
         }
         if (forced && (active.guided || tour.id === INTRO_TOUR.id)) {
-          const next = nextGuided(nextMarks);
+          const next = active.guided === "project"
+            ? nextProjectGuided(nextMarks)
+            : nextGuided(nextMarks);
           if (next) {
-            openGuided(next);
+            openGuided(next, active.guided ?? "landing");
             return;
           }
-          returnToPrd();
+          if (active.guided === "project") {
+            setActive(null);
+          } else {
+            returnToPrd();
+          }
+          return;
         }
         setActive(null);
       }}

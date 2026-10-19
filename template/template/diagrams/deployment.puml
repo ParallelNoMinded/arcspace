@@ -1,0 +1,10 @@
+@startuml
+title Система — схема деплоя
+actor Пользователь
+node "Ingress / Load Balancer" as ingress
+node "Кластер" { node "Поды приложений" as pods }
+database "База данных" as db
+Пользователь --> ingress : HTTPS
+ingress --> pods
+pods --> db
+@enduml

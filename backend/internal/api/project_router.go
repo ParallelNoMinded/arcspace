@@ -100,6 +100,14 @@ func (h *ProjectHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.handleGraph(w, r, projectID, parts)
 		return
 	}
+	if len(parts) >= 2 && parts[1] == "docs-integration" {
+		action := ""
+		if len(parts) >= 3 {
+			action = parts[2]
+		}
+		h.handleDocsIntegration(w, r, projectID, action)
+		return
+	}
 
 	if len(parts) == 2 && parts[1] == "copy" {
 		if r.Method != http.MethodPost {

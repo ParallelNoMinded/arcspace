@@ -1,0 +1,13 @@
+@startuml
+title Система — DFD
+actor Пользователь
+rectangle "Приём и валидация" as input
+rectangle "Обработка" as process
+database "Хранилище" as store
+cloud "Внешняя система" as external
+Пользователь --> input : входные данные
+input --> process
+process --> store : запись
+store --> process : чтение
+process --> external : данные
+@enduml

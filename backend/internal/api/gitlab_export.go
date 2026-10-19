@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -565,9 +566,27 @@ func gitlabDo(ctx context.Context, client *http.Client, method, gitlabURL, token
 		return nil, err
 	}
 	if resp.StatusCode >= 400 {
-		return nil, fmt.Errorf("%s %s: HTTP %d: %s", method, path, resp.StatusCode, truncateStr(string(b), 300))
+		return nil, &gitlabHTTPError{Method: method, Path: path, StatusCode: resp.StatusCode, Body: truncateStr(string(b), 300)}
 	}
 	return b, nil
+}
+
+// gitlabHTTPError сохраняет статус ответа: создание разрешено только когда
+// поиск вернул точный 404, а не при ошибке прав, лимита или сети.
+type gitlabHTTPError struct {
+	Method     string
+	Path       string
+	StatusCode int
+	Body       string
+}
+
+func (e *gitlabHTTPError) Error() string {
+	return fmt.Sprintf("%s %s: HTTP %d: %s", e.Method, e.Path, e.StatusCode, e.Body)
+}
+
+func gitlabNotFound(err error) bool {
+	var httpErr *gitlabHTTPError
+	return errors.As(err, &httpErr) && httpErr.StatusCode == http.StatusNotFound
 }
 
 func truncateStr(s string, n int) string {

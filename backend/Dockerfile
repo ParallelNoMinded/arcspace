@@ -16,6 +16,7 @@ COPY backend/go.mod backend/go.sum ./
 RUN go mod download
 COPY backend/ ./
 COPY skills/ ./skills/
+COPY template/ /template/
 COPY --from=frontend-builder /app/dist/ ./cmd/server/dist/
 RUN CGO_ENABLED=0 go build -o /app/arcspace ./cmd/server
 
@@ -29,6 +30,7 @@ RUN apk add --no-cache ca-certificates tzdata openjdk17-jre graphviz curl && \
 
 COPY --from=backend-builder /app/arcspace /usr/local/bin/arcspace
 COPY --from=backend-builder /app/skills /skills
+COPY --from=backend-builder /template /template
 COPY scripts/plantuml/plantuml-1.2026.6.jar /usr/local/lib/plantuml.jar
 
 # Workspace — единая рабочая директория для AI-агента

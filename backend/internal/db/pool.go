@@ -186,6 +186,7 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		{"048_feedback_backlog", feedbackBacklogSQL},
 		{"049_user_onboarding", userOnboardingSQL},
 		{"050_user_tours", userToursSQL},
+		{"051_project_docs_integrations", projectDocsIntegrationsSQL},
 	}
 
 	for _, m := range migrations {
@@ -697,6 +698,28 @@ ALTER TABLE saved_projects ADD COLUMN IF NOT EXISTS title TEXT NOT NULL DEFAULT 
 // author — email из авторизации, при выключенной авторизации пуст.
 const savedProjectsArchitectSQL = `
 ALTER TABLE saved_projects ADD COLUMN IF NOT EXISTS architect TEXT NOT NULL DEFAULT '';
+`
+
+// projectDocsIntegrationsSQL — связь проекта ArcSpace с публикуемым репозиторием
+// документации. ArcSpace хранит только идентификаторы и контрольную сумму
+// источника; содержимое документации остаётся проекцией данных проекта.
+const projectDocsIntegrationsSQL = `
+CREATE TABLE IF NOT EXISTS project_docs_integrations (
+    project_id UUID PRIMARY KEY REFERENCES saved_projects(id) ON DELETE CASCADE,
+    gitlab_group_id BIGINT NOT NULL,
+    gitlab_group_path TEXT NOT NULL,
+    gitlab_project_id BIGINT NOT NULL,
+    gitlab_project_path TEXT NOT NULL,
+    gitlab_project_url TEXT NOT NULL DEFAULT '',
+    pages_url TEXT NOT NULL DEFAULT '',
+    last_source_digest TEXT NOT NULL DEFAULT '',
+    last_gitlab_commit TEXT NOT NULL DEFAULT '',
+    last_mr_url TEXT NOT NULL DEFAULT '',
+    last_synced_at TIMESTAMPTZ,
+    last_error TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 `
 
 const appUsersSQL = `

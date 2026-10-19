@@ -1,0 +1,13 @@
+@startuml
+title Система — Sequence: сценарий
+actor Пользователь as user
+participant Приложение as app
+participant Сервис as svc
+database Хранилище as db
+user -> app : 1. Действие
+app -> svc : 2. Запрос
+svc -> db : 3. Чтение или запись
+db --> svc : 4. Результат
+svc --> app : 5. Ответ
+app --> user : 6. Результат
+@enduml

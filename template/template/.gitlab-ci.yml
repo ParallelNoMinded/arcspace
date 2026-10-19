@@ -1,0 +1,57 @@
+# Пайплайн запускается на открытом merge request и на основной ветке.
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - when: never
+
+stages:
+  - diagrams
+  - site
+  - deploy
+
+# 1. Рендеринг схем PlantUML в SVG. Результат попадает в docs/images/ и в репозиторий не коммитится.
+render-diagrams:
+  stage: diagrams
+  image:
+    name: plantuml/plantuml-server:jetty
+    entrypoint: [""]
+  script:
+    - sh scripts/render-diagrams.sh
+  artifacts:
+    paths:
+      - docs/images/
+    expire_in: 1 week
+
+# 2. Сборка сайта. --strict валит сборку на битых ссылках и отсутствующих SVG.
+build-site:
+  stage: site
+  image:
+    # мажорная версия закреплена: MkDocs 2.0 обещает несовместимые изменения
+    name: squidfunk/mkdocs-material:9
+    entrypoint: [""]
+  needs:
+    - render-diagrams
+  script:
+    - mkdocs build --strict -d site
+  artifacts:
+    paths:
+      - site
+    expire_in: 1 week
+
+# 3. Публикация в GitLab Pages проекта.
+pages:
+  stage: deploy
+  image:
+    name: alpine:latest
+    entrypoint: [""]
+  needs:
+    - build-site
+  script:
+    - mkdir -p public
+    - cp -r site/. public/
+  artifacts:
+    paths:
+      - public
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH

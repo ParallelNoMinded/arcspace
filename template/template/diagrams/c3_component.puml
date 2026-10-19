@@ -1,0 +1,10 @@
+@startuml
+title C3 — Контейнер
+component "Точка входа" as api
+component "Ядро логики" as core
+database "Хранилище" as db
+cloud "Внешний сервис" as ext
+api --> core
+core --> db : протокол
+core --> ext : протокол
+@enduml
