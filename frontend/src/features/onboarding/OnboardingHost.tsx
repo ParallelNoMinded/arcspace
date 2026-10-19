@@ -4,7 +4,6 @@ import { OnboardingTour } from "./OnboardingTour";
 import { INTRO_TOUR, LANDING_TOUR_ROUTE, PROJECT_TOUR_ROUTE, SECTION_TOURS, routeSection, type Tour, type TourDestination } from "./tours";
 import { getDashboardSection, subscribeDashboardSection } from "./sectionStore";
 import { completeTour, getTours, type TourMark } from "../../services/onboardingApi";
-import { useAuth } from "../../hooks/useAuth";
 import type { SectionTab } from "../../types";
 
 // Обучение (ADR-049). Первый вход: общий тур (intro) принудительно на любой
@@ -23,7 +22,6 @@ interface Props {
 export function OnboardingHost({ onNavigateSection }: Props = {}) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const { isAdmin } = useAuth();
   const [marks, setMarks] = useState<Record<string, TourMark> | null>(null);
   const [active, setActive] = useState<{ tour: Tour; forced: boolean; guided?: "landing" | "project" } | null>(null);
   const [dashSection, setDashSection] = useState(getDashboardSection);
@@ -69,7 +67,7 @@ export function OnboardingHost({ onNavigateSection }: Props = {}) {
   }, [marks, active, pathname, dashSection, navigate]);
 
   const nextGuided = (nextMarks: Record<string, TourMark>): TourDestination | undefined =>
-    LANDING_TOUR_ROUTE.find((d) => (!d.adminOnly || isAdmin) && !passed(nextMarks, SECTION_TOURS[d.tour]));
+    LANDING_TOUR_ROUTE.find((d) => !passed(nextMarks, SECTION_TOURS[d.tour]));
 
   const nextProjectGuided = (nextMarks: Record<string, TourMark>): TourDestination | undefined =>
     PROJECT_TOUR_ROUTE.find((d) => {
@@ -87,6 +85,8 @@ export function OnboardingHost({ onNavigateSection }: Props = {}) {
   };
 
   const returnToPrd = () => {
+    // Иначе последняя модалка остаётся поверх формы PRD после навигации.
+    setActive(null);
     navigate("/");
     window.setTimeout(() => window.dispatchEvent(new Event("arcspace:show-start")), 0);
   };

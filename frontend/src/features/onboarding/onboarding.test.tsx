@@ -81,7 +81,13 @@ describe("tours", () => {
     expect(new Set(LANDING_TOUR_ROUTE.map((d) => d.tour)).size).toBe(LANDING_TOUR_ROUTE.length);
     for (const destination of LANDING_TOUR_ROUTE) expect(SECTION_TOURS[destination.tour]).toBeTruthy();
     for (const destination of PROJECT_TOUR_ROUTE) expect(SECTION_TOURS[destination.tour]).toBeTruthy();
+    for (const adminTour of ["calibration", "monitoring", "model-presets", "admin-feedback"]) {
+      expect(SECTION_TOURS[adminTour]).toBeUndefined();
+      expect(LANDING_TOUR_ROUTE.some((destination) => destination.tour === adminTour)).toBe(false);
+    }
     expect(routeSection("/projects")).toBe("projects");
+    expect(routeSection("/model-presets")).toBeNull();
+    expect(routeSection("/admin/feedback")).toBeNull();
     expect(routeSection("/guide")).toBeNull();
   });
 });
@@ -126,6 +132,19 @@ describe("OnboardingHost", () => {
     expect(calls).toContain(`POST /api/me/tours {"tour":"friction","version":${SECTION_TOURS.friction.version}}`);
     expect(navigateSection).toHaveBeenCalledWith("norms");
     await screen.findByRole("dialog", { name: "Раздел: Расчёт → Нормативы" });
+  });
+
+  it("последний раздел маршрута закрывает обучение и возвращает к PRD", async () => {
+    const passedLanding = Object.fromEntries(
+      LANDING_TOUR_ROUTE.slice(0, -1).map((destination) => [destination.tour, SECTION_TOURS[destination.tour].version]),
+    );
+    mockApi({ ...passedLanding, intro: INTRO_TOUR.version - 1 });
+    renderAt("/");
+    await screen.findByRole("dialog", { name: `Обучение: ${INTRO_TOUR.steps[0].title}` });
+    await finishTour(/Завершить обучение/);
+    await screen.findByRole("dialog", { name: "Раздел: Проекты" });
+    await finishTour(/Понятно/);
+    await waitFor(() => expect(screen.queryByTestId("onboarding-tour")).toBeNull());
   });
 
   it("разделы дашборда обучают при первом фактическом заходе и не повторяются", async () => {
