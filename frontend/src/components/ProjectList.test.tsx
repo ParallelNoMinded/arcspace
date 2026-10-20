@@ -65,9 +65,8 @@ describe("ProjectList", () => {
       { id: "p4", title: "Копия — Интеграция с 1С", author: "me@raftds.com", requirements: "", created_at: "2026-10-08", updated_at: "2026-10-08", archived: false, favorite: false },
       ...before,
     ]);
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Скопировать проект Интеграция с 1С" }));
-    });
+    fireEvent.click(screen.getByRole("button", { name: "Действия с проектом Интеграция с 1С" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Создать копию" }));
     expect(api.copyProject).toHaveBeenCalledWith("p3");
     const status = await screen.findByRole("status");
     expect(status.textContent).toContain("Создана копия «Копия — Интеграция с 1С»");
@@ -82,14 +81,38 @@ describe("ProjectList", () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     render(<ProjectList onOpenProject={() => {}} />);
     await screen.findByText("Интеграция с 1С");
-    fireEvent.click(screen.getByRole("button", { name: "Удалить проект Интеграция с 1С" }));
+    fireEvent.click(screen.getByRole("button", { name: "Действия с проектом Интеграция с 1С" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Удалить" }));
     expect(confirm).toHaveBeenCalled();
     expect(api.deleteProject).not.toHaveBeenCalled();
     confirm.mockReturnValue(true);
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Удалить проект Интеграция с 1С" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Удалить" }));
     });
     expect(api.deleteProject).toHaveBeenCalledWith("p3");
     expect(screen.queryByText("Интеграция с 1С")).toBeNull();
+  });
+
+  it("фильтрует по автору и сортирует без нового запроса к серверу", async () => {
+    render(<ProjectList onOpenProject={() => {}} />);
+    await screen.findByText("Интеграция с 1С");
+
+    fireEvent.change(screen.getByLabelText("Фильтр по автору"), { target: { value: "anna@raftds.com" } });
+    await waitFor(() => expect(screen.getByTestId("project-count").textContent).toBe("1 из 3"));
+    expect(screen.getByText("CRM для риелторов")).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("Фильтр по автору"), { target: { value: "all" } });
+    fireEvent.change(screen.getByLabelText("Сортировка проектов"), { target: { value: "title" } });
+    const ids = screen.getAllByTestId(/^project-item-/).map((item) => item.dataset.testid);
+    expect(ids).toEqual(["project-item-p2", "project-item-p3", "project-item-p1"]);
+  });
+
+  it("открывает проект из контекстного меню", async () => {
+    const onOpen = vi.fn();
+    render(<ProjectList onOpenProject={onOpen} />);
+    await screen.findByText("Интеграция с 1С");
+    fireEvent.click(screen.getByRole("button", { name: "Действия с проектом Интеграция с 1С" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Открыть проект" }));
+    expect(onOpen).toHaveBeenCalledWith("p3");
   });
 });

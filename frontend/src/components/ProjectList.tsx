@@ -1,5 +1,5 @@
 ﻿import { useState, useEffect, useMemo } from "react";
-import { Archive, Copy, FolderOpen, Loader2, RotateCw, Search, Star, Trash2, User, X } from "lucide-react";
+import { Archive, ArrowDownAZ, CalendarArrowDown, ClockArrowDown, Copy, FolderOpen, Loader2, MoreHorizontal, RotateCw, Search, Star, Trash2, User, X } from "lucide-react";
 import { listProjects, deleteProject, copyProject, setProjectArchived, setProjectFavorite, type ProjectListItem } from "../services/api";
 
 interface ProjectListProps {
@@ -9,6 +9,14 @@ interface ProjectListProps {
 
 type ProjectScope = "all" | "mine" | "favorites" | "archived";
 const scopeLabel: Record<ProjectScope, string> = { all: "Все", mine: "Мои", favorites: "Избранные", archived: "Архив" };
+type ProjectSort = "updated" | "created" | "title";
+
+const sortOptions: { value: ProjectSort; label: string }[] = [
+  { value: "updated", label: "Сначала обновлённые" },
+  { value: "created", label: "Сначала созданные" },
+  { value: "title", label: "По названию А–Я" },
+];
+const menuItemClass = "flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-secondary hover:bg-elevated hover:text-primary cursor-pointer disabled:opacity-50 disabled:cursor-wait";
 
 // Format requirements: extract file names as tags
 function formatRequirements(requirements: string): { files: string[]; text: string } {
@@ -66,6 +74,9 @@ export function ProjectList({ onOpenProject, onRefresh }: ProjectListProps) {
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<ProjectScope>("all");
+  const [author, setAuthor] = useState("all");
+  const [sort, setSort] = useState<ProjectSort>("updated");
+  const [menuProjectId, setMenuProjectId] = useState<string | null>(null);
   const [copying, setCopying] = useState<string | null>(null);
   // Только что созданная копия: подсветка в списке и ссылка «Открыть».
   const [copied, setCopied] = useState<{ id: string; title: string } | null>(null);
@@ -86,10 +97,17 @@ export function ProjectList({ onOpenProject, onRefresh }: ProjectListProps) {
 
   useEffect(() => { load(); }, [scope]);
 
+  const authors = useMemo(() => Array.from(new Set(projects.map((p) => p.architect || p.author).filter(Boolean))).sort((a, b) => a.localeCompare(b, "ru")), [projects]);
+
   const filtered = useMemo(() => {
     const q = norm(query);
-    return q ? projects.filter((p) => norm(displayTitleOf(p)).includes(q)) : projects;
-  }, [projects, query]);
+    const matching = projects.filter((p) => (!q || norm(displayTitleOf(p)).includes(q)) && (author === "all" || (p.architect || p.author) === author));
+    return matching.sort((a, b) => {
+      if (sort === "title") return displayTitleOf(a).localeCompare(displayTitleOf(b), "ru");
+      const field = sort === "created" ? "created_at" : "updated_at";
+      return new Date(b[field]).getTime() - new Date(a[field]).getTime();
+    });
+  }, [projects, query, author, sort]);
 
   const handleDelete = async (p: ProjectListItem, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -126,6 +144,7 @@ export function ProjectList({ onOpenProject, onRefresh }: ProjectListProps) {
       setActionError(`Не удалось скопировать проект: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setCopying(null);
+      setMenuProjectId(null);
     }
   };
 
@@ -141,6 +160,7 @@ export function ProjectList({ onOpenProject, onRefresh }: ProjectListProps) {
         setProjects(prev => prev.map((x) => x.id === p.id ? { ...x, [flag === "favorite" ? "favorite" : "archived"]: value } : x));
       }
     } catch (err) { setActionError(`Не удалось обновить проект: ${err instanceof Error ? err.message : String(err)}`); }
+    finally { setMenuProjectId(null); }
   };
 
   const message = (text: React.ReactNode, tone: "muted" | "error" = "muted") => (
@@ -222,26 +242,27 @@ export function ProjectList({ onOpenProject, onRefresh }: ProjectListProps) {
               </p>
             )}
           </div>
-          <div className={`flex items-center gap-0.5 shrink-0 transition-all ${copying === p.id ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-within:opacity-100"}`}>
-            <button onClick={(e) => setFlag(p, "favorite", e)} className={`p-1 rounded cursor-pointer ${p.favorite ? "text-amber-400" : "text-muted hover:text-amber-400"}`} title={p.favorite ? "Убрать из избранного" : "Добавить в избранное"} aria-label={`${p.favorite ? "Убрать из избранного" : "Добавить в избранное"} ${displayTitle}`}><Star className="w-3.5 h-3.5" fill={p.favorite ? "currentColor" : "none"} /></button>
-            <button onClick={(e) => setFlag(p, "archive", e)} className="text-muted hover:text-amber-400 p-1 rounded cursor-pointer" title={p.archived ? "Вернуть из архива" : "Архивировать"} aria-label={`${p.archived ? "Вернуть из архива" : "Архивировать"} ${displayTitle}`}><Archive className="w-3.5 h-3.5" /></button>
+          <div className="relative shrink-0" onClick={(e) => e.stopPropagation()}>
             <button
-              onClick={(e) => handleCopy(p, e)}
-              disabled={!!copying}
-              className="text-muted hover:text-cyan-400 p-1 rounded cursor-pointer disabled:cursor-wait"
-              title="Скопировать проект"
-              aria-label={`Скопировать проект ${displayTitle}`}
+              type="button"
+              onClick={() => setMenuProjectId((current) => current === p.id ? null : p.id)}
+              className="p-1 rounded text-muted hover:text-primary hover:bg-elevated cursor-pointer"
+              title="Действия с проектом"
+              aria-label={`Действия с проектом ${displayTitle}`}
+              aria-expanded={menuProjectId === p.id}
             >
-              {copying === p.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Copy className="w-3.5 h-3.5" />}
+              {copying === p.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <MoreHorizontal className="w-4 h-4" />}
             </button>
-            <button
-              onClick={(e) => handleDelete(p, e)}
-              className="text-muted hover:text-red-400 p-1 rounded cursor-pointer"
-              title="Удалить"
-              aria-label={`Удалить проект ${displayTitle}`}
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
+            {menuProjectId === p.id && (
+              <div role="menu" aria-label={`Действия: ${displayTitle}`} className="absolute right-0 top-7 z-20 w-52 rounded-lg border border-panel bg-card shadow-xl p-1 text-xs font-mono">
+                <button role="menuitem" onClick={() => { setMenuProjectId(null); onOpenProject(p.id); }} className={menuItemClass}>Открыть проект</button>
+                <button role="menuitem" onClick={(e) => handleCopy(p, e)} disabled={!!copying} className={menuItemClass}><Copy className="w-3.5 h-3.5" />Создать копию</button>
+                <button role="menuitem" onClick={(e) => setFlag(p, "favorite", e)} className={menuItemClass}><Star className="w-3.5 h-3.5" fill={p.favorite ? "currentColor" : "none"} />{p.favorite ? "Убрать из избранного" : "В избранное"}</button>
+                <button role="menuitem" onClick={(e) => setFlag(p, "archive", e)} className={menuItemClass}><Archive className="w-3.5 h-3.5" />{p.archived ? "Вернуть из архива" : "Архивировать"}</button>
+                <div className="my-1 border-t border-panel" />
+                <button role="menuitem" onClick={(e) => handleDelete(p, e)} className={`${menuItemClass} text-red-400 hover:text-red-300`}><Trash2 className="w-3.5 h-3.5" />Удалить</button>
+              </div>
+            )}
           </div>
         </div>
       );
@@ -257,7 +278,7 @@ export function ProjectList({ onOpenProject, onRefresh }: ProjectListProps) {
             Сохранённые проекты
           </span>
           <span className="text-[12.5px] font-mono text-muted ml-auto" data-testid="project-count">
-            {query.trim() ? `${filtered.length} из ${projects.length}` : projects.length}
+          {query.trim() || author !== "all" ? `${filtered.length} из ${projects.length}` : projects.length}
           </span>
           <button
             onClick={load}
@@ -295,6 +316,21 @@ export function ProjectList({ onOpenProject, onRefresh }: ProjectListProps) {
         </label>
         <div className="flex gap-1 mb-2.5" role="tablist" aria-label="Разделы проектов">
           {(Object.keys(scopeLabel) as ProjectScope[]).map((item) => <button key={item} role="tab" aria-selected={scope === item} onClick={() => { setScope(item); setQuery(""); }} className={`px-2.5 py-1 rounded-md text-xs font-mono cursor-pointer ${scope === item ? "bg-cyan-950/50 text-cyan-300 border border-cyan-700/50" : "text-muted hover:text-primary"}`}>{scopeLabel[item]}</button>)}
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-2.5">
+          <label className="relative">
+            <User className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted pointer-events-none" />
+            <select aria-label="Фильтр по автору" value={author} onChange={(e) => setAuthor(e.target.value)} className="w-full appearance-none bg-input border border-panel rounded-md pl-7 pr-2 py-1.5 text-xs font-mono text-primary cursor-pointer">
+              <option value="all">Все авторы</option>
+              {authors.map((name) => <option key={name} value={name}>{name}</option>)}
+            </select>
+          </label>
+          <label className="relative">
+            {sort === "updated" ? <ClockArrowDown className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted pointer-events-none" /> : sort === "created" ? <CalendarArrowDown className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted pointer-events-none" /> : <ArrowDownAZ className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted pointer-events-none" />}
+            <select aria-label="Сортировка проектов" value={sort} onChange={(e) => setSort(e.target.value as ProjectSort)} className="w-full appearance-none bg-input border border-panel rounded-md pl-7 pr-2 py-1.5 text-xs font-mono text-primary cursor-pointer">
+              {sortOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+            </select>
+          </label>
         </div>
         {copied && (
           <div role="status" className="mb-2.5 flex items-center gap-2 rounded-lg border border-cyan-500/40 bg-cyan-950/20 px-3 py-2 text-[12px] font-mono text-primary">
