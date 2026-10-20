@@ -49,10 +49,14 @@ static_resources:
                             cluster: phoenix
                             prefix_rewrite: "/"
                             timeout: 0s
+                        # Served directly, not redirected: an Envoy redirect would carry the
+                        # http scheme of the oauth2-proxy hop instead of the public https.
                         - match:
                             path: "/phoenix"
-                          redirect:
-                            path_redirect: "/phoenix/"
+                          route:
+                            cluster: phoenix
+                            prefix_rewrite: "/"
+                            timeout: 0s
                         # timeout: 0 — обязательно для SSE (/api/jobs/{id}/stream).
                         - match:
                             prefix: "/"
@@ -118,6 +122,12 @@ static_resources:
     - name: otel_collector
       connect_timeout: 2s
       type: STRICT_DNS
+      # gRPC upstream: without explicit HTTP/2 Envoy speaks HTTP/1.1 and every call fails.
+      typed_extension_protocol_options:
+        envoy.extensions.upstreams.http.v3.HttpProtocolOptions:
+          "@type": type.googleapis.com/envoy.extensions.upstreams.http.v3.HttpProtocolOptions
+          explicit_http_config:
+            http2_protocol_options: {}
       load_assignment:
         cluster_name: otel_collector
         endpoints:
@@ -131,6 +141,12 @@ static_resources:
     - name: otel_collector_als
       connect_timeout: 2s
       type: STRICT_DNS
+      # gRPC upstream: without explicit HTTP/2 Envoy speaks HTTP/1.1 and every call fails.
+      typed_extension_protocol_options:
+        envoy.extensions.upstreams.http.v3.HttpProtocolOptions:
+          "@type": type.googleapis.com/envoy.extensions.upstreams.http.v3.HttpProtocolOptions
+          explicit_http_config:
+            http2_protocol_options: {}
       load_assignment:
         cluster_name: otel_collector_als
         endpoints:

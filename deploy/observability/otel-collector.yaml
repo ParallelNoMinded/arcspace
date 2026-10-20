@@ -17,6 +17,12 @@ processors:
   batch:
     timeout: 5s
     send_batch_size: 512
+  # Envoy ALS records carry no resource, Loki would label them unknown_service.
+  resource/envoy:
+    attributes:
+      - key: service.name
+        value: envoy
+        action: upsert
   resource/loki:
     attributes:
       - key: service.name
@@ -32,8 +38,9 @@ exporters:
     endpoint: tempo:4317
     tls:
       insecure: true
+  # Phoenix: 6006 is HTTP (UI/API), OTLP gRPC listens on 4317.
   otlp/phoenix:
-    endpoint: phoenix:6006
+    endpoint: phoenix:4317
     tls:
       insecure: true
   # Логи → Loki: Loki 3.x нативно принимает OTLP на /otlp.
@@ -54,6 +61,10 @@ service:
       processors: [memory_limiter, batch]
       exporters: [otlp/tempo, otlp/phoenix]
     logs:
-      receivers: [otlp, envoyals]
+      receivers: [otlp]
       processors: [memory_limiter, batch]
+      exporters: [otlphttp/loki]
+    logs/envoy:
+      receivers: [envoyals]
+      processors: [memory_limiter, resource/envoy, batch]
       exporters: [otlphttp/loki]

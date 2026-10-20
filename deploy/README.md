@@ -31,12 +31,15 @@ kubectl edit ingress -n arcspace arcspace
 ## 4. Наблюдаемость на проде (Grafana, Loki, Tempo, Prometheus, Phoenix)
 
 Стек — `docker-compose.observability.yml` поверх основного `docker-compose.yml`.
-Деплой копирует на сервер override и `deploy/observability/`; включается стек
-переменными в ENV_FILE сервера. Без них работает только встроенный мониторинг
-(«Алерты», «LLM», «Jobs», «Обзор» из данных ArcSpace).
+Деплой (`docker-compose-deploy`) запускает `docker compose -f docker-compose.yml
+-f docker-compose.observability.yml` (input `compose_files` в `.gitlab-ci.yml`) и
+копирует `deploy/observability/`. Настройки стека — в CI-переменной `ENV_FILE`
+проекта (Settings → CI/CD → Variables, тип File): при каждом деплое она
+перезаписывает `.env` на сервере, правки `.env` прямо на сервере теряются.
 
-**Быстрый путь — wizard.** Шаги 1–3 ниже он проводит интерактивно и пишет
-значения в ENV_FILE сам:
+**Быстрый путь — wizard.** Шаги 1–3 ниже он проводит интерактивно, создаёт роль
+`grafana_ro` и пишет значения в локальный `.env`; в конце их нужно перенести в
+CI-переменную `ENV_FILE`:
 
 ```bash
 scp scripts/observability-wizard.sh <сервер>:<каталог деплоя>/
@@ -46,12 +49,9 @@ cd <каталог деплоя> && ENV_FILE=<ENV_FILE деплоя> bash observ
 
 1. **Образы в Harbor.** В пайплайне `main` вручную запустить
    `mirror-observability-images` (повторять при смене версий образов).
-2. **ENV_FILE сервера** (домен — ваш, пример для as.raftds.com):
+2. **CI-переменная `ENV_FILE`** — дописать (домен — ваш, пример для as.raftds.com):
 
    ```env
-   # Оба файла compose. Если компонент деплоя передаёт -f явно, вместо этого
-   # нужно добавить docker-compose.observability.yml в его параметры.
-   COMPOSE_FILE=docker-compose.yml:docker-compose.observability.yml
    OBS_REGISTRY=harbor.raftds.com/arcspace
 
    # Grafana и Phoenix — под тем же доменом за oauth2-proxy → Envoy.

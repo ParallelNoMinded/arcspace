@@ -34,21 +34,18 @@ services:
     restart: unless-stopped
 
   seaweedfs-init-buckets:
-    image: ${OBS_REGISTRY:-docker.io}/python:3.11-alpine
+    image: ${OBS_REGISTRY:-docker.io}/chrislusf/seaweedfs:3.80
     depends_on:
       seaweedfs:
         condition: service_healthy
+    # Anonymous S3 PUT is rejected (403) once s3.json enables auth, so buckets
+    # are created via weed shell. It exits 0 even on failure, hence the list check.
     entrypoint: ["sh", "-c"]
     command:
       - |
-        python3 <<'PYEOF'
-        import urllib.request
-        for b in ["loki", "tempo"]:
-            try:
-                urllib.request.urlopen(urllib.request.Request("http://seaweedfs:8333/"+b+"/", method="PUT", data=b""))
-            except Exception:
-                pass
-        PYEOF
+        printf 's3.bucket.create -name loki\ns3.bucket.create -name tempo\n' | weed shell -master=seaweedfs:9333
+        buckets=$$(echo s3.bucket.list | weed shell -master=seaweedfs:9333)
+        echo "$$buckets" | grep -qw loki && echo "$$buckets" | grep -qw tempo
     restart: "no"
 
   otel-collector:
@@ -196,4 +193,4 @@ volumes:
   grafana-data:
 
 # Сеть — общая сеть проекта compose: override подключается к базовому
-# docker-compose.yml (-f … -f … или COMPOSE_FILE), отдельная внешняя сеть не нужна.
+# docker-compose.yml (-f … -f …), отдельная внешняя сеть не нужна.

@@ -109,7 +109,6 @@ mirror-observability-images:
   variables:
     OBS_IMAGES: >-
       chrislusf/seaweedfs:3.80
-      python:3.11-alpine
       otel/opentelemetry-collector-contrib:0.127.0
       grafana/loki:3.4.2
       grafana/tempo:2.7.2
@@ -149,9 +148,11 @@ include:
       # deploy/hermes — конфиг и навыки Hermes для hermes-init (ADR-030). scp кладёт
       # каталог в корень DEPLOY_DIR как hermes/, перед запуском переносим его туда,
       # где его ждёт docker-compose.yml (./deploy/hermes). Остальной deploy/ (k8s)
-      # на сервер не копируем. Стек наблюдаемости: override compose и конфиги
-      # deploy/observability (включается на сервере через COMPOSE_FILE, deploy/README.md).
-      copy_local_files: "scripts/initdb deploy/hermes deploy/observability docker-compose.observability.yml"
+      # на сервер не копируем. Стек наблюдаемости: конфиги deploy/observability;
+      # override compose идёт через compose_files — компонент передаёт docker compose
+      # -f явно, поэтому COMPOSE_FILE из .env он не видит.
+      compose_files: "docker-compose.yml docker-compose.observability.yml"
+      copy_local_files: "scripts/initdb deploy/hermes deploy/observability"
       pre_deploy_script: "mkdir -p deploy && rm -rf deploy/hermes deploy/observability && mv hermes deploy/hermes && mv observability deploy/observability"
       rules:
         - if: '$CI_COMMIT_BRANCH == "main"'
