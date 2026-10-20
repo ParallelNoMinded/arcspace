@@ -472,9 +472,14 @@ const proxyPurpose = "chat.proxy"
 // recordProxyCall пишет вызов прокси в журнал LLM и метрику стоимости.
 // Прокси ходит к провайдеру напрямую, мимо OpenAICompatibleProvider, и раньше
 // его расход не попадал ни в журнал, ни в бюджет.
-func recordProxyCall(req *anthropicRequest, d time.Duration, in, out int, err error) {
+func recordProxyCall(ctx context.Context, req *anthropicRequest, d time.Duration, in, out int, err error) {
 	call := llmlog.Call{Provider: req.provider, Model: req.model, Purpose: proxyPurpose, PromptVersion: PromptVersion,
 		Outcome: "ok", DurationMs: d.Milliseconds(), PromptTokens: in, CompletionTokens: out}
+	// Chat with one connected project is charged to it; with several the
+	// split is unknown, so the call stays on the user only.
+	if req.session != nil && len(req.session.ProjectIDs) == 1 {
+		call.ProjectID = req.session.ProjectIDs[0]
+	}
 	if err != nil {
 		call.Outcome, call.Error = "error", err.Error()
 	} else {
@@ -484,7 +489,7 @@ func recordProxyCall(req *anthropicRequest, d time.Duration, in, out int, err er
 			warnUnpriced(req.model)
 		}
 	}
-	llmlog.Record(call)
+	llmlog.RecordContext(ctx, call)
 	if m := observability.Global(); m != nil && m.Metrics != nil && call.CostUSD > 0 {
 		m.Metrics.AICost.WithLabelValues(req.provider, req.model, proxyPurpose, "USD").Add(call.CostUSD)
 	}
@@ -576,7 +581,7 @@ func handleAnthropicStream(w http.ResponseWriter, r *http.Request, req *anthropi
 		httpResp, err = doRequest(req.model)
 	}
 	if err != nil {
-		recordProxyCall(req, time.Since(start), 0, 0, err)
+		recordProxyCall(r.Context(), req, time.Since(start), 0, 0, err)
 		http.Error(w, `{"error":"upstream unavailable"}`, http.StatusBadGateway)
 		return
 	}
@@ -586,7 +591,7 @@ func handleAnthropicStream(w http.ResponseWriter, r *http.Request, req *anthropi
 	// and the chat returned an empty reply. Check before message_start.
 	if httpResp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(httpResp.Body, 8192))
-		recordProxyCall(req, time.Since(start), 0, 0, fmt.Errorf("upstream %d", httpResp.StatusCode))
+		recordProxyCall(r.Context(), req, time.Since(start), 0, 0, fmt.Errorf("upstream %d", httpResp.StatusCode))
 		writeUpstreamError(w, httpResp.StatusCode, req, body)
 		return
 	}
@@ -651,7 +656,7 @@ func handleAnthropicStream(w http.ResponseWriter, r *http.Request, req *anthropi
 	fmt.Fprintf(w, "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":%d}}\n\n", reported.CompletionTokens)
 	fmt.Fprintf(w, "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")
 	flusher.Flush()
-	recordProxyCall(req, time.Since(start), reported.PromptTokens, reported.CompletionTokens, nil)
+	recordProxyCall(r.Context(), req, time.Since(start), reported.PromptTokens, reported.CompletionTokens, nil)
 
 	content := fullContent.String()
 	if content == "" {
@@ -721,7 +726,7 @@ func handleAnthropicNonStreaming(w http.ResponseWriter, r *http.Request, req *an
 				round = -1
 				continue
 			}
-			recordProxyCall(req, time.Since(start), totalInput, totalOutput, err)
+			recordProxyCall(r.Context(), req, time.Since(start), totalInput, totalOutput, err)
 			http.Error(w, `{"error":"upstream unavailable"}`, http.StatusBadGateway)
 			return
 		}
@@ -751,7 +756,7 @@ func handleAnthropicNonStreaming(w http.ResponseWriter, r *http.Request, req *an
 				round = -1
 				continue
 			}
-			recordProxyCall(req, time.Since(start), totalInput, totalOutput, fmt.Errorf("upstream %d", httpResp.StatusCode))
+			recordProxyCall(r.Context(), req, time.Since(start), totalInput, totalOutput, fmt.Errorf("upstream %d", httpResp.StatusCode))
 			writeUpstreamError(w, httpResp.StatusCode, req, body)
 			return
 		}
@@ -802,7 +807,7 @@ func handleAnthropicNonStreaming(w http.ResponseWriter, r *http.Request, req *an
 				},
 			}
 			persistAssistantMessage(req, content, finalModel, totalInput, totalOutput)
-			recordProxyCall(req, time.Since(start), totalInput, totalOutput, nil)
+			recordProxyCall(r.Context(), req, time.Since(start), totalInput, totalOutput, nil)
 			w.Header().Set("Content-Type", "application/json")
 			json.NewEncoder(w).Encode(resp)
 			return

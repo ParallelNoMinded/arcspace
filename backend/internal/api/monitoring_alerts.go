@@ -222,7 +222,8 @@ func LLMCallsHandler(store llmlog.Store) http.HandlerFunc {
 		switch strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/monitoring/llm"), "/") {
 		case "calls":
 			limit, _ := strconv.Atoi(q.Get("limit"))
-			list, err := store.List(r.Context(), llmlog.Filter{Since: since, Model: q.Get("model"), Purpose: q.Get("purpose"), Outcome: q.Get("outcome"), Limit: limit})
+			list, err := store.List(r.Context(), llmlog.Filter{Since: since, Model: q.Get("model"), Purpose: q.Get("purpose"), Outcome: q.Get("outcome"),
+				ProjectID: q.Get("project"), JobID: q.Get("job"), User: q.Get("user"), Limit: limit})
 			if err != nil {
 				slog.Error("llm calls", "error", err)
 				JSONError(w, "database error", http.StatusInternalServerError)
@@ -237,6 +238,14 @@ func LLMCallsHandler(store llmlog.Store) http.HandlerFunc {
 				return
 			}
 			writeJSON(w, http.StatusOK, stats)
+		case "spend":
+			spend, err := store.Spend(r.Context(), since, llmlog.SpendBy(q.Get("by")))
+			if err != nil {
+				slog.Error("llm spend", "error", err)
+				JSONError(w, "database error", http.StatusInternalServerError)
+				return
+			}
+			writeJSON(w, http.StatusOK, spend)
 		default:
 			JSONError(w, "not found", http.StatusNotFound)
 		}

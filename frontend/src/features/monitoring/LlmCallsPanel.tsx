@@ -3,9 +3,10 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ExternalLink, RefreshCw } from "lucide-react";
-import { monitoringApi, type LLMCall, type LLMStat } from "./api";
+import { monitoringApi, type LLMCall, type LLMSpend, type LLMStat, type SpendBy } from "./api";
 
 const HOURS = [1, 24, 24 * 7];
+const SPEND_BY: { by: SpendBy; label: string }[] = [{ by: "project", label: "проектам" }, { by: "user", label: "пользователям" }, { by: "job", label: "прогонам" }];
 
 const sec = (ms: number) => `${(ms / 1000).toFixed(1)} с`;
 const usd = (x: number) => `$${x.toFixed(x < 1 ? 3 : 2)}`;
@@ -15,20 +16,26 @@ export function LlmCallsPanel({ phoenixUrl }: { phoenixUrl?: string }) {
   const [onlyErrors, setOnlyErrors] = useState(false);
   const [stats, setStats] = useState<LLMStat[]>([]);
   const [calls, setCalls] = useState<LLMCall[]>([]);
+  const [spendBy, setSpendBy] = useState<SpendBy>("project");
+  const [spend, setSpend] = useState<LLMSpend[]>([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [s, c] = await Promise.all([monitoringApi.llmStats(hours), monitoringApi.llmCalls({ hours, outcome: onlyErrors ? "error" : "", limit: 200 })]);
-      setStats(s); setCalls(c); setError("");
+      const [s, c, sp] = await Promise.all([
+        monitoringApi.llmStats(hours),
+        monitoringApi.llmCalls({ hours, outcome: onlyErrors ? "error" : "", limit: 200 }),
+        monitoringApi.llmSpend(spendBy, hours),
+      ]);
+      setStats(s); setCalls(c); setSpend(sp); setError("");
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setLoading(false);
     }
-  }, [hours, onlyErrors]);
+  }, [hours, onlyErrors, spendBy]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -78,11 +85,41 @@ export function LlmCallsPanel({ phoenixUrl }: { phoenixUrl?: string }) {
         </table>
       </div>
 
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="text-sm font-semibold text-heading">Расход по</h3>
+        <div className="flex rounded-md border border-panel p-0.5 text-[12px]" role="group" aria-label="Расход по">
+          {SPEND_BY.map((o) => (
+            <button key={o.by} type="button" aria-pressed={spendBy === o.by} onClick={() => setSpendBy(o.by)} className={`h-7 px-2.5 rounded cursor-pointer ${spendBy === o.by ? "bg-[var(--accent)]/15 text-[var(--accent)]" : "text-secondary"}`}>
+              {o.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="overflow-x-auto rounded-lg border border-panel bg-card">
+        <table className="w-full text-left text-[12.5px]">
+          <thead className="text-muted text-[11.5px]">
+            <tr>{["Кому", "Вызовов", "Токены", "Стоимость", "По $0"].map((h) => <th key={h} className="px-3 py-2 font-normal">{h}</th>)}</tr>
+          </thead>
+          <tbody>
+            {spend.length === 0 && !loading && <tr><td colSpan={5} className="px-3 py-4 text-secondary">За период вызовов нет.</td></tr>}
+            {spend.map((s) => (
+              <tr key={s.key} className="border-t border-[var(--border-subtle)]">
+                <td className="px-3 py-1.5 font-mono" title={s.key}>{s.key || <span className="text-muted font-sans">без атрибуции</span>}</td>
+                <td className="px-3 py-1.5">{s.calls}</td>
+                <td className="px-3 py-1.5">{s.tokens.toLocaleString("ru-RU")}</td>
+                <td className="px-3 py-1.5">{usd(s.costUsd)}</td>
+                <td className={`px-3 py-1.5 ${s.zeroCost ? "text-warning" : ""}`} title="Вызовы с токенами, записанные по $0: бесплатная модель или модель без цены">{s.zeroCost}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
       <h3 className="text-sm font-semibold text-heading">Журнал вызовов</h3>
       <div className="overflow-x-auto rounded-lg border border-panel bg-card">
         <table className="w-full text-left text-[12px] font-mono">
           <thead className="text-muted text-[11px]">
-            <tr>{["Время", "Модель", "Задача", "Промпт", "Длительность", "Токены", "Исход"].map((h) => <th key={h} className="px-3 py-2 font-normal">{h}</th>)}</tr>
+            <tr>{["Время", "Модель", "Задача", "Кто", "Промпт", "Длительность", "Токены", "Исход"].map((h) => <th key={h} className="px-3 py-2 font-normal">{h}</th>)}</tr>
           </thead>
           <tbody>
             {calls.map((c, i) => (
@@ -90,6 +127,7 @@ export function LlmCallsPanel({ phoenixUrl }: { phoenixUrl?: string }) {
                 <td className="px-3 py-1.5 whitespace-nowrap text-secondary">{new Date(c.at).toLocaleString("ru-RU")}</td>
                 <td className="px-3 py-1.5">{c.model}</td>
                 <td className="px-3 py-1.5">{c.purpose || "—"}</td>
+                <td className="px-3 py-1.5 whitespace-nowrap" title={[c.projectId && `проект ${c.projectId}`, c.jobId && `прогон ${c.jobId}`].filter(Boolean).join(" · ")}>{c.user || "—"}</td>
                 <td className="px-3 py-1.5">{c.promptVersion || "—"}</td>
                 <td className="px-3 py-1.5">{sec(c.durationMs)}</td>
                 <td className="px-3 py-1.5">{c.promptTokens + c.completionTokens}</td>

@@ -37,6 +37,32 @@ CREATE INDEX IF NOT EXISTS idx_llm_calls_at ON llm_calls(at DESC);
 CREATE INDEX IF NOT EXISTS idx_llm_calls_model_at ON llm_calls(model, at DESC);
 `
 
+// AttributionSchema is the additive migration that ties each call to the
+// project, user and job it was spent on (FinOps B4). Idempotent.
+const AttributionSchema = `
+ALTER TABLE llm_calls ADD COLUMN IF NOT EXISTS project_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE llm_calls ADD COLUMN IF NOT EXISTS user_email TEXT NOT NULL DEFAULT '';
+ALTER TABLE llm_calls ADD COLUMN IF NOT EXISTS job_id     TEXT NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS idx_llm_calls_project_at ON llm_calls(project_id, at DESC) WHERE project_id <> '';
+CREATE INDEX IF NOT EXISTS idx_llm_calls_job ON llm_calls(job_id) WHERE job_id <> '';
+`
+
+// columnNames are the columns of a call, in the order of row().
+var columnNames = []string{"at", "provider", "model", "purpose", "prompt_version", "outcome", "error", "duration_ms",
+	"prompt_tokens", "completion_tokens", "cost_usd", "project_id", "user_email", "job_id"}
+
+var columns = strings.Join(columnNames, ", ")
+
+func row(c llmlog.Call) []any {
+	return []any{c.At, c.Provider, c.Model, c.Purpose, c.PromptVersion, c.Outcome, c.Error, c.DurationMs,
+		c.PromptTokens, c.CompletionTokens, c.CostUSD, c.ProjectID, c.User, c.JobID}
+}
+
+func scanTargets(c *llmlog.Call) []any {
+	return []any{&c.At, &c.Provider, &c.Model, &c.Purpose, &c.PromptVersion, &c.Outcome, &c.Error, &c.DurationMs,
+		&c.PromptTokens, &c.CompletionTokens, &c.CostUSD, &c.ProjectID, &c.User, &c.JobID}
+}
+
 const (
 	bufferSize = 2000
 	batchSize  = 200
@@ -117,11 +143,9 @@ func (s *Store) Run(ctx context.Context) {
 func (s *Store) insert(ctx context.Context, calls []llmlog.Call) error {
 	rows := make([][]any, len(calls))
 	for i, c := range calls {
-		rows[i] = []any{c.At, c.Provider, c.Model, c.Purpose, c.PromptVersion, c.Outcome, c.Error, c.DurationMs, c.PromptTokens, c.CompletionTokens, c.CostUSD}
+		rows[i] = row(c)
 	}
-	_, err := s.pool.CopyFrom(ctx, pgx.Identifier{"llm_calls"},
-		[]string{"at", "provider", "model", "purpose", "prompt_version", "outcome", "error", "duration_ms", "prompt_tokens", "completion_tokens", "cost_usd"},
-		pgx.CopyFromRows(rows))
+	_, err := s.pool.CopyFrom(ctx, pgx.Identifier{"llm_calls"}, columnNames, pgx.CopyFromRows(rows))
 	return err
 }
 
@@ -148,7 +172,16 @@ func (s *Store) List(ctx context.Context, f llmlog.Filter) ([]llmlog.Call, error
 	if f.Outcome != "" {
 		add("outcome = ?", f.Outcome)
 	}
-	q := `SELECT at, provider, model, purpose, prompt_version, outcome, error, duration_ms, prompt_tokens, completion_tokens, cost_usd FROM llm_calls`
+	if f.ProjectID != "" {
+		add("project_id = ?", f.ProjectID)
+	}
+	if f.JobID != "" {
+		add("job_id = ?", f.JobID)
+	}
+	if f.User != "" {
+		add("user_email = ?", f.User)
+	}
+	q := `SELECT ` + columns + ` FROM llm_calls`
 	if len(where) > 0 {
 		q += " WHERE " + strings.Join(where, " AND ")
 	}
@@ -162,8 +195,7 @@ func (s *Store) List(ctx context.Context, f llmlog.Filter) ([]llmlog.Call, error
 	out := []llmlog.Call{}
 	for rows.Next() {
 		var c llmlog.Call
-		if err := rows.Scan(&c.At, &c.Provider, &c.Model, &c.Purpose, &c.PromptVersion, &c.Outcome, &c.Error,
-			&c.DurationMs, &c.PromptTokens, &c.CompletionTokens, &c.CostUSD); err != nil {
+		if err := rows.Scan(scanTargets(&c)...); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
@@ -191,6 +223,40 @@ func (s *Store) Stats(ctx context.Context, since time.Time) ([]llmlog.Stat, erro
 			return nil, err
 		}
 		out = append(out, st)
+	}
+	return out, rows.Err()
+}
+
+// spendColumn maps a spend dimension to its column; the map keeps the
+// column name out of user input.
+var spendColumn = map[llmlog.SpendBy]string{
+	llmlog.SpendByProject: "project_id",
+	llmlog.SpendByUser:    "user_email",
+	llmlog.SpendByJob:     "job_id",
+}
+
+// Spend aggregates the cost since the given time by project, user or job.
+func (s *Store) Spend(ctx context.Context, since time.Time, by llmlog.SpendBy) ([]llmlog.Spend, error) {
+	col, ok := spendColumn[by]
+	if !ok {
+		col = spendColumn[llmlog.SpendByProject]
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT `+col+`, COUNT(*), COALESCE(SUM(prompt_tokens + completion_tokens), 0)::bigint, COALESCE(SUM(cost_usd), 0),
+		       COUNT(*) FILTER (WHERE outcome = 'ok' AND cost_usd = 0 AND prompt_tokens + completion_tokens > 0)
+		FROM llm_calls WHERE at >= $1
+		GROUP BY `+col+` ORDER BY SUM(cost_usd) DESC, COUNT(*) DESC LIMIT 200`, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []llmlog.Spend{}
+	for rows.Next() {
+		var sp llmlog.Spend
+		if err := rows.Scan(&sp.Key, &sp.Calls, &sp.Tokens, &sp.CostUSD, &sp.ZeroCost); err != nil {
+			return nil, err
+		}
+		out = append(out, sp)
 	}
 	return out, rows.Err()
 }

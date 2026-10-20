@@ -239,7 +239,7 @@ func (p *OpenAICompatibleProvider) genaiSpan(ctx context.Context, req Completion
 	return ctx, span
 }
 
-func (p *OpenAICompatibleProvider) recordAIMetrics(duration time.Duration, usage Usage, err error, purpose string) {
+func (p *OpenAICompatibleProvider) recordAIMetrics(ctx context.Context, duration time.Duration, usage Usage, err error, purpose string) {
 	call := llmlog.Call{Provider: p.providerLabel(), Model: p.model, Purpose: purpose, PromptVersion: PromptVersion, Outcome: "ok",
 		DurationMs: duration.Milliseconds(), PromptTokens: usage.PromptTokens, CompletionTokens: usage.CompletionTokens}
 	price, priced := LookupModelPrice(p.model)
@@ -251,7 +251,7 @@ func (p *OpenAICompatibleProvider) recordAIMetrics(duration time.Duration, usage
 			warnUnpriced(p.model)
 		}
 	}
-	llmlog.Record(call)
+	llmlog.RecordContext(ctx, call)
 	m := observability.Global()
 	if m == nil || m.Metrics == nil {
 		return
@@ -436,7 +436,7 @@ func (p *OpenAICompatibleProvider) Complete(ctx context.Context, req CompletionR
 		}
 		span.End()
 	}
-	p.recordAIMetrics(time.Since(start), respUsage(resp), err, req.Purpose)
+	p.recordAIMetrics(ctx, time.Since(start), respUsage(resp), err, req.Purpose)
 	if err != nil {
 		return nil, p.wrapUpstream("complete", err)
 	}
@@ -797,7 +797,7 @@ func (p *OpenAICompatibleProvider) ssePump(
 		text, done, failed, u := extract(event, data)
 		mergeUsage(&reported, u)
 		if failed != "" {
-			p.recordAIMetrics(time.Since(start), usage(), errors.New(failed), purpose)
+			p.recordAIMetrics(ctx, time.Since(start), usage(), errors.New(failed), purpose)
 			ch <- StreamChunk{Done: true, Error: p.wrapUpstream("complete stream", errors.New(failed))}
 			return true
 		}
@@ -816,7 +816,7 @@ func (p *OpenAICompatibleProvider) ssePump(
 	for scanner.Scan() {
 		select {
 		case <-ctx.Done():
-			p.recordAIMetrics(time.Since(start), usage(), ctx.Err(), purpose)
+			p.recordAIMetrics(ctx, time.Since(start), usage(), ctx.Err(), purpose)
 			ch <- StreamChunk{Done: true, Error: ctx.Err()}
 			return
 		default:
@@ -824,7 +824,7 @@ func (p *OpenAICompatibleProvider) ssePump(
 		line := scanner.Text()
 		if line == "" {
 			if flush() {
-				p.recordAIMetrics(time.Since(start), usage(), nil, purpose)
+				p.recordAIMetrics(ctx, time.Since(start), usage(), nil, purpose)
 				ch <- StreamChunk{Done: true}
 				return
 			}
@@ -847,7 +847,7 @@ func (p *OpenAICompatibleProvider) ssePump(
 		}
 	}
 	flush()
-	p.recordAIMetrics(time.Since(start), usage(), nil, purpose)
+	p.recordAIMetrics(ctx, time.Since(start), usage(), nil, purpose)
 	ch <- StreamChunk{Done: true}
 }
 
@@ -888,7 +888,7 @@ func (p *OpenAICompatibleProvider) streamResponses(ctx context.Context, req Comp
 		if span != nil {
 			span.End()
 		}
-		p.recordAIMetrics(time.Since(start), Usage{}, err, req.Purpose)
+		p.recordAIMetrics(ctx, time.Since(start), Usage{}, err, req.Purpose)
 		ch <- StreamChunk{Done: true, Error: p.wrapUpstream("complete stream", err)}
 		close(ch)
 		return
@@ -903,7 +903,7 @@ func (p *OpenAICompatibleProvider) streamResponses(ctx context.Context, req Comp
 		if span != nil {
 			span.End()
 		}
-		p.recordAIMetrics(time.Since(start), Usage{}, fmt.Errorf("upstream %d", httpResp.StatusCode), req.Purpose)
+		p.recordAIMetrics(ctx, time.Since(start), Usage{}, fmt.Errorf("upstream %d", httpResp.StatusCode), req.Purpose)
 		ch <- StreamChunk{Done: true, Error: fmt.Errorf("complete stream %s: upstream %d: %s", p.name, httpResp.StatusCode, truncateForSpan(msg, 500))}
 		close(ch)
 		return
@@ -991,7 +991,7 @@ func (p *OpenAICompatibleProvider) streamAnthropic(ctx context.Context, req Comp
 		if span != nil {
 			span.End()
 		}
-		p.recordAIMetrics(time.Since(start), Usage{}, transportErr, req.Purpose)
+		p.recordAIMetrics(ctx, time.Since(start), Usage{}, transportErr, req.Purpose)
 		ch <- StreamChunk{Done: true, Error: p.wrapUpstream("complete stream", transportErr)}
 		close(ch)
 		return
@@ -1006,7 +1006,7 @@ func (p *OpenAICompatibleProvider) streamAnthropic(ctx context.Context, req Comp
 					if span != nil {
 						span.End()
 					}
-					p.recordAIMetrics(time.Since(start), Usage{}, transportErr, req.Purpose)
+					p.recordAIMetrics(ctx, time.Since(start), Usage{}, transportErr, req.Purpose)
 					ch <- StreamChunk{Done: true, Error: p.wrapUpstream("complete stream", transportErr)}
 					close(ch)
 					return
@@ -1018,7 +1018,7 @@ func (p *OpenAICompatibleProvider) streamAnthropic(ctx context.Context, req Comp
 		if span != nil {
 			span.End()
 		}
-		p.recordAIMetrics(time.Since(start), Usage{}, fmt.Errorf("upstream %d", status), req.Purpose)
+		p.recordAIMetrics(ctx, time.Since(start), Usage{}, fmt.Errorf("upstream %d", status), req.Purpose)
 		ch <- StreamChunk{Done: true, Error: fmt.Errorf("complete stream %s: upstream %d: %s", p.name, status, truncateForSpan(msg, 500))}
 		close(ch)
 		return
@@ -1138,7 +1138,7 @@ func (p *OpenAICompatibleProvider) CompleteStream(ctx context.Context, req Compl
 			span.RecordError(err)
 			span.End()
 		}
-		p.recordAIMetrics(time.Since(start), Usage{}, err, req.Purpose)
+		p.recordAIMetrics(ctx, time.Since(start), Usage{}, err, req.Purpose)
 		return nil, p.wrapUpstream("complete stream", err)
 	}
 
@@ -1161,7 +1161,7 @@ func (p *OpenAICompatibleProvider) CompleteStream(ctx context.Context, req Compl
 				if span != nil && err.Error() != "EOF" && err.Error() != "io: EOF" {
 					span.SetStatus(codes.Error, err.Error())
 				}
-				p.recordAIMetrics(time.Since(start), usage(), err, req.Purpose)
+				p.recordAIMetrics(ctx, time.Since(start), usage(), err, req.Purpose)
 				ch <- StreamChunk{Done: true, Error: p.wrapUpstream("complete stream recv", err)}
 				return
 			}
@@ -1169,7 +1169,7 @@ func (p *OpenAICompatibleProvider) CompleteStream(ctx context.Context, req Compl
 				mergeUsage(&reported, &Usage{PromptTokens: resp.Usage.PromptTokens, CompletionTokens: resp.Usage.CompletionTokens})
 			}
 			if len(resp.Choices) == 0 {
-				p.recordAIMetrics(time.Since(start), usage(), nil, req.Purpose)
+				p.recordAIMetrics(ctx, time.Since(start), usage(), nil, req.Purpose)
 				ch <- StreamChunk{Done: true}
 				return
 			}
@@ -1185,7 +1185,7 @@ func (p *OpenAICompatibleProvider) CompleteStream(ctx context.Context, req Compl
 				ch <- StreamChunk{Content: delta.Content}
 			}
 			if resp.Choices[0].FinishReason != "" {
-				p.recordAIMetrics(time.Since(start), usage(), nil, req.Purpose)
+				p.recordAIMetrics(ctx, time.Since(start), usage(), nil, req.Purpose)
 				ch <- StreamChunk{Done: true}
 				return
 			}
