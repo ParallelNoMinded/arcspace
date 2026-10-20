@@ -74,7 +74,11 @@ cd <каталог деплоя> && ENV_FILE=<ENV_FILE деплоя> bash observ
    GRANT CONNECT ON DATABASE arcspace TO grafana_ro;
    GRANT USAGE ON SCHEMA public TO grafana_ro;
    GRANT SELECT ON llm_calls, alerts TO grafana_ro;
+   GRANT SELECT ON finops_projects TO grafana_ro; -- названия проектов для дашборда FinOps
    ```
+
+   Представление `finops_projects` (только id и название проекта) создаёт
+   миграция 054; если роль уже есть, миграция выдаёт права сама.
 
 3. **Проверка.** «Мониторинг → Обзор»: каждый компонент показывает «работает»,
    «не настроен» (какая переменная) или «не отвечает» (адрес и ошибка).

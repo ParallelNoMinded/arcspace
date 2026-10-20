@@ -189,6 +189,7 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		{"051_project_docs_integrations", projectDocsIntegrationsSQL},
 		{"052_project_list_scopes", projectListScopesSQL},
 		{"053_llm_calls_attribution", llmlogstore.AttributionSchema},
+		{"054_finops_projects_view", finopsProjectsViewSQL},
 	}
 
 	for _, m := range migrations {
@@ -200,6 +201,21 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 	slog.Info("migrations complete")
 	return nil
 }
+
+// finopsProjectsViewSQL — названия проектов для дашборда FinOps в Grafana.
+// Роль grafana_ro читает только id и название через представление, без
+// доступа к saved_projects (там PRD и результаты). Права выдаются, если роль
+// уже создана; иначе их выдаёт wizard наблюдаемости.
+const finopsProjectsViewSQL = `
+CREATE OR REPLACE VIEW finops_projects AS
+SELECT id::text AS project_id, COALESCE(NULLIF(title, ''), id::text) AS project_name FROM saved_projects;
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'grafana_ro') THEN
+        GRANT SELECT ON finops_projects TO grafana_ro;
+    END IF;
+END $$;
+`
 
 // analysisJobsTraceIDSQL — аддитивная миграция: OTel trace последней попытки
 // выполнения job (переход «job → трейс» из UI мониторинга). Идемпотентна.

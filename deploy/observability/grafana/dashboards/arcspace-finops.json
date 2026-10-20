@@ -1,0 +1,414 @@
+{
+  "uid": "arcspace-finops",
+  "title": "ArcSpace — FinOps",
+  "description": "Стоимость LLM по модели, проекту, пользователю и прогону (llm_calls, finops_projects)",
+  "tags": [
+    "arcspace",
+    "llm",
+    "finops"
+  ],
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "timezone": "browser",
+  "refresh": "1m",
+  "time": {
+    "from": "now-7d",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "project",
+        "label": "Проект",
+        "type": "query",
+        "datasource": {
+          "uid": "arcspace-pg"
+        },
+        "query": "SELECT DISTINCT COALESCE(p.project_name, c.project_id) AS __text, c.project_id AS __value FROM llm_calls c LEFT JOIN finops_projects p ON p.project_id = c.project_id WHERE c.project_id <> '' AND $__timeFilter(c.at)",
+        "refresh": 2,
+        "includeAll": true,
+        "multi": true,
+        "allValue": "'__all'",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "name": "user",
+        "label": "Пользователь",
+        "type": "query",
+        "datasource": {
+          "uid": "arcspace-pg"
+        },
+        "query": "SELECT DISTINCT user_email FROM llm_calls c WHERE user_email <> '' AND $__timeFilter(c.at)",
+        "refresh": 2,
+        "includeAll": true,
+        "multi": true,
+        "allValue": "'__all'",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      }
+    ]
+  },
+  "annotations": {
+    "list": []
+  },
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Расход за период, $",
+      "description": "Сумма cost_usd вызовов за выбранный период",
+      "datasource": {
+        "uid": "arcspace-pg"
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 0,
+        "y": 0
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT COALESCE(SUM(c.cost_usd), 0) AS cost FROM llm_calls c LEFT JOIN finops_projects p ON p.project_id = c.project_id WHERE $__timeFilter(c.at) AND ('__all' IN ($project) OR c.project_id IN ($project)) AND ('__all' IN ($user) OR c.user_email IN ($user))",
+          "refId": "A"
+        }
+      ],
+      "id": 1
+    },
+    {
+      "type": "stat",
+      "title": "Средний прогон, $",
+      "description": "Средняя стоимость одного задания генерации (job_id)",
+      "datasource": {
+        "uid": "arcspace-pg"
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 6,
+        "y": 0
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT COALESCE(AVG(cost), 0) AS cost FROM (SELECT SUM(c.cost_usd) AS cost FROM llm_calls c LEFT JOIN finops_projects p ON p.project_id = c.project_id WHERE $__timeFilter(c.at) AND ('__all' IN ($project) OR c.project_id IN ($project)) AND ('__all' IN ($user) OR c.user_email IN ($user)) AND c.job_id <> '' GROUP BY c.job_id) runs",
+          "refId": "A"
+        }
+      ],
+      "id": 2
+    },
+    {
+      "type": "stat",
+      "title": "Вызовы по $0",
+      "description": "Доля успешных вызовов с токенами, записанных по $0: бесплатные модели или модели без цены (алерт llm_unpriced)",
+      "datasource": {
+        "uid": "arcspace-pg"
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 12,
+        "y": 0
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.05
+              },
+              {
+                "color": "red",
+                "value": 0.2
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT COALESCE(AVG(CASE WHEN c.outcome = 'ok' AND c.cost_usd = 0 AND c.prompt_tokens + c.completion_tokens > 0 THEN 1.0 ELSE 0 END), 0) AS share FROM llm_calls c LEFT JOIN finops_projects p ON p.project_id = c.project_id WHERE $__timeFilter(c.at) AND ('__all' IN ($project) OR c.project_id IN ($project)) AND ('__all' IN ($user) OR c.user_email IN ($user)) AND c.outcome = 'ok'",
+          "refId": "A"
+        }
+      ],
+      "id": 3
+    },
+    {
+      "type": "stat",
+      "title": "Расход без проекта",
+      "description": "Доля расхода, не привязанная к проекту: синхронные запросы, чат с несколькими проектами, вызовы до миграции 053",
+      "datasource": {
+        "uid": "arcspace-pg"
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 18,
+        "y": 0
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.2
+              },
+              {
+                "color": "red",
+                "value": 0.5
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT COALESCE(SUM(c.cost_usd) FILTER (WHERE c.project_id = '') / NULLIF(SUM(c.cost_usd), 0), 0) AS share FROM llm_calls c LEFT JOIN finops_projects p ON p.project_id = c.project_id WHERE $__timeFilter(c.at) AND ('__all' IN ($project) OR c.project_id IN ($project)) AND ('__all' IN ($user) OR c.user_email IN ($user))",
+          "refId": "A"
+        }
+      ],
+      "id": 4
+    },
+    {
+      "type": "timeseries",
+      "title": "Расход по модели, $/ч",
+      "description": "",
+      "datasource": {
+        "uid": "arcspace-pg"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "custom": {
+            "drawStyle": "bars",
+            "stacking": {
+              "mode": "normal"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT date_trunc('hour', c.at) AS time, c.model AS metric, SUM(c.cost_usd) AS value FROM llm_calls c LEFT JOIN finops_projects p ON p.project_id = c.project_id WHERE $__timeFilter(c.at) AND ('__all' IN ($project) OR c.project_id IN ($project)) AND ('__all' IN ($user) OR c.user_email IN ($user)) GROUP BY 1, 2 ORDER BY 1",
+          "refId": "A"
+        }
+      ],
+      "id": 5
+    },
+    {
+      "type": "timeseries",
+      "title": "Расход по проекту, $/ч",
+      "description": "Проекты по названию; без проекта — вызовы без атрибуции",
+      "datasource": {
+        "uid": "arcspace-pg"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "custom": {
+            "drawStyle": "bars",
+            "stacking": {
+              "mode": "normal"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT date_trunc('hour', c.at) AS time, COALESCE(p.project_name, NULLIF(c.project_id, ''), 'без проекта') AS metric, SUM(c.cost_usd) AS value FROM llm_calls c LEFT JOIN finops_projects p ON p.project_id = c.project_id WHERE $__timeFilter(c.at) AND ('__all' IN ($project) OR c.project_id IN ($project)) AND ('__all' IN ($user) OR c.user_email IN ($user)) GROUP BY 1, 2 ORDER BY 1",
+          "refId": "A"
+        }
+      ],
+      "id": 6
+    },
+    {
+      "type": "table",
+      "title": "Проекты",
+      "description": "Расход проекта за период и число прогонов",
+      "datasource": {
+        "uid": "arcspace-pg"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 13
+      },
+      "targets": [
+        {
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT COALESCE(p.project_name, NULLIF(c.project_id, ''), 'без проекта') AS \"Проект\", COUNT(DISTINCT NULLIF(c.job_id, '')) AS \"Прогонов\", COUNT(*) AS \"Вызовов\", SUM(c.prompt_tokens + c.completion_tokens) AS \"Токены\", ROUND(SUM(c.cost_usd)::numeric, 2) AS \"$\", COUNT(*) FILTER (WHERE c.outcome = 'ok' AND c.cost_usd = 0 AND c.prompt_tokens + c.completion_tokens > 0) AS \"По $0\" FROM llm_calls c LEFT JOIN finops_projects p ON p.project_id = c.project_id WHERE $__timeFilter(c.at) AND ('__all' IN ($project) OR c.project_id IN ($project)) AND ('__all' IN ($user) OR c.user_email IN ($user)) GROUP BY 1 ORDER BY 5 DESC, 3 DESC LIMIT 50",
+          "refId": "A"
+        }
+      ],
+      "id": 7
+    },
+    {
+      "type": "table",
+      "title": "Пользователи",
+      "description": "Расход по автору запроса или задания",
+      "datasource": {
+        "uid": "arcspace-pg"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 13
+      },
+      "targets": [
+        {
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT COALESCE(NULLIF(c.user_email, ''), 'без пользователя') AS \"Пользователь\", COUNT(DISTINCT NULLIF(c.project_id, '')) AS \"Проектов\", COUNT(*) AS \"Вызовов\", SUM(c.prompt_tokens + c.completion_tokens) AS \"Токены\", ROUND(SUM(c.cost_usd)::numeric, 2) AS \"$\" FROM llm_calls c LEFT JOIN finops_projects p ON p.project_id = c.project_id WHERE $__timeFilter(c.at) AND ('__all' IN ($project) OR c.project_id IN ($project)) AND ('__all' IN ($user) OR c.user_email IN ($user)) GROUP BY 1 ORDER BY 5 DESC, 3 DESC LIMIT 50",
+          "refId": "A"
+        }
+      ],
+      "id": 8
+    },
+    {
+      "type": "table",
+      "title": "Самые дорогие прогоны",
+      "description": "Задания генерации по стоимости",
+      "datasource": {
+        "uid": "arcspace-pg"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 16,
+        "x": 0,
+        "y": 22
+      },
+      "targets": [
+        {
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT MIN(c.at) AS \"Начало\", c.job_id AS \"Прогон\", MIN(COALESCE(p.project_name, NULLIF(c.project_id, ''), 'без проекта')) AS \"Проект\", MIN(c.user_email) AS \"Автор\", string_agg(DISTINCT c.purpose, ', ') AS \"Задачи\", COUNT(*) AS \"Вызовов\", ROUND(SUM(c.cost_usd)::numeric, 3) AS \"$\" FROM llm_calls c LEFT JOIN finops_projects p ON p.project_id = c.project_id WHERE $__timeFilter(c.at) AND ('__all' IN ($project) OR c.project_id IN ($project)) AND ('__all' IN ($user) OR c.user_email IN ($user)) AND c.job_id <> '' GROUP BY c.job_id ORDER BY 7 DESC LIMIT 50",
+          "refId": "A"
+        }
+      ],
+      "id": 9
+    },
+    {
+      "type": "table",
+      "title": "Модели с вызовами по $0",
+      "description": "Бесплатные модели или модели без цены; для вторых добавьте цену (AI_PRICING_JSON)",
+      "datasource": {
+        "uid": "arcspace-pg"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 8,
+        "x": 16,
+        "y": 22
+      },
+      "targets": [
+        {
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT c.model AS \"Модель\", COUNT(*) AS \"Вызовов\", SUM(c.prompt_tokens + c.completion_tokens) AS \"Токены\" FROM llm_calls c LEFT JOIN finops_projects p ON p.project_id = c.project_id WHERE $__timeFilter(c.at) AND ('__all' IN ($project) OR c.project_id IN ($project)) AND ('__all' IN ($user) OR c.user_email IN ($user)) AND c.outcome = 'ok' AND c.cost_usd = 0 AND c.prompt_tokens + c.completion_tokens > 0 GROUP BY 1 ORDER BY 3 DESC LIMIT 50",
+          "refId": "A"
+        }
+      ],
+      "id": 10
+    }
+  ]
+}

@@ -260,7 +260,7 @@ write_env PHOENIX_ROOT_PATH "/phoenix"
 
 # ── 4 ────────────────────────────────────────────────────────────────────
 stage "Пользователь БД только на чтение для Grafana"
-say "Источник «ArcSpace DB» в Grafana читает llm_calls и alerts под ролью grafana_ro."
+say "Источник «ArcSpace DB» в Grafana читает llm_calls, alerts и названия проектов (finops_projects) под ролью grafana_ro."
 ask_secret GRAFANA_PG_PASSWORD "Придумайте пароль для grafana_ro (ввод скрыт):"
 [[ -n "$GRAFANA_PG_PASSWORD" ]] || { warn "Пустой пароль не подходит."; exit 1; }
 PG_USER=$(_existing POSTGRES_USER || echo arcspace)
@@ -275,6 +275,7 @@ ALTER ROLE grafana_ro LOGIN PASSWORD '${pw_sql}';
 GRANT CONNECT ON DATABASE "$PG_DB" TO grafana_ro;
 GRANT USAGE ON SCHEMA public TO grafana_ro;
 GRANT SELECT ON llm_calls, alerts TO grafana_ro;
+SELECT 'GRANT SELECT ON finops_projects TO grafana_ro' WHERE to_regclass('public.finops_projects') IS NOT NULL \gexec
 SQL
   then
     say "${GREEN}✓${RESET} роль grafana_ro готова"
