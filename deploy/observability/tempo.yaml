@@ -13,6 +13,11 @@ distributor:
 
 ingester:
   max_block_duration: 30m
+  lifecycler:
+    # The 15s default timer starts on the first /ready call, so the first
+    # ArcSpace status probe after a restart always got 503. Single instance:
+    # there is no ring rollout to wait for.
+    min_ready_duration: 0s
 
 compactor:
   compaction:

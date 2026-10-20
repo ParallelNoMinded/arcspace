@@ -123,7 +123,10 @@ func Init(ctx context.Context, cfg Config) (*Runtime, error) {
 	if err != nil {
 		slog.Warn("observability: log exporter init failed, OTLP logs disabled", "error", err)
 	} else {
-		lp := log.NewLoggerProvider(log.WithProcessor(log.NewBatchProcessor(logExp)))
+		lp := log.NewLoggerProvider(
+			log.WithResource(res),
+			log.WithProcessor(log.NewBatchProcessor(logExp)),
+		)
 		global.SetLoggerProvider(lp)
 		rt.shutdown = append(rt.shutdown, lp.Shutdown)
 		// Мультиплекс: существующий stdout-хендлер (настройки main.go сохраняются)

@@ -19,12 +19,8 @@
       "fieldConfig": { "defaults": {}, "overrides": [] },
       "targets": [
         {
-          "expr": "{service_name=\"arcspace\"} | json | line_format \"{{.msg}} [job={{.job_type}}] {{.error}}\"",
+          "expr": "{service_name=\"arcspace\"} | job_type != \"\" | line_format \"{{__line__}} [job={{.job_type}}] {{.error}}\"",
           "refId": "A"
-        },
-        {
-          "expr": "{service_name=\"arcspace\"} |= `job` | json | line_format \"{{.msg}} [job={{.job_type}}] {{.error}}\"",
-          "refId": "B"
         }
       ]
     },
@@ -35,7 +31,7 @@
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 12 },
       "targets": [
         {
-          "expr": "sum by (job_type) (rate({service_name=\"arcspace\"}[1m]))",
+          "expr": "sum by (job_type) (rate({service_name=\"arcspace\"} |= `job failed` [1m]))",
           "legendFormat": "{{job_type}}",
           "refId": "A"
         }
