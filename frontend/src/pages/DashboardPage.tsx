@@ -202,28 +202,26 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 onClick: () => a.onSetActiveSection("agents"),
                 active: s.activeSection === "agents",
               },
-              {
+              ...(isAdmin ? [{
                 id: "agents-skills",
                 label: "Skills",
                 icon: <Wrench className="w-3.5 h-3.5 text-amber-400" />,
                 onClick: () => a.onSetActiveSection("skills"),
                 active: s.activeSection === "skills",
-              },
-              {
+              }, {
                 id: "agents-mcp",
                 label: "MCP",
                 icon: <LinkIcon className="w-3.5 h-3.5 text-cyan-400" />,
                 onClick: () => a.onSetActiveSection("mcp"),
                 active: s.activeSection === "mcp",
-              },
-              {
+              }, {
                 id: "agents-providers",
                 label: "Мои модели",
                 title: "Провайдеры, ключи и модели",
                 icon: <Cpu className="w-3.5 h-3.5 text-cyan-400" />,
                 onClick: () => a.onSetActiveSection("providers"),
                 active: s.activeSection === "providers",
-              },
+              }] : []),
             ]}
           />
           <NavDropdown
@@ -282,14 +280,14 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 onClick: a.onGoToProjects,
                 title: "Открыть список проектов",
               },
-              {
+              ...(isAdmin ? [{
                 id: "projects-calibration",
                 label: "Калибровка Hermes",
                 icon: <GraduationCap className="w-3.5 h-3.5 text-[var(--accent)]" />,
                 onClick: () => a.onSetActiveSection("calibration"),
                 active: s.activeSection === "calibration",
                 title: "Сравнить WBS проекта с оценкой «Доли» и обучить Hermes",
-              },
+              }] : []),
               {
                 id: "projects-docs",
                 label: "Документация",
@@ -635,10 +633,10 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
         )}
         {prdModalOpen && <PrdModal onClose={() => setPrdModalOpen(false)} />}
 
-        {s.activeSection === "monitoring" && <MonitoringPage key={monitorTab ?? "default"} initialTab={monitorTab ?? undefined} onOpenLink={openAlertLink} />}
+        {isAdmin && s.activeSection === "monitoring" && <MonitoringPage key={monitorTab ?? "default"} initialTab={monitorTab ?? undefined} onOpenLink={openAlertLink} />}
 
         {s.activeSection === "gpucalc" && <GpuCalcPage />}
-        {s.activeSection === "calibration" && <CalibrationPage />}
+        {isAdmin && s.activeSection === "calibration" && <CalibrationPage />}
         {s.activeSection === "docs" && s.projectId && s.projectId !== "saving..." && <ProjectDocsPanel projectId={s.projectId} projectName={s.projectName || projectName || ""} />}
         {s.activeSection === "control" && s.projectId && s.projectId !== "saving..." && (
           <Suspense fallback={<div className="flex-1 flex items-center justify-center text-secondary text-[13px]">Загрузка…</div>}>
@@ -652,11 +650,11 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
           </Suspense>
         )}
 
-        {s.activeSection === "skills" && (
+        {isAdmin && s.activeSection === "skills" && (
           <SkillsPage onBack={a.onSectionBack} />
         )}
 
-        {s.activeSection === "mcp" && (
+        {isAdmin && s.activeSection === "mcp" && (
           <MCPPage onBack={a.onSectionBack} />
         )}
 
@@ -669,7 +667,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
           </AgentChatProvider>
         )}
 
-         {s.activeSection === "providers" && (
+         {isAdmin && s.activeSection === "providers" && (
            <ProviderSelectPage mode="chat" onBack={a.onSectionBack} onStartAnalysis={(_prov, model) => { a.onSetActiveSection("agents"); a.onSetActiveModel(model); }} />
          )}
 

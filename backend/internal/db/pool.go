@@ -187,6 +187,7 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		{"049_user_onboarding", userOnboardingSQL},
 		{"050_user_tours", userToursSQL},
 		{"051_project_docs_integrations", projectDocsIntegrationsSQL},
+		{"052_project_list_scopes", projectListScopesSQL},
 	}
 
 	for _, m := range migrations {
@@ -698,6 +699,21 @@ ALTER TABLE saved_projects ADD COLUMN IF NOT EXISTS title TEXT NOT NULL DEFAULT 
 // author — email из авторизации, при выключенной авторизации пуст.
 const savedProjectsArchitectSQL = `
 ALTER TABLE saved_projects ADD COLUMN IF NOT EXISTS architect TEXT NOT NULL DEFAULT '';
+`
+
+// projectListScopesSQL хранит архив проекта и личное избранное. Архив —
+// свойство проекта, избранное — свойство конкретного пользователя.
+const projectListScopesSQL = `
+ALTER TABLE saved_projects ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS idx_saved_projects_active_updated
+    ON saved_projects (updated_at DESC) WHERE archived_at IS NULL;
+CREATE TABLE IF NOT EXISTS project_favorites (
+    project_id UUID NOT NULL REFERENCES saved_projects(id) ON DELETE CASCADE,
+    email TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (project_id, email)
+);
+CREATE INDEX IF NOT EXISTS idx_project_favorites_email ON project_favorites (email, created_at DESC);
 `
 
 // projectDocsIntegrationsSQL — связь проекта ArcSpace с публикуемым репозиторием

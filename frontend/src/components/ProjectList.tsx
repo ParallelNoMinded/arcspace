@@ -1,11 +1,14 @@
 ﻿import { useState, useEffect, useMemo } from "react";
-import { Copy, FolderOpen, Loader2, RotateCw, Search, Trash2, User, X } from "lucide-react";
-import { listProjects, deleteProject, copyProject, type ProjectListItem } from "../services/api";
+import { Archive, Copy, FolderOpen, Loader2, RotateCw, Search, Star, Trash2, User, X } from "lucide-react";
+import { listProjects, deleteProject, copyProject, setProjectArchived, setProjectFavorite, type ProjectListItem } from "../services/api";
 
 interface ProjectListProps {
   onOpenProject: (id: string) => void;
   onRefresh?: () => void;
 }
+
+type ProjectScope = "all" | "mine" | "favorites" | "archived";
+const scopeLabel: Record<ProjectScope, string> = { all: "Все", mine: "Мои", favorites: "Избранные", archived: "Архив" };
 
 // Format requirements: extract file names as tags
 function formatRequirements(requirements: string): { files: string[]; text: string } {
@@ -62,6 +65,7 @@ export function ProjectList({ onOpenProject, onRefresh }: ProjectListProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [scope, setScope] = useState<ProjectScope>("all");
   const [copying, setCopying] = useState<string | null>(null);
   // Только что созданная копия: подсветка в списке и ссылка «Открыть».
   const [copied, setCopied] = useState<{ id: string; title: string } | null>(null);
@@ -71,7 +75,7 @@ export function ProjectList({ onOpenProject, onRefresh }: ProjectListProps) {
     setLoading(true);
     setError(null);
     try {
-      const data = await listProjects();
+      const data = await listProjects(scope);
       setProjects(data);
     } catch (e) {
       setError(e instanceof Error ? e.message : "failed to load");
@@ -80,7 +84,7 @@ export function ProjectList({ onOpenProject, onRefresh }: ProjectListProps) {
     }
   };
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); }, [scope]);
 
   const filtered = useMemo(() => {
     const q = norm(query);
@@ -117,12 +121,26 @@ export function ProjectList({ onOpenProject, onRefresh }: ProjectListProps) {
       setCopied(created);
       onRefresh?.();
       // Автор копии — текущий пользователь: подтягиваем точные данные с сервера.
-      listProjects().then(setProjects).catch(() => {});
+      listProjects(scope).then(setProjects).catch(() => {});
     } catch (err) {
       setActionError(`Не удалось скопировать проект: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setCopying(null);
     }
+  };
+
+  const setFlag = async (p: ProjectListItem, flag: "favorite" | "archive", e: React.MouseEvent) => {
+    e.stopPropagation();
+    setActionError(null);
+    try {
+      const value = flag === "favorite" ? !p.favorite : !p.archived;
+      if (flag === "favorite") await setProjectFavorite(p.id, value); else await setProjectArchived(p.id, value);
+      if ((flag === "favorite" && scope === "favorites" && !value) || (flag === "archive" && scope !== "archived" && value) || (flag === "archive" && scope === "archived" && !value)) {
+        setProjects(prev => prev.filter((x) => x.id !== p.id));
+      } else {
+        setProjects(prev => prev.map((x) => x.id === p.id ? { ...x, [flag === "favorite" ? "favorite" : "archived"]: value } : x));
+      }
+    } catch (err) { setActionError(`Не удалось обновить проект: ${err instanceof Error ? err.message : String(err)}`); }
   };
 
   const message = (text: React.ReactNode, tone: "muted" | "error" = "muted") => (
@@ -205,6 +223,8 @@ export function ProjectList({ onOpenProject, onRefresh }: ProjectListProps) {
             )}
           </div>
           <div className={`flex items-center gap-0.5 shrink-0 transition-all ${copying === p.id ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-within:opacity-100"}`}>
+            <button onClick={(e) => setFlag(p, "favorite", e)} className={`p-1 rounded cursor-pointer ${p.favorite ? "text-amber-400" : "text-muted hover:text-amber-400"}`} title={p.favorite ? "Убрать из избранного" : "Добавить в избранное"} aria-label={`${p.favorite ? "Убрать из избранного" : "Добавить в избранное"} ${displayTitle}`}><Star className="w-3.5 h-3.5" fill={p.favorite ? "currentColor" : "none"} /></button>
+            <button onClick={(e) => setFlag(p, "archive", e)} className="text-muted hover:text-amber-400 p-1 rounded cursor-pointer" title={p.archived ? "Вернуть из архива" : "Архивировать"} aria-label={`${p.archived ? "Вернуть из архива" : "Архивировать"} ${displayTitle}`}><Archive className="w-3.5 h-3.5" /></button>
             <button
               onClick={(e) => handleCopy(p, e)}
               disabled={!!copying}
@@ -273,6 +293,9 @@ export function ProjectList({ onOpenProject, onRefresh }: ProjectListProps) {
             </button>
           )}
         </label>
+        <div className="flex gap-1 mb-2.5" role="tablist" aria-label="Разделы проектов">
+          {(Object.keys(scopeLabel) as ProjectScope[]).map((item) => <button key={item} role="tab" aria-selected={scope === item} onClick={() => { setScope(item); setQuery(""); }} className={`px-2.5 py-1 rounded-md text-xs font-mono cursor-pointer ${scope === item ? "bg-cyan-950/50 text-cyan-300 border border-cyan-700/50" : "text-muted hover:text-primary"}`}>{scopeLabel[item]}</button>)}
+        </div>
         {copied && (
           <div role="status" className="mb-2.5 flex items-center gap-2 rounded-lg border border-cyan-500/40 bg-cyan-950/20 px-3 py-2 text-[12px] font-mono text-primary">
             <Copy className="w-3.5 h-3.5 text-cyan-400 shrink-0" />

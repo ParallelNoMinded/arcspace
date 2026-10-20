@@ -71,25 +71,23 @@ export function LandingNav({ onNavigateSection, onOpenAccess, onOpenFriction, on
             icon: <MessageSquare className="w-3.5 h-3.5 text-purple-400" />,
             onClick: go("agents"),
           },
-          {
+          ...(isAdmin ? [{
             id: "agents-skills",
             label: "Skills",
             icon: <Wrench className="w-3.5 h-3.5 text-amber-400" />,
             onClick: go("skills"),
-          },
-          {
+          }, {
             id: "agents-mcp",
             label: "MCP",
             icon: <LinkIcon className="w-3.5 h-3.5 text-cyan-400" />,
             onClick: go("mcp"),
-          },
-          {
+          }, {
             id: "agents-providers",
             label: "Мои модели",
             title: "Провайдеры, ключи и модели",
             icon: <Cpu className="w-3.5 h-3.5 text-cyan-400" />,
             onClick: go("providers"),
-          },
+          }] : []),
         ]}
       />
       <NavDropdown
@@ -106,13 +104,13 @@ export function LandingNav({ onNavigateSection, onOpenAccess, onOpenFriction, on
             onClick: onGoToProjects,
             title: "Открыть список проектов",
           },
-          {
+          ...(isAdmin ? [{
             id: "nav-projects-calibration",
             label: "Калибровка Hermes",
             icon: <GraduationCap className="w-3.5 h-3.5 text-[var(--accent)]" />,
             onClick: go("calibration"),
             title: "Сравнить WBS проекта с оценкой «Доли» и обучить Hermes",
-          },
+          }] : []),
         ]}
       />
       {isAdmin && (

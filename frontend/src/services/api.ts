@@ -1130,14 +1130,24 @@ export interface ProjectListItem {
   requirements: string;
   created_at: string;
   updated_at: string;
+  archived: boolean;
+  favorite: boolean;
 }
 
 export interface ProjectFull extends ProjectListItem {
   result: AnalysisData | null;
 }
 
-export async function listProjects(): Promise<ProjectListItem[]> {
-  return request<ProjectListItem[]>("/api/projects");
+export async function listProjects(scope: "all" | "mine" | "favorites" | "archived" = "all"): Promise<ProjectListItem[]> {
+  return request<ProjectListItem[]>(`/api/projects?scope=${scope}`);
+}
+
+export async function setProjectFavorite(id: string, value: boolean): Promise<void> {
+  await request(`/api/projects/${id}/favorite`, { method: "PUT", body: JSON.stringify({ value }) });
+}
+
+export async function setProjectArchived(id: string, value: boolean): Promise<void> {
+  await request(`/api/projects/${id}/archive`, { method: "PUT", body: JSON.stringify({ value }) });
 }
 
 export async function saveProject(title: string, requirements: string, result?: AnalysisData | null, architect?: string): Promise<{ id: string }> {
@@ -1197,4 +1207,3 @@ export async function deleteFile(path: string): Promise<void> {
     body: JSON.stringify({ path }),
   });
 }
-
