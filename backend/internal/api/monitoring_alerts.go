@@ -129,14 +129,22 @@ func envFloat(key string, def float64) float64 {
 	return def
 }
 
-// AlertRules — встроенные правила. Пороги — в коде, бюджет LLM —
-// LLM_DAILY_BUDGET_USD (0 — правило выключено).
-func AlertRules(pool *pgxpool.Pool, llm rules.LLMStats) []alerting.Rule {
+// LLMHistory — журнал LLM-вызовов, который читают правила.
+type LLMHistory interface {
+	rules.LLMStats
+	rules.LLMSpend
+}
+
+// AlertRules — встроенные правила. Пороги — в коде, бюджеты LLM — env
+// (0 — правило выключено): LLM_DAILY_BUDGET_USD на сутки, LLM_RUN_BUDGET_USD
+// на один прогон генерации за 24 ч.
+func AlertRules(pool *pgxpool.Pool, llm LLMHistory) []alerting.Rule {
 	jobs := pgJobCounts{pool: pool}
 	return []alerting.Rule{
 		rules.LLMErrorRate(llm, 15*time.Minute, 5, 0.3),
 		rules.LLMLatency(llm, 15*time.Minute, 5, time.Duration(envFloat("LLM_P95_LIMIT_SECONDS", 180))*time.Second),
 		rules.LLMDailyBudget(llm, envFloat("LLM_DAILY_BUDGET_USD", 0)),
+		rules.LLMRunCost(llm, 24*time.Hour, envFloat("LLM_RUN_BUDGET_USD", 0)),
 		rules.LLMUnpriced(llm, ai.IsPriced),
 		rules.JobFailures(jobs, 30*time.Minute, 3),
 		rules.JobsStuck(jobs, 10*time.Minute),

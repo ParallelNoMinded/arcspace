@@ -46,6 +46,39 @@ func TestLLMRules(t *testing.T) {
 	if len(res.Signals) != 0 {
 		t.Fatal("budget 0 disables the rule")
 	}
+	// $7.50 of $9: 83% — early warning, not yet over.
+	res, _ = LLMDailyBudget(stats, 9).Evaluate(ctx)
+	if len(res.Signals) != 1 || !strings.HasPrefix(res.Signals[0].Key, "llm_budget_warn:") || res.Signals[0].Severity != "medium" ||
+		!strings.Contains(res.Signals[0].Title, "83%") {
+		t.Fatalf("budget warning: %+v", res.Signals)
+	}
+	res, _ = LLMDailyBudget(stats, 10).Evaluate(ctx)
+	if len(res.Signals) != 0 {
+		t.Fatalf("below 80%%: %+v", res.Signals)
+	}
+}
+
+type fakeSpend []llmlog.Spend
+
+func (f fakeSpend) Spend(context.Context, time.Time, llmlog.SpendBy) ([]llmlog.Spend, error) {
+	return f, nil
+}
+
+func TestLLMRunCost(t *testing.T) {
+	ctx := context.Background()
+	runs := fakeSpend{
+		{Key: "job-1", Calls: 40, Tokens: 900000, CostUSD: 6.2},
+		{Key: "job-2", Calls: 5, Tokens: 20000, CostUSD: 0.4},
+		{Key: "", Calls: 100, CostUSD: 50}, // unattributed: not a run
+	}
+	res, _ := LLMRunCost(runs, 24*time.Hour, 5).Evaluate(ctx)
+	if len(res.Signals) != 1 || res.Signals[0].Key != "llm_run_cost:job-1" || !strings.Contains(res.Signals[0].Title, "$6.20") {
+		t.Fatalf("run cost: %+v", res.Signals)
+	}
+	res, _ = LLMRunCost(runs, 24*time.Hour, 0).Evaluate(ctx)
+	if len(res.Signals) != 0 {
+		t.Fatal("limit 0 disables the rule")
+	}
 }
 
 func TestLLMUnpriced(t *testing.T) {

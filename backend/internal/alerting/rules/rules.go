@@ -100,8 +100,11 @@ func LLMLatency(src LLMStats, window time.Duration, minCalls int, limit time.Dur
 	}}
 }
 
-// LLMDailyBudget fires when today's (UTC) LLM spend exceeds the budget;
-// budget ≤ 0 disables the rule.
+// budgetWarnShare — share of the daily budget at which an early warning fires.
+const budgetWarnShare = 0.8
+
+// LLMDailyBudget warns when today's (UTC) LLM spend reaches 80% of the budget
+// and fires high once it exceeds it; budget ≤ 0 disables the rule.
 func LLMDailyBudget(src LLMStats, budgetUSD float64) alerting.Rule {
 	return alerting.Rule{ID: "llm_budget", Evaluate: func(ctx context.Context) (alerting.Result, error) {
 		if budgetUSD <= 0 {
@@ -116,12 +119,48 @@ func LLMDailyBudget(src LLMStats, budgetUSD float64) alerting.Rule {
 		for _, s := range stats {
 			total += s.CostUSD
 		}
-		if total <= budgetUSD {
+		date := day.Format("2006-01-02")
+		switch {
+		case total > budgetUSD:
+			return alerting.Result{Signals: []alerting.Signal{{Key: "llm_budget:" + date, Severity: alerting.SevHigh,
+				Title:  fmt.Sprintf("Расход на LLM за сегодня $%.2f — выше бюджета $%.2f", total, budgetUSD),
+				Detail: "Бюджет задаётся переменной LLM_DAILY_BUDGET_USD", Link: "monitoring:llm"}}}, nil
+		case total >= budgetWarnShare*budgetUSD:
+			return alerting.Result{Signals: []alerting.Signal{{Key: "llm_budget_warn:" + date, Severity: alerting.SevMedium,
+				Title:  fmt.Sprintf("Расход на LLM за сегодня $%.2f — %.0f%% бюджета $%.2f", total, total/budgetUSD*100, budgetUSD),
+				Detail: "Бюджет задаётся переменной LLM_DAILY_BUDGET_USD", Link: "monitoring:llm"}}}, nil
+		}
+		return alerting.Result{}, nil
+	}}
+}
+
+// LLMSpend is the part of the LLM call history the spend rules need.
+type LLMSpend interface {
+	Spend(ctx context.Context, since time.Time, by llmlog.SpendBy) ([]llmlog.Spend, error)
+}
+
+// LLMRunCost fires per generation run (job) that spent more than limitUSD in
+// the window: a run looping on retries or an oversized PRD shows up before
+// the daily budget does. limit ≤ 0 disables the rule.
+func LLMRunCost(src LLMSpend, window time.Duration, limitUSD float64) alerting.Rule {
+	return alerting.Rule{ID: "llm_run_cost", Evaluate: func(ctx context.Context) (alerting.Result, error) {
+		if limitUSD <= 0 {
 			return alerting.Result{}, nil
 		}
-		return alerting.Result{Signals: []alerting.Signal{{Key: "llm_budget:" + day.Format("2006-01-02"), Severity: alerting.SevHigh,
-			Title:  fmt.Sprintf("Расход на LLM за сегодня $%.2f — выше бюджета $%.2f", total, budgetUSD),
-			Detail: "Бюджет задаётся переменной LLM_DAILY_BUDGET_USD", Link: "monitoring:llm"}}}, nil
+		runs, err := src.Spend(ctx, time.Now().Add(-window), llmlog.SpendByJob)
+		if err != nil {
+			return alerting.Result{}, err
+		}
+		var out []alerting.Signal
+		for _, r := range runs {
+			if r.Key == "" || r.CostUSD <= limitUSD {
+				continue
+			}
+			out = append(out, alerting.Signal{Key: "llm_run_cost:" + r.Key, Severity: alerting.SevHigh,
+				Title:  fmt.Sprintf("Прогон %s потратил $%.2f на LLM — выше лимита $%.2f", r.Key, r.CostUSD, limitUSD),
+				Detail: fmt.Sprintf("%d вызовов, %d токенов. Лимит задаётся переменной LLM_RUN_BUDGET_USD", r.Calls, r.Tokens), Link: "monitoring:llm"})
+		}
+		return alerting.Result{Signals: out}, nil
 	}}
 }
 
