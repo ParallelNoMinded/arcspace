@@ -1132,6 +1132,16 @@ export interface ProjectListItem {
   updated_at: string;
   archived: boolean;
   favorite: boolean;
+  /** Компактный подтверждённый сервером статус артефактов для карточки списка. */
+  summary?: {
+    prdReady: boolean;
+    diagramsReady: number;
+    diagramsTotal: number;
+    wbsReady: boolean;
+    openRisks: number;
+    backgroundJob?: "queued" | "running";
+    backgroundType?: string;
+  };
 }
 
 export interface ProjectFull extends ProjectListItem {

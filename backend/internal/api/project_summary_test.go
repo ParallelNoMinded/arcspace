@@ -1,0 +1,19 @@
+package api
+
+import "testing"
+
+func TestProjectSummaryCountsArtifactsRisksAndBackgroundJob(t *testing.T) {
+	result := []byte(`{
+		"c1Context":{"pumlCode":"a"}, "c2Containers":{"pumlCode":"b"},
+		"wbsTasks":[{"id":"T1","normRisk":"pending"}],
+		"risks":[{"id":"R1","status":"open"},{"id":"R2","status":"resolved"}]
+	}`)
+
+	summary := projectSummary("PRD", result, "running", "diagram_all")
+	if !summary.PRDReady || summary.DiagramsReady != 2 || summary.DiagramsTotal != 7 || !summary.WBSReady {
+		t.Fatalf("unexpected artifacts summary: %+v", summary)
+	}
+	if summary.OpenRisks != 2 || summary.BackgroundJob != "running" || summary.BackgroundType != "diagram_all" {
+		t.Fatalf("unexpected risks/job summary: %+v", summary)
+	}
+}
