@@ -8,13 +8,15 @@ import (
 	"strings"
 	"time"
 
+	"arcspace/backend/internal/auth"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type ProjectItem struct {
-	ID           string            `json:"id"`
-	Author       string            `json:"author"`
+	ID     string `json:"id"`
+	Author string `json:"author"`
 	// Architect — имя архитектора с формы запуска анализа (author — email).
 	Architect    string            `json:"architect,omitempty"`
 	Title        string            `json:"title"`
@@ -22,6 +24,8 @@ type ProjectItem struct {
 	Result       *AnalysisResponse `json:"result,omitempty"`
 	CreatedAt    time.Time         `json:"created_at"`
 	UpdatedAt    time.Time         `json:"updated_at"`
+	Archived     bool              `json:"archived"`
+	Favorite     bool              `json:"favorite"`
 }
 
 type SaveProjectReq struct {
@@ -93,11 +97,28 @@ func ListProjectsHandler(pool *pgxpool.Pool) http.HandlerFunc {
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 
+		email := strings.ToLower(strings.TrimSpace(auth.ContextEmail(r.Context())))
+		scope := r.URL.Query().Get("scope")
+		where := "p.archived_at IS NULL"
+		switch scope {
+		case "", "all":
+		case "mine":
+			where += " AND p.author = $1"
+		case "favorites":
+			where += " AND f.project_id IS NOT NULL"
+		case "archived":
+			where = "p.archived_at IS NOT NULL"
+		default:
+			JSONError(w, "invalid project scope", http.StatusBadRequest)
+			return
+		}
 		rows, err := pool.Query(ctx,
-			`SELECT id, author, architect,
-			        COALESCE(NULLIF(title, ''), LEFT(requirements, 60)) AS title,
-			        LEFT(requirements, 100) AS requirements, created_at, updated_at
-			 FROM saved_projects ORDER BY updated_at DESC`)
+			`SELECT p.id, p.author, p.architect,
+		        COALESCE(NULLIF(title, ''), LEFT(requirements, 60)) AS title,
+		        LEFT(p.requirements, 100) AS requirements, p.created_at, p.updated_at,
+		        p.archived_at IS NOT NULL, f.project_id IS NOT NULL
+			 FROM saved_projects p LEFT JOIN project_favorites f ON f.project_id=p.id AND f.email=$1
+			 WHERE `+where+` ORDER BY p.updated_at DESC`, email)
 		if err != nil {
 			slog.Error("list projects query", "error", err)
 			JSONError(w, "database error", http.StatusInternalServerError)
@@ -108,7 +129,7 @@ func ListProjectsHandler(pool *pgxpool.Pool) http.HandlerFunc {
 		projects := make([]ProjectItem, 0)
 		for rows.Next() {
 			var p ProjectItem
-			if err := rows.Scan(&p.ID, &p.Author, &p.Architect, &p.Title, &p.Requirements, &p.CreatedAt, &p.UpdatedAt); err != nil {
+			if err := rows.Scan(&p.ID, &p.Author, &p.Architect, &p.Title, &p.Requirements, &p.CreatedAt, &p.UpdatedAt, &p.Archived, &p.Favorite); err != nil {
 				slog.Error("scan project row", "error", err)
 				continue
 			}
@@ -117,6 +138,48 @@ func ListProjectsHandler(pool *pgxpool.Pool) http.HandlerFunc {
 
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(projects)
+	}
+}
+
+// SetProjectListFlagHandler меняет личное избранное или архив проекта.
+func SetProjectListFlagHandler(pool *pgxpool.Pool, projectID, action string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPut {
+			JSONError(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var body struct {
+			Value bool `json:"value"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			JSONError(w, "invalid request body", http.StatusBadRequest)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		defer cancel()
+		switch action {
+		case "favorite":
+			email := strings.ToLower(strings.TrimSpace(auth.ContextEmail(r.Context())))
+			if email == "" {
+				JSONError(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+			if body.Value {
+				_, _ = pool.Exec(ctx, `INSERT INTO project_favorites (project_id,email) VALUES ($1,$2) ON CONFLICT DO NOTHING`, projectID, email)
+			} else {
+				_, _ = pool.Exec(ctx, `DELETE FROM project_favorites WHERE project_id=$1 AND email=$2`, projectID, email)
+			}
+		case "archive":
+			if body.Value {
+				_, _ = pool.Exec(ctx, `UPDATE saved_projects SET archived_at=NOW() WHERE id=$1`, projectID)
+			} else {
+				_, _ = pool.Exec(ctx, `UPDATE saved_projects SET archived_at=NULL WHERE id=$1`, projectID)
+			}
+		default:
+			JSONError(w, "not found", http.StatusNotFound)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	}
 }
 

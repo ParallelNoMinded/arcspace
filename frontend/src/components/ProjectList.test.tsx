@@ -3,9 +3,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 
 vi.mock("../services/api", () => ({
   listProjects: vi.fn(async () => [
-    { id: "p1", title: "CRM для риелторов", author: "anna@raftds.com", requirements: "", created_at: "2026-09-01", updated_at: "2026-09-02" },
-    { id: "p2", title: "Ёлочный маркетплейс", author: "", requirements: "PRD.md", created_at: "2026-09-01", updated_at: "2026-09-03" },
-    { id: "p3", title: "Интеграция с 1С", author: "", requirements: "", created_at: "2026-09-01", updated_at: "2026-09-04" },
+    { id: "p1", title: "CRM для риелторов", author: "anna@raftds.com", requirements: "", created_at: "2026-09-01", updated_at: "2026-09-02", archived: false, favorite: false },
+    { id: "p2", title: "Ёлочный маркетплейс", author: "", requirements: "PRD.md", created_at: "2026-09-01", updated_at: "2026-09-03", archived: false, favorite: false },
+    { id: "p3", title: "Интеграция с 1С", author: "", requirements: "", created_at: "2026-09-01", updated_at: "2026-09-04", archived: false, favorite: false },
   ]),
   deleteProject: vi.fn(async () => {}),
   copyProject: vi.fn(async () => ({ id: "p4", title: "Копия — Интеграция с 1С" })),
@@ -44,6 +44,17 @@ describe("ProjectList", () => {
     expect(onOpen).toHaveBeenCalledWith("p3");
   });
 
+  it("переключает серверные разделы проектов", async () => {
+    render(<ProjectList onOpenProject={() => {}} />);
+    await screen.findByText("Интеграция с 1С");
+    fireEvent.click(screen.getByRole("tab", { name: "Мои" }));
+    await waitFor(() => expect(api.listProjects).toHaveBeenLastCalledWith("mine"));
+    fireEvent.click(screen.getByRole("tab", { name: "Избранные" }));
+    await waitFor(() => expect(api.listProjects).toHaveBeenLastCalledWith("favorites"));
+    fireEvent.click(screen.getByRole("tab", { name: "Архив" }));
+    await waitFor(() => expect(api.listProjects).toHaveBeenLastCalledWith("archived"));
+  });
+
   it("копирует проект: копия первой в списке, уведомление с «Открыть»", async () => {
     const onOpen = vi.fn();
     render(<ProjectList onOpenProject={onOpen} />);
@@ -51,7 +62,7 @@ describe("ProjectList", () => {
     // Сервер после копирования отдаёт список уже с копией (автор — текущий пользователь).
     const before = await api.listProjects();
     vi.mocked(api.listProjects).mockResolvedValueOnce([
-      { id: "p4", title: "Копия — Интеграция с 1С", author: "me@raftds.com", requirements: "", created_at: "2026-10-08", updated_at: "2026-10-08" },
+      { id: "p4", title: "Копия — Интеграция с 1С", author: "me@raftds.com", requirements: "", created_at: "2026-10-08", updated_at: "2026-10-08", archived: false, favorite: false },
       ...before,
     ]);
     await act(async () => {

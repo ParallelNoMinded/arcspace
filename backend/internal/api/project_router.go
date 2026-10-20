@@ -117,6 +117,10 @@ func (h *ProjectHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		CopyProjectHandler(h.Pool)(w, r, projectID)
 		return
 	}
+	if len(parts) == 2 && (parts[1] == "favorite" || parts[1] == "archive") {
+		SetProjectListFlagHandler(h.Pool, projectID, parts[1])(w, r)
+		return
+	}
 
 	if len(parts) > 1 {
 		JSONError(w, "invalid path", http.StatusBadRequest)
