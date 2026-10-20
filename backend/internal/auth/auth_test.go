@@ -93,7 +93,7 @@ func TestAuthenticateOIDCModeIgnoresDevHeader(t *testing.T) {
 	rr := httptest.NewRecorder()
 	handler(rr, req)
 	if rr.Code != http.StatusUnauthorized {
-		t.Errorf("status = %d, want 401 without X-Auth-Request-Email", rr.Code)
+		t.Errorf("status = %d, want 401 without X-Forwarded-Email", rr.Code)
 	}
 
 	req = httptest.NewRequest(http.MethodGet, "/api/me", nil)
@@ -101,12 +101,14 @@ func TestAuthenticateOIDCModeIgnoresDevHeader(t *testing.T) {
 	rr = httptest.NewRecorder()
 	handler(rr, req)
 	if rr.Code != http.StatusOK {
-		t.Errorf("status = %d, want 200 with X-Auth-Request-Email", rr.Code)
+		t.Errorf("status = %d, want 200 with X-Forwarded-Email", rr.Code)
 	}
 }
 
-func TestAuthenticateOIDCFallbackToForwardedEmail(t *testing.T) {
-	store := NewStore(nil, nil)
+// X-Auth-Request-Email oauth2-proxy пропускает от клиента без изменений:
+// подставив чужой email, вошедший пользователь не должен стать другим.
+func TestAuthenticateOIDCIgnoresAuthRequestEmail(t *testing.T) {
+	store := NewStore(nil, []string{"admin@raftds.com"})
 	var gotEmail string
 	authn := Authenticate(ModeOIDC, store)
 	handler := authn(func(w http.ResponseWriter, r *http.Request) {
@@ -115,26 +117,23 @@ func TestAuthenticateOIDCFallbackToForwardedEmail(t *testing.T) {
 	})
 
 	req := httptest.NewRequest(http.MethodGet, "/api/me", nil)
-	req.Header.Set(HeaderOIDCEmailForward, "user@raftds.com")
+	req.Header.Set("X-Auth-Request-Email", "admin@raftds.com")
 	rr := httptest.NewRecorder()
 	handler(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Errorf("status = %d, want 200 with only X-Forwarded-Email", rr.Code)
-	}
-	if gotEmail != "user@raftds.com" {
-		t.Errorf("context email = %q, want %q", gotEmail, "user@raftds.com")
+	if rr.Code != http.StatusUnauthorized {
+		t.Errorf("status = %d, want 401 with only X-Auth-Request-Email", rr.Code)
 	}
 
 	req = httptest.NewRequest(http.MethodGet, "/api/me", nil)
-	req.Header.Set(HeaderOIDCEmail, "primary@raftds.com")
-	req.Header.Set(HeaderOIDCEmailForward, "fallback@raftds.com")
+	req.Header.Set("X-Auth-Request-Email", "admin@raftds.com")
+	req.Header.Set(HeaderOIDCEmail, "user@raftds.com")
 	rr = httptest.NewRecorder()
 	handler(rr, req)
 	if rr.Code != http.StatusOK {
-		t.Errorf("status = %d, want 200 with both headers", rr.Code)
+		t.Errorf("status = %d, want 200", rr.Code)
 	}
-	if gotEmail != "primary@raftds.com" {
-		t.Errorf("context email = %q, want primary header to win", gotEmail)
+	if gotEmail != "user@raftds.com" {
+		t.Errorf("context email = %q, want X-Forwarded-Email to win", gotEmail)
 	}
 }
 

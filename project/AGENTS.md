@@ -6,7 +6,7 @@
 - **Frontend:** React 19 + TypeScript + Vite + Tailwind CSS v4.
 - **БД:** PostgreSQL 18 (docker-compose, миграции `backend/migrations`, авто-миграции на старте).
 - **AI-провайдеры:** NVIDIA NIM (основной), GitHub Models / OpenRouter / Groq / Ollama / Anthropic (fallback), единый multi-provider router.
-- **Auth:** oauth2-proxy + GitLab OIDC (`AUTH_MODE=oidc`), заголовок `X-Auth-Request-Email`.
+- **Auth:** oauth2-proxy + GitLab OIDC (`AUTH_MODE=oidc`), заголовок `X-Forwarded-Email`.
 - **Схемы:** PlantUML (C4-PlantUML), рендер через Java-движок (SVG/PNG).
 - **Экспорт:** GitLab REST API v4, Доля (Estimator), PDF/CSV/SVG/PNG/слайды.
 

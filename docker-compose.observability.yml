@@ -134,7 +134,7 @@ services:
       # За oauth2-proxy → Envoy: пользователь — email из oauth2-proxy, роль — из ArcSpace
       # (ext_authz в envoy.yaml). Без заголовка (прямой порт 4181) — анонимный Viewer.
       - GF_AUTH_PROXY_ENABLED=true
-      - GF_AUTH_PROXY_HEADER_NAME=X-Auth-Request-Email
+      - GF_AUTH_PROXY_HEADER_NAME=X-Forwarded-Email
       - GF_AUTH_PROXY_HEADER_PROPERTY=email
       - GF_AUTH_PROXY_AUTO_SIGN_UP=true
       - GF_AUTH_PROXY_HEADERS=Role:X-Grafana-Role

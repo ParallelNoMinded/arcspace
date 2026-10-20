@@ -94,7 +94,6 @@ static_resources:
                         authorization_request:
                           allowed_headers:
                             patterns:
-                              - exact: x-auth-request-email
                               - exact: x-forwarded-email
                               - exact: x-dev-email
                         authorization_response:

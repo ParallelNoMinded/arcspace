@@ -40,7 +40,7 @@ type Config struct {
 	GitLabToken string
 	GitLabURL   string
 
-	// Auth: "oidc" (X-Auth-Request-Email от oauth2-proxy) или "dev" (X-Dev-Email).
+	// Auth: "oidc" (X-Forwarded-Email от oauth2-proxy) или "dev" (X-Dev-Email).
 	AuthMode    string
 	AdminEmails []string
 

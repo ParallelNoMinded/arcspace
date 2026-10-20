@@ -63,5 +63,5 @@
 | ИИ | OpenRouter / Groq / NVIDIA NIM / Ollama / GitHub Models / DeepSeek, streaming SSE |
 | Модели FCC | `MODEL`, `MODEL_OPUS`, `MODEL_SONNET`, `MODEL_HAIKU` (по умолчанию `nvidia/z-ai/glm-5.2`) |
 | Диаграммы | PlantUML (C4-шаблоны), Java-рендер (SVG/PNG) |
-| Аутентификация | oauth2-proxy → GitLab OIDC (заголовок `X-Auth-Request-Email`) + RBAC, или `X-Dev-Email` в dev |
+| Аутентификация | oauth2-proxy → GitLab OIDC (заголовок `X-Forwarded-Email`) + RBAC, или `X-Dev-Email` в dev |
 | Экспорт в GitLab | GitLab REST API v4 (PRIVATE-TOKEN) |
