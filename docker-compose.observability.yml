@@ -131,6 +131,15 @@ services:
       - GF_AUTH_ANONYMOUS_ENABLED=true
       - GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer
       - GF_AUTH_DISABLE_LOGIN_FORM=true
+      # За oauth2-proxy → Envoy: пользователь — email из oauth2-proxy, роль — из ArcSpace
+      # (ext_authz в envoy.yaml). Без заголовка (прямой порт 4181) — анонимный Viewer.
+      - GF_AUTH_PROXY_ENABLED=true
+      - GF_AUTH_PROXY_HEADER_NAME=X-Auth-Request-Email
+      - GF_AUTH_PROXY_HEADER_PROPERTY=email
+      - GF_AUTH_PROXY_AUTO_SIGN_UP=true
+      - GF_AUTH_PROXY_HEADERS=Role:X-Grafana-Role
+      # Смена роли в ArcSpace доходит до Grafana за минуту, а не за час (по умолчанию 60).
+      - GF_AUTH_PROXY_SYNC_TTL=1
       - GF_USERS_DEFAULT_THEME=dark
       # Прод: GRAFANA_ROOT_URL=https://<домен>/grafana/, GRAFANA_SUB_PATH=true.
       - GF_SERVER_ROOT_URL=${GRAFANA_ROOT_URL:-http://localhost:4181/}

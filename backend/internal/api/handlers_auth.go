@@ -19,6 +19,23 @@ func MeHandler() http.HandlerFunc {
 	}
 }
 
+// HeaderGrafanaRole — роль для Grafana auth.proxy (GF_AUTH_PROXY_HEADERS=Role:X-Grafana-Role).
+const HeaderGrafanaRole = "X-Grafana-Role"
+
+// GrafanaAuthHandler — ext_authz Envoy для /grafana: роль ArcSpace → роль Grafana
+// (админ — Admin, остальные — Viewer: дашборды без Explore). Заголовок ставится на
+// любой разрешённый запрос: Envoy им перезаписывает присланный клиентом X-Grafana-Role.
+func GrafanaAuthHandler() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		role := "Viewer"
+		if auth.ContextRole(r.Context()).Level() >= auth.RoleAdmin.Level() {
+			role = "Admin"
+		}
+		w.Header().Set(HeaderGrafanaRole, role)
+		w.WriteHeader(http.StatusOK)
+	}
+}
+
 // AdminUsersHandler: GET /api/admin/users — список пользователей,
 // POST /api/admin/users — добавление в белый список {emails, role?},
 // PATCH /api/admin/users/{email} — смена роли,
