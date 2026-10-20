@@ -59,6 +59,7 @@ All architectural decisions for ArcSpace are recorded as ADR files in this direc
 | [053](053-project-docs-gitlab-sync.md) | Публикуемая документация проекта в GitLab | Accepted | 2026-10-19 |
 | [054](054-project-list-scopes.md) | Разделы списка проектов и административная навигация | Accepted | 2026-10-20 |
 | [055](055-project-status-summary.md) | Серверная сводка готовности проекта | Accepted | 2026-10-20 |
+| [056](056-plantuml-render-cache.md) | Кэширование рендеринга PlantUML в процессе API | Accepted | 2026-10-20 |
 
 ## Нумерация
 
