@@ -165,15 +165,46 @@ func SetProjectListFlagHandler(pool *pgxpool.Pool, projectID, action string) htt
 				return
 			}
 			if body.Value {
-				_, _ = pool.Exec(ctx, `INSERT INTO project_favorites (project_id,email) VALUES ($1,$2) ON CONFLICT DO NOTHING`, projectID, email)
+				_, err := pool.Exec(ctx, `INSERT INTO project_favorites (project_id,email) VALUES ($1,$2) ON CONFLICT DO NOTHING`, projectID, email)
+				if err != nil {
+					slog.Error("add project favorite", "error", err, "project_id", projectID)
+					JSONError(w, "failed to update favorite", http.StatusInternalServerError)
+					return
+				}
 			} else {
-				_, _ = pool.Exec(ctx, `DELETE FROM project_favorites WHERE project_id=$1 AND email=$2`, projectID, email)
+				_, err := pool.Exec(ctx, `DELETE FROM project_favorites WHERE project_id=$1 AND email=$2`, projectID, email)
+				if err != nil {
+					slog.Error("remove project favorite", "error", err, "project_id", projectID)
+					JSONError(w, "failed to update favorite", http.StatusInternalServerError)
+					return
+				}
 			}
 		case "archive":
+			email := strings.ToLower(strings.TrimSpace(auth.ContextEmail(r.Context())))
+			if email == "" {
+				JSONError(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+			archivedAt := any(nil)
 			if body.Value {
-				_, _ = pool.Exec(ctx, `UPDATE saved_projects SET archived_at=NOW() WHERE id=$1`, projectID)
-			} else {
-				_, _ = pool.Exec(ctx, `UPDATE saved_projects SET archived_at=NULL WHERE id=$1`, projectID)
+				archivedAt = time.Now().UTC()
+			}
+			// Архив влияет на видимость проекта для всей рабочей области, поэтому
+			// менять его вправе только автор; администратор может восстановить
+			// ошибочно архивированный проект. Условие в UPDATE не оставляет окна
+			// между проверкой владельца и записью.
+			result, err := pool.Exec(ctx,
+				`UPDATE saved_projects SET archived_at=$1 WHERE id=$2 AND (author=$3 OR $4)`,
+				archivedAt, projectID, email, auth.ContextRole(r.Context()) == auth.RoleAdmin)
+			if err != nil {
+				slog.Error("archive project", "error", err, "project_id", projectID)
+				JSONError(w, "failed to update archive", http.StatusInternalServerError)
+				return
+			}
+			if result.RowsAffected() == 0 {
+				// Не раскрываем по ответу, существует ли чужой проект.
+				JSONError(w, "project not found", http.StatusNotFound)
+				return
 			}
 		default:
 			JSONError(w, "not found", http.StatusNotFound)
@@ -196,6 +227,11 @@ func SaveProjectHandler(pool *pgxpool.Pool) http.HandlerFunc {
 			return
 		}
 		req.Author = strings.TrimSpace(req.Author)
+		// Авторство — серверная идентичность, а не поле из браузера. Старый
+		// режим без аутентификации остаётся совместимым с существующими тестами.
+		if email := strings.ToLower(strings.TrimSpace(auth.ContextEmail(r.Context()))); email != "" {
+			req.Author = email
+		}
 		req.Architect = strings.TrimSpace(req.Architect)
 		req.Title = strings.TrimSpace(req.Title)
 		req.Requirements = strings.TrimSpace(req.Requirements)
@@ -318,10 +354,12 @@ func UpdateProjectHandler(pool *pgxpool.Pool) http.HandlerFunc {
 			return
 		}
 
+		// Автор проекта неизменяем: клиентское поле author нельзя использовать
+		// для захвата права на архивирование чужого проекта.
 		_, err = pool.Exec(ctx,
-			`UPDATE saved_projects SET author=COALESCE(NULLIF($1, ''), author), title=COALESCE(NULLIF($2, ''), title), requirements=$3, result=$4,
-			        architect=COALESCE(NULLIF($6, ''), architect), updated_at=NOW() WHERE id=$5`,
-			req.Author, req.Title, req.Requirements, string(resultJSON), id, strings.TrimSpace(req.Architect))
+			`UPDATE saved_projects SET title=COALESCE(NULLIF($1, ''), title), requirements=$2, result=$3,
+			        architect=COALESCE(NULLIF($5, ''), architect), updated_at=NOW() WHERE id=$4`,
+			req.Title, req.Requirements, string(resultJSON), id, strings.TrimSpace(req.Architect))
 		if err != nil {
 			slog.Error("update project", "error", err)
 			JSONError(w, "database error", http.StatusInternalServerError)
