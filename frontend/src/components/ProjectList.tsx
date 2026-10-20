@@ -1,5 +1,5 @@
 ﻿import { useState, useEffect, useMemo } from "react";
-import { Archive, ArrowDownAZ, CalendarArrowDown, ClockArrowDown, Copy, FolderOpen, Loader2, MoreHorizontal, RotateCw, Search, Star, Trash2, User, X } from "lucide-react";
+import { AlertTriangle, Archive, ArrowDownAZ, CalendarArrowDown, CheckCircle2, ClockArrowDown, Copy, FolderOpen, Loader2, MoreHorizontal, RotateCw, Search, Star, Trash2, User, X } from "lucide-react";
 import { listProjects, deleteProject, copyProject, setProjectArchived, setProjectFavorite, type ProjectListItem } from "../services/api";
 
 interface ProjectListProps {
@@ -10,6 +10,8 @@ interface ProjectListProps {
 type ProjectScope = "all" | "mine" | "favorites" | "archived";
 const scopeLabel: Record<ProjectScope, string> = { all: "Все", mine: "Мои", favorites: "Избранные", archived: "Архив" };
 type ProjectSort = "updated" | "created" | "title";
+type GenerationFilter = "all" | "generating" | "ready";
+type RiskFilter = "all" | "open" | "clear";
 
 const sortOptions: { value: ProjectSort; label: string }[] = [
   { value: "updated", label: "Сначала обновлённые" },
@@ -76,6 +78,8 @@ export function ProjectList({ onOpenProject, onRefresh }: ProjectListProps) {
   const [scope, setScope] = useState<ProjectScope>("all");
   const [author, setAuthor] = useState("all");
   const [sort, setSort] = useState<ProjectSort>("updated");
+  const [generation, setGeneration] = useState<GenerationFilter>("all");
+  const [risk, setRisk] = useState<RiskFilter>("all");
   const [menuProjectId, setMenuProjectId] = useState<string | null>(null);
   const [copying, setCopying] = useState<string | null>(null);
   // Только что созданная копия: подсветка в списке и ссылка «Открыть».
@@ -101,13 +105,21 @@ export function ProjectList({ onOpenProject, onRefresh }: ProjectListProps) {
 
   const filtered = useMemo(() => {
     const q = norm(query);
-    const matching = projects.filter((p) => (!q || norm(displayTitleOf(p)).includes(q)) && (author === "all" || (p.architect || p.author) === author));
+    const matching = projects.filter((p) => {
+      const summary = p.summary;
+      const generating = !!summary?.backgroundJob;
+      const ready = !!summary && !generating && summary.prdReady && summary.diagramsReady === summary.diagramsTotal && summary.wbsReady;
+      const hasRisks = (summary?.openRisks ?? 0) > 0;
+      return (!q || norm(displayTitleOf(p)).includes(q)) && (author === "all" || (p.architect || p.author) === author)
+        && (generation === "all" || (generation === "generating" ? generating : ready))
+        && (risk === "all" || (risk === "open" ? hasRisks : !hasRisks));
+    });
     return matching.sort((a, b) => {
       if (sort === "title") return displayTitleOf(a).localeCompare(displayTitleOf(b), "ru");
       const field = sort === "created" ? "created_at" : "updated_at";
       return new Date(b[field]).getTime() - new Date(a[field]).getTime();
     });
-  }, [projects, query, author, sort]);
+  }, [projects, query, author, sort, generation, risk]);
 
   const handleDelete = async (p: ProjectListItem, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -218,6 +230,10 @@ export function ProjectList({ onOpenProject, onRefresh }: ProjectListProps) {
                 </span>
               </div>
             )}
+            {p.summary && <div className="flex flex-wrap gap-1.5 mb-1.5 text-[10px] font-mono">
+              {p.summary.backgroundJob ? <span className="inline-flex items-center gap-1 rounded bg-cyan-950/50 px-1.5 py-0.5 text-cyan-300"><Loader2 className="w-3 h-3 animate-spin" />Генерация</span> : <span className="inline-flex items-center gap-1 rounded bg-elevated px-1.5 py-0.5 text-muted"><CheckCircle2 className="w-3 h-3 text-emerald-400" />PRD {p.summary.prdReady ? "готов" : "—"} · схемы {p.summary.diagramsReady}/{p.summary.diagramsTotal} · WBS {p.summary.wbsReady ? "готова" : "—"}</span>}
+              {p.summary.openRisks > 0 && <span className="inline-flex items-center gap-1 rounded bg-amber-950/40 px-1.5 py-0.5 text-amber-300"><AlertTriangle className="w-3 h-3" />Рисков: {p.summary.openRisks}</span>}
+            </div>}
             {files.length > 0 && (
               <div className="flex flex-wrap gap-1 mb-1">
                 {files.slice(0, 5).map((file, i) => (
@@ -278,7 +294,7 @@ export function ProjectList({ onOpenProject, onRefresh }: ProjectListProps) {
             Сохранённые проекты
           </span>
           <span className="text-[12.5px] font-mono text-muted ml-auto" data-testid="project-count">
-          {query.trim() || author !== "all" ? `${filtered.length} из ${projects.length}` : projects.length}
+          {query.trim() || author !== "all" || generation !== "all" || risk !== "all" ? `${filtered.length} из ${projects.length}` : projects.length}
           </span>
           <button
             onClick={load}
@@ -331,6 +347,10 @@ export function ProjectList({ onOpenProject, onRefresh }: ProjectListProps) {
               {sortOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
             </select>
           </label>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-2.5">
+          <select aria-label="Фильтр по генерации" value={generation} onChange={(e) => setGeneration(e.target.value as GenerationFilter)} className="bg-input border border-panel rounded-md px-2 py-1.5 text-xs font-mono text-primary cursor-pointer"><option value="all">Любая готовность</option><option value="generating">Идёт генерация</option><option value="ready">Все артефакты готовы</option></select>
+          <select aria-label="Фильтр по рискам" value={risk} onChange={(e) => setRisk(e.target.value as RiskFilter)} className="bg-input border border-panel rounded-md px-2 py-1.5 text-xs font-mono text-primary cursor-pointer"><option value="all">Любые риски</option><option value="open">Есть незакрытые риски</option><option value="clear">Без незакрытых рисков</option></select>
         </div>
         {copied && (
           <div role="status" className="mb-2.5 flex items-center gap-2 rounded-lg border border-cyan-500/40 bg-cyan-950/20 px-3 py-2 text-[12px] font-mono text-primary">
