@@ -13,8 +13,21 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
+	"arcspace/backend/internal/llmlog"
 	"arcspace/backend/internal/observability"
 )
+
+// jobProjectID — проект задания: из записи job, иначе из payload.projectId.
+func jobProjectID(job *Job) string {
+	if job.ProjectID != "" {
+		return job.ProjectID
+	}
+	var p struct {
+		ProjectID string `json:"projectId"`
+	}
+	_ = json.Unmarshal(job.Payload, &p)
+	return p.ProjectID
+}
 
 // Processor — функция, исполняющая job конкретного типа.
 // Возвращает тело результата и опциональный projectID (если результат
@@ -235,6 +248,8 @@ func (m *Manager) runJob(ctx context.Context, job *Job) {
 	// job_id/trace_id корреляцию в Loki.
 	logger := observability.JobLogger(job.ID, string(job.Type), job.Author)
 	ctx = observability.WithLogger(ctx, logger)
+	// FinOps: every LLM call of the job is charged to its project, author and run.
+	ctx = llmlog.WithAttribution(ctx, llmlog.Attribution{ProjectID: jobProjectID(job), User: job.Author, JobID: job.ID})
 	var span trace.Span
 	if rt := observability.Global(); rt != nil && rt.Tracer != nil {
 		var newCtx context.Context

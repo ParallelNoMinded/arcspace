@@ -188,6 +188,7 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		{"050_user_tours", userToursSQL},
 		{"051_project_docs_integrations", projectDocsIntegrationsSQL},
 		{"052_project_list_scopes", projectListScopesSQL},
+		{"053_llm_calls_attribution", llmlogstore.AttributionSchema},
 	}
 
 	for _, m := range migrations {

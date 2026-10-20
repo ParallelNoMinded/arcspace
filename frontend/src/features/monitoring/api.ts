@@ -30,7 +30,22 @@ export interface LLMCall {
   promptTokens: number;
   completionTokens: number;
   costUsd: number;
+  projectId?: string;
+  user?: string;
+  jobId?: string;
 }
+
+/** Расход по проекту, пользователю или прогону; key "" — вызовы без атрибуции. */
+export interface LLMSpend {
+  key: string;
+  calls: number;
+  tokens: number;
+  costUsd: number;
+  /** вызовы с токенами по $0: бесплатные модели или модели без цены */
+  zeroCost: number;
+}
+
+export type SpendBy = "project" | "user" | "job";
 
 export interface LLMStat {
   model: string;
@@ -43,7 +58,7 @@ export interface LLMStat {
   costUsd: number;
 }
 
-export interface LLMCallFilter { hours?: number; model?: string; purpose?: string; outcome?: string; limit?: number }
+export interface LLMCallFilter { hours?: number; model?: string; purpose?: string; outcome?: string; project?: string; job?: string; user?: string; limit?: number }
 
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { headers: { "Content-Type": "application/json" }, ...init });
@@ -61,6 +76,7 @@ export const monitoringApi = {
   ack: (id: number) => call<{ ok: boolean }>(`/api/monitoring/alerts/${id}/ack`, { method: "POST" }),
   llmCalls: (f: LLMCallFilter = {}) => call<LLMCall[]>(`/api/monitoring/llm/calls?${query({ ...f })}`),
   llmStats: (hours = 24) => call<LLMStat[]>(`/api/monitoring/llm/stats?hours=${hours}`),
+  llmSpend: (by: SpendBy, hours = 24) => call<LLMSpend[]>(`/api/monitoring/llm/spend?by=${by}&hours=${hours}`),
 };
 
 export const SEVERITY_LABEL: Record<Alert["severity"], string> = { critical: "критично", high: "высокая", medium: "средняя" };

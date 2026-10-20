@@ -53,6 +53,17 @@ func checkRoleRW(read, write auth.Role, next http.HandlerFunc) http.HandlerFunc 
 	}
 }
 
+// authenticateLLM — после аутентификации помечает LLM-вызовы запроса его
+// пользователем (атрибуция расхода, FinOps B4).
+func authenticateLLM(authn func(http.HandlerFunc) http.HandlerFunc) func(http.HandlerFunc) http.HandlerFunc {
+	return func(next http.HandlerFunc) http.HandlerFunc {
+		return authn(func(w http.ResponseWriter, r *http.Request) {
+			ctx := llmlog.WithAttribution(r.Context(), llmlog.Attribution{User: auth.ContextEmail(r.Context())})
+			next(w, r.WithContext(ctx))
+		})
+	}
+}
+
 // registerMonitoringRoutes — алерты и журнал LLM-вызовов (admin).
 func registerMonitoringRoutes(mux *http.ServeMux, cfg *config.Config, authStore *auth.Store, llm llmlog.Store, alerts alerting.Store) {
 	authn := auth.Authenticate(auth.Mode(cfg.AuthMode), authStore)
@@ -80,7 +91,7 @@ func registerRoutes(
 	jobManager *jobs.Manager,
 	vlt *vault.Vault,
 ) {
-	authn := auth.Authenticate(auth.Mode(cfg.AuthMode), authStore)
+	authn := authenticateLLM(auth.Authenticate(auth.Mode(cfg.AuthMode), authStore))
 
 	var agentClient *db.AgentClient
 	var pool *pgxpool.Pool
