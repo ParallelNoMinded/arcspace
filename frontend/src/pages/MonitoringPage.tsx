@@ -34,19 +34,22 @@ const STATUS_COLOR: Record<string, string> = {
   canceled: "badge badge-neutral",
 };
 
-/** Трейс в Grafana Explore (источник Tempo): у Tempo нет своего интерфейса. */
-function grafanaTraceUrl(base: string, traceId: string): string {
-  const panes = { a: { datasource: "tempo", queries: [{ refId: "A", datasource: { type: "tempo", uid: "tempo" }, queryType: "traceql", query: traceId }], range: { from: "now-24h", to: "now" } } };
+function grafanaExploreUrl(base: string, datasource: { type: string; uid: string }, query: Record<string, string>, from: string): string {
+  const panes = { a: { datasource: datasource.uid, queries: [{ refId: "A", datasource, ...query }], range: { from, to: "now" } } };
   return `${base.replace(/\/$/, "")}/explore?schemaVersion=1&panes=${encodeURIComponent(JSON.stringify(panes))}`;
 }
 
-function grafanaKioskUrl(base: string, theme: string): string {
-  const sep = base.includes("?") ? "&" : "?";
-  return `${base}${sep}kiosk&theme=${theme}`;
+/** Трейс в Grafana Explore (источник Tempo): у Tempo нет своего интерфейса. */
+function grafanaTraceUrl(base: string, traceId: string): string {
+  return grafanaExploreUrl(base, { type: "tempo", uid: "tempo" }, { queryType: "traceql", query: traceId }, "now-24h");
+}
+
+/** GRAFANA_URL — корень Grafana; дашборд «ArcSpace — Overview» из deploy/observability. */
+function grafanaOverviewUrl(base: string, theme: string): string {
+  return `${base.replace(/\/$/, "")}/d/arcspace-overview?kiosk&theme=${theme}`;
 }
 
 function EmptyLokiPanel({ base }: { base: string }) {
-  const sep = base.includes("?") ? "&" : "?";
   return (
     <div className="flex h-full flex-col gap-3 items-center justify-center text-center p-8">
       <div className="w-12 h-12 rounded-xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center">
@@ -56,7 +59,7 @@ function EmptyLokiPanel({ base }: { base: string }) {
         Логи отображаются в Grafana Explore. Откройте в отдельной вкладке.
       </div>
       <a
-        href={`${base}${sep}orgId=1&var-datasource=loki`}
+        href={grafanaExploreUrl(base, { type: "loki", uid: "loki" }, { expr: '{service_name="arcspace"}' }, "now-1h")}
         target="_blank"
         rel="noreferrer"
         className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono rounded-lg border border-accent/30 text-accent hover:bg-accent/10 transition-colors"
@@ -310,7 +313,7 @@ export function MonitoringPage({ initialTab, onOpenLink }: { initialTab?: Monito
   const isDark = theme === "dark";
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+    <div className="h-full min-h-0 flex flex-col overflow-hidden">
       {/* Под-табы (разработчик видит только Консистентность) */}
       <div className="flex items-center gap-1 px-4 border-b border-panel bg-panel/60">
         {visibleTabs.map((t) => (
@@ -349,7 +352,7 @@ export function MonitoringPage({ initialTab, onOpenLink }: { initialTab?: Monito
             {status?.grafana ? (
               <iframe
                 title="Grafana Overview"
-                src={grafanaKioskUrl(grafana, isDark ? "dark" : "light")}
+                src={grafanaOverviewUrl(grafana, isDark ? "dark" : "light")}
                 className="w-full h-full rounded-xl border-2 border-panel bg-card"
                 sandbox="allow-scripts allow-same-origin allow-forms"
               />

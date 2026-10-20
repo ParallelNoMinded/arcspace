@@ -37,6 +37,7 @@ static_resources:
                       domains: ["*"]
                       routes:
                         # Grafana отдаёт себя под /grafana сама (GF_SERVER_SERVE_FROM_SUB_PATH).
+                        # Пользователь — из oauth2-proxy, роль — из ArcSpace (ext_authz ниже).
                         - match:
                             prefix: "/grafana"
                           route:
@@ -49,6 +50,10 @@ static_resources:
                             cluster: phoenix
                             prefix_rewrite: "/"
                             timeout: 0s
+                          typed_per_filter_config:
+                            envoy.filters.http.ext_authz:
+                              "@type": type.googleapis.com/envoy.extensions.filters.http.ext_authz.v3.ExtAuthzPerRoute
+                              disabled: true
                         # Served directly, not redirected: an Envoy redirect would carry the
                         # http scheme of the oauth2-proxy hop instead of the public https.
                         - match:
@@ -57,13 +62,45 @@ static_resources:
                             cluster: phoenix
                             prefix_rewrite: "/"
                             timeout: 0s
+                          typed_per_filter_config:
+                            envoy.filters.http.ext_authz:
+                              "@type": type.googleapis.com/envoy.extensions.filters.http.ext_authz.v3.ExtAuthzPerRoute
+                              disabled: true
                         # timeout: 0 — обязательно для SSE (/api/jobs/{id}/stream).
                         - match:
                             prefix: "/"
                           route:
                             cluster: arcspace
                             timeout: 0s
+                          typed_per_filter_config:
+                            envoy.filters.http.ext_authz:
+                              "@type": type.googleapis.com/envoy.extensions.filters.http.ext_authz.v3.ExtAuthzPerRoute
+                              disabled: true
                 http_filters:
+                  # Роль Grafana по роли ArcSpace: ArcSpace по email из oauth2-proxy отвечает
+                  # X-Grafana-Role, Envoy перезаписывает им одноимённый заголовок клиента.
+                  # Включён только на маршруте /grafana. Ответ не 2xx — запрос отклоняется.
+                  - name: envoy.filters.http.ext_authz
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.ext_authz.v3.ExtAuthz
+                      transport_api_version: V3
+                      failure_mode_allow: false
+                      http_service:
+                        server_uri:
+                          uri: http://arcspace:8080
+                          cluster: arcspace
+                          timeout: 2s
+                        path_prefix: /api/internal/grafana-auth
+                        authorization_request:
+                          allowed_headers:
+                            patterns:
+                              - exact: x-auth-request-email
+                              - exact: x-forwarded-email
+                              - exact: x-dev-email
+                        authorization_response:
+                          allowed_upstream_headers:
+                            patterns:
+                              - exact: x-grafana-role
                   - name: envoy.filters.http.router
                     typed_config:
                       "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router

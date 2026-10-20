@@ -83,6 +83,10 @@ cd <каталог деплоя> && ENV_FILE=<ENV_FILE деплоя> bash observ
 3. **Проверка.** «Мониторинг → Обзор»: каждый компонент показывает «работает»,
    «не настроен» (какая переменная) или «не отвечает» (адрес и ошибка).
 
+Роли в Grafana берутся из ArcSpace: Envoy (ext_authz) спрашивает у ArcSpace роль по
+email из oauth2-proxy; админ ArcSpace — Admin в Grafana (с Explore), остальные — Viewer
+(дашборды без Explore). Смена роли в ArcSpace доходит до Grafana за 1–2 минуты.
+
 Порты стека публикуются только на 127.0.0.1 сервера: снаружи Grafana и Phoenix
 доступны только через авторизацию oauth2-proxy. `OTEL_EXPORTER_OTLP_ENDPOINT`
 для ArcSpace override задаёт сам (`otel-collector:4318`).

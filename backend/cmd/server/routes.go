@@ -124,6 +124,9 @@ func registerRoutes(
 
 	// Мониторинг: статус observability-стека (все роли) и последние job (admin).
 	mux.HandleFunc("/api/monitoring/status", gate(auth.RoleDeveloper, api.MonitoringStatusHandler(dbConn != nil)))
+	// ext_authz Envoy для /grafana (deploy/observability/envoy.yaml): Envoy дописывает к
+	// префиксу исходный путь. Без CORS: preflight не должен проходить без роли.
+	mux.HandleFunc("/api/internal/grafana-auth/", authn(api.GrafanaAuthHandler()))
 	if jobManager != nil {
 		mux.HandleFunc("/api/admin/jobs/recent", gate(auth.RoleAdmin, api.RecentJobsHandler(jobManager)))
 	}
