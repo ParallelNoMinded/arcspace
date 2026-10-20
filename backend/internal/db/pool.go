@@ -190,6 +190,7 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		{"052_project_list_scopes", projectListScopesSQL},
 		{"053_llm_calls_attribution", llmlogstore.AttributionSchema},
 		{"054_finops_projects_view", finopsProjectsViewSQL},
+		{"055_model_prices", modelPricesSQL},
 	}
 
 	for _, m := range migrations {
@@ -201,6 +202,19 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 	slog.Info("migrations complete")
 	return nil
 }
+
+// modelPricesSQL — цены моделей, заданные администратором (FinOps B5). Они
+// перекрывают встроенную таблицу и AI_PRICING_JSON; удаление строки
+// возвращает цену из них.
+const modelPricesSQL = `
+CREATE TABLE IF NOT EXISTS model_prices (
+    model                TEXT PRIMARY KEY,
+    prompt_usd_per_m     DOUBLE PRECISION NOT NULL CHECK (prompt_usd_per_m >= 0),
+    completion_usd_per_m DOUBLE PRECISION NOT NULL CHECK (completion_usd_per_m >= 0),
+    updated_by           TEXT NOT NULL DEFAULT '',
+    updated_at           TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+`
 
 // finopsProjectsViewSQL — названия проектов для дашборда FinOps в Grafana.
 // Роль grafana_ro читает только id и название через представление, без

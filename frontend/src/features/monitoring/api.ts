@@ -47,6 +47,19 @@ export interface LLMSpend {
 
 export type SpendBy = "project" | "user" | "job";
 
+/** Цена модели, $ за 1M токенов; source — откуда: код, AI_PRICING_JSON или администратор. */
+export interface ModelPrice {
+  model: string;
+  promptUsdPerM: number;
+  completionUsdPerM: number;
+  source: "default" | "file" | "admin";
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
+/** Модель, чьи вызовы за 7 дней записаны по $0, потому что цены нет. */
+export interface UnpricedModel { model: string; calls: number; tokens: number }
+
 export interface LLMStat {
   model: string;
   purpose: string;
@@ -77,6 +90,10 @@ export const monitoringApi = {
   llmCalls: (f: LLMCallFilter = {}) => call<LLMCall[]>(`/api/monitoring/llm/calls?${query({ ...f })}`),
   llmStats: (hours = 24) => call<LLMStat[]>(`/api/monitoring/llm/stats?hours=${hours}`),
   llmSpend: (by: SpendBy, hours = 24) => call<LLMSpend[]>(`/api/monitoring/llm/spend?by=${by}&hours=${hours}`),
+  prices: () => call<{ prices: ModelPrice[]; unpriced: UnpricedModel[] }>("/api/monitoring/llm/prices"),
+  setPrice: (model: string, promptUsdPerM: number, completionUsdPerM: number) =>
+    call<ModelPrice>("/api/monitoring/llm/prices", { method: "PUT", body: JSON.stringify({ model, promptUsdPerM, completionUsdPerM }) }),
+  resetPrice: (model: string) => call<Record<string, never>>(`/api/monitoring/llm/prices?model=${encodeURIComponent(model)}`, { method: "DELETE" }),
 };
 
 export const SEVERITY_LABEL: Record<Alert["severity"], string> = { critical: "критично", high: "высокая", medium: "средняя" };

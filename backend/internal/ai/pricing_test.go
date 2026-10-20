@@ -78,3 +78,31 @@ func TestStreamUsage(t *testing.T) {
 		t.Fatalf("reported: %+v", got)
 	}
 }
+
+// Admin prices win over the table, name new models, and removing one falls
+// back to the table again.
+func TestAdminPricesOverrideTable(t *testing.T) {
+	resetPricing(t)
+	LoadPricing()
+	SetAdminPrices(map[string]ModelPrice{"openai/gpt-4o": {PromptUSDPerM: 2, CompletionUSDPerM: 8}, "acme/new": {PromptUSDPerM: 1, CompletionUSDPerM: 1}})
+	if mp, _ := LookupModelPrice("openai/gpt-4o"); mp.PromptUSDPerM != 2 {
+		t.Fatalf("admin price ignored: %+v", mp)
+	}
+	if !IsPriced("acme/new") {
+		t.Fatal("admin price for a new model")
+	}
+	src := map[string]PriceSource{}
+	for _, e := range PriceTable() {
+		src[e.Model] = e.Src
+	}
+	if src["openai/gpt-4o"] != PriceAdmin || src["acme/new"] != PriceAdmin || src["openai/gpt-4o-mini"] != PriceDefault {
+		t.Fatalf("sources: %v", src)
+	}
+	SetAdminPrices(nil)
+	if mp, _ := LookupModelPrice("openai/gpt-4o"); mp.PromptUSDPerM != 2.5 {
+		t.Fatalf("fallback to table: %+v", mp)
+	}
+	if IsPriced("acme/new") {
+		t.Fatal("removed admin price still priced")
+	}
+}

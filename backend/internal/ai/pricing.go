@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -32,9 +33,27 @@ var defaultPricing = map[string]ModelPrice{
 	"minimax/minimax-m3:free":            {PromptUSDPerM: 0, CompletionUSDPerM: 0},
 }
 
+// PriceSource says where a model's price comes from.
+type PriceSource string
+
+const (
+	PriceDefault PriceSource = "default" // built into the code
+	PriceFile    PriceSource = "file"    // AI_PRICING_JSON
+	PriceAdmin   PriceSource = "admin"   // set by an admin, stored in the DB
+)
+
+// PriceEntry is one row of the price table.
+type PriceEntry struct {
+	Model string      `json:"model"`
+	Price ModelPrice  `json:"price"`
+	Src   PriceSource `json:"source"`
+}
+
 type pricingState struct {
 	mu            sync.RWMutex
 	byModel       map[string]ModelPrice
+	source        map[string]PriceSource
+	admin         map[string]ModelPrice
 	envPrompt     float64
 	envCompletion float64
 }
@@ -43,11 +62,43 @@ var pricing = newPricingState()
 
 func newPricingState() *pricingState {
 	// -1 = env fallback not set. A zero value here used to zero out every price.
-	p := &pricingState{byModel: make(map[string]ModelPrice, len(defaultPricing)), envPrompt: -1, envCompletion: -1}
+	p := &pricingState{byModel: make(map[string]ModelPrice, len(defaultPricing)), source: map[string]PriceSource{},
+		admin: map[string]ModelPrice{}, envPrompt: -1, envCompletion: -1}
 	for k, v := range defaultPricing {
 		p.byModel[k] = v
+		p.source[k] = PriceDefault
 	}
 	return p
+}
+
+// SetAdminPrices replaces the admin prices (from the DB). They win over the
+// built-in table and AI_PRICING_JSON; a model removed here falls back to them.
+func SetAdminPrices(prices map[string]ModelPrice) {
+	next := make(map[string]ModelPrice, len(prices))
+	for k, v := range prices {
+		next[k] = v
+	}
+	pricing.mu.Lock()
+	pricing.admin = next
+	pricing.mu.Unlock()
+	unpricedWarned.Clear()
+}
+
+// PriceTable lists every model with a price, admin prices first in effect.
+func PriceTable() []PriceEntry {
+	pricing.mu.RLock()
+	defer pricing.mu.RUnlock()
+	out := make([]PriceEntry, 0, len(pricing.byModel)+len(pricing.admin))
+	for m, p := range pricing.admin {
+		out = append(out, PriceEntry{Model: m, Price: p, Src: PriceAdmin})
+	}
+	for m, p := range pricing.byModel {
+		if _, ok := pricing.admin[m]; !ok {
+			out = append(out, PriceEntry{Model: m, Price: p, Src: pricing.source[m]})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Model < out[j].Model })
+	return out
 }
 
 func LoadPricing() {
@@ -64,6 +115,7 @@ func LoadPricing() {
 				pricing.mu.Lock()
 				for k, v := range external {
 					pricing.byModel[k] = v
+					pricing.source[k] = PriceFile
 				}
 				pricing.mu.Unlock()
 				slog.Info("pricing: loaded", "path", path, "models", len(external))
@@ -82,13 +134,17 @@ func LoadPricing() {
 	}
 }
 
-// LookupModelPrice returns the model's price and whether it is known. The
-// table (defaults + AI_PRICING_JSON) wins; AI_PRICE_INPUT/OUTPUT_USD_PER_M
-// is only a fallback for models missing from it. An unknown model costs 0
-// but reports ok=false, so callers can flag the call instead of hiding spend.
+// LookupModelPrice returns the model's price and whether it is known. Admin
+// prices win, then the table (defaults + AI_PRICING_JSON);
+// AI_PRICE_INPUT/OUTPUT_USD_PER_M is only a fallback for models missing from
+// both. An unknown model costs 0 but reports ok=false, so callers can flag
+// the call instead of hiding spend.
 func LookupModelPrice(model string) (ModelPrice, bool) {
 	pricing.mu.RLock()
 	defer pricing.mu.RUnlock()
+	if mp, ok := pricing.admin[model]; ok {
+		return mp, true
+	}
 	if mp, ok := pricing.byModel[model]; ok {
 		return mp, true
 	}

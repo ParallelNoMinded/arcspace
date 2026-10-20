@@ -251,6 +251,10 @@ func NewServer() (*Server, error) {
 			case <-time.After(5 * time.Second):
 			}
 		}
+		// Цены моделей от администратора перекрывают таблицу и AI_PRICING_JSON.
+		if err := api.LoadAdminPrices(ctx, dbConn.Pool); err != nil {
+			slog.Warn("model prices: load", "error", err)
+		}
 		srv.alerts = alertstore.New(dbConn.Pool)
 		engine := alerting.NewEngine(srv.alerts, api.AlertRules(dbConn.Pool, srv.llmLog)...)
 		go api.RunAlerting(ctx, engine, srv.alerts, time.Minute)
@@ -266,7 +270,7 @@ func (s *Server) Start() {
 		s.skillStore, s.mcpHost, s.providers, s.mr, s.sfs, s.skillsDir, s.authStore,
 		s.jobManager, s.vault)
 	if s.llmLog != nil && s.alerts != nil {
-		registerMonitoringRoutes(mux, s.cfg, s.authStore, s.llmLog, s.alerts)
+		registerMonitoringRoutes(mux, s.cfg, s.authStore, s.llmLog, s.alerts, s.dbConn.Pool)
 	}
 
 	// Observability-обёртка: трейсы (otelhttp), HTTP-метрики, X-Request-Id,
