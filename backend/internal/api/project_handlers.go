@@ -26,6 +26,45 @@ type ProjectItem struct {
 	UpdatedAt    time.Time         `json:"updated_at"`
 	Archived     bool              `json:"archived"`
 	Favorite     bool              `json:"favorite"`
+	Summary      ProjectSummary    `json:"summary"`
+}
+
+// ProjectSummary — компактная, подтверждаемая сервером сводка для карточки
+// списка: клиенту не нужно загружать полный проект, чтобы понять, что готово
+// и есть ли незавершённая фоновая работа.
+type ProjectSummary struct {
+	PRDReady       bool   `json:"prdReady"`
+	DiagramsReady  int    `json:"diagramsReady"`
+	DiagramsTotal  int    `json:"diagramsTotal"`
+	WBSReady       bool   `json:"wbsReady"`
+	OpenRisks      int    `json:"openRisks"`
+	BackgroundJob  string `json:"backgroundJob,omitempty"`
+	BackgroundType string `json:"backgroundType,omitempty"`
+}
+
+func projectSummary(requirements string, resultJSON []byte, jobStatus, jobType string) ProjectSummary {
+	s := ProjectSummary{PRDReady: strings.TrimSpace(requirements) != "", DiagramsTotal: 7, BackgroundJob: jobStatus, BackgroundType: jobType}
+	var result AnalysisResponse
+	if err := json.Unmarshal(resultJSON, &result); err != nil {
+		return s
+	}
+	for _, diagram := range []*C4Diagram{result.C1Context, result.C2Containers, result.C3, result.Deploy, result.Sequence, result.ER, result.API} {
+		if diagram != nil {
+			s.DiagramsReady++
+		}
+	}
+	s.WBSReady = len(result.WBSTasks) > 0 || len(result.WBSPhases) > 0
+	for _, risk := range result.Risks {
+		if risk.Status != "resolved" && risk.Status != "closed" {
+			s.OpenRisks++
+		}
+	}
+	for _, task := range result.WBSTasks {
+		if task.NormRisk == NormRiskPending {
+			s.OpenRisks++
+		}
+	}
+	return s
 }
 
 type SaveProjectReq struct {
@@ -116,8 +155,15 @@ func ListProjectsHandler(pool *pgxpool.Pool) http.HandlerFunc {
 			`SELECT p.id, p.author, p.architect,
 		        COALESCE(NULLIF(title, ''), LEFT(requirements, 60)) AS title,
 		        LEFT(p.requirements, 100) AS requirements, p.created_at, p.updated_at,
-		        p.archived_at IS NOT NULL, f.project_id IS NOT NULL
+		        p.archived_at IS NOT NULL, f.project_id IS NOT NULL, p.result,
+		        COALESCE(active_job.status, ''), COALESCE(active_job.type, '')
 			 FROM saved_projects p LEFT JOIN project_favorites f ON f.project_id=p.id AND f.email=$1
+			 LEFT JOIN LATERAL (
+				 SELECT status::text, type::text FROM analysis_jobs j
+				 WHERE j.status IN ('queued', 'running')
+				   AND (j.project_id = p.id OR j.payload->>'projectId' = p.id::text)
+				 ORDER BY j.created_at DESC LIMIT 1
+			 ) active_job ON true
 			 WHERE `+where+` ORDER BY p.updated_at DESC`, email)
 		if err != nil {
 			slog.Error("list projects query", "error", err)
@@ -129,10 +175,13 @@ func ListProjectsHandler(pool *pgxpool.Pool) http.HandlerFunc {
 		projects := make([]ProjectItem, 0)
 		for rows.Next() {
 			var p ProjectItem
-			if err := rows.Scan(&p.ID, &p.Author, &p.Architect, &p.Title, &p.Requirements, &p.CreatedAt, &p.UpdatedAt, &p.Archived, &p.Favorite); err != nil {
+			var resultJSON []byte
+			var jobStatus, jobType string
+			if err := rows.Scan(&p.ID, &p.Author, &p.Architect, &p.Title, &p.Requirements, &p.CreatedAt, &p.UpdatedAt, &p.Archived, &p.Favorite, &resultJSON, &jobStatus, &jobType); err != nil {
 				slog.Error("scan project row", "error", err)
 				continue
 			}
+			p.Summary = projectSummary(p.Requirements, resultJSON, jobStatus, jobType)
 			projects = append(projects, p)
 		}
 
