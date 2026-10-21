@@ -153,7 +153,7 @@ include:
       # -f явно, поэтому COMPOSE_FILE из .env он не видит.
       compose_files: "docker-compose.yml docker-compose.observability.yml"
       copy_local_files: "scripts/initdb deploy/hermes deploy/observability"
-      pre_deploy_script: "mkdir -p deploy && rm -rf deploy/hermes deploy/observability && mv hermes deploy/hermes && mv observability deploy/observability"
+      pre_deploy_script: "mkdir -p deploy && rm -rf deploy/hermes deploy/observability && mv hermes deploy/hermes && mv observability deploy/observability && sh deploy/observability/config-hashes.sh >> .env"
       rules:
         - if: '$CI_COMMIT_BRANCH == "main"'
           when: manual
