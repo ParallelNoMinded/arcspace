@@ -15,9 +15,13 @@
 # публикуются только на 127.0.0.1: наружу — только через авторизацию.
 # =============================================================================
 
+# arcspace.config-hash — хеш смонтированного конфига (deploy/observability/config-hashes.sh):
+# compose пересоздаёт контейнер при смене метки, а смену файла конфига не замечает.
 services:
   seaweedfs:
     image: ${OBS_REGISTRY:-docker.io}/chrislusf/seaweedfs:3.80
+    labels:
+      - arcspace.config-hash=${OBS_HASH_SEAWEEDFS:-}
     command: "server -dir=/data -ip=seaweedfs -master.volumeSizeLimitMB=4096 -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json -volume.max=0"
     volumes:
       - seaweed-data:/data
@@ -50,6 +54,8 @@ services:
 
   otel-collector:
     image: ${OBS_REGISTRY:-docker.io}/otel/opentelemetry-collector-contrib:0.127.0
+    labels:
+      - arcspace.config-hash=${OBS_HASH_OTEL_COLLECTOR:-}
     command: ["--config=/etc/otelcol/config.yaml"]
     volumes:
       - ./deploy/observability/otel-collector.yaml:/etc/otelcol/config.yaml:ro
@@ -76,6 +82,8 @@ services:
 
   loki:
     image: ${OBS_REGISTRY:-docker.io}/grafana/loki:3.4.2
+    labels:
+      - arcspace.config-hash=${OBS_HASH_LOKI:-}
     command: ["-config.file=/etc/loki/config.yaml"]
     volumes:
       - ./deploy/observability/loki.yaml:/etc/loki/config.yaml:ro
@@ -89,6 +97,8 @@ services:
 
   tempo:
     image: ${OBS_REGISTRY:-docker.io}/grafana/tempo:2.7.2
+    labels:
+      - arcspace.config-hash=${OBS_HASH_TEMPO:-}
     command: ["-config.file=/etc/tempo/config.yaml"]
     volumes:
       - ./deploy/observability/tempo.yaml:/etc/tempo/config.yaml:ro
@@ -114,6 +124,8 @@ services:
 
   prometheus:
     image: ${OBS_REGISTRY:-docker.io}/prom/prometheus:v3.3.1
+    labels:
+      - arcspace.config-hash=${OBS_HASH_PROMETHEUS:-}
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.retention.time=7d
@@ -126,6 +138,8 @@ services:
 
   grafana:
     image: ${OBS_REGISTRY:-docker.io}/grafana/grafana:11.6.1
+    labels:
+      - arcspace.config-hash=${OBS_HASH_GRAFANA:-}
     environment:
       - GF_SECURITY_ALLOW_EMBEDDING=true
       - GF_AUTH_ANONYMOUS_ENABLED=true
@@ -162,6 +176,8 @@ services:
 
   envoy:
     image: ${OBS_REGISTRY:-docker.io}/envoyproxy/envoy:v1.33-latest
+    labels:
+      - arcspace.config-hash=${OBS_HASH_ENVOY:-}
     command: ["-c", "/etc/envoy/envoy.yaml", "--service-cluster", "arcspace"]
     volumes:
       - ./deploy/observability/envoy.yaml:/etc/envoy/envoy.yaml:ro
