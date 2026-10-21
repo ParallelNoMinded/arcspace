@@ -227,16 +227,9 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
           <NavDropdown
             label="Расчет"
             icon={<Calculator className="w-3.5 h-3.5" />}
-            active={s.activeSection === "gpucalc" || s.activeSection === "norms" || s.activeSection === "wbs" || s.activeSection === "risks" || ((s.activeSection === "architecture") && (s.dashboardTab === "wbs" || s.dashboardTab === "risks"))}
+            active={s.activeSection === "gpucalc" || s.activeSection === "norms" || s.activeSection === "risks" || ((s.activeSection === "architecture") && s.dashboardTab === "risks")}
             activeClass="border-emerald-400 text-emerald-300 bg-emerald-950/20"
             items={[
-              {
-                id: "calc-wbs",
-                label: "WBS",
-                icon: <ListTree className="w-3.5 h-3.5 text-emerald-400" />,
-                onClick: () => a.onSetActiveSection("wbs"),
-                active: s.activeSection === "wbs",
-              },
               {
                 id: "calc-risks",
                 label: "Риски",
@@ -370,9 +363,17 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
           <NavDropdown
             label="Администрирование"
             icon={<ShieldCheck className="w-3.5 h-3.5" />}
-            active={false}
+            active={s.activeSection === "wbs"}
             activeClass="border-red-400 text-red-300 bg-red-950/20"
             items={[
+              {
+                id: "admin-wbs",
+                label: "WBS",
+                icon: <ListTree className="w-3.5 h-3.5 text-emerald-400" />,
+                onClick: () => a.onSetActiveSection("wbs"),
+                active: s.activeSection === "wbs",
+                title: "Редактор структуры работ и оценок проекта",
+              },
               {
                 id: "admin-access",
                 label: "Доступы",
@@ -573,7 +574,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
           </div>
         )}
 
-        {s.activeSection === "architecture" && s.dashboardTab === "wbs" && (
+        {isAdmin && s.activeSection === "architecture" && s.dashboardTab === "wbs" && (
           <div className="h-full overflow-auto">
             <WBSEditor projectId={s.projectId} projectName={projectName} />
           </div>
@@ -596,7 +597,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
           </div>
         )}
 
-        {s.activeSection === "wbs" && (
+        {isAdmin && s.activeSection === "wbs" && (
           <div className="h-full overflow-auto">
             <WBSEditor projectId={s.projectId} projectName={projectName} />
           </div>
