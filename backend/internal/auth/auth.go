@@ -57,10 +57,13 @@ func ParseRole(s string) (Role, error) {
 }
 
 // Заголовки, которые задаёт внешний провайдер идентичности.
+//
+// HeaderOIDCEmail — X-Forwarded-Email: oauth2-proxy (pass_user_headers) вырезает
+// присланное клиентом значение и подставляет email сессии. X-Auth-Request-Email
+// в апстрим oauth2-proxy не ставит и клиентский пропускает как есть — ему не доверяем.
 const (
-	HeaderOIDCEmail        = "X-Auth-Request-Email"
-	HeaderOIDCEmailForward = "X-Forwarded-Email"
-	HeaderDevEmail         = "X-Dev-Email"
+	HeaderOIDCEmail = "X-Forwarded-Email"
+	HeaderDevEmail  = "X-Dev-Email"
 )
 
 // Mode — режим идентификации пользователей.
@@ -332,9 +335,6 @@ func Authenticate(mode Mode, store *Store) func(http.HandlerFunc) http.HandlerFu
 			switch mode {
 			case ModeOIDC:
 				email = strings.TrimSpace(r.Header.Get(HeaderOIDCEmail))
-				if email == "" {
-					email = strings.TrimSpace(r.Header.Get(HeaderOIDCEmailForward))
-				}
 			case ModeDev:
 				email = strings.TrimSpace(r.Header.Get(HeaderDevEmail))
 			}

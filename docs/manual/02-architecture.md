@@ -44,7 +44,7 @@ flowchart TB
     Hooks --> Services
     Services -->|HTTP| Routes
 
-    OAuth2 -->|X-Auth-Request-Email| Routes
+    OAuth2 -->|X-Forwarded-Email| Routes
     Routes --> Handlers
     Routes --> RBAC
     Handlers --> Pipeline
@@ -62,7 +62,7 @@ flowchart TB
 
 ## 2.2. Аутентификация и RBAC
 
-- Внешний провайдер: **oauth2-proxy** с GitLab OIDC (production, `AUTH_MODE=oidc`) → заголовок `X-Auth-Request-Email` (fallback `X-Forwarded-Email`).
+- Внешний провайдер: **oauth2-proxy** с GitLab OIDC (production, `AUTH_MODE=oidc`) → заголовок `X-Forwarded-Email` (oauth2-proxy заменяет присланное клиентом значение; `X-Auth-Request-Email` не доверяется — клиент может его подделать).
 - В dev (`AUTH_MODE=dev`) — заголовок `X-Dev-Email`, который задаёт Vite-прокси.
 - Роли: `viewer` (0) < `architect` (1, по умолчанию) < `catalog_editor` (2) < `admin` (3).
 - Таблица `app_users` в PostgreSQL; `ADMIN_EMAILS` бустапятся в admin при старте.

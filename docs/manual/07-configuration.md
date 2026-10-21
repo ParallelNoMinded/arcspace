@@ -85,7 +85,7 @@
 
 | Переменная | По умолчанию | Описание |
 |-----------|-------------|----------|
-| `AUTH_MODE` | — | `"oidc"` (prod, заголовок `X-Auth-Request-Email` от oauth2-proxy) или `"dev"` (заголовок `X-Dev-Email`). Пустое значение — сервер не стартует |
+| `AUTH_MODE` | — | `"oidc"` (prod, заголовок `X-Forwarded-Email` от oauth2-proxy) или `"dev"` (заголовок `X-Dev-Email`). Пустое значение — сервер не стартует |
 | `ADMIN_EMAILS` | — | Email админов через запятую (получают роль `admin` при старте) |
 
 Роли (иерархия): `viewer` < `architect` (по умолчанию) < `catalog_editor` < `admin`.
