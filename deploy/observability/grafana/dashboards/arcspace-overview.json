@@ -43,7 +43,7 @@
     },
     {
       "type": "timeseries",
-      "title": "HTTP p95 latenciя",
+      "title": "HTTP p95 latency",
       "datasource": { "uid": "prometheus" },
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 1 },
       "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Activity, BarChart3, Bell, Bot, FileJson, RefreshCw, ExternalLink, ShieldCheck, History, Waves } from "lucide-react";
 import { fetchMonitoringStatus, fetchRecentJobs, checkConsistency, fetchConsistencyHistory } from "../services/api";
 import type { MonitoringStatus, RecentJob } from "../types";
@@ -280,7 +280,11 @@ export function MonitoringPage({ initialTab, onOpenLink }: { initialTab?: Monito
     }
   }, []);
 
+  // Опрос раз в 15 с не ставит новый запрос, пока не завершился предыдущий.
+  const jobsInFlight = useRef(false);
   const loadJobs = useCallback(async () => {
+    if (jobsInFlight.current) return;
+    jobsInFlight.current = true;
     setLoadingJobs(true);
     try {
       setJobs(await fetchRecentJobs(100));
@@ -288,6 +292,7 @@ export function MonitoringPage({ initialTab, onOpenLink }: { initialTab?: Monito
     } catch (e) {
       setJobsError(e instanceof Error ? e.message : String(e));
     } finally {
+      jobsInFlight.current = false;
       setLoadingJobs(false);
     }
   }, []);

@@ -79,7 +79,7 @@ type Store interface {
 	Finish(ctx context.Context, id string, status Status, result []byte, errMsg, projectID string) error
 	// SetTraceID сохраняет OTel trace последней попытки выполнения job.
 	SetTraceID(ctx context.Context, id, traceID string) error
-	// ListRecent возвращает последние limit job (для панели мониторинга).
+	// ListRecent возвращает последние limit job (для панели мониторинга), без Payload и Result.
 	ListRecent(ctx context.Context, limit int) ([]*Job, error)
 	RequeueStale(ctx context.Context, heartbeatTTLSeconds int) (int, error)
 	// RequeueExpired: onlyTypes — только эти типы, иначе все, кроме excludeTypes.
@@ -96,6 +96,10 @@ func NewPgStore(pool *pgxpool.Pool) *PgStore {
 }
 
 const jobCols = `id, type, author, status, payload, result, error, project_id, project_name, created_at, updated_at, trace_id`
+
+// jobListCols — jobCols без payload и result: в них PRD и весь результат анализа
+// (до мегабайт на job), а списку мониторинга они не нужны.
+const jobListCols = `id, type, author, status, NULL::jsonb, NULL::jsonb, error, project_id, project_name, created_at, updated_at, trace_id`
 
 func scanJob(row interface{ Scan(...any) error }) (*Job, error) {
 	j := &Job{}
@@ -250,7 +254,7 @@ func (s *PgStore) ListRecent(ctx context.Context, limit int) ([]*Job, error) {
 		limit = 50
 	}
 	rows, err := s.pool.Query(ctx,
-		`SELECT `+jobCols+` FROM analysis_jobs ORDER BY created_at DESC LIMIT $1`, limit)
+		`SELECT `+jobListCols+` FROM analysis_jobs ORDER BY created_at DESC LIMIT $1`, limit)
 	if err != nil {
 		return nil, err
 	}
