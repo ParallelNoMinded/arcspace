@@ -56,6 +56,7 @@ type Job struct {
 	Error       string          `json:"error,omitempty"`
 	ProjectID   string          `json:"projectId,omitempty"`
 	ProjectName string          `json:"projectName,omitempty"`
+	TraceID     string          `json:"traceId,omitempty"`
 }
 
 // JobEvent — событие прогресса job (аналог SSE-event).
@@ -94,7 +95,7 @@ func NewPgStore(pool *pgxpool.Pool) *PgStore {
 	return &PgStore{pool: pool}
 }
 
-const jobCols = `id, type, author, status, payload, result, error, project_id, project_name, created_at, updated_at`
+const jobCols = `id, type, author, status, payload, result, error, project_id, project_name, created_at, updated_at, trace_id`
 
 func scanJob(row interface{ Scan(...any) error }) (*Job, error) {
 	j := &Job{}
@@ -102,7 +103,7 @@ func scanJob(row interface{ Scan(...any) error }) (*Job, error) {
 	var errorMsg *string
 	var createdAt, updatedAt string
 	if err := row.Scan(&j.ID, &j.Type, &j.Author, &j.Status, &j.Payload, &j.Result,
-		&errorMsg, &projectID, &j.ProjectName, &createdAt, &updatedAt); err != nil {
+		&errorMsg, &projectID, &j.ProjectName, &createdAt, &updatedAt, &j.TraceID); err != nil {
 		return nil, err
 	}
 	if projectID != nil {
