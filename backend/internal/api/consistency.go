@@ -172,7 +172,6 @@ var (
 	enumParenRe  = regexp.MustCompile(`ENUM\s*\(([^)]*)\)`)
 	specEnumBrRe = regexp.MustCompile(`(?m)^\s*enum:\s*\[([^\]]*)\]`)
 	specEnumDash = regexp.MustCompile(`(?m)^(\s*)enum:\s*$\n((?:\s*-\s*.+\n?)+)`)
-	httpVerbRe   = regexp.MustCompile(`(?m)\b(GET|POST|PUT|PATCH|DELETE)\s+(/[A-Za-z0-9_\-{}/.:]+)`)
 	specPathRe   = regexp.MustCompile(`(?m)^\s*(/[A-Za-z0-9_\-{}/.]*):\s*$`)
 	// erdPipeEnumRe — перечисление значений в типе поля ERD: a|b|c.
 	erdPipeEnumRe = regexp.MustCompile(`\b[a-z][a-z0-9_]*(?:\|[a-z][a-z0-9_]*)+\b`)

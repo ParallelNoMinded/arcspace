@@ -13,16 +13,6 @@ import (
 	"arcspace/backend/internal/ai"
 )
 
-// SchemaProvenance — происхождение схемы или модели архитектуры.
-type SchemaProvenance struct {
-	LLM           string            `json:"llm,omitempty"`           // провайдер · модель
-	PromptVersion string            `json:"promptVersion,omitempty"` // promptcore.Version
-	Action        string            `json:"action,omitempty"`        // analysis|generate|feedback|fresh|repair|batch|tech-mapping
-	By            string            `json:"by,omitempty"`
-	At            time.Time         `json:"at"`
-	Inputs        map[string]string `json:"inputs,omitempty"` // отпечатки входов (artifacts)
-}
-
 type provenanceKey struct{}
 
 // withProvenance — происхождение изменений модели, сделанных в ctx.

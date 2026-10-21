@@ -1,9 +1,4 @@
-package api
-
-// Изменения модели архитектуры по элементам: что добавлено, убрано и
-// изменено между двумя моделями, и слияние выбранных изменений. На этом
-// построены предложенные ревизии (arch_proposal.go): архитектор принимает
-// изменения поштучно.
+package archmodel
 
 import (
 	"encoding/json"
@@ -13,7 +8,7 @@ import (
 )
 
 // ModelChange — изменение одного элемента модели.
-type ModelChange struct {
+type Change struct {
 	ID     string `json:"id"`   // "<вид>:<ключ>"
 	Kind   string `json:"kind"` // actor|external|container|table|relation|operation|component|scenario|c3
 	Op     string `json:"op"`   // added|removed|changed
@@ -33,7 +28,7 @@ func fingerprint(v any) string {
 }
 
 // elemsOf — элементы модели по видам.
-func elemsOf(m *ArchModel) map[string]modelElems {
+func elemsOf(m *Model) map[string]modelElems {
 	out := map[string]modelElems{}
 	add := func(kind, key, label string, v any) {
 		if out[kind] == nil {
@@ -73,10 +68,10 @@ func elemsOf(m *ArchModel) map[string]modelElems {
 
 var kindOrder = []string{"container", "table", "relation", "operation", "actor", "external", "component", "scenario", "c3"}
 
-// diffModels — изменения от old к next; baseline — id элементов базы.
-func diffModels(old, next *ArchModel, baseline map[string]bool) []ModelChange {
+// Diff — изменения от old к next; baseline — id элементов базы.
+func Diff(old, next *Model, baseline map[string]bool) []Change {
 	a, b := elemsOf(old), elemsOf(next)
-	var out []ModelChange
+	var out []Change
 	for _, kind := range kindOrder {
 		keys := map[string]bool{}
 		for k := range a[kind] {
@@ -93,7 +88,7 @@ func diffModels(old, next *ArchModel, baseline map[string]bool) []ModelChange {
 		for _, k := range sorted {
 			before, inA := a[kind][k]
 			after, inB := b[kind][k]
-			ch := ModelChange{ID: kind + ":" + k, Kind: kind, Baseline: baseline[k]}
+			ch := Change{ID: kind + ":" + k, Kind: kind, Baseline: baseline[k]}
 			switch {
 			case !inA:
 				ch.Op, ch.Label, ch.After = "added", after[0], after[0]
@@ -110,9 +105,9 @@ func diffModels(old, next *ArchModel, baseline map[string]bool) []ModelChange {
 	return out
 }
 
-// mergeModels — old с принятыми изменениями из next. Остальное — как в old.
-func mergeModels(old, next *ArchModel, accepted map[string]bool) *ArchModel {
-	out := old.clone()
+// Merge — old с принятыми изменениями из next. Остальное — как в old.
+func Merge(old, next *Model, accepted map[string]bool) *Model {
+	out := old.Clone()
 	nextElems := elemsOf(next)
 	take := func(kind, key string) (bool, bool) { // (принято, есть в next)
 		if !accepted[kind+":"+key] {
@@ -122,8 +117,8 @@ func mergeModels(old, next *ArchModel, accepted map[string]bool) *ArchModel {
 		return true, inNext
 	}
 	// Узлы: actor, external.
-	mergeNodes := func(kind string, cur, nxt []ArchNode) []ArchNode {
-		res := map[string]ArchNode{}
+	mergeNodes := func(kind string, cur, nxt []Node) []Node {
+		res := map[string]Node{}
 		for _, n := range cur {
 			res[n.ID] = n
 		}
@@ -137,7 +132,7 @@ func mergeModels(old, next *ArchModel, accepted map[string]bool) *ArchModel {
 				delete(res, id)
 			}
 		}
-		var list []ArchNode
+		var list []Node
 		for _, n := range res {
 			list = append(list, n)
 		}
@@ -146,7 +141,7 @@ func mergeModels(old, next *ArchModel, accepted map[string]bool) *ArchModel {
 	out.Actors = mergeNodes("actor", out.Actors, next.Actors)
 	out.Externals = mergeNodes("external", out.Externals, next.Externals)
 
-	conts := map[string]ArchContainer{}
+	conts := map[string]Container{}
 	for _, c := range out.Containers {
 		conts[c.ID] = c
 	}
@@ -155,7 +150,7 @@ func mergeModels(old, next *ArchModel, accepted map[string]bool) *ArchModel {
 			conts[c.ID] = c
 		}
 	}
-	tables := map[string]ArchTable{}
+	tables := map[string]Table{}
 	for _, t := range out.Tables {
 		tables[t.ID] = t
 	}
@@ -164,7 +159,7 @@ func mergeModels(old, next *ArchModel, accepted map[string]bool) *ArchModel {
 			tables[t.ID] = t
 		}
 	}
-	rels := map[string]ArchRel{}
+	rels := map[string]Rel{}
 	for _, r := range out.Relations {
 		rels[r.From+"->"+r.To] = r
 	}
@@ -173,7 +168,7 @@ func mergeModels(old, next *ArchModel, accepted map[string]bool) *ArchModel {
 			rels[r.From+"->"+r.To] = r
 		}
 	}
-	ops := map[string]ArchOperation{}
+	ops := map[string]Operation{}
 	for _, op := range out.Operations {
 		ops[op.Method+" "+op.Path] = op
 	}
@@ -182,7 +177,7 @@ func mergeModels(old, next *ArchModel, accepted map[string]bool) *ArchModel {
 			ops[op.Method+" "+op.Path] = op
 		}
 	}
-	comps := map[string]ArchComponent{}
+	comps := map[string]Component{}
 	for _, c := range out.Components {
 		comps[c.ID] = c
 	}
@@ -191,7 +186,7 @@ func mergeModels(old, next *ArchModel, accepted map[string]bool) *ArchModel {
 			comps[c.ID] = c
 		}
 	}
-	scens := map[string]ArchScenario{}
+	scens := map[string]Scenario{}
 	for _, sc := range out.Scenarios {
 		scens[sc.ID] = sc
 	}
@@ -263,8 +258,8 @@ func anyAccepted(accepted map[string]bool, kind string) bool {
 	return false
 }
 
-// summarizeChanges — «+2 контейнера, −1 таблица, ~3 связи».
-func summarizeChanges(chs []ModelChange) string {
+// Summarize — «+2 контейнера, −1 таблица, ~3 связи».
+func Summarize(chs []Change) string {
 	count := map[string]int{}
 	for _, c := range chs {
 		count[c.Op]++

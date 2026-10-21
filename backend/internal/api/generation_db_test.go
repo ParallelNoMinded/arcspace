@@ -92,7 +92,7 @@ func TestDBModelRevision(t *testing.T) {
 	if err := saveModelPatch(ctx, s, pid, 0, m, tabs); err != nil {
 		t.Fatalf("first save: %v", err)
 	}
-	if err := saveModelPatch(ctx, s, pid, 0, m.clone(), tabs); !errors.Is(err, errModelConflict) {
+	if err := saveModelPatch(ctx, s, pid, 0, m.Clone(), tabs); !errors.Is(err, errModelConflict) {
 		t.Fatalf("stale revision must conflict, got %v", err)
 	}
 	stored, in, err := s.loadProjectModel(ctx, pid)

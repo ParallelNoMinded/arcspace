@@ -156,7 +156,7 @@ func consensusModel(models []*ArchModel) (*ArchModel, []string) {
 			best, bestScore = i, score
 		}
 	}
-	out := models[best].clone()
+	out := models[best].Clone()
 	out.Actors, out.Externals, out.Containers, out.Tables = nil, nil, nil, nil
 	added := map[string]bool{}
 	order := []int{best}
