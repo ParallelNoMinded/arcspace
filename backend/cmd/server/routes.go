@@ -64,8 +64,8 @@ func authenticateLLM(authn func(http.HandlerFunc) http.HandlerFunc) func(http.Ha
 	}
 }
 
-// registerMonitoringRoutes — алерты и журнал LLM-вызовов (admin).
-func registerMonitoringRoutes(mux *http.ServeMux, cfg *config.Config, authStore *auth.Store, llm llmlog.Store, alerts alerting.Store) {
+// registerMonitoringRoutes — алерты, журнал LLM-вызовов и цены моделей (admin).
+func registerMonitoringRoutes(mux *http.ServeMux, cfg *config.Config, authStore *auth.Store, llm llmlog.Store, alerts alerting.Store, pool *pgxpool.Pool) {
 	authn := auth.Authenticate(auth.Mode(cfg.AuthMode), authStore)
 	gate := func(h http.HandlerFunc) http.HandlerFunc {
 		return api.CORS(cfg.CORSOrigin, authn(checkRole(auth.RoleAdmin, h)))
@@ -73,6 +73,7 @@ func registerMonitoringRoutes(mux *http.ServeMux, cfg *config.Config, authStore 
 	mux.HandleFunc("/api/monitoring/alerts", gate(api.AlertsHandler(alerts)))
 	mux.HandleFunc("/api/monitoring/alerts/", gate(api.AlertsHandler(alerts)))
 	mux.HandleFunc("/api/monitoring/llm/", gate(api.LLMCallsHandler(llm)))
+	mux.HandleFunc("/api/monitoring/llm/prices", gate(api.ModelPricesHandler(pool, llm)))
 }
 
 func registerRoutes(

@@ -188,7 +188,7 @@ func LLMUnpriced(src LLMStats, isPriced func(model string) bool) alerting.Rule {
 		for _, m := range names {
 			out = append(out, alerting.Signal{Key: "llm_unpriced:" + m, Severity: alerting.SevMedium,
 				Title:  fmt.Sprintf("Нет цены модели %s: %d токенов за сегодня учтены как $0", m, tokens[m]),
-				Detail: "Цена задаётся в AI_PRICING_JSON (или запасная AI_PRICE_INPUT/OUTPUT_USD_PER_M)", Link: "monitoring:llm"})
+				Detail: "Задайте цену в «Мониторинг → LLM → Цены моделей» (или в AI_PRICING_JSON)", Link: "monitoring:llm"})
 		}
 		return alerting.Result{Signals: out}, nil
 	}}

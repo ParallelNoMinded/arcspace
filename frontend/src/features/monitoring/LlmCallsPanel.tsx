@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ExternalLink, RefreshCw } from "lucide-react";
 import { monitoringApi, type LLMCall, type LLMSpend, type LLMStat, type SpendBy } from "./api";
+import { ModelPricesPanel } from "./ModelPricesPanel";
 
 const HOURS = [1, 24, 24 * 7];
 const SPEND_BY: { by: SpendBy; label: string }[] = [{ by: "project", label: "проектам" }, { by: "user", label: "пользователям" }, { by: "job", label: "прогонам" }];
@@ -114,6 +115,8 @@ export function LlmCallsPanel({ phoenixUrl }: { phoenixUrl?: string }) {
           </tbody>
         </table>
       </div>
+
+      <ModelPricesPanel />
 
       <h3 className="text-sm font-semibold text-heading">Журнал вызовов</h3>
       <div className="overflow-x-auto rounded-lg border border-panel bg-card">
