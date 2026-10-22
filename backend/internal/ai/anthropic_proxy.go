@@ -352,6 +352,23 @@ func buildContextSystemPrompt(mcpHost *mcp.MCPHost, deps *AnthropicDeps, sess *d
 			budget -= len(block)
 		}
 	}
+	if deps.Pool != nil && pageContext != nil && pageContext.DiagramTab != "" && len(sess.ProjectIDs) > 0 {
+		if key, ok := diagramResultKey(pageContext.DiagramTab); ok {
+			var result []byte
+			err := deps.Pool.QueryRow(context.Background(),
+				`SELECT COALESCE(result::text, '') FROM saved_projects WHERE id = $1`, sess.ProjectIDs[0],
+			).Scan(&result)
+			if err == nil {
+				if code := diagramSource(result, key); code != "" {
+					sb.WriteString("\n### Current diagram source\n")
+					sb.WriteString("The user is viewing diagram " + pageContext.DiagramTab + ". Its current PlantUML source follows. ")
+					sb.WriteString("When asked to change this diagram, propose a complete replacement in a fenced ```puml block. Do not claim it was applied; the user must confirm it in the interface. Preserve unrelated elements.\n```puml\n")
+					sb.WriteString(truncateChars(code, 18_000))
+					sb.WriteString("\n```\n")
+				}
+			}
+		}
+	}
 
 	if deps.SkillStore != nil && len(sess.SkillNames) > 0 {
 		sb.WriteString("\n### Connected skills\n")
@@ -452,6 +469,29 @@ func projectSummary(resultJSON []byte) string {
 		return ""
 	}
 	return "Summary: " + strings.TrimSpace(sb.String())
+}
+
+func diagramResultKey(tab string) (string, bool) {
+	keys := map[string]string{
+		"c1": "c1Context", "c2": "c2Containers", "c3": "_c3", "deploy": "_deploy",
+		"sequence": "_sequence", "er": "_er",
+	}
+	key, ok := keys[tab]
+	return key, ok
+}
+
+func diagramSource(resultJSON []byte, key string) string {
+	var result map[string]json.RawMessage
+	if json.Unmarshal(resultJSON, &result) != nil {
+		return ""
+	}
+	var diagram struct {
+		PumlCode string `json:"pumlCode"`
+	}
+	if json.Unmarshal(result[key], &diagram) != nil {
+		return ""
+	}
+	return strings.TrimSpace(diagram.PumlCode)
 }
 
 func truncateChars(s string, n int) string {
