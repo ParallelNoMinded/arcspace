@@ -679,7 +679,18 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
         onSelectSlide={a.onSelectSlide}
         ensureSvg={ensureSvg}
       />
-      <AgentDialog scope={{ projectId: s.projectId, projectName: s.projectName || projectName || "", page: agentPage }} activeProvider={s.activeProvider} activeModel={s.activeModel} />
+      <AgentDialog
+        scope={{ projectId: s.projectId, projectName: s.projectName || projectName || "", page: agentPage, diagramTab: s.activeSection === "architecture" && s.dashboardTab === "schema" && s.activeC4Tab !== "api" ? s.activeC4Tab : undefined }}
+        activeProvider={s.activeProvider}
+        activeModel={s.activeModel}
+        onApplyDiagram={(tab, pumlCode) => {
+          const current = s.diagrams[tab];
+          a.onSetActiveSection("architecture");
+          a.onSetDashboardTab("schema");
+          a.onSetActiveC4Tab(tab);
+          a.onSetDiagram(tab, { ...current, pumlCode, summary: current?.summary || "" });
+        }}
+      />
     </div>
   );
 }
