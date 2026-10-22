@@ -1,8 +1,4 @@
-package api
-
-// Платформа развёртывания в ArchModel — из паспорта PRD (internal/passport),
-// а не из правил отрисовки: Deploy не придумывает облако, регион и размеры
-// узлов. Чего нет в PRD, на схеме помечено «не задано в PRD».
+package archmodel
 
 import (
 	"reflect"
@@ -12,7 +8,7 @@ import (
 )
 
 // ArchPlatform — где работает система (по PRD). Sources — поле → пункт PRD.
-type ArchPlatform struct {
+type Platform struct {
 	Provider     string            `json:"provider,omitempty"`
 	Region       string            `json:"region,omitempty"`
 	Kubernetes   bool              `json:"kubernetes,omitempty"`
@@ -23,12 +19,12 @@ type ArchPlatform struct {
 	Sources      map[string]string `json:"sources,omitempty"`
 }
 
-func platformFromPRD(prd string) *ArchPlatform {
+func platformFromPRD(prd string) *Platform {
 	p := passport.DetectPlatform(prd)
 	if p.Provider == "" && len(p.Environments) == 0 && !p.Sandbox && p.Secrets == "" {
 		return nil
 	}
-	out := &ArchPlatform{
+	out := &Platform{
 		Provider: p.Provider, Region: p.Region, Kubernetes: p.Kubernetes,
 		Environments: p.Environments, AutoShutdown: p.AutoShutdown, Sandbox: p.Sandbox, Secrets: p.Secrets,
 	}
@@ -41,10 +37,10 @@ func platformFromPRD(prd string) *ArchPlatform {
 	return out
 }
 
-// attachPlatform — платформа из PRD в модель. Сжатый пересказ PRD теряет
+// AttachPlatform — платформа из PRD в модель. Сжатый пересказ PRD теряет
 // факты: платформа с меньшим числом подтверждённых фактов прежнюю не
 // заменяет. true — модель изменилась.
-func attachPlatform(m *ArchModel, requirements string) bool {
+func AttachPlatform(m *Model, requirements string) bool {
 	p := platformFromPRD(requirements)
 	if p == nil || reflect.DeepEqual(p, m.Platform) {
 		return false

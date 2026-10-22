@@ -147,15 +147,6 @@ func apiResource(path string) string {
 	return ""
 }
 
-// identStem — основа идентификатора для поиска в тексте задач: documents → document.
-func identStem(s string) string {
-	s = strings.ToLower(strings.Trim(s, `"' `))
-	if strings.HasSuffix(s, "ies") && len(s) > 4 {
-		return s[:len(s)-3]
-	}
-	return strings.TrimSuffix(s, "s")
-}
-
 // wbsCoverageFindings — ресурсы API и таблицы ERD, которых нет ни в одной
 // задаче полной разработки (по идентификатору в названии, описании или критериях).
 func wbsCoverageFindings(a ArchContext, tasks []WBSTask) []ConsistencyFinding {

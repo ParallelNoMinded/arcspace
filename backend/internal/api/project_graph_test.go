@@ -89,7 +89,7 @@ func TestProjectGraphPassportCausality(t *testing.T) {
 	base.Normalize()
 	before := buildProjectGraph("# PRD\n", AnalysisResponse{ArchModel: base}, pass)
 
-	next := base.clone()
+	next := base.Clone()
 	next.Containers = append(next.Containers, ArchContainer{ID: "kb", Name: "Managed RAG", Tech: "Cloud.ru"}, ArchContainer{ID: "gw", Name: "API Gateway", Tech: "Kong"})
 	next.Normalize()
 	after := buildProjectGraph("# PRD\n", AnalysisResponse{ArchModel: next}, pass)
@@ -135,7 +135,7 @@ func TestProjectGraphRecordedDecision(t *testing.T) {
 	base.Normalize()
 	before := buildProjectGraph("# PRD\n", AnalysisResponse{ArchModel: base}, nil)
 
-	next := base.clone()
+	next := base.Clone()
 	next.Containers = []ArchContainer{{ID: "api", Name: "API"}, {ID: "gw", Name: "API Gateway", Tech: "Kong"}}
 	next.Normalize()
 	gw, old := archgraph.NodeID(archgraph.KindContainer, "gw"), archgraph.NodeID(archgraph.KindContainer, "old")

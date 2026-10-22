@@ -83,7 +83,7 @@ func TestParseC4Nesting(t *testing.T) {
 
 func TestParseOpenAPIAndER(t *testing.T) {
 	a := parseOpenAPI(apiMapExample())
-	want := []apiEndpoint{{"GET", "/campaigns"}, {"POST", "/campaigns"}, {"GET", "/calls/{}"}, {"GET", "/calls/{}/scores"}}
+	want := []apiEndpoint{{Method: "GET", Path: "/campaigns"}, {Method: "POST", Path: "/campaigns"}, {Method: "GET", Path: "/calls/{}"}, {Method: "GET", Path: "/calls/{}/scores"}}
 	if !reflect.DeepEqual(a.Endpoints, want) {
 		t.Fatalf("endpoints = %+v", a.Endpoints)
 	}

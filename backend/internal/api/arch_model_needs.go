@@ -74,7 +74,7 @@ func completeModel(ctx context.Context, queue *ai.RequestQueue, router *ai.Route
 		}
 	}
 	if n.RebuildComponents {
-		if t, ok := m.c3Target(); ok && dropComponentsOf(m, t.ID) {
+		if t, ok := m.C3Target(); ok && dropComponentsOf(m, t.ID) {
 			changed = true
 		}
 	}
@@ -105,29 +105,4 @@ func completeModel(ctx context.Context, queue *ai.RequestQueue, router *ai.Route
 		changed = changed || added
 	}
 	return changed, nil
-}
-
-// dropComponentsOf убирает компоненты контейнера и их связи.
-func dropComponentsOf(m *ArchModel, containerID string) bool {
-	gone := map[string]bool{}
-	var keep []ArchComponent
-	for _, c := range m.Components {
-		if c.ContainerID == containerID {
-			gone[c.ID] = true
-			continue
-		}
-		keep = append(keep, c)
-	}
-	if len(gone) == 0 {
-		return false
-	}
-	m.Components = keep
-	var rels []ArchRel
-	for _, r := range m.ComponentRelations {
-		if !gone[r.From] && !gone[r.To] {
-			rels = append(rels, r)
-		}
-	}
-	m.ComponentRelations = rels
-	return true
 }

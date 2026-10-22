@@ -75,7 +75,7 @@ func TestAttachPlatformKeepsRicherFacts(t *testing.T) {
 
 func TestDropContainerClones(t *testing.T) {
 	m := platformModel()
-	target, _ := m.container("api")
+	target, _ := m.ContainerByID("api")
 	comps := []ArchComponent{
 		{ID: "router", Name: "Маршрутизатор"},
 		{ID: "checker", Name: "Проверка"},        // id другого контейнера

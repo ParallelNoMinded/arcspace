@@ -60,6 +60,7 @@ All architectural decisions for ArcSpace are recorded as ADR files in this direc
 | [054](054-project-list-scopes.md) | Разделы списка проектов и административная навигация | Accepted | 2026-10-20 |
 | [055](055-project-status-summary.md) | Серверная сводка готовности проекта | Accepted | 2026-10-20 |
 | [056](056-plantuml-render-cache.md) | Кэширование рендеринга PlantUML в процессе API | Accepted | 2026-10-20 |
+| [057](057-archmodel-module.md) | Модель архитектуры — отдельный модуль `internal/archmodel` | Accepted (expand) | 2026-10-21 |
 
 ## Нумерация
 

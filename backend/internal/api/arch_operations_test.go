@@ -148,7 +148,7 @@ func TestC3ContainerChoice(t *testing.T) {
 	if err != nil || !changed {
 		t.Fatalf("choose web: %v %v", changed, err)
 	}
-	if target, _ := m.c3Target(); target.ID != "web" {
+	if target, _ := m.C3Target(); target.ID != "web" {
 		t.Fatalf("target: %s", target.ID)
 	}
 	if _, err := completeModel(context.Background(), nil, nil, m, "", modelNeeds{C3Container: "db"}); err == nil {

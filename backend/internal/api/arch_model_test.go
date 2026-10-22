@@ -154,7 +154,7 @@ func TestAbsorbDiagramEdits(t *testing.T) {
 	if !absorbDiagramEdits(m, diagrams) {
 		t.Fatal("manual container must be absorbed")
 	}
-	if _, ok := m.container("notifier"); !ok {
+	if _, ok := m.ContainerByID("notifier"); !ok {
 		t.Fatal("notifier not in model")
 	}
 	found := false
@@ -216,10 +216,10 @@ func TestNormalizeRelationLevels(t *testing.T) {
 		},
 	}
 	m.Normalize()
-	if _, ok := m.container("platform_svc"); !ok {
+	if _, ok := m.ContainerByID("platform_svc"); !ok {
 		t.Fatalf("container colliding with system must be renamed: %+v", m.Containers)
 	}
-	if _, ok := m.container("svc_dn_x"); !ok {
+	if _, ok := m.ContainerByID("svc_dn_x"); !ok {
 		t.Errorf("dn_ prefix is reserved for Deploy nodes: %+v", m.Containers)
 	}
 	if len(m.Relations) != 1 || m.Relations[0].To != "platform_svc" {

@@ -158,7 +158,7 @@ func (s *JobProcessorSet) refreshProjectModel(ctx context.Context, router *ai.Ro
 		baseRev := stored.Rev
 		m, tabs := freshModel, freshTabs
 		if m == nil {
-			m = stored.clone()
+			m = stored.Clone()
 			m.Normalize()
 			absorbDiagramEdits(m, in.Diagrams)
 			// Контракт, нарисованный из модели и исправленный вручную: новые
@@ -166,7 +166,7 @@ func (s *JobProcessorSet) refreshProjectModel(ctx context.Context, router *ai.Ro
 			if a, err := loadStoredArtifacts(ctx, s.Pool, projectID); err == nil && a.API != nil && a.API.Source == diagramSourceModel {
 				absorbSpecEdits(m, a.API.OpenAPISpec)
 			}
-			before := m.clone()
+			before := m.Clone()
 			if m, tabs, _, err = s.applyModelChanges(ctx, router, m, requirements, feedback, need); err != nil {
 				return nil, nil, err
 			}

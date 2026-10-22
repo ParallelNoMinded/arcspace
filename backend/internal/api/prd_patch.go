@@ -166,7 +166,7 @@ func findPrdBaseline(ctx context.Context, pool *pgxpool.Pool, req EnqueueAnalysi
 // patchArchModel — модель архитектуры новой версии PRD от базовой.
 func patchArchModel(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, base *ArchModel, d reqDiff, requirements string) (*ArchModel, error) {
 	if d.empty() {
-		m := base.clone()
+		m := base.Clone()
 		m.Rev = 0
 		return m, nil
 	}
