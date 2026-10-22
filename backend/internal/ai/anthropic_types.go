@@ -27,6 +27,12 @@ type anthropicMsgReq struct {
 	Metadata    map[string]string `json:"metadata,omitempty"`
 	Tools       []anthropicTool   `json:"tools,omitempty"`
 	SessionID   string            `json:"session_id,omitempty"`
+	Context     *chatContext      `json:"context,omitempty"`
+}
+
+type chatContext struct {
+	Page        string `json:"page,omitempty"`
+	ProjectName string `json:"projectName,omitempty"`
 }
 
 type anthropicMsg struct {

@@ -1,276 +1,43 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, ReactNode } from "react";
-import {
-  fetchFCCHealth, fetchFCCProviders, fetchFCCSkills, fetchFCCModels, fetchMCPServers,
-  sendFCCMessage,
-  listAgentThreads, createAgentThread, getAgentThread, updateAgentThread, deleteAgentThread,
-  addAgentMessage, listClaudeMdFiles, listProjects,
-  type ProviderInfo, type SkillInfo, type FCCModelEntry, type MCPServerEntry,
-  type AgentThread, type ClaudeMdFile, type ProjectListItem,
-} from "../services/api";
-import { logger } from "../utils/logger";
-import { useUIState } from "./DashboardContext";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { addAgentMessage, createAgentThread, deleteAgentThread, fetchFCCHealth, fetchFCCModels, fetchFCCProviders, getAgentThread, listAgentThreads, sendFCCMessage, updateAgentThread, type AgentThread, type FCCModelEntry, type ProviderInfo } from "../services/api";
 
-export interface ChatMsg {
-  role: "user" | "assistant";
-  content: string;
-  model?: string;
-  tokens?: { in: number; out: number };
-}
+export interface AgentScope { projectId: string; projectName: string; page: string; }
+export interface ChatMsg { role: "user" | "assistant"; content: string; model?: string; tokens?: { in: number; out: number }; }
+interface Value { msgs: ChatMsg[]; input: string; setInput: (v: string) => void; busy: boolean; status: "checking" | "online" | "offline"; threads: AgentThread[]; thread: AgentThread | null; selectedModel: string; send: () => Promise<void>; newThread: () => Promise<void>; switchThread: (id: string) => Promise<void>; deleteThread: (id: string) => Promise<void>; bottomRef: React.RefObject<HTMLDivElement | null>; }
+const Ctx = createContext<Value | null>(null);
 
-interface AgentChatValue {
-  msgs: ChatMsg[];
-  input: string;
-  setInput: (v: string) => void;
-  busy: boolean;
-  status: "checking" | "online" | "offline";
-  models: FCCModelEntry[];
-  providers: ProviderInfo[];
-  skills: SkillInfo[];
-  mcpServers: MCPServerEntry[];
-  claudeMdFiles: ClaudeMdFile[];
-  projects: ProjectListItem[];
-  threads: AgentThread[];
-  thread: AgentThread | null;
-  selectedProvider: string;
-  selectedModel: string;
-  send: () => Promise<void>;
-  newThread: () => Promise<void>;
-  switchThread: (id: string) => Promise<void>;
-  deleteThread: (id: string) => Promise<void>;
-  updateThreadConfig: (patch: Partial<AgentThread>) => void;
-  reloadData: () => void;
-  bottomRef: React.RefObject<HTMLDivElement | null>;
-}
-
-const AgentChatContext = createContext<AgentChatValue | null>(null);
-
-export function AgentChatProvider({ children }: { children: ReactNode }) {
-  const [msgs, setMsgs] = useState<ChatMsg[]>([]);
-  const [input, setInput] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState<"checking" | "online" | "offline">("checking");
-  const [models, setModels] = useState<FCCModelEntry[]>([]);
-  const [providers, setProviders] = useState<ProviderInfo[]>([]);
-  const [skills, setSkills] = useState<SkillInfo[]>([]);
-  const [mcpServers, setMcpServers] = useState<MCPServerEntry[]>([]);
-  const [claudeMdFiles, setClaudeMdFiles] = useState<ClaudeMdFile[]>([]);
-  const [projects, setProjects] = useState<ProjectListItem[]>([]);
-  const [threads, setThreads] = useState<AgentThread[]>([]);
-  const [thread, setThread] = useState<AgentThread | null>(null);
-  const bottomRef = useRef<HTMLDivElement>(null);
-  const loadingInit = useRef(false);
-  const { activeModel, activeProvider } = useUIState();
-
-  const loadThreads = useCallback(async () => {
-    try {
-      const list = await listAgentThreads();
-      setThreads(list);
-      return list;
-    } catch {
-      logger.warn("Failed to load threads");
-      return [];
-    }
-  }, []);
-
-  const reloadData = useCallback(() => {
-    fetchFCCModels().then(setModels).catch(() => logger.warn("Failed to fetch models"));
-    fetchFCCProviders().then(setProviders).catch(() => logger.warn("Failed to fetch providers"));
-    fetchFCCSkills().then(setSkills).catch(() => logger.warn("Failed to fetch skills"));
-    fetchMCPServers().then(setMcpServers).catch(() => logger.warn("Failed to fetch MCP servers"));
-    listClaudeMdFiles().then(setClaudeMdFiles).catch(() => logger.warn("Failed to fetch claude.md files"));
-    listProjects().then(setProjects).catch(() => logger.warn("Failed to fetch projects"));
-  }, []);
-
-   const updateThreadConfig = useCallback((patch: Partial<AgentThread>) => {
-    setThread((prev) => {
-      if (!prev) return prev;
-      const next = { ...prev, ...patch };
-      updateAgentThread(prev.id, patch).catch((e) => logger.warn("Failed to save thread config", e));
-      return next;
-    });
-  }, []);
-
-   const switchThread = useCallback(async (id: string) => {
-    try {
-      const detail = await getAgentThread(id);
-      setThread(detail.session);
-      setMsgs(
-        detail.messages.map((m) => ({
-          role: m.role === "assistant" ? "assistant" : "user",
-          content: m.content || "",
-          model: m.model,
-          tokens: m.tokensIn || m.tokensOut ? { in: m.tokensIn || 0, out: m.tokensOut || 0 } : undefined,
-        }))
-      );
-      localStorage.setItem("arcspace.lastThreadId", id);
-      if (!detail.session.model && activeModel) {
-        const prov = providers.find((p) => p.name === activeProvider)
-          ?? providers.find((p) => p.enabled) ?? providers[0];
-        updateThreadConfig({ provider: prov.name, model: activeModel });
-      }
-    } catch {
-      logger.warn("Failed to load thread", id);
-    }
-  }, [activeModel, activeProvider, providers, updateThreadConfig]);
-
-   const newThread = useCallback(async () => {
-    try {
-      const t = await createAgentThread();
-      setThread(t);
-      setMsgs([]);
-      setThreads((prev) => [t, ...prev]);
-      localStorage.setItem("arcspace.lastThreadId", t.id);
-      if (activeModel) {
-        const prov = providers.find((p) => p.name === activeProvider)
-          ?? providers.find((p) => p.enabled) ?? providers[0];
-        updateThreadConfig({ provider: prov.name, model: activeModel });
-      }
-    } catch {
-      logger.warn("Failed to create thread (offline)");
-    }
-  }, [activeModel, activeProvider, providers, updateThreadConfig]);
-
-  const deleteThread = useCallback(async (id: string) => {
-    try {
-      await deleteAgentThread(id);
-      const list = await loadThreads();
-      if (id === thread?.id) {
-        if (list.length > 0) {
-          switchThread(list[0].id);
-        } else {
-          newThread();
-        }
-      }
-    } catch {
-      logger.error("Failed to delete thread");
-    }
-  }, [thread?.id, loadThreads, switchThread, newThread]);
-
-  useEffect(() => {
-    if (loadingInit.current) return;
-    loadingInit.current = true;
-
-    const check = async () => {
-      try {
-        await fetchFCCHealth();
-        setStatus("online");
-      } catch {
-        setStatus("offline");
-      }
-    };
-    check();
-    const interval = setInterval(check, 10000);
-    const refreshInterval = setInterval(() => {
-      fetchFCCProviders().then(setProviders).catch(() => {});
-      fetchFCCModels().then(setModels).catch(() => {});
-    }, 30000);
-
-    reloadData();
-
-    (async () => {
-      const list = await loadThreads();
-      const lastId = localStorage.getItem("arcspace.lastThreadId");
-      const target = list.find((t) => t.id === lastId) ?? list[0];
-      if (target) {
-        switchThread(target.id);
-      } else {
-        try {
-          const t = await createAgentThread();
-          setThread(t);
-          setThreads([t]);
-          localStorage.setItem("arcspace.lastThreadId", t.id);
-        } catch {
-          logger.warn("Failed to create thread (offline)");
-        }
-      }
-    })();
-
-    return () => {
-      clearInterval(interval);
-      clearInterval(refreshInterval);
-    };
-  }, [loadThreads, switchThread, reloadData]);
-
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [msgs]);
-
+export function AgentChatProvider({ scope, activeProvider, activeModel, children }: { scope: AgentScope; activeProvider: string | null; activeModel: string | null; children: ReactNode }) {
+  const [msgs, setMsgs] = useState<ChatMsg[]>([]); const [input, setInput] = useState(""); const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<Value["status"]>("checking"); const [models, setModels] = useState<FCCModelEntry[]>([]); const [providers, setProviders] = useState<ProviderInfo[]>([]);
+  const [threads, setThreads] = useState<AgentThread[]>([]); const [thread, setThread] = useState<AgentThread | null>(null); const bottomRef = useRef<HTMLDivElement>(null); const scopeRef = useRef(scope); scopeRef.current = scope;
+  const load = useCallback(async () => { const list = await listAgentThreads().catch(() => [] as AgentThread[]); setThreads(list); return list; }, []);
+  const select = useCallback(async (id: string) => { const d = await getAgentThread(id); setThread(d.session); setMsgs(d.messages.map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: m.content || "", model: m.model, tokens: m.tokensIn || m.tokensOut ? { in: m.tokensIn || 0, out: m.tokensOut || 0 } : undefined }))); localStorage.setItem("arcspace.lastThreadId", id); return d.session; }, []);
+  const newThread = useCallback(async () => { const t = await createAgentThread(); setThread(t); setMsgs([]); setThreads((v) => [t, ...v]); localStorage.setItem("arcspace.lastThreadId", t.id); }, []);
+  const syncScope = useCallback(async (t: AgentThread) => { const projectIds = scopeRef.current.projectId && scopeRef.current.projectId !== "saving..." ? [scopeRef.current.projectId] : []; if (JSON.stringify(t.projectIds) === JSON.stringify(projectIds)) return t; const updated = await updateAgentThread(t.id, { projectIds }); setThread((v) => v?.id === updated.id ? updated : v); setThreads((v) => v.map((x) => x.id === updated.id ? updated : x)); return updated; }, []);
+  useEffect(() => { const check = () => fetchFCCHealth().then(() => setStatus("online")).catch(() => setStatus("offline")); check(); fetchFCCModels().then(setModels).catch(() => {}); fetchFCCProviders().then(setProviders).catch(() => {}); const timer = window.setInterval(check, 10000); void (async () => { const list = await load(); const id = localStorage.getItem("arcspace.lastThreadId"); if (list.find((x) => x.id === id)) await select(id!); else if (list[0]) await select(list[0].id); else await newThread(); })(); return () => window.clearInterval(timer); }, [load, newThread, select]);
+  useEffect(() => { if (thread) void syncScope(thread); }, [scope.projectId, syncScope, thread]);
+  useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth" }); }, [msgs]);
   const send = useCallback(async () => {
-    const text = input.trim();
-    if (!text || busy) return;
-    setInput("");
-    setBusy(true);
-
+    const text = input.trim(); if (!text || busy) return;
+    setInput(""); setBusy(true);
     try {
-      let activeId = thread?.id ?? null;
-      if (!activeId) {
-        const t = await createAgentThread();
-        setThread(t);
-        setThreads((prev) => [t, ...prev]);
-        activeId = t.id;
-        localStorage.setItem("arcspace.lastThreadId", t.id);
-      }
-
-      await addAgentMessage(activeId, { role: "user", content: text });
-      if (!thread?.title) {
-        updateThreadConfig({ title: text.slice(0, 80) });
-      }
-
-      // Привязка модели к треду: эффективная модель провайдера, пока пользователь не сменит в UI
-      const prov = providers.find((p) => p.name === (thread?.provider || selectedProvider))
-        ?? providers.find((p) => p.enabled) ?? providers[0];
-      const defaultModel = activeModel || prov?.effectiveModel || prov?.model || models[0]?.id || "";
-      const model = thread?.model || defaultModel;
-      if (!thread?.model && activeId) {
-        updateThreadConfig({ provider: prov.name, model });
-      }
-
-      setMsgs((prev) => [...prev, { role: "user", content: text }]);
-      const history = msgs.map((m) => ({ role: m.role, content: m.content }));
-      const data = await sendFCCMessage(model, [...history, { role: "user", content: text }], [], activeId);
+      const created = thread ?? await createAgentThread();
+      if (!thread) { setThread(created); setThreads((v) => [created, ...v]); }
+      let t: AgentThread = await syncScope(created);
+      if (!t.title) { t = await updateAgentThread(t.id, { title: text.slice(0, 80) }); setThread(t); setThreads((v) => v.map((x) => x.id === t.id ? t : x)); }
+      const p = providers.find((x) => x.name === t.provider || x.name === activeProvider) ?? providers.find((x) => x.enabled) ?? providers[0];
+      const model = t.model || activeModel || p?.effectiveModel || p?.model || models[0]?.id || "";
+      if (!t.model && p && model) { t = await updateAgentThread(t.id, { provider: p.name, model }); setThread(t); }
+      await addAgentMessage(t.id, { role: "user", content: text }); setMsgs((v) => [...v, { role: "user", content: text }]);
+      const data = await sendFCCMessage(model, [...msgs.map((m) => ({ role: m.role, content: m.content })), { role: "user", content: text }], [], t.id, { page: scopeRef.current.page, projectName: scopeRef.current.projectName });
       const reply = data.content?.[0]?.text?.trim() || "(инструменты вызваны — уточните вопрос, чтобы продолжить)";
-      setMsgs((prev) => [
-        ...prev,
-        {
-          role: "assistant",
-          content: reply,
-          model: data.model,
-          tokens: { in: data.usage?.input_tokens || 0, out: data.usage?.output_tokens || 0 },
-        },
-      ]);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Unknown error";
-      setMsgs((prev) => [...prev, { role: "assistant", content: `Ошибка AI: ${msg}` }]);
-    } finally {
-      setBusy(false);
-    }
-  }, [input, busy, thread, msgs, models, providers, activeModel, updateThreadConfig]);
-
-   const provider = thread?.provider
-     ? providers.find((p) => p.name === thread.provider) ?? providers.find((p) => p.enabled) ?? providers[0]
-     : providers.find((p) => p.enabled) ?? providers[0];
-   const selectedProvider = provider?.name ?? "";
-   const selectedModel = thread?.model || activeModel || provider?.effectiveModel || models[0]?.id || "";
-
-  return (
-    <AgentChatContext.Provider
-      value={{
-        msgs, input, setInput, busy, status,
-        models, providers, skills, mcpServers, claudeMdFiles, projects,
-        threads, thread, selectedProvider, selectedModel,
-        send, newThread, switchThread, deleteThread, updateThreadConfig, reloadData,
-        bottomRef,
-      }}
-    >
-      {children}
-    </AgentChatContext.Provider>
-  );
+      setMsgs((v) => [...v, { role: "assistant", content: reply, model: data.model, tokens: { in: data.usage?.input_tokens || 0, out: data.usage?.output_tokens || 0 } }]);
+      await addAgentMessage(t.id, { role: "assistant", content: reply, model: data.model, tokensIn: data.usage?.input_tokens, tokensOut: data.usage?.output_tokens });
+    } catch (e) { setMsgs((v) => [...v, { role: "assistant", content: `Ошибка AI: ${e instanceof Error ? e.message : "Unknown error"}` }]); }
+    finally { setBusy(false); }
+  }, [activeModel, activeProvider, busy, input, models, msgs, providers, syncScope, thread]);
+  const provider = thread?.provider ? providers.find((p) => p.name === thread.provider) : providers.find((p) => p.enabled);
+  const value: Value = { msgs, input, setInput, busy, status, threads, thread, selectedModel: thread?.model || activeModel || provider?.effectiveModel || models[0]?.id || "", send, newThread, switchThread: async (id) => { await select(id); }, deleteThread: async (id: string) => { await deleteAgentThread(id); const list = await load(); if (id === thread?.id) list[0] ? await select(list[0].id) : await newThread(); }, bottomRef };
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
-
-export function useAgentChat(): AgentChatValue {
-  const ctx = useContext(AgentChatContext);
-  if (!ctx) {
-    throw new Error("useAgentChat must be used within AgentChatProvider");
-  }
-  return ctx;
-}
+export function useAgentChat() { const value = useContext(Ctx); if (!value) throw new Error("useAgentChat must be used within AgentChatProvider"); return value; }

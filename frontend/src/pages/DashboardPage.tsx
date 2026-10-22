@@ -10,7 +10,7 @@ import { RiskPanel } from "../components/RiskPanel";
 import { NormRiskPanel } from "../components/NormRiskPanel";
 import { RegenerateModal } from "../components/RegenerateModal";
 import { EditableProjectTitle } from "../components/EditableProjectTitle";
-import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, Wrench, Link as LinkIcon, MessageSquare, RefreshCw, Activity, Gauge, ShieldCheck, GraduationCap, ListTree, AlertTriangle, Users, SlidersHorizontal, MessageSquarePlus, BookOpen, Sparkles, Waves, Package, Bell } from "lucide-react";
+import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, Wrench, Link as LinkIcon, RefreshCw, Activity, Gauge, ShieldCheck, GraduationCap, ListTree, AlertTriangle, Users, SlidersHorizontal, MessageSquarePlus, BookOpen, Sparkles, Waves, Package, Bell } from "lucide-react";
 import { useUIState, useUIActions } from "../context/DashboardContext";
 import { useDiagramState, useDiagramActions } from "../context/DiagramContext";
 import { useNormsState, useNormsActions } from "../context/NormsContext";
@@ -21,8 +21,7 @@ import { GpuCalcPage } from "./GpuCalcPage";
 import { CalibrationPage } from "./CalibrationPage";
 // Контроль архитектуры — отдельный модуль со своим бандлом (cytoscape).
 const ArchControlPage = lazy(() => import("../features/archControl").then((m) => ({ default: m.ArchControlPage })));
-import { AgentPage } from "./AgentPage";
-import { AgentChatProvider } from "../context/AgentChatContext";
+import { AgentDialog } from "../components/AgentDialog";
 import { NormsPage } from "./NormsPage";
 import { SkillsPage } from "./SkillsPage";
 import { MonitoringPage, type MonitorTab } from "./MonitoringPage";
@@ -107,7 +106,6 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
   const tourSection = (() => {
     switch (s.activeSection) {
       case "architecture": return s.dashboardTab === "schema" ? "schemas" : s.dashboardTab;
-      case "agents": return "chat";
       case "providers": return "models";
       case "monitoring": return isProjectMonitorTab ? monitorTab : "monitoring";
       default: return s.activeSection;
@@ -119,6 +117,9 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
   const [accessOpen, setAccessOpen] = useState(false);
   const [prdModalOpen, setPrdModalOpen] = useState(false);
   const [packageOpen, setPackageOpen] = useState<DocPackage | null>(null);
+  const agentPage = s.activeSection === "architecture"
+    ? s.dashboardTab === "schema" ? `Схема ${s.activeC4Tab.toUpperCase()}` : s.dashboardTab === "risks" ? "Риски" : "WBS"
+    : ({ control: "Контроль архитектуры", docs: "Документация", risks: "Риски", norms: "Нормативы", gpucalc: "GPU-калькулятор", monitoring: "Мониторинг", wbs: "WBS" } as Record<string, string>)[s.activeSection] ?? "Рабочая область";
   // Анализ строит C1, C2 и WBS; остальные схемы — по клику на вкладку.
   // Переход по ссылке алерта: "monitoring:<tab>" | "project:<id>:control".
   const openAlertLink = (link: string) => {
@@ -187,41 +188,6 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 title: s.projectId ? pkg.title : "Откройте проект, чтобы скачать пакет",
                 onClick: () => { if (s.projectId && s.projectId !== "saving...") setPackageOpen(pkg); },
               })),
-            ]}
-          />
-          <NavDropdown
-            label="Чат"
-            icon={<Bot className="w-3.5 h-3.5" />}
-            active={["agents", "skills", "mcp", "providers"].includes(s.activeSection)}
-            activeClass="border-purple-400 text-purple-300 bg-purple-950/20"
-            items={[
-              {
-                id: "agents-chat",
-                label: "Чат",
-                icon: <MessageSquare className="w-3.5 h-3.5 text-purple-400" />,
-                onClick: () => a.onSetActiveSection("agents"),
-                active: s.activeSection === "agents",
-              },
-              ...(isAdmin ? [{
-                id: "agents-skills",
-                label: "Skills",
-                icon: <Wrench className="w-3.5 h-3.5 text-amber-400" />,
-                onClick: () => a.onSetActiveSection("skills"),
-                active: s.activeSection === "skills",
-              }, {
-                id: "agents-mcp",
-                label: "MCP",
-                icon: <LinkIcon className="w-3.5 h-3.5 text-cyan-400" />,
-                onClick: () => a.onSetActiveSection("mcp"),
-                active: s.activeSection === "mcp",
-              }, {
-                id: "agents-providers",
-                label: "Мои модели",
-                title: "Провайдеры, ключи и модели",
-                icon: <Cpu className="w-3.5 h-3.5 text-cyan-400" />,
-                onClick: () => a.onSetActiveSection("providers"),
-                active: s.activeSection === "providers",
-              }] : []),
             ]}
           />
           <NavDropdown
@@ -363,9 +329,30 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
           <NavDropdown
             label="Администрирование"
             icon={<ShieldCheck className="w-3.5 h-3.5" />}
-            active={s.activeSection === "wbs"}
+            active={["wbs", "skills", "mcp", "providers"].includes(s.activeSection)}
             activeClass="border-red-400 text-red-300 bg-red-950/20"
             items={[
+              {
+                id: "admin-skills",
+                label: "Skills",
+                icon: <Wrench className="w-3.5 h-3.5 text-amber-400" />,
+                onClick: () => a.onSetActiveSection("skills"),
+                active: s.activeSection === "skills",
+              },
+              {
+                id: "admin-mcp",
+                label: "MCP",
+                icon: <LinkIcon className="w-3.5 h-3.5 text-cyan-400" />,
+                onClick: () => a.onSetActiveSection("mcp"),
+                active: s.activeSection === "mcp",
+              },
+              {
+                id: "admin-providers",
+                label: "Мои модели",
+                icon: <Cpu className="w-3.5 h-3.5 text-cyan-400" />,
+                onClick: () => a.onSetActiveSection("providers"),
+                active: s.activeSection === "providers",
+              },
               {
                 id: "admin-wbs",
                 label: "WBS",
@@ -660,16 +647,8 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
         )}
 
 
-        {s.activeSection === "agents" && (
-          <AgentChatProvider>
-            <AgentPage
-              onBack={a.onSectionBack}
-            />
-          </AgentChatProvider>
-        )}
-
          {isAdmin && s.activeSection === "providers" && (
-           <ProviderSelectPage mode="chat" onBack={a.onSectionBack} onStartAnalysis={(_prov, model) => { a.onSetActiveSection("agents"); a.onSetActiveModel(model); }} />
+           <ProviderSelectPage mode="chat" onBack={a.onSectionBack} onStartAnalysis={(_prov, model) => { a.onSetActiveModel(model); a.onSectionBack(); }} />
          )}
 
         {s.activeSection === "norms" && (
@@ -700,6 +679,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
         onSelectSlide={a.onSelectSlide}
         ensureSvg={ensureSvg}
       />
+      <AgentDialog scope={{ projectId: s.projectId, projectName: s.projectName || projectName || "", page: agentPage }} activeProvider={s.activeProvider} activeModel={s.activeModel} />
     </div>
   );
 }
