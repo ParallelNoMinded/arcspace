@@ -50,7 +50,6 @@ describe("LandingNav для админа", () => {
     renderNav();
     const cases: [string, string[]][] = [
       ["Расчет", ["Friction", "Нормативы", "GPU калькулятор"]],
-      ["Чат", ["Чат", "Skills", "MCP", "Мои модели"]],
       ["Проекты", ["Список проектов", "Калибровка Hermes"]],
       ["Мониторинг", ["Дашборды", "AI Jobs"]],
       ["Администрирование", ["Доступы", "Подбор модели", "Бэклог обращений"]],
@@ -77,8 +76,7 @@ describe("LandingNav для разработчика (ADR-044)", () => {
     renderNav();
     const cases: [string, string[]][] = [
       ["Расчет", ["Friction", "Нормативы", "GPU калькулятор"]],
-      ["Чат", ["Чат", "Skills", "MCP", "Мои модели"]],
-      ["Проекты", ["Список проектов", "Калибровка Hermes"]],
+      ["Проекты", ["Список проектов"]],
     ];
     for (const [menuLabel, items] of cases) {
       const menu = await openMenu(menuLabel);

@@ -114,7 +114,6 @@ export const LANDING_TOUR_ROUTE: TourDestination[] = [
   { tour: "friction", path: "/friction" },
   { tour: "norms", section: "norms" },
   { tour: "gpucalc", section: "gpucalc" },
-  { tour: "chat", section: "agents" },
   { tour: "skills", section: "skills" },
   { tour: "mcp", section: "mcp" },
   { tour: "models", section: "providers" },

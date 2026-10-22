@@ -204,7 +204,7 @@ func AnthropicHandler(deps AnthropicDeps) http.HandlerFunc {
 
 		if areq.System == nil {
 			if sess != nil {
-				areq.System = buildContextSystemPrompt(deps.MCPHost, &deps, sess)
+				areq.System = buildContextSystemPrompt(deps.MCPHost, &deps, sess, areq.Context)
 			} else {
 				areq.System = injectSystemPrompt(deps.MCPHost)
 			}
@@ -307,7 +307,7 @@ const (
 
 // buildContextSystemPrompt renders the base prompt plus the context the user
 // connected to the thread: projects, skills, claude.md files and MCP servers.
-func buildContextSystemPrompt(mcpHost *mcp.MCPHost, deps *AnthropicDeps, sess *db.AgentSession) json.RawMessage {
+func buildContextSystemPrompt(mcpHost *mcp.MCPHost, deps *AnthropicDeps, sess *db.AgentSession, pageContext *chatContext) json.RawMessage {
 	base := injectSystemPrompt(mcpHost)
 	var sb strings.Builder
 	sb.WriteString(strings.TrimSuffix(string(base), "\n"))
@@ -318,6 +318,14 @@ func buildContextSystemPrompt(mcpHost *mcp.MCPHost, deps *AnthropicDeps, sess *d
 		"directly from this context. Do NOT call tools when the answer is already available here " +
 		"(e.g. \"what skills do you have\", \"what is connected\"). " +
 		"After calling tools, ALWAYS finish your reply with a plain-text answer to the user.\n")
+	if pageContext != nil && strings.TrimSpace(pageContext.Page) != "" {
+		sb.WriteString("\n### Current workspace page\nThe user is currently viewing: ")
+		sb.WriteString(truncateChars(strings.TrimSpace(pageContext.Page), 300))
+		if name := strings.TrimSpace(pageContext.ProjectName); name != "" {
+			sb.WriteString(" (project: " + truncateChars(name, 300) + ")")
+		}
+		sb.WriteString(". Use this as the focus of the answer.\n")
+	}
 
 	if deps.Pool != nil && len(sess.ProjectIDs) > 0 {
 		sb.WriteString("\n### Connected projects\n")
