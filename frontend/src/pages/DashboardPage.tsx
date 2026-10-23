@@ -42,6 +42,7 @@ import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../hooks/useAuth";
 import { useSlidesWithDiagrams } from "../hooks/useSlidesWithDiagrams";
 import { setDashboardSection } from "../features/onboarding/sectionStore";
+import { renderPuml } from "../services/api";
 
 export const C4_TABS: { id: C4Tab; label: string; description: string }[] = [
   { id: "c1", label: "C1", description: "System Context" },
@@ -117,6 +118,16 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
   const [accessOpen, setAccessOpen] = useState(false);
   const [prdModalOpen, setPrdModalOpen] = useState(false);
   const [packageOpen, setPackageOpen] = useState<DocPackage | null>(null);
+  const [deployView, setDeployView] = useState<"runtime" | "network" | "delivery" | "operations">("runtime");
+  const [deployViewSvg, setDeployViewSvg] = useState<string | null>(null);
+  useEffect(() => {
+    if (s.activeC4Tab !== "deploy" || deployView === "runtime") { setDeployViewSvg(null); return; }
+    const code = s.diagrams.deploy?.deployViews?.[deployView];
+    if (!code) { setDeployViewSvg(null); return; }
+    let cancelled = false;
+    void renderPuml(code, theme).then((svg) => { if (!cancelled) setDeployViewSvg(svg); }).catch(() => { if (!cancelled) setDeployViewSvg(null); });
+    return () => { cancelled = true; };
+  }, [s.activeC4Tab, s.diagrams.deploy?.deployViews, deployView, theme]);
   const agentPage = s.activeSection === "architecture"
     ? s.dashboardTab === "schema" ? `Схема ${s.activeC4Tab.toUpperCase()}` : s.dashboardTab === "risks" ? "Риски" : "WBS"
     : ({ control: "Контроль архитектуры", docs: "Документация", risks: "Риски", norms: "Нормативы", gpucalc: "GPU-калькулятор", monitoring: "Мониторинг", wbs: "WBS" } as Record<string, string>)[s.activeSection] ?? "Рабочая область";
@@ -442,6 +453,16 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
               {s.activeC4Tab === "er" && "ER: сущности и связи между ними."}
               {s.activeC4Tab === "api" && "API: контракты внешних интеграций."}
             </div>
+            {s.activeC4Tab === "deploy" && s.dashboardTab === "schema" && (
+              <div className="flex gap-1 overflow-x-auto" role="tablist" aria-label="Срезы Deploy">
+                {([ ["runtime", "Runtime"], ["network", "Сеть и доступ"], ["delivery", "Поставка"], ["operations", "Эксплуатация"] ] as const).map(([id, label]) => (
+                  <button key={id} type="button" role="tab" aria-selected={deployView === id} onClick={() => setDeployView(id)}
+                    className={`shrink-0 rounded-md border px-2.5 py-1 text-xs font-mono ${deployView === id ? "border-cyan-400 bg-cyan-950/30 text-cyan-300" : "border-panel text-muted hover:text-primary"}`}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
             {s.projectId && s.projectId !== "saving..." && s.activeC4Tab === "c3" && s.dashboardTab === "schema" && (
               <C3Toolbar projectId={s.projectId} version={s.diagrams.c3}
                 onGenerate={(opts) => a.onRegenerateTab?.("c3", undefined, false, null, opts)} />
@@ -547,7 +568,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
               </div>
             ) : (
               <SVGCanvas
-                backendSvg={s.backendSvg}
+                backendSvg={deployViewSvg ?? s.backendSvg}
                 activeC4Tab={s.activeC4Tab}
                 renderError={s.renderErrors?.[s.activeC4Tab] ?? s.renderError}
                 onRegenerateFeedback={a.onRegenerateFeedback}

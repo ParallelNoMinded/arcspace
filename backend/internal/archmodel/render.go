@@ -42,6 +42,7 @@ type View struct {
 	PumlCode    string
 	OpenAPISpec string
 	Summary     string
+	DeployViews map[string]string
 }
 
 // RenderTab — схема вкладки из модели; nil — вкладка не из модели.
@@ -56,6 +57,7 @@ func RenderTab(m *Model, tab string) *View {
 		code, summary = renderC3(m)
 	case "deploy":
 		code, summary = renderDeploy(m)
+		return &View{PumlCode: code, Summary: summary, DeployViews: renderDeployViews(m)}
 	case "er":
 		if len(m.Tables) == 0 {
 			return nil
@@ -75,6 +77,64 @@ func RenderTab(m *Model, tab string) *View {
 		return nil
 	}
 	return &View{PumlCode: code, Summary: summary}
+}
+
+// renderDeployViews — независимые срезы одной Deploy-модели. Runtime остаётся
+// основным кодом для совместимости, остальные виды показывают ровно свой аспект.
+func renderDeployViews(m *Model) map[string]string {
+	runtime, _ := renderDeploy(m)
+	p := deployPlatform(m)
+	wrap := func(title string, body string) string {
+		return "@startuml\n!include <C4/C4_Deployment>\nLAYOUT_TOP_DOWN()\ntitle " + title + "\n\n" + body + "\nSHOW_LEGEND()\n@enduml"
+	}
+	views := map[string]string{"runtime": runtime}
+	network := p.Network
+	if network == "" {
+		network = "Режим сети не задан в PRD"
+	}
+	var net strings.Builder
+	net.WriteString(fmt.Sprintf("Deployment_Node(net, %s, %s) {\n", q("Сеть и доступ"), q(network)))
+	if len(p.Domains) > 0 {
+		net.WriteString(fmt.Sprintf("  Deployment_Node(domains, %s, %s)\n", q("Домены"), q(strings.Join(p.Domains, ", "))))
+	}
+	if p.LoadBalancer {
+		net.WriteString(fmt.Sprintf("  Deployment_Node(lb, %s, %s)\n", q("Балансировщик"), q("Входной трафик")))
+	}
+	if p.Certificates != "" {
+		net.WriteString(fmt.Sprintf("  Deployment_Node(certs, %s, %s)\n", q("Сертификаты"), q(p.Certificates)))
+	}
+	if p.Access != "" || p.CustomerSecurity {
+		net.WriteString(fmt.Sprintf("  Deployment_Node(access, %s, %s)\n", q("Доступ"), q("RBAC / политики заказчика")))
+	}
+	net.WriteString("}\n")
+	if p.LoadBalancer && p.Certificates != "" {
+		net.WriteString("Rel_R(certs, lb, \"TLS\")\n")
+	}
+	views["network"] = wrap("Deploy — Сеть и доступ", net.String())
+	var delivery strings.Builder
+	delivery.WriteString(fmt.Sprintf("Deployment_Node(delivery, %s, %s) {\n", q("Поставка обновлений"), q("CI/CD → registry → runtime")))
+	delivery.WriteString(fmt.Sprintf("  Deployment_Node(cicd, %s, %s)\n", q(valueOr(p.CICD, "CI/CD не задан")), q("Сборка и тесты")))
+	delivery.WriteString(fmt.Sprintf("  Deployment_Node(registry, %s, %s)\n", q(valueOr(p.Registry, "Registry не задан")), q("Образы приложений")))
+	delivery.WriteString("  Deployment_Node(runtime, \"Runtime\", \"Обновление образов\")\n}\nRel_R(cicd, registry, \"image build\")\nRel_D(registry, runtime, \"pull image\")\n")
+	views["delivery"] = wrap("Deploy — Поставка", delivery.String())
+	var ops strings.Builder
+	ops.WriteString(fmt.Sprintf("Deployment_Node(operations, %s, %s) {\n", q("Эксплуатация"), q("Данные и наблюдаемость")))
+	for _, c := range m.Containers {
+		if c.Kind == KindDB || c.Kind == KindQueue || c.Kind == KindCache {
+			ops.WriteString(fmt.Sprintf("  Deployment_Node(data_%s, %s, %s)\n", c.ID, q(managedNodeName(c)), q(valueOr(p.Backups, "Бэкапы не заданы в PRD"))))
+		}
+	}
+	ops.WriteString(fmt.Sprintf("  Deployment_Node(monitoring, %s, %s)\n", q(valueOr(p.Monitoring, "Мониторинг не задан")), q("Метрики, логи, алерты")))
+	ops.WriteString("}\n")
+	views["operations"] = wrap("Deploy — Эксплуатация", ops.String())
+	return views
+}
+
+func valueOr(value, fallback string) string {
+	if value != "" {
+		return value
+	}
+	return fallback
 }
 
 func renderC1(m *Model) (string, string) {
@@ -255,9 +315,9 @@ func renderDeploy(m *Model) (string, string) {
 			app = append(app, c)
 		}
 	}
-	cloud, cloudType := p.Provider, "Облако"
+	cloud, cloudType := p.Provider, "Облачный провайдер"
 	if cloud == "" {
-		cloud = "Облако не задано в PRD"
+		cloud, cloudType = "Размещение не задано в PRD", "Требует решения"
 	}
 	if p.Region != "" {
 		cloudType = "Регион " + p.Region
@@ -267,6 +327,43 @@ func renderDeploy(m *Model) (string, string) {
 	b.WriteString("@startuml\n!include <C4/C4_Deployment>\nLAYOUT_TOP_DOWN()\n\n")
 	b.WriteString(fmt.Sprintf("Deployment_Node(dn_cloud, %s, %s) {\n", q(cloud), q(cloudType)))
 	ind := "    "
+	// Контур доступа и поставки рисуем отдельными узлами: они не становятся
+	// контейнерами C2 и не подменяют факты PRD значениями по умолчанию.
+	network := p.Network
+	if network == "" {
+		network = "Режим сети не задан в PRD"
+	}
+	b.WriteString(fmt.Sprintf("%sDeployment_Node(dn_network, %s, %s)\n", ind, q("Сетевая зона"), q(network)))
+	if len(p.Domains) > 0 {
+		b.WriteString(fmt.Sprintf("%sDeployment_Node(dn_domains, %s, %s)\n", ind, q("Домены"), q(strings.Join(p.Domains, ", "))))
+	}
+	if p.Access != "" || p.CustomerSecurity {
+		access := p.Access
+		if access == "" {
+			access = "Политики доступа заказчика"
+		}
+		b.WriteString(fmt.Sprintf("%sDeployment_Node(dn_access, %s, %s)\n", ind, q("Разграничение доступа"), q(access)))
+	}
+	if p.LoadBalancer {
+		b.WriteString(fmt.Sprintf("%sDeployment_Node(dn_lb, %s, %s)\n", ind, q("Балансировщик"), q("Входной трафик")))
+	}
+	if p.Certificates != "" {
+		issuer := p.Certificates
+		if p.Provider != "" {
+			issuer += " — " + p.Provider
+		}
+		b.WriteString(fmt.Sprintf("%sDeployment_Node(dn_certificates, %s, %s)\n", ind, q("Выпуск сертификатов"), q(issuer)))
+	}
+	if p.CICD != "" || p.Registry != "" {
+		b.WriteString(fmt.Sprintf("%sDeployment_Node(dn_delivery, %s, %s) {\n", ind, q("Поставка обновлений"), q("CI/CD → registry → runtime")))
+		if p.CICD != "" {
+			b.WriteString(fmt.Sprintf("%s    Deployment_Node(dn_cicd, %s, %s)\n", ind, q(p.CICD), q("Сборка, тесты и деплой")))
+		}
+		if p.Registry != "" {
+			b.WriteString(fmt.Sprintf("%s    Deployment_Node(dn_registry, %s, %s)\n", ind, q(p.Registry), q("Образы приложений")))
+		}
+		b.WriteString(ind + "}\n")
+	}
 	// Среды: топология рисуется один раз — в самой «боевой» из сред PRD,
 	// остальные — узлы с той же топологией.
 	if n := len(p.Environments); n > 0 {
@@ -293,6 +390,14 @@ func renderDeploy(m *Model) (string, string) {
 			if len(cs) == 0 {
 				return
 			}
+			if p.VMs {
+				spec = "VM: " + spec
+			}
+			if p.Sizing != "" {
+				spec += ", " + p.Sizing
+			} else {
+				spec += ", сайзинг не задан в PRD"
+			}
 			b.WriteString(fmt.Sprintf("%s    Deployment_Node(%s, %s, %s) {\n", ind, id, q(name), q(spec)))
 			for _, c := range cs {
 				b.WriteString(fmt.Sprintf("%s        Container(%s, %s, %s)\n", ind, c.ID, q(c.Name), q(c.Tech)))
@@ -305,17 +410,44 @@ func renderDeploy(m *Model) (string, string) {
 		b.WriteString(ind + "}\n")
 	}
 	for _, c := range managed {
-		b.WriteString(fmt.Sprintf("%sDeployment_Node(dn_%s, %s, %s) {\n", ind, c.ID, q(managedNodeName(c)), q("Управляемый сервис")))
+		dataSpec := "Управляемый сервис"
+		if p.VMs {
+			dataSpec = "VM данных"
+		}
+		if p.Backups != "" {
+			dataSpec += ", " + p.Backups
+		} else {
+			dataSpec += ", бэкапы не заданы в PRD"
+		}
+		b.WriteString(fmt.Sprintf("%sDeployment_Node(dn_%s, %s, %s) {\n", ind, c.ID, q(managedNodeName(c)), q(dataSpec)))
 		b.WriteString(fmt.Sprintf("%s    %s(%s, %s, %s)\n", ind, containerMacro(c), c.ID, q(c.Name), q(c.Tech)))
 		b.WriteString(ind + "}\n")
 	}
 	if p.Secrets != "" {
 		b.WriteString(fmt.Sprintf("%sDeployment_Node(dn_secrets, %s, %s)\n", ind, q(p.Secrets), q("Хранилище секретов")))
 	}
+	if p.Monitoring != "" {
+		b.WriteString(fmt.Sprintf("%sDeployment_Node(dn_monitoring, %s, %s)\n", ind, q(p.Monitoring), q("Метрики, логи и алерты")))
+	}
 	if len(p.Environments) > 0 {
 		b.WriteString("    }\n")
 	}
 	b.WriteString("}\n")
+	if p.CICD != "" && p.Registry != "" {
+		b.WriteString("Rel_R(dn_cicd, dn_registry, \"image build\", \"CI/CD\")\n")
+	}
+	if p.Registry != "" && len(app)+len(gpu)+len(sandbox) > 0 {
+		b.WriteString("Rel_D(dn_registry, dn_k8s, \"pull image\", \"registry\")\n")
+	}
+	if p.LoadBalancer && len(app)+len(gpu)+len(sandbox) > 0 {
+		b.WriteString("Rel_D(dn_lb, dn_k8s, \"HTTPS\", \"TLS\")\n")
+	}
+	if p.Certificates != "" && p.LoadBalancer {
+		b.WriteString("Rel_R(dn_certificates, dn_lb, \"certificate\", \"TLS\")\n")
+	}
+	if p.Monitoring != "" && len(app)+len(gpu)+len(sandbox) > 0 {
+		b.WriteString("Rel_R(dn_k8s, dn_monitoring, \"metrics, logs\", \"OTel\")\n")
+	}
 
 	contIDs := map[string]bool{}
 	for _, c := range m.Containers {

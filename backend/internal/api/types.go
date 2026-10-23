@@ -60,7 +60,7 @@ type DiagramReq struct {
 }
 
 type C4Diagram struct {
-	PumlCode      string `json:"pumlCode"`
+	PumlCode    string `json:"pumlCode"`
 	OpenAPISpec string `json:"openapiSpec,omitempty"`
 	Summary     string `json:"summary"`
 	// Source — "model": схема нарисована из ArchModel (ADR-041), иначе пусто.
@@ -72,7 +72,8 @@ type C4Diagram struct {
 	Provenance *SchemaProvenance `json:"provenance,omitempty"`
 	// Proposal — изменения модели ждут решения архитектора (arch_proposal.go);
 	// схема при этом прежняя. Только в ответе генерации, не в проекте.
-	Proposal *ProposalRef `json:"proposal,omitempty"`
+	Proposal    *ProposalRef      `json:"proposal,omitempty"`
+	DeployViews map[string]string `json:"deployViews,omitempty"`
 }
 
 type RiskItem struct {
@@ -93,47 +94,47 @@ type Slide struct {
 // --- AI Pipeline Types ---
 
 type AIGeneratedEpic struct {
-	ID                 string   `json:"id"`
-	Name               string   `json:"name"`
-	Objective          string   `json:"objective"`
-	OrderIndex         int      `json:"orderIndex"`
-	BusinessValue      int      `json:"businessValue"`
-	Assumptions        string     `json:"assumptions,omitempty"`
+	ID                 string      `json:"id"`
+	Name               string      `json:"name"`
+	Objective          string      `json:"objective"`
+	OrderIndex         int         `json:"orderIndex"`
+	BusinessValue      int         `json:"businessValue"`
+	Assumptions        string      `json:"assumptions,omitempty"`
 	AcceptanceCriteria FlexStrings `json:"acceptanceCriteria"`
-	Priority           string     `json:"priority"`
+	Priority           string      `json:"priority"`
 }
 
 type AIGeneratedStory struct {
-	ID                 string   `json:"id"`
-	EpicID             string   `json:"epicId"`
-	Role               string   `json:"role"`
-	Goal               string   `json:"goal"`
-	Benefit            string   `json:"benefit"`
-	OrderIndex         int      `json:"orderIndex"`
+	ID                 string      `json:"id"`
+	EpicID             string      `json:"epicId"`
+	Role               string      `json:"role"`
+	Goal               string      `json:"goal"`
+	Benefit            string      `json:"benefit"`
+	OrderIndex         int         `json:"orderIndex"`
 	AcceptanceCriteria FlexStrings `json:"acceptanceCriteria,omitempty"`
 	ComplexityLabel    string      `json:"complexityLabel,omitempty"`
 	TechMapping        []string    `json:"techMapping"`
-	Constraints        string   `json:"constraints,omitempty"`
+	Constraints        string      `json:"constraints,omitempty"`
 }
 
 type AIGeneratedTask struct {
-	ID                 string   `json:"id"`
-	StoryID            string   `json:"storyId,omitempty"`
-	EpicID             string   `json:"epicId"`
-	Name               string   `json:"name"`
-	Description        string   `json:"description,omitempty"`
-	EstimatedHours     float64  `json:"estimatedHours"`
-	RoleName           string   `json:"roleName,omitempty"`
-	RiskMultiplier     float64  `json:"riskMultiplier,omitempty"`
-	DailyHours         float64  `json:"dailyHours,omitempty"`
-	CustomRate         *float64 `json:"customRate,omitempty"`
-	AcceptanceCriteria string   `json:"acceptanceCriteria,omitempty"`
-	Constraints        string   `json:"constraints,omitempty"`
-	OrderIndex         int      `json:"orderIndex"`
-	NormID             string   `json:"normId,omitempty"`
-	NormScale          aiNumber `json:"normScale,omitempty"`
+	ID                 string       `json:"id"`
+	StoryID            string       `json:"storyId,omitempty"`
+	EpicID             string       `json:"epicId"`
+	Name               string       `json:"name"`
+	Description        string       `json:"description,omitempty"`
+	EstimatedHours     float64      `json:"estimatedHours"`
+	RoleName           string       `json:"roleName,omitempty"`
+	RiskMultiplier     float64      `json:"riskMultiplier,omitempty"`
+	DailyHours         float64      `json:"dailyHours,omitempty"`
+	CustomRate         *float64     `json:"customRate,omitempty"`
+	AcceptanceCriteria string       `json:"acceptanceCriteria,omitempty"`
+	Constraints        string       `json:"constraints,omitempty"`
+	OrderIndex         int          `json:"orderIndex"`
+	NormID             string       `json:"normId,omitempty"`
+	NormScale          aiNumber     `json:"normScale,omitempty"`
 	ArchRefs           aiStringList `json:"archRefs,omitempty"`
-	EstimateRationale  aiText   `json:"estimateRationale,omitempty"`
+	EstimateRationale  aiText       `json:"estimateRationale,omitempty"`
 	// Структурированное обоснование (см. EstimateDetails).
 	EstimateBreakdown   []aiEstimateItem `json:"estimateBreakdown,omitempty"`
 	EstimateDrivers     aiStringList     `json:"estimateDrivers,omitempty"`
@@ -143,21 +144,21 @@ type AIGeneratedTask struct {
 }
 
 type AnalysisResponse struct {
-	Thoughts           []string         `json:"thoughts"`
-	PumlCode             string           `json:"pumlCode"`
-	AnalysisSummary    string           `json:"analysisSummary"`
+	Thoughts        []string `json:"thoughts"`
+	PumlCode        string   `json:"pumlCode"`
+	AnalysisSummary string   `json:"analysisSummary"`
 	// Сжатый PRD (если включено сжатие и исходный длиннее summaryThreshold) — его же берут схемы C3+.
 	RequirementsDigest *requirementsDigest `json:"requirementsDigest,omitempty"`
 	// Источник PRD: имя загруженного файла и время загрузки (текст — в requirements проекта).
 	PrdSource *PrdSource `json:"prdSource,omitempty"`
 	// Откуда WBS: генерация Hermes — модель, время, итоги, заметки агента (ADR-030).
-	WBSGeneration *WBSGeneration `json:"wbsGeneration,omitempty"`
-	PresentationSlides []Slide          `json:"presentationSlides"`
-	Risks              []RiskItem       `json:"risks"`
-	UnrecognizedTech   []string         `json:"unrecognizedTech"`
-	MatchedTasks       []db.NormTask `json:"matchedTasks,omitempty"`
-	RecipeSteps        []string         `json:"recipeSteps,omitempty"`
-	BDDScenario        string           `json:"bddScenario,omitempty"`
+	WBSGeneration      *WBSGeneration `json:"wbsGeneration,omitempty"`
+	PresentationSlides []Slide        `json:"presentationSlides"`
+	Risks              []RiskItem     `json:"risks"`
+	UnrecognizedTech   []string       `json:"unrecognizedTech"`
+	MatchedTasks       []db.NormTask  `json:"matchedTasks,omitempty"`
+	RecipeSteps        []string       `json:"recipeSteps,omitempty"`
+	BDDScenario        string         `json:"bddScenario,omitempty"`
 
 	// ArchModel — единая модель архитектуры, из неё рисуются C1/C2/C3/Deploy/ER
 	// (ADR-041); ArchModelError — почему модель не построена (схемы — LLM).
@@ -182,11 +183,11 @@ type AnalysisResponse struct {
 	UserStories []AIGeneratedStory `json:"userStories,omitempty"`
 	Tasks       []AIGeneratedTask  `json:"tasks,omitempty"`
 
-	WBSPhases []WBSPhase `json:"wbsPhases,omitempty"`
-	WBSEpics  []WBSEpic  `json:"wbsEpics,omitempty"`
+	WBSPhases  []WBSPhase `json:"wbsPhases,omitempty"`
+	WBSEpics   []WBSEpic  `json:"wbsEpics,omitempty"`
 	WBSStories []WBSStory `json:"wbsStories,omitempty"`
-	WBSTasks  []WBSTask  `json:"wbsTasks,omitempty"`
-	WBSRisks      []WBSRisk      `json:"wbsRisks,omitempty"`
+	WBSTasks   []WBSTask  `json:"wbsTasks,omitempty"`
+	WBSRisks   []WBSRisk  `json:"wbsRisks,omitempty"`
 
 	EstimatorProjectID string            `json:"estimatorProjectId,omitempty"`
 	EstimatorMapping   *EstimatorMapping `json:"estimatorMapping,omitempty"`
@@ -297,8 +298,8 @@ type WBSTask struct {
 }
 
 type TechMappingItem struct {
-	Tech    string         `json:"tech"`
-	Action  string         `json:"action"`
+	Tech    string       `json:"tech"`
+	Action  string       `json:"action"`
 	NewNorm *db.NormTask `json:"newNorm,omitempty"`
 }
 

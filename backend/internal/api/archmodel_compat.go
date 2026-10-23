@@ -71,7 +71,7 @@ func viewDiagram(v *archmodel.View) *C4Diagram {
 	if v == nil {
 		return nil
 	}
-	return &C4Diagram{PumlCode: v.PumlCode, OpenAPISpec: v.OpenAPISpec, Summary: v.Summary, Source: diagramSourceModel}
+	return &C4Diagram{PumlCode: v.PumlCode, OpenAPISpec: v.OpenAPISpec, Summary: v.Summary, DeployViews: v.DeployViews, Source: diagramSourceModel}
 }
 
 // Разбор артефактов (c4puml).

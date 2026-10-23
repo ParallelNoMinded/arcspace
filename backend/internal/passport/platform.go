@@ -9,14 +9,26 @@ import (
 // Platform is where the system runs, as stated by the PRD. Empty fields mean
 // the PRD says nothing: callers show a gap instead of inventing a value.
 type Platform struct {
-	Provider     string              `json:"provider,omitempty"`
-	Region       string              `json:"region,omitempty"`
-	Kubernetes   bool                `json:"kubernetes,omitempty"`
-	Environments []string            `json:"environments,omitempty"` // ordered dev → test → stage → demo → prod
-	AutoShutdown bool                `json:"autoShutdown,omitempty"`
-	Sandbox      bool                `json:"sandbox,omitempty"` // untrusted code runs isolated, without network
-	Secrets      string              `json:"secrets,omitempty"`
-	Sources      map[string]Citation `json:"sources,omitempty"` // field → where the PRD says it
+	Provider         string              `json:"provider,omitempty"`
+	Region           string              `json:"region,omitempty"`
+	Kubernetes       bool                `json:"kubernetes,omitempty"`
+	Environments     []string            `json:"environments,omitempty"` // ordered dev → test → stage → demo → prod
+	AutoShutdown     bool                `json:"autoShutdown,omitempty"`
+	Sandbox          bool                `json:"sandbox,omitempty"` // untrusted code runs isolated, without network
+	Secrets          string              `json:"secrets,omitempty"`
+	Registry         string              `json:"registry,omitempty"`
+	CICD             string              `json:"cicd,omitempty"`
+	Monitoring       string              `json:"monitoring,omitempty"`
+	CustomerSecurity bool                `json:"customerSecurity,omitempty"`
+	LoadBalancer     bool                `json:"loadBalancer,omitempty"`
+	Certificates     string              `json:"certificates,omitempty"`
+	VMs              bool                `json:"vms,omitempty"`
+	Sizing           string              `json:"sizing,omitempty"`
+	Network          string              `json:"network,omitempty"`
+	Access           string              `json:"access,omitempty"`
+	Domains          []string            `json:"domains,omitempty"`
+	Backups          string              `json:"backups,omitempty"`
+	Sources          map[string]Citation `json:"sources,omitempty"` // field → where the PRD says it
 }
 
 type provider struct {
@@ -49,6 +61,21 @@ var (
 	managedSecRe   = regexp.MustCompile(`(?i)сервис\S* управлени\S* секрет|secret ?manager|lockbox|key vault`)
 	vaultRe        = regexp.MustCompile(`(?i)\bvault\b`)
 	vaultNegatedRe = regexp.MustCompile(`(?i)vault (?:не |not )|(?:не|без|no|without) \S*\s?(?:hashicorp )?vault`)
+	registryRe     = regexp.MustCompile(`(?i)container registry|реестр (?:контейнерных )?образ|\bharbor\b|gitlab registry|\becr\b|artifact registry`)
+	cicdRe         = regexp.MustCompile(`(?i)\bci/cd\b|\bci\b.*\bcd\b|пайплайн.*(?:сборк|поставк|депло)|gitlab ci|github actions|jenkins`)
+	monitoringRe   = regexp.MustCompile(`(?i)мониторинг|observability|prometheus|grafana|zabbix|datadog`)
+	customerSecRe  = regexp.MustCompile(`(?i)безопасност\S* заказчик|customer security|служб\S* иб|\bиб\b.*(?:заказчик|согласован)`)
+	balancerRe     = regexp.MustCompile(`(?i)балансировщик|load balancer|\balb\b|\bnlb\b|ingress`)
+	certificateRe  = regexp.MustCompile(`(?i)сертификат|\btls\b|\bmtls\b|\bhttps\b`)
+	vmRe           = regexp.MustCompile(`(?i)виртуальн\S* машин|\bvm\b|\bвм\b|virtual machine`)
+	sizingRe       = regexp.MustCompile(`(?i)\b\d+\s*(?:v?cpu|ядер|core)\b[^\n,;]{0,60}\b\d+\s*(?:гб|gb|gi|гиб|ram)\b|\b\d+\s*(?:гб|gb|gi|гиб|ram)\b[^\n,;]{0,60}\b\d+\s*(?:v?cpu|ядер|core)\b`)
+	closedNetRe    = regexp.MustCompile(`(?i)закрыт\S* сет|изолирован\S* сет|без выхода в интернет|без доступа в интернет|private network`)
+	externalNetRe  = regexp.MustCompile(`(?i)выход в интернет|доступ из интернет|внешн\S* сет|public network|internet`)
+	internalNetRe  = regexp.MustCompile(`(?i)внутренн\S* сет|internal network|корпоративн\S* сет`)
+	accessRe       = regexp.MustCompile(`(?i)\brbac\b|разграничени\S* доступ|\biam\b|\bvpn\b|\bldap\b|\bsso\b|роль.*доступ`)
+	backupNoRe     = regexp.MustCompile(`(?i)без резервн\S* копир|бэкап\S* (?:нет|не предусмотр|не требует)|backup.*(?:not|required|none)`)
+	backupYesRe    = regexp.MustCompile(`(?i)резервн\S* копир|\bбэкап\b|\bbackup\b|snapshot`)
+	domainRe       = regexp.MustCompile(`(?i)\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:ru|com|рф|net|org|io|dev|local)\b`)
 )
 
 type envRule struct {
@@ -96,6 +123,7 @@ func DetectPlatform(md string) Platform {
 	firstLine := map[string]int{}
 	explicit, explicitLine := "", -1
 	envSeen := map[string]bool{}
+	domainSeen := map[string]bool{}
 	for i, raw := range lines {
 		line := plain(raw)
 		if line == "" {
@@ -164,6 +192,69 @@ func DetectPlatform(md string) Platform {
 			case vaultRe.MatchString(line) && !vaultNegatedRe.MatchString(line) && p.Secrets == "":
 				p.Secrets = "HashiCorp Vault"
 				cite("secrets", i)
+			}
+		}
+		set := func(field string, dst *string, value string) {
+			if *dst == "" {
+				*dst = value
+				cite(field, i)
+			}
+		}
+		if registryRe.MatchString(line) {
+			set("registry", &p.Registry, "Container Registry")
+		}
+		if cicdRe.MatchString(line) {
+			set("cicd", &p.CICD, "CI/CD pipeline")
+		}
+		if monitoringRe.MatchString(line) {
+			set("monitoring", &p.Monitoring, "Мониторинг")
+		}
+		if customerSecRe.MatchString(line) && !p.CustomerSecurity {
+			p.CustomerSecurity = true
+			cite("customerSecurity", i)
+		}
+		if balancerRe.MatchString(line) && !p.LoadBalancer {
+			p.LoadBalancer = true
+			cite("loadBalancer", i)
+		}
+		if certificateRe.MatchString(line) {
+			set("certificates", &p.Certificates, "TLS-сертификаты")
+		}
+		if vmRe.MatchString(line) && !p.VMs {
+			p.VMs = true
+			cite("vms", i)
+		}
+		if p.Sizing == "" {
+			if size := sizingRe.FindString(line); size != "" {
+				set("sizing", &p.Sizing, size)
+			}
+		}
+		if p.Network == "" {
+			switch {
+			case closedNetRe.MatchString(line):
+				set("network", &p.Network, "Закрытая сеть")
+			case externalNetRe.MatchString(line):
+				set("network", &p.Network, "Внешняя сеть / интернет")
+			case internalNetRe.MatchString(line):
+				set("network", &p.Network, "Внутренняя сеть")
+			}
+		}
+		if accessRe.MatchString(line) {
+			set("access", &p.Access, "Разграничение доступа")
+		}
+		if p.Backups == "" {
+			switch {
+			case backupNoRe.MatchString(line):
+				set("backups", &p.Backups, "Бэкапы не предусмотрены")
+			case backupYesRe.MatchString(line):
+				set("backups", &p.Backups, "Резервное копирование")
+			}
+		}
+		for _, domain := range domainRe.FindAllString(strings.ToLower(line), -1) {
+			if !domainSeen[domain] {
+				domainSeen[domain] = true
+				p.Domains = append(p.Domains, domain)
+				cite("domain."+domain, i)
 			}
 		}
 	}
