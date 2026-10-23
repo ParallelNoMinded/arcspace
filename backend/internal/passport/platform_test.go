@@ -84,6 +84,23 @@ CI/CD пайплайн собирает образы в Harbor container registr
 	}
 }
 
+func TestDetectPlatformKeepsIndependentNetworkProperties(t *testing.T) {
+	p := DetectPlatform("Внутренняя сеть; исходящий доступ в интернет только через proxy. Публичный вход запрещён.")
+	if p.NetworkProfile.Ingress != "private" || p.NetworkProfile.Egress != "proxy" || p.NetworkProfile.Segment != "internal" {
+		t.Fatalf("network profile = %+v", p.NetworkProfile)
+	}
+}
+
+func TestDetectPlatformDoesNotInferCertificateOrDisableRequiredBackups(t *testing.T) {
+	p := DetectPlatform("HTTPS используется на входе. Backup required ежедневно.")
+	if p.Certificates != "" {
+		t.Fatalf("HTTPS must not imply certificate issuance: %+v", p)
+	}
+	if p.Backups != "Резервное копирование" {
+		t.Fatalf("required backup = %q", p.Backups)
+	}
+}
+
 func TestDetectPlatformExcludedProvider(t *testing.T) {
 	p := DetectPlatform("Размещение: Yandex Cloud, регион ru-central1.\nAWS запрещён политикой безопасности.\n")
 	if p.Provider != "Yandex Cloud" || p.Region != "ru-central1" {

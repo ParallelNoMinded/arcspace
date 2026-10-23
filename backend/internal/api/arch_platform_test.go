@@ -67,7 +67,7 @@ func TestRenderDeployTopologyOnlyFromPRD(t *testing.T) {
 	prd := `
 Хостинг: Yandex Cloud. Kubernetes запрещён.
 CI/CD пайплайн складывает образы в Harbor container registry.
-Внешняя сеть, балансировщик и TLS-сертификаты для app.example.ru.
+Внешняя сеть, балансировщик и выпуск TLS-сертификатов для app.example.ru.
 RBAC согласован с безопасностью заказчика. Мониторинг Prometheus.
 VM: 4 vCPU и 16 GB RAM. Резервное копирование выполняется ежедневно.
 `
@@ -87,7 +87,7 @@ VM: 4 vCPU и 16 GB RAM. Резервное копирование выполн�
 
 func TestDeploySemanticLinterCitesPRD(t *testing.T) {
 	prd := `Хостинг: Yandex Cloud. CI/CD собирает образы в Harbor container registry.
-Балансировщик и TLS-сертификаты для app.example.ru. RBAC согласован с безопасностью заказчика.
+Балансировщик и выпуск TLS-сертификатов для app.example.ru. RBAC согласован с безопасностью заказчика.
 Мониторинг Prometheus. Резервное копирование выполняется ежедневно.`
 	// Схема намеренно пропускает все инфраструктурные факты из PRD.
 	fs := prdConformanceFindings(CheckInput{PRD: prd, Diagrams: map[string]string{"deploy": "@startuml\nDeployment_Node(app, \"Runtime\")\n@enduml"}})
@@ -105,14 +105,26 @@ func TestDeploySemanticLinterCitesPRD(t *testing.T) {
 	}
 }
 
-func TestAttachPlatformKeepsRicherFacts(t *testing.T) {
+func TestDeploySemanticLinterAcceptsGeneratedTopology(t *testing.T) {
+	prd := `Хостинг: Yandex Cloud. CI/CD собирает образы в Harbor container registry.
+Балансировщик и выпуск TLS-сертификатов для app.example.ru. RBAC согласован с безопасностью заказчика.
+Мониторинг Prometheus. Резервное копирование выполняется ежедневно.`
+	m := platformModel()
+	attachPlatform(m, prd)
+	code, _ := renderDeploy(m)
+	if fs := prdConformanceFindings(CheckInput{PRD: prd, Diagrams: map[string]string{"deploy": code}}); len(fs) != 0 {
+		t.Fatalf("generated deploy violates PRD: %+v\n%s", fs, code)
+	}
+}
+
+func TestAttachPlatformRefreshesChangedPRD(t *testing.T) {
 	m := platformModel()
 	attachPlatform(m, platformPRD)
-	if attachPlatform(m, "Сжатый пересказ: сервис в Cloud.ru.") {
-		t.Fatal("poorer PRD summary replaced the platform")
+	if !attachPlatform(m, "Сжатый пересказ: сервис в Cloud.ru.") {
+		t.Fatal("changed PRD did not refresh the platform")
 	}
-	if len(m.Platform.Environments) != 2 {
-		t.Fatalf("environments lost: %+v", m.Platform)
+	if len(m.Platform.Environments) != 0 || m.Platform.Provider != "Cloud.ru" {
+		t.Fatalf("platform was not refreshed: %+v", m.Platform)
 	}
 }
 

@@ -57,7 +57,7 @@ func RenderTab(m *Model, tab string) *View {
 		code, summary = renderC3(m)
 	case "deploy":
 		code, summary = renderDeploy(m)
-		return &View{PumlCode: code, Summary: summary, DeployViews: renderDeployViews(m)}
+		return &View{PumlCode: code, Summary: summary, DeployViews: renderDeployViews(m, code)}
 	case "er":
 		if len(m.Tables) == 0 {
 			return nil
@@ -81,17 +81,13 @@ func RenderTab(m *Model, tab string) *View {
 
 // renderDeployViews — независимые срезы одной Deploy-модели. Runtime остаётся
 // основным кодом для совместимости, остальные виды показывают ровно свой аспект.
-func renderDeployViews(m *Model) map[string]string {
-	runtime, _ := renderDeploy(m)
+func renderDeployViews(m *Model, runtime string) map[string]string {
 	p := deployPlatform(m)
 	wrap := func(title string, body string) string {
 		return "@startuml\n!include <C4/C4_Deployment>\nLAYOUT_TOP_DOWN()\ntitle " + title + "\n\n" + body + "\nSHOW_LEGEND()\n@enduml"
 	}
 	views := map[string]string{"runtime": runtime}
-	network := p.Network
-	if network == "" {
-		network = "Режим сети не задан в PRD"
-	}
+	network := deployNetworkLabel(p)
 	var net strings.Builder
 	net.WriteString(fmt.Sprintf("Deployment_Node(net, %s, %s) {\n", q("Сеть и доступ"), q(network)))
 	if len(p.Domains) > 0 {
@@ -112,10 +108,24 @@ func renderDeployViews(m *Model) map[string]string {
 	}
 	views["network"] = wrap("Deploy — Сеть и доступ", net.String())
 	var delivery strings.Builder
-	delivery.WriteString(fmt.Sprintf("Deployment_Node(delivery, %s, %s) {\n", q("Поставка обновлений"), q("CI/CD → registry → runtime")))
-	delivery.WriteString(fmt.Sprintf("  Deployment_Node(cicd, %s, %s)\n", q(valueOr(p.CICD, "CI/CD не задан")), q("Сборка и тесты")))
-	delivery.WriteString(fmt.Sprintf("  Deployment_Node(registry, %s, %s)\n", q(valueOr(p.Registry, "Registry не задан")), q("Образы приложений")))
-	delivery.WriteString("  Deployment_Node(runtime, \"Runtime\", \"Обновление образов\")\n}\nRel_R(cicd, registry, \"image build\")\nRel_D(registry, runtime, \"pull image\")\n")
+	if p.CICD != "" || p.Registry != "" {
+		delivery.WriteString(fmt.Sprintf("Deployment_Node(delivery, %s, %s) {\n", q("Поставка обновлений"), q("Подтверждённые этапы")))
+		if p.CICD != "" {
+			delivery.WriteString(fmt.Sprintf("  Deployment_Node(dn_cicd, %s, %s)\n", q(p.CICD), q("Сборка и тесты")))
+		}
+		if p.Registry != "" {
+			delivery.WriteString(fmt.Sprintf("  Deployment_Node(dn_registry, %s, %s)\n", q(p.Registry), q("Образы приложений")))
+		}
+		delivery.WriteString("  Deployment_Node(dn_runtime, \"Runtime\", \"Обновление образов\")\n}\n")
+		if p.CICD != "" && p.Registry != "" {
+			delivery.WriteString("Rel_R(dn_cicd, dn_registry, \"image build\")\n")
+		}
+		if p.Registry != "" {
+			delivery.WriteString("Rel_D(dn_registry, dn_runtime, \"pull image\")\n")
+		}
+	} else {
+		delivery.WriteString("note \"Открытое решение: CI/CD и Container Registry не указаны в PRD\" as delivery_gap\n")
+	}
 	views["delivery"] = wrap("Deploy — Поставка", delivery.String())
 	var ops strings.Builder
 	ops.WriteString(fmt.Sprintf("Deployment_Node(operations, %s, %s) {\n", q("Эксплуатация"), q("Данные и наблюдаемость")))
@@ -124,7 +134,11 @@ func renderDeployViews(m *Model) map[string]string {
 			ops.WriteString(fmt.Sprintf("  Deployment_Node(data_%s, %s, %s)\n", c.ID, q(managedNodeName(c)), q(valueOr(p.Backups, "Бэкапы не заданы в PRD"))))
 		}
 	}
-	ops.WriteString(fmt.Sprintf("  Deployment_Node(monitoring, %s, %s)\n", q(valueOr(p.Monitoring, "Мониторинг не задан")), q("Метрики, логи, алерты")))
+	if p.Monitoring != "" {
+		ops.WriteString(fmt.Sprintf("  Deployment_Node(dn_monitoring, %s, %s)\n", q(p.Monitoring), q("Метрики, логи, алерты")))
+	} else {
+		ops.WriteString("  note \"Открытое решение: мониторинг не указан в PRD\" as monitoring_gap\n")
+	}
 	ops.WriteString("}\n")
 	views["operations"] = wrap("Deploy — Эксплуатация", ops.String())
 	return views
@@ -135,6 +149,30 @@ func valueOr(value, fallback string) string {
 		return value
 	}
 	return fallback
+}
+
+func deployNetworkLabel(p Platform) string {
+	base := p.Network
+	if base == "" {
+		base = "Режим сети не задан в PRD"
+	}
+	var facts []string
+	if p.NetworkProfile.Ingress != "" {
+		facts = append(facts, "ingress: "+p.NetworkProfile.Ingress)
+	}
+	if p.NetworkProfile.Egress != "" {
+		facts = append(facts, "egress: "+p.NetworkProfile.Egress)
+	}
+	if p.NetworkProfile.Segment != "" {
+		facts = append(facts, "segment: "+p.NetworkProfile.Segment)
+	}
+	if p.NetworkProfile.TLS != "" {
+		facts = append(facts, "TLS: "+p.NetworkProfile.TLS)
+	}
+	if len(facts) == 0 {
+		return base
+	}
+	return base + " · " + strings.Join(facts, " · ")
 }
 
 func renderC1(m *Model) (string, string) {
@@ -329,10 +367,7 @@ func renderDeploy(m *Model) (string, string) {
 	ind := "    "
 	// Контур доступа и поставки рисуем отдельными узлами: они не становятся
 	// контейнерами C2 и не подменяют факты PRD значениями по умолчанию.
-	network := p.Network
-	if network == "" {
-		network = "Режим сети не задан в PRD"
-	}
+	network := deployNetworkLabel(p)
 	b.WriteString(fmt.Sprintf("%sDeployment_Node(dn_network, %s, %s)\n", ind, q("Сетевая зона"), q(network)))
 	if len(p.Domains) > 0 {
 		b.WriteString(fmt.Sprintf("%sDeployment_Node(dn_domains, %s, %s)\n", ind, q("Домены"), q(strings.Join(p.Domains, ", "))))
@@ -422,6 +457,9 @@ func renderDeploy(m *Model) (string, string) {
 		b.WriteString(fmt.Sprintf("%sDeployment_Node(dn_%s, %s, %s) {\n", ind, c.ID, q(managedNodeName(c)), q(dataSpec)))
 		b.WriteString(fmt.Sprintf("%s    %s(%s, %s, %s)\n", ind, containerMacro(c), c.ID, q(c.Name), q(c.Tech)))
 		b.WriteString(ind + "}\n")
+	}
+	if p.Backups != "" {
+		b.WriteString(fmt.Sprintf("%sDeployment_Node(dn_backups, %s, %s)\n", ind, q("Резервное копирование"), q(p.Backups)))
 	}
 	if p.Secrets != "" {
 		b.WriteString(fmt.Sprintf("%sDeployment_Node(dn_secrets, %s, %s)\n", ind, q(p.Secrets), q("Хранилище секретов")))
