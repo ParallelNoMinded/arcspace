@@ -87,26 +87,28 @@ func renderDeployViews(m *Model, runtime string) map[string]string {
 		return "@startuml\n!include <C4/C4_Deployment>\nLAYOUT_TOP_DOWN()\ntitle " + title + "\n\n" + body + "\nSHOW_LEGEND()\n@enduml"
 	}
 	views := map[string]string{"runtime": runtime}
-	network := deployNetworkLabel(p)
-	var net strings.Builder
-	net.WriteString(fmt.Sprintf("Deployment_Node(net, %s, %s) {\n", q("Сеть и доступ"), q(network)))
-	if len(p.Domains) > 0 {
-		net.WriteString(fmt.Sprintf("  Deployment_Node(domains, %s, %s)\n", q("Домены"), q(strings.Join(p.Domains, ", "))))
+	if hasNetworkView(p) {
+		network := deployNetworkLabel(p)
+		var net strings.Builder
+		net.WriteString(fmt.Sprintf("Deployment_Node(net, %s, %s) {\n", q("Сеть и доступ"), q(network)))
+		if len(p.Domains) > 0 {
+			net.WriteString(fmt.Sprintf("  Deployment_Node(domains, %s, %s)\n", q("Домены"), q(strings.Join(p.Domains, ", "))))
+		}
+		if p.LoadBalancer {
+			net.WriteString(fmt.Sprintf("  Deployment_Node(lb, %s, %s)\n", q("Балансировщик"), q("Входной трафик")))
+		}
+		if p.Certificates != "" {
+			net.WriteString(fmt.Sprintf("  Deployment_Node(certs, %s, %s)\n", q("Сертификаты"), q(p.Certificates)))
+		}
+		if p.Access != "" || p.CustomerSecurity {
+			net.WriteString(fmt.Sprintf("  Deployment_Node(access, %s, %s)\n", q("Доступ"), q("RBAC / политики заказчика")))
+		}
+		net.WriteString("}\n")
+		if p.LoadBalancer && p.Certificates != "" {
+			net.WriteString("Rel_R(certs, lb, \"TLS\")\n")
+		}
+		views["network"] = wrap("Deploy — Сеть и доступ", net.String())
 	}
-	if p.LoadBalancer {
-		net.WriteString(fmt.Sprintf("  Deployment_Node(lb, %s, %s)\n", q("Балансировщик"), q("Входной трафик")))
-	}
-	if p.Certificates != "" {
-		net.WriteString(fmt.Sprintf("  Deployment_Node(certs, %s, %s)\n", q("Сертификаты"), q(p.Certificates)))
-	}
-	if p.Access != "" || p.CustomerSecurity {
-		net.WriteString(fmt.Sprintf("  Deployment_Node(access, %s, %s)\n", q("Доступ"), q("RBAC / политики заказчика")))
-	}
-	net.WriteString("}\n")
-	if p.LoadBalancer && p.Certificates != "" {
-		net.WriteString("Rel_R(certs, lb, \"TLS\")\n")
-	}
-	views["network"] = wrap("Deploy — Сеть и доступ", net.String())
 	var delivery strings.Builder
 	if p.CICD != "" || p.Registry != "" {
 		delivery.WriteString(fmt.Sprintf("Deployment_Node(delivery, %s, %s) {\n", q("Поставка обновлений"), q("Подтверждённые этапы")))
@@ -123,26 +125,34 @@ func renderDeployViews(m *Model, runtime string) map[string]string {
 		if p.Registry != "" {
 			delivery.WriteString("Rel_D(dn_registry, dn_runtime, \"pull image\")\n")
 		}
-	} else {
-		delivery.WriteString("note \"Открытое решение: CI/CD и Container Registry не указаны в PRD\" as delivery_gap\n")
 	}
-	views["delivery"] = wrap("Deploy — Поставка", delivery.String())
-	var ops strings.Builder
-	ops.WriteString(fmt.Sprintf("Deployment_Node(operations, %s, %s) {\n", q("Эксплуатация"), q("Данные и наблюдаемость")))
-	for _, c := range m.Containers {
-		if c.Kind == KindDB || c.Kind == KindQueue || c.Kind == KindCache {
-			ops.WriteString(fmt.Sprintf("  Deployment_Node(data_%s, %s, %s)\n", c.ID, q(managedNodeName(c)), q(valueOr(p.Backups, "Бэкапы не заданы в PRD"))))
+	if p.CICD != "" || p.Registry != "" {
+		views["delivery"] = wrap("Deploy — Поставка", delivery.String())
+	}
+	if hasOperationsView(p) {
+		var ops strings.Builder
+		ops.WriteString(fmt.Sprintf("Deployment_Node(operations, %s, %s) {\n", q("Эксплуатация"), q("Данные и наблюдаемость")))
+		for _, c := range m.Containers {
+			if c.Kind == KindDB || c.Kind == KindQueue || c.Kind == KindCache {
+				ops.WriteString(fmt.Sprintf("  Deployment_Node(data_%s, %s, %s)\n", c.ID, q(managedNodeName(c)), q(valueOr(p.Backups, "Бэкапы не заданы в PRD"))))
+			}
 		}
+		if p.Monitoring != "" {
+			ops.WriteString(fmt.Sprintf("  Deployment_Node(dn_monitoring, %s, %s)\n", q(p.Monitoring), q("Метрики, логи, алерты")))
+		}
+		ops.WriteString("}\n")
+		views["operations"] = wrap("Deploy — Эксплуатация", ops.String())
 	}
-	if p.Monitoring != "" {
-		ops.WriteString(fmt.Sprintf("  Deployment_Node(dn_monitoring, %s, %s)\n", q(p.Monitoring), q("Метрики, логи, алерты")))
-	} else {
-		ops.WriteString("  note \"Открытое решение: мониторинг не указан в PRD\" as monitoring_gap\n")
-	}
-	ops.WriteString("}\n")
-	views["operations"] = wrap("Deploy — Эксплуатация", ops.String())
 	return views
 }
+
+func hasNetworkView(p Platform) bool {
+	return p.Network != "" || p.NetworkProfile.Ingress != "" || p.NetworkProfile.Egress != "" ||
+		p.NetworkProfile.Segment != "" || p.NetworkProfile.TLS != "" || len(p.Domains) > 0 ||
+		p.LoadBalancer || p.Certificates != "" || p.Access != "" || p.CustomerSecurity
+}
+
+func hasOperationsView(p Platform) bool { return p.Monitoring != "" || p.Backups != "" }
 
 func valueOr(value, fallback string) string {
 	if value != "" {
