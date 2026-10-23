@@ -582,7 +582,10 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
               </div>
             ) : (
               <SVGCanvas
-                backendSvg={deployViewSvg ?? s.backendSvg}
+                // Нельзя показывать Runtime под активной вкладкой среза:
+                // при загрузке или ошибке пользователь должен увидеть именно
+                // состояние выбранной схемы, а не визуально ложную Runtime.
+                backendSvg={s.activeC4Tab === "deploy" && deployView !== "runtime" ? (deployViewSvg ?? "") : s.backendSvg}
                 activeC4Tab={s.activeC4Tab}
                 renderError={s.renderErrors?.[s.activeC4Tab] ?? s.renderError}
                 onRegenerateFeedback={a.onRegenerateFeedback}
@@ -590,7 +593,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 onRollbackTab={a.onRollbackTab}
                 canRollback={!!s.canRollback}
                 isRegenerating={s.isRegenerating}
-                isRendering={s.isRendering}
+                isRendering={s.isRendering || (s.activeC4Tab === "deploy" && deployView !== "runtime" && !deployViewSvg)}
               />
             )}
           </div>

@@ -100,12 +100,20 @@ function toStr(v: unknown): string {
 }
 
 function normalizeC4Diagram(diagram: unknown): C4Diagram | undefined {
-  if (!diagram || typeof diagram !== "object") return undefined;
-  const d = diagram as Record<string, unknown>;
-  return {
-    pumlCode: toStr(d.pumlCode),
-    summary: toStr(d.summary),
-  };
+	if (!diagram || typeof diagram !== "object") return undefined;
+	const d = diagram as Record<string, unknown>;
+	const views = d.deployViews;
+	const deployViews = views && typeof views === "object"
+		? Object.fromEntries(Object.entries(views as Record<string, unknown>)
+			.filter(([key, value]) => ["runtime", "network", "delivery", "operations"].includes(key) && typeof value === "string")) as C4Diagram["deployViews"]
+		: undefined;
+	return {
+		pumlCode: toStr(d.pumlCode),
+		summary: toStr(d.summary),
+		openapiSpec: toStr(d.openapiSpec) || undefined,
+		source: toStr(d.source) || undefined,
+		deployViews,
+	};
 }
 
 function normalizeAnalysisData(raw: unknown): AnalysisData {

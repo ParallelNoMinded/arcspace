@@ -347,6 +347,14 @@ func GetProjectHandler(pool *pgxpool.Pool) http.HandlerFunc {
 		if len(resultJSON) > 0 {
 			var result AnalysisResponse
 			if err := json.Unmarshal(resultJSON, &result); err == nil {
+				// Deploy-срезы являются проекциями ArchModel. Старые проекты были
+				// сохранены до появления DeployViews, поэтому достраиваем их при
+				// чтении, не подменяя сохранённую Runtime-схему или ручные правки.
+				if result.Deploy != nil && result.ArchModel != nil {
+					if fresh := renderModelTab(result.ArchModel, "deploy"); fresh != nil {
+						result.Deploy.DeployViews = fresh.DeployViews
+					}
+				}
 				p.Result = &result
 			}
 		}
