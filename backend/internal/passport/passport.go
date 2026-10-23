@@ -159,6 +159,11 @@ func ruleFacts(prd string) []Fact {
 		add("contours", "Исполнение кода", "Изолированно, без доступа в сеть", "sandbox")
 	}
 	add("security", "Секреты", pl.Secrets, "secrets")
+	add("security", "Разграничение доступа", pl.Access, "access")
+	add("operations", "Мониторинг", pl.Monitoring, "monitoring")
+	add("operations", "Бэкапы", pl.Backups, "backups")
+	add("delivery", "Container Registry", pl.Registry, "registry")
+	add("delivery", "CI/CD", pl.CICD, "cicd")
 	return out
 }
 

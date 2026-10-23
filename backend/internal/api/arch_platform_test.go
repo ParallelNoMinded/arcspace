@@ -85,6 +85,26 @@ VM: 4 vCPU и 16 GB RAM. Резервное копирование выполн�
 	}
 }
 
+func TestDeploySemanticLinterCitesPRD(t *testing.T) {
+	prd := `Хостинг: Yandex Cloud. CI/CD собирает образы в Harbor container registry.
+Балансировщик и TLS-сертификаты для app.example.ru. RBAC согласован с безопасностью заказчика.
+Мониторинг Prometheus. Резервное копирование выполняется ежедневно.`
+	// Схема намеренно пропускает все инфраструктурные факты из PRD.
+	fs := prdConformanceFindings(CheckInput{PRD: prd, Diagrams: map[string]string{"deploy": "@startuml\nDeployment_Node(app, \"Runtime\")\n@enduml"}})
+	all := strings.Join(func() []string {
+		out := make([]string, 0, len(fs))
+		for _, f := range fs {
+			out = append(out, f.Message+" "+f.Suggestion)
+		}
+		return out
+	}(), "\n")
+	for _, want := range []string{"Балансировщик", "Container Registry", "CI/CD", "Мониторинг", "Политика бэкапов", "Разграничение доступа", "TLS-сертификаты"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("missing %q in %s", want, all)
+		}
+	}
+}
+
 func TestAttachPlatformKeepsRicherFacts(t *testing.T) {
 	m := platformModel()
 	attachPlatform(m, platformPRD)
