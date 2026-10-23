@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { HelpCircle, X, ZoomIn, ZoomOut, RefreshCw, LoaderCircle } from "lucide-react";
+import { HelpCircle, Maximize2, X, ZoomIn, ZoomOut, RefreshCw, LoaderCircle } from "lucide-react";
 import { C4Tab } from "../types";
 import { RegenerateModal } from "./RegenerateModal";
 import type { ModelChoice } from "../domain/modelPick";
@@ -35,6 +35,7 @@ export function SVGCanvas({
   const [zoom, setZoom] = useState(1);
   const [showHelp, setShowHelp] = useState(false);
   const [showRegenerate, setShowRegenerate] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [straightEdges, setStraightEdges] = useState(false);
   const [nodeEdits, setNodeEdits] = useState<Record<string, { label: string; technology: string }>>({});
   const [editingNode, setEditingNode] = useState<{ id: string; label: string; technology: string } | null>(null);
@@ -58,126 +59,14 @@ export function SVGCanvas({
     return () => el.removeEventListener("wheel", handleWheel);
   }, [handleWheel]);
 
-  // Node drag with edge following (backend SVG DOM)
   useEffect(() => {
-    if (!hasSvg) return;
-    if (activeC4Tab === "sequence") return; // Disable drag for sequence diagrams
-    const container = document.getElementById('svg_backend_container');
-    if (!container) return;
-
-    interface EdgeItem {
-      el: Element; attr: string;
-      x1: number; y1: number; x2: number; y2: number;
-      connStart: boolean; connEnd: boolean;
-    }
-
-    let drag: { id: string; origTx: number; origTy: number; startX: number; startY: number; edges: EdgeItem[] } | null = null;
-
-    const inRect = (px: number, py: number, r: DOMRect, m: number) =>
-      px >= r.left - m && px <= r.right + m && py >= r.top - m && py <= r.bottom + m;
-
-    const collectEdges = (nodeG: Element): EdgeItem[] => {
-      let bbox: DOMRect;
-      try { bbox = (nodeG as SVGGraphicsElement).getBBox(); } catch { return []; }
-      const margin = 12;
-      const elms = container.querySelectorAll('path, polyline, line');
-      const result: EdgeItem[] = [];
-      for (const el of elms) {
-        if (el.closest('g[id]')) continue;
-        const tag = el.tagName.toLowerCase();
-        let x1 = 0, y1 = 0, x2 = 0, y2 = 0, attr = '';
-        if (tag === 'path') {
-          attr = el.getAttribute('d') || '';
-          const m = /^M\s+([-\d.eE+]+)[,\s]+([-\d.eE+]+)/.exec(attr);
-          if (!m) continue;
-          x1 = parseFloat(m[1]); y1 = parseFloat(m[2]);
-          const parts = attr.trim().split(/\s+/);
-          const last = parts[parts.length - 1];
-          const sl = parts[parts.length - 2];
-          if (last && sl && !isNaN(parseFloat(sl)) && !isNaN(parseFloat(last))) {
-            x2 = parseFloat(sl); y2 = parseFloat(last);
-          } else continue;
-        } else if (tag === 'polyline') {
-          attr = el.getAttribute('points') || '';
-          const pts = attr.trim().split(/\s+/);
-          if (pts.length < 2) continue;
-          const f = pts[0].split(','); x1 = parseFloat(f[0]); y1 = parseFloat(f[1]);
-          const l = pts[pts.length - 1].split(','); x2 = parseFloat(l[0]); y2 = parseFloat(l[1]);
-        } else if (tag === 'line') {
-          attr = '';
-          x1 = parseFloat(el.getAttribute('x1') || '0'); y1 = parseFloat(el.getAttribute('y1') || '0');
-          x2 = parseFloat(el.getAttribute('x2') || '0'); y2 = parseFloat(el.getAttribute('y2') || '0');
-        } else continue;
-        const sIn = inRect(x1, y1, bbox, margin);
-        const eIn = inRect(x2, y2, bbox, margin);
-        if (sIn && eIn) continue;
-        if (sIn || eIn) {
-          result.push({ el, attr, x1, y1, x2, y2, connStart: sIn, connEnd: eIn });
-        }
-      }
-      return result;
+    if (!isFullscreen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setIsFullscreen(false);
     };
-
-    const rewritePath = (d: string, x1: number, y1: number, x2: number, y2: number): string =>
-      d.replace(/^M\s+[-\d.eE+]+[,\s]+[-\d.eE+]+/, `M ${x1.toFixed(1)} ${y1.toFixed(1)}`)
-       .replace(/([-\d.eE+]+)[,\s]+([-\d.eE+]+)\s*$/, `${x2.toFixed(1)} ${y2.toFixed(1)}`);
-
-    const rewritePoints = (pts: string, x1: number, y1: number, x2: number, y2: number): string => {
-      const arr = pts.trim().split(/\s+/);
-      arr[0] = `${x1.toFixed(1)},${y1.toFixed(1)}`;
-      arr[arr.length - 1] = `${x2.toFixed(1)},${y2.toFixed(1)}`;
-      return arr.join(' ');
-    };
-
-    const onMouseDown = (e: MouseEvent) => {
-      const g = (e.target as Element).closest('g[id]');
-      if (!g) return;
-      const hasShape = g.querySelector('rect, ellipse, polygon, path');
-      if (!hasShape) return;
-      const id = g.getAttribute('id') || '';
-      const txMatch = g.getAttribute('transform')?.match(/translate\(([^,]+),([^)]+)\)/);
-      const origTx = txMatch ? parseFloat(txMatch[1]) : 0;
-      const origTy = txMatch ? parseFloat(txMatch[2]) : 0;
-      const edges = collectEdges(g);
-      drag = { id, origTx, origTy, startX: e.clientX - origTx, startY: e.clientY - origTy, edges };
-      g.setAttribute('cursor', 'grabbing');
-    };
-
-    const onMouseMove = (e: MouseEvent) => {
-      if (!drag) return;
-      const g = container.querySelector(`g[id="${drag.id}"]`);
-      if (!g) return;
-      const dx = e.clientX - drag.startX - drag.origTx;
-      const dy = e.clientY - drag.startY - drag.origTy;
-      g.setAttribute('transform', `translate(${drag.origTx + dx}, ${drag.origTy + dy})`);
-      for (const edge of drag.edges) {
-        const el = edge.el;
-        const tag = el.tagName.toLowerCase();
-        let nx1 = edge.x1, ny1 = edge.y1, nx2 = edge.x2, ny2 = edge.y2;
-        if (edge.connStart) { nx1 += dx; ny1 += dy; }
-        if (edge.connEnd) { nx2 += dx; ny2 += dy; }
-        if (tag === 'path') {
-          el.setAttribute('d', rewritePath(edge.attr, nx1, ny1, nx2, ny2));
-        } else if (tag === 'polyline') {
-          el.setAttribute('points', rewritePoints(edge.attr, nx1, ny1, nx2, ny2));
-        } else if (tag === 'line') {
-          el.setAttribute('x1', String(nx1)); el.setAttribute('y1', String(ny1));
-          el.setAttribute('x2', String(nx2)); el.setAttribute('y2', String(ny2));
-        }
-      }
-    };
-
-    const onMouseUp = () => { drag = null; };
-
-    container.addEventListener('mousedown', onMouseDown);
-    window.addEventListener('mousemove', onMouseMove);
-    window.addEventListener('mouseup', onMouseUp);
-    return () => {
-      container.removeEventListener('mousedown', onMouseDown);
-      window.removeEventListener('mousemove', onMouseMove);
-      window.removeEventListener('mouseup', onMouseUp);
-    };
-  }, [hasSvg, activeC4Tab]);
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isFullscreen]);
 
   // Double-click to edit node label
   useEffect(() => {
@@ -388,6 +277,18 @@ export function SVGCanvas({
       )}
       <div className="h-7 bg-panel/90 border-b border-panel flex justify-end items-center px-4 z-10">
         <div className="flex items-center gap-2">
+          {hasSvg && (
+            <button
+              type="button"
+              onClick={() => setIsFullscreen(true)}
+              title="Открыть схему во весь экран"
+              aria-label="Открыть схему во весь экран"
+              className="text-[12.5px] text-muted hover:text-accent font-mono transition-colors px-2 py-1 border border-subtle rounded flex items-center gap-1"
+            >
+              <Maximize2 className="w-3 h-3" />
+              Во весь экран
+            </button>
+          )}
           <div className="flex items-center gap-1 mr-2">
             <button onClick={() => setZoom((z) => Math.max(0.3, z * 0.8))} className="text-muted hover:text-primary p-0.5">
               <ZoomOut className="w-3 h-3" />
@@ -556,6 +457,39 @@ export function SVGCanvas({
         isRegenerating={isRegenerating ?? false}
         initialError={renderError}
       />
+
+      {isFullscreen && (
+        <div
+          className="fixed inset-0 z-[70] flex bg-overlay backdrop-blur-sm p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Схема во весь экран"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setIsFullscreen(false);
+          }}
+        >
+          <div className="relative flex h-full w-full flex-col overflow-hidden rounded-lg border border-panel bg-[var(--svg-global-bg)] shadow-2xl">
+            <button
+              type="button"
+              onClick={() => setIsFullscreen(false)}
+              className="absolute right-4 top-4 z-10 rounded border border-subtle bg-panel/90 p-2 text-muted transition-colors hover:text-accent"
+              aria-label="Закрыть полноэкранный просмотр"
+              title="Закрыть"
+            >
+              <X className="h-5 w-5" />
+            </button>
+            <div className="border-b border-panel px-5 py-3 pr-16 font-mono text-xs text-secondary">
+              {activeC4Tab ? `Схема ${activeC4Tab.toUpperCase()}` : "Схема"}
+            </div>
+            <div className="flex-1 overflow-auto p-5">
+              <div
+                className="flex min-h-full min-w-full items-center justify-center [&_svg]:h-auto [&_svg]:max-w-none [&_svg]:shrink-0"
+                dangerouslySetInnerHTML={{ __html: sanitizeSvg(backendSvg) }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
