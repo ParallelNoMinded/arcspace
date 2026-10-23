@@ -62,6 +62,24 @@ func prdConformanceFindings(in CheckInput) []ConsistencyFinding {
 			Suggestion: "Вынесите исполнение кода в отдельный пул узлов без доступа в сеть.",
 		})
 	}
+	// Семантический линтер Deploy: обязательные элементы появляются только
+	// когда соответствующий факт подтверждён PRD. Каждая находка несёт ссылку
+	// на раздел PRD через cite, поэтому её можно проверить, а не гадать.
+	require := func(enabled bool, field, needle, title, suggestion string, severity ConsistencySeverity) {
+		if enabled && !strings.Contains(low, strings.ToLower(needle)) {
+			out = append(out, ConsistencyFinding{Category: "security", Severity: string(severity),
+				Message: title + " отсутствует в Deploy" + cite(field), Location: "deploy: " + needle, Suggestion: suggestion})
+		}
+	}
+	require(p.LoadBalancer, "loadBalancer", "балансиров", "Балансировщик из PRD", "Добавьте edge/LB перед runtime.", SevMajor)
+	require(p.Registry != "", "registry", "registry", "Container Registry из PRD", "Покажите registry и путь образа до runtime.", SevMajor)
+	require(p.CICD != "", "cicd", "ci/cd", "CI/CD из PRD", "Покажите CI/CD → registry → runtime.", SevMajor)
+	require(p.Monitoring != "", "monitoring", "мониторинг", "Мониторинг из PRD", "Добавьте метрики, логи и алерты.", SevMajor)
+	require(p.Backups != "", "backups", "бэкап", "Политика бэкапов из PRD", "Укажите резервное копирование у хранилищ.", SevMajor)
+	require(p.Access != "" || p.CustomerSecurity, "access", "доступ", "Разграничение доступа из PRD", "Покажите RBAC/IAM и границу доступа.", SevMajor)
+	if p.Certificates != "" && !strings.Contains(low, "сертификат") && !strings.Contains(low, "tls") {
+		out = append(out, ConsistencyFinding{Category: "security", Severity: string(SevMajor), Message: "TLS-сертификаты из PRD отсутствуют в Deploy" + cite("certificates"), Location: "deploy: TLS", Suggestion: "Покажите выпуск сертификатов и точку TLS-терминации."})
+	}
 	return out
 }
 
