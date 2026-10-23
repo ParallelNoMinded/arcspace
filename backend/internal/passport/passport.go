@@ -160,10 +160,10 @@ func ruleFacts(prd string) []Fact {
 	}
 	add("security", "Секреты", pl.Secrets, "secrets")
 	add("security", "Разграничение доступа", pl.Access, "access")
-	add("operations", "Мониторинг", pl.Monitoring, "monitoring")
-	add("operations", "Бэкапы", pl.Backups, "backups")
-	add("delivery", "Container Registry", pl.Registry, "registry")
-	add("delivery", "CI/CD", pl.CICD, "cicd")
+	add("observability", "Мониторинг", pl.Monitoring, "monitoring")
+	add("nfr", "Бэкапы", pl.Backups, "backups")
+	add("pipelines", "Container Registry", pl.Registry, "registry")
+	add("pipelines", "CI/CD", pl.CICD, "cicd")
 	return out
 }
 

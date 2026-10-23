@@ -16,6 +16,8 @@ var (
 	seqSQLTableRe = regexp.MustCompile(`(?i)\b(?:insert\s+into|delete\s+from)\s+([a-z_][a-z0-9_]*)|\bselect\b[^\n]*?\bfrom\s+([a-z_][a-z0-9_]*)|\bupdate\s+([a-z_][a-z0-9_]*)\s+set\b`)
 	xStoriesRe    = regexp.MustCompile(`(?m)x-stories:\s*\[([^\]]*)\]|x-stories:\s*\n((?:\s*-\s*[^\n]+\n?)+)`)
 	sandboxPoolRe = regexp.MustCompile(`(?i)изолированн|sandbox|песочниц`)
+	deployAliasRe = regexp.MustCompile(`(?m)(?:Deployment_Node|Container(?:Db|Queue|Boundary)?|System(?:_Ext)?|Person)\s*\(\s*([A-Za-z][A-Za-z0-9_]*)`)
+	deployRelRe   = regexp.MustCompile(`(?m)Rel_[A-Z]+\s*\(\s*([A-Za-z][A-Za-z0-9_]*)\s*,\s*([A-Za-z][A-Za-z0-9_]*)`)
 )
 
 func prdConformanceFindings(in CheckInput) []ConsistencyFinding {
@@ -62,23 +64,39 @@ func prdConformanceFindings(in CheckInput) []ConsistencyFinding {
 			Suggestion: "Вынесите исполнение кода в отдельный пул узлов без доступа в сеть.",
 		})
 	}
-	// Семантический линтер Deploy: обязательные элементы появляются только
-	// когда соответствующий факт подтверждён PRD. Каждая находка несёт ссылку
-	// на раздел PRD через cite, поэтому её можно проверить, а не гадать.
-	require := func(enabled bool, field, needle, title, suggestion string, severity ConsistencySeverity) {
-		if enabled && !strings.Contains(low, strings.ToLower(needle)) {
-			out = append(out, ConsistencyFinding{Category: "security", Severity: string(severity),
-				Message: title + " отсутствует в Deploy" + cite(field), Location: "deploy: " + needle, Suggestion: suggestion})
+	// Semantic Deploy checks use stable node aliases, not translated text. The
+	// same capability registry supplies the renderer and the linter contract.
+	nodes := map[string]bool{}
+	for _, m := range deployAliasRe.FindAllStringSubmatch(deploy, -1) {
+		nodes[strings.ToLower(m[1])] = true
+	}
+	rels := map[string]bool{}
+	for _, m := range deployRelRe.FindAllStringSubmatch(deploy, -1) {
+		rels[strings.ToLower(m[1])+">"+strings.ToLower(m[2])] = true
+	}
+	for _, cap := range passport.DeployCapabilities(p) {
+		if !nodes["dn_"+cap.ID] && !nodes[cap.ID] {
+			out = append(out, ConsistencyFinding{Category: cap.Category, Severity: string(SevMajor),
+				Message: cap.Title + " отсутствует в Deploy" + cite(cap.Source), Location: "deploy: " + cap.ID, Suggestion: cap.Suggestion})
 		}
 	}
-	require(p.LoadBalancer, "loadBalancer", "балансиров", "Балансировщик из PRD", "Добавьте edge/LB перед runtime.", SevMajor)
-	require(p.Registry != "", "registry", "registry", "Container Registry из PRD", "Покажите registry и путь образа до runtime.", SevMajor)
-	require(p.CICD != "", "cicd", "ci/cd", "CI/CD из PRD", "Покажите CI/CD → registry → runtime.", SevMajor)
-	require(p.Monitoring != "", "monitoring", "мониторинг", "Мониторинг из PRD", "Добавьте метрики, логи и алерты.", SevMajor)
-	require(p.Backups != "", "backups", "бэкап", "Политика бэкапов из PRD", "Укажите резервное копирование у хранилищ.", SevMajor)
-	require(p.Access != "" || p.CustomerSecurity, "access", "доступ", "Разграничение доступа из PRD", "Покажите RBAC/IAM и границу доступа.", SevMajor)
-	if p.Certificates != "" && !strings.Contains(low, "сертификат") && !strings.Contains(low, "tls") {
-		out = append(out, ConsistencyFinding{Category: "security", Severity: string(SevMajor), Message: "TLS-сертификаты из PRD отсутствуют в Deploy" + cite("certificates"), Location: "deploy: TLS", Suggestion: "Покажите выпуск сертификатов и точку TLS-терминации."})
+	runtime := nodes["dn_runtime"] || nodes["dn_k8s"] || nodes["runtime"]
+	requireRel := func(enabled bool, from, to, field, title, suggestion string) {
+		if enabled && !rels[from+">"+to] {
+			out = append(out, ConsistencyFinding{Category: "pipelines", Severity: string(SevMajor), Message: title + cite(field), Location: "deploy: " + from + " → " + to, Suggestion: suggestion})
+		}
+	}
+	requireRel(p.CICD != "" && p.Registry != "", "dn_cicd", "dn_registry", "cicd", "Нет связи CI/CD → registry в Deploy", "Свяжите сборку с публикацией образа.")
+	requireRel(p.Registry != "" && runtime, "dn_registry", "dn_k8s", "registry", "Нет связи registry → runtime в Deploy", "Покажите получение образа runtime-ом.")
+	requireRel(p.LoadBalancer && runtime, "dn_lb", "dn_k8s", "loadBalancer", "Нет связи балансировщик → runtime в Deploy", "Направьте входной трафик в runtime.")
+	requireRel(p.Certificates != "" && p.LoadBalancer, "dn_certificates", "dn_lb", "certificates", "Нет связи сертификат → TLS-терминация в Deploy", "Свяжите сертификат с балансировщиком или proxy.")
+	requireRel(p.Monitoring != "" && runtime, "dn_k8s", "dn_monitoring", "monitoring", "Нет связи runtime → мониторинг в Deploy", "Покажите экспорт телеметрии из runtime.")
+	if p.NetworkProfile.Ingress == "public" {
+		for edge := range rels {
+			if strings.HasPrefix(edge, "dn_lb>dn_") && (strings.Contains(edge, "db") || strings.Contains(edge, "store") || strings.Contains(edge, "cache")) {
+				out = append(out, ConsistencyFinding{Category: "security", Severity: string(SevBlocker), Message: "Публичный ingress направлен непосредственно в хранилище" + cite("network.ingress"), Location: "deploy: " + edge, Suggestion: "Направляйте внешний трафик только через edge в runtime; хранилища оставьте во внутреннем сегменте."})
+			}
+		}
 	}
 	return out
 }

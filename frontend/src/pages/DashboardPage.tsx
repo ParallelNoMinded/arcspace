@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { Header } from "../components/Header";
 import { DiagramEditor } from "../components/DiagramEditor";
 import { SVGCanvas } from "../components/SVGCanvas";
@@ -72,12 +72,20 @@ function provenanceLine(p: SchemaProvenance): string {
 
 // Ссылка алерта на раздел другого проекта: "<projectId>:<section>".
 const PENDING_SECTION_KEY = "arcspace_pending_section";
+const deploySvgCache = new Map<string, string>();
+const deployViewIDs = new Set(["runtime", "network", "delivery", "operations"]);
+function pumlHash(code: string) {
+  let hash = 2166136261;
+  for (let i = 0; i < code.length; i++) hash = Math.imul(hash ^ code.charCodeAt(i), 16777619);
+  return (hash >>> 0).toString(36);
+}
 
 export function DashboardPage({ projectName }: DashboardPageProps) {
   const s = { ...useUIState(), ...useDiagramState(), ...useNormsState() };
   const a = { ...useUIActions(), ...useDiagramActions(), ...useNormsActions() };
   const { theme } = useTheme();
   const navigate = useNavigate();
+	const [searchParams, setSearchParams] = useSearchParams();
   const { isAdmin, auth } = useAuth();
   const canEditMd = auth?.role === "admin" || auth?.role === "developer";
   // Стабильные ссылки: эти значения уходят в useSlidesWithDiagrams, где эффект
@@ -118,14 +126,20 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
   const [accessOpen, setAccessOpen] = useState(false);
   const [prdModalOpen, setPrdModalOpen] = useState(false);
   const [packageOpen, setPackageOpen] = useState<DocPackage | null>(null);
-  const [deployView, setDeployView] = useState<"runtime" | "network" | "delivery" | "operations">("runtime");
+  const queryDeployView = searchParams.get("deployView");
+  const [deployView, setDeployView] = useState<"runtime" | "network" | "delivery" | "operations">(
+    queryDeployView && deployViewIDs.has(queryDeployView) ? queryDeployView as "runtime" | "network" | "delivery" | "operations" : "runtime",
+  );
   const [deployViewSvg, setDeployViewSvg] = useState<string | null>(null);
   useEffect(() => {
     if (s.activeC4Tab !== "deploy" || deployView === "runtime") { setDeployViewSvg(null); return; }
     const code = s.diagrams.deploy?.deployViews?.[deployView];
     if (!code) { setDeployViewSvg(null); return; }
+		const cacheKey = `${theme}:${pumlHash(code)}`;
+		const cached = deploySvgCache.get(cacheKey);
+		if (cached) { setDeployViewSvg(cached); return; }
     let cancelled = false;
-    void renderPuml(code, theme).then((svg) => { if (!cancelled) setDeployViewSvg(svg); }).catch(() => { if (!cancelled) setDeployViewSvg(null); });
+		void renderPuml(code, theme).then((svg) => { if (!cancelled) { if (deploySvgCache.size >= 24) deploySvgCache.delete(deploySvgCache.keys().next().value!); deploySvgCache.set(cacheKey, svg); setDeployViewSvg(svg); } }).catch(() => { if (!cancelled) setDeployViewSvg(null); });
     return () => { cancelled = true; };
   }, [s.activeC4Tab, s.diagrams.deploy?.deployViews, deployView, theme]);
   const agentPage = s.activeSection === "architecture"
@@ -456,7 +470,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
             {s.activeC4Tab === "deploy" && s.dashboardTab === "schema" && (
               <div className="flex gap-1 overflow-x-auto" role="tablist" aria-label="Срезы Deploy">
                 {([ ["runtime", "Runtime"], ["network", "Сеть и доступ"], ["delivery", "Поставка"], ["operations", "Эксплуатация"] ] as const).map(([id, label]) => (
-                  <button key={id} type="button" role="tab" aria-selected={deployView === id} onClick={() => setDeployView(id)}
+                  <button key={id} type="button" role="tab" aria-selected={deployView === id} onClick={() => { setDeployView(id); const next = new URLSearchParams(searchParams); if (id === "runtime") next.delete("deployView"); else next.set("deployView", id); setSearchParams(next, { replace: true }); }}
                     className={`shrink-0 rounded-md border px-2.5 py-1 text-xs font-mono ${deployView === id ? "border-cyan-400 bg-cyan-950/30 text-cyan-300" : "border-panel text-muted hover:text-primary"}`}>
                     {label}
                   </button>

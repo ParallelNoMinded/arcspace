@@ -22,13 +22,35 @@ type Platform struct {
 	CustomerSecurity bool                `json:"customerSecurity,omitempty"`
 	LoadBalancer     bool                `json:"loadBalancer,omitempty"`
 	Certificates     string              `json:"certificates,omitempty"`
+	CertificateState DecisionState       `json:"certificateState,omitempty"`
 	VMs              bool                `json:"vms,omitempty"`
 	Sizing           string              `json:"sizing,omitempty"`
 	Network          string              `json:"network,omitempty"`
+	NetworkProfile   NetworkProfile      `json:"networkProfile,omitempty"`
 	Access           string              `json:"access,omitempty"`
 	Domains          []string            `json:"domains,omitempty"`
 	Backups          string              `json:"backups,omitempty"`
+	BackupState      DecisionState       `json:"backupState,omitempty"`
 	Sources          map[string]Citation `json:"sources,omitempty"` // field → where the PRD says it
+}
+
+// DecisionState records an explicit answer without conflating a missing PRD
+// requirement with a negative one.
+type DecisionState string
+
+const (
+	DecisionUnknown DecisionState = "unknown"
+	DecisionYes     DecisionState = "yes"
+	DecisionNo      DecisionState = "no"
+)
+
+// NetworkProfile keeps independent network properties. Network is retained as
+// a short, backwards-compatible label for existing diagrams and clients.
+type NetworkProfile struct {
+	Ingress string `json:"ingress,omitempty"` // public|private|unknown
+	Egress  string `json:"egress,omitempty"`  // open|proxy|none|unknown
+	Segment string `json:"segment,omitempty"` // internal|isolated|unknown
+	TLS     string `json:"tls,omitempty"`     // terminated|unknown
 }
 
 type provider struct {
@@ -49,33 +71,38 @@ var providers = []provider{
 }
 
 var (
-	providerRowRe  = regexp.MustCompile(`(?i)облачн\S* провайдер|cloud provider|хостинг|hosting|размещени`)
-	negationRe     = regexp.MustCompile(`(?i)не применимо|not applicable|запрещ|не использ|без \S+ ?(?:облак|провайдер)`)
-	regionRe       = regexp.MustCompile(`(?i)\b(ru-central1(?:-[abd])?|ru-moscow-1|ru-msk-\d|ru-spb-\d|ru-[a-z]+-\d)\b`)
-	k8sRe          = regexp.MustCompile(`(?i)kubernetes|\bk8s\b|кубернетес`)
-	envLineRe      = regexp.MustCompile(`(?i)сред|environment|стенд|\benv\b`)
-	shutdownRe     = regexp.MustCompile(`(?i)авто-?тушени|тушени\S* .*ночь|auto-?shutdown|выключ\S* на ночь`)
-	isolationRe    = regexp.MustCompile(`(?i)без (?:доступа в )?сет|без выхода в сеть|without network|no network|network isolation|изолированн`)
-	untrustedRe    = regexp.MustCompile(`(?i)код|sql|sandbox|песочниц|запуск|исполн`)
-	secretsLineRe  = regexp.MustCompile(`(?i)секрет|secret`)
-	managedSecRe   = regexp.MustCompile(`(?i)сервис\S* управлени\S* секрет|secret ?manager|lockbox|key vault`)
-	vaultRe        = regexp.MustCompile(`(?i)\bvault\b`)
-	vaultNegatedRe = regexp.MustCompile(`(?i)vault (?:не |not )|(?:не|без|no|without) \S*\s?(?:hashicorp )?vault`)
-	registryRe     = regexp.MustCompile(`(?i)container registry|реестр (?:контейнерных )?образ|\bharbor\b|gitlab registry|\becr\b|artifact registry`)
-	cicdRe         = regexp.MustCompile(`(?i)\bci/cd\b|\bci\b.*\bcd\b|пайплайн.*(?:сборк|поставк|депло)|gitlab ci|github actions|jenkins`)
-	monitoringRe   = regexp.MustCompile(`(?i)мониторинг|observability|prometheus|grafana|zabbix|datadog`)
-	customerSecRe  = regexp.MustCompile(`(?i)безопасност\S* заказчик|customer security|служб\S* иб|\bиб\b.*(?:заказчик|согласован)`)
-	balancerRe     = regexp.MustCompile(`(?i)балансировщик|load balancer|\balb\b|\bnlb\b|ingress`)
-	certificateRe  = regexp.MustCompile(`(?i)сертификат|\btls\b|\bmtls\b|\bhttps\b`)
-	vmRe           = regexp.MustCompile(`(?i)виртуальн\S* машин|\bvm\b|\bвм\b|virtual machine`)
-	sizingRe       = regexp.MustCompile(`(?i)\b\d+\s*(?:v?cpu|ядер|core)\b[^\n,;]{0,60}\b\d+\s*(?:гб|gb|gi|гиб|ram)\b|\b\d+\s*(?:гб|gb|gi|гиб|ram)\b[^\n,;]{0,60}\b\d+\s*(?:v?cpu|ядер|core)\b`)
-	closedNetRe    = regexp.MustCompile(`(?i)закрыт\S* сет|изолирован\S* сет|без выхода в интернет|без доступа в интернет|private network`)
-	externalNetRe  = regexp.MustCompile(`(?i)выход в интернет|доступ из интернет|внешн\S* сет|public network|internet`)
-	internalNetRe  = regexp.MustCompile(`(?i)внутренн\S* сет|internal network|корпоративн\S* сет`)
-	accessRe       = regexp.MustCompile(`(?i)\brbac\b|разграничени\S* доступ|\biam\b|\bvpn\b|\bldap\b|\bsso\b|роль.*доступ`)
-	backupNoRe     = regexp.MustCompile(`(?i)без резервн\S* копир|бэкап\S* (?:нет|не предусмотр|не требует)|backup.*(?:not|required|none)`)
-	backupYesRe    = regexp.MustCompile(`(?i)резервн\S* копир|\bбэкап\b|\bbackup\b|snapshot`)
-	domainRe       = regexp.MustCompile(`(?i)\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:ru|com|рф|net|org|io|dev|local)\b`)
+	providerRowRe    = regexp.MustCompile(`(?i)облачн\S* провайдер|cloud provider|хостинг|hosting|размещени`)
+	negationRe       = regexp.MustCompile(`(?i)не применимо|not applicable|запрещ|не использ|без \S+ ?(?:облак|провайдер)`)
+	regionRe         = regexp.MustCompile(`(?i)\b(ru-central1(?:-[abd])?|ru-moscow-1|ru-msk-\d|ru-spb-\d|ru-[a-z]+-\d)\b`)
+	k8sRe            = regexp.MustCompile(`(?i)kubernetes|\bk8s\b|кубернетес`)
+	envLineRe        = regexp.MustCompile(`(?i)сред|environment|стенд|\benv\b`)
+	shutdownRe       = regexp.MustCompile(`(?i)авто-?тушени|тушени\S* .*ночь|auto-?shutdown|выключ\S* на ночь`)
+	isolationRe      = regexp.MustCompile(`(?i)без (?:доступа в )?сет|без выхода в сеть|without network|no network|network isolation|изолированн`)
+	untrustedRe      = regexp.MustCompile(`(?i)код|sql|sandbox|песочниц|запуск|исполн`)
+	secretsLineRe    = regexp.MustCompile(`(?i)секрет|secret`)
+	managedSecRe     = regexp.MustCompile(`(?i)сервис\S* управлени\S* секрет|secret ?manager|lockbox|key vault`)
+	vaultRe          = regexp.MustCompile(`(?i)\bvault\b`)
+	vaultNegatedRe   = regexp.MustCompile(`(?i)vault (?:не |not )|(?:не|без|no|without) \S*\s?(?:hashicorp )?vault`)
+	registryRe       = regexp.MustCompile(`(?i)container registry|реестр (?:контейнерных )?образ|\bharbor\b|gitlab registry|\becr\b|artifact registry`)
+	cicdRe           = regexp.MustCompile(`(?i)\bci/cd\b|\bci\b.*\bcd\b|пайплайн.*(?:сборк|поставк|депло)|gitlab ci|github actions|jenkins`)
+	monitoringRe     = regexp.MustCompile(`(?i)мониторинг|observability|prometheus|grafana|zabbix|datadog`)
+	customerSecRe    = regexp.MustCompile(`(?i)безопасност\S* заказчик|customer security|служб\S* иб|\bиб\b.*(?:заказчик|согласован)`)
+	balancerRe       = regexp.MustCompile(`(?i)балансировщик|load balancer|\balb\b|\bnlb\b|ingress`)
+	certificateRe    = regexp.MustCompile(`(?i)(?:выпуск\S*|выда\S*|получ\S*|renew\S*|issu\S*|acme|cert-manager).{0,80}(?:сертификат|\btls\b)|(?:сертификат|\btls\b).{0,80}(?:выпуск\S*|выда\S*|получ\S*|renew\S*|issu\S*|acme|cert-manager)`)
+	certificateNoRe  = regexp.MustCompile(`(?i)без (?:tls|сертификат)|(?:tls|сертификат).{0,40}(?:не (?:нуж|использ)|отсутств)`)
+	vmRe             = regexp.MustCompile(`(?i)виртуальн\S* машин|\bvm\b|\bвм\b|virtual machine`)
+	sizingRe         = regexp.MustCompile(`(?i)\b\d+\s*(?:v?cpu|ядер|core)\b[^\n,;]{0,60}\b\d+\s*(?:гб|gb|gi|гиб|ram)\b|\b\d+\s*(?:гб|gb|gi|гиб|ram)\b[^\n,;]{0,60}\b\d+\s*(?:v?cpu|ядер|core)\b`)
+	closedNetRe      = regexp.MustCompile(`(?i)закрыт\S* сет|изолирован\S* сет|без выхода в интернет|без доступа в интернет|private network`)
+	externalNetRe    = regexp.MustCompile(`(?i)выход в интернет|доступ из интернет|внешн\S* сет|public network|internet`)
+	internalNetRe    = regexp.MustCompile(`(?i)внутренн\S* сет|internal network|корпоративн\S* сет`)
+	publicIngressRe  = regexp.MustCompile(`(?i)доступ из интернет|public ingress|публичн\S* вход|внешн\S* вход`)
+	proxyEgressRe    = regexp.MustCompile(`(?i)(?:egress|исходящ\S*|выход).{0,60}(?:proxy|прокси)`)
+	isolationNetRe   = regexp.MustCompile(`(?i)изолирован\S* сет`)
+	tlsTerminationRe = regexp.MustCompile(`(?i)tls[- ]?терминац|termination`)
+	accessRe         = regexp.MustCompile(`(?i)\brbac\b|разграничени\S* доступ|\biam\b|\bvpn\b|\bldap\b|\bsso\b|роль.*доступ`)
+	backupNoRe       = regexp.MustCompile(`(?i)без резервн\S* копир|бэкап\S* (?:нет|не предусмотр|не требует)|backup\s+(?:is\s+)?(?:not\s+(?:required|available)|none)\b`)
+	backupYesRe      = regexp.MustCompile(`(?i)резервн\S* копир|\bбэкап\b|\bbackup\b|snapshot`)
+	domainRe         = regexp.MustCompile(`(?i)\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:ru|com|рф|net|org|io|dev|local)\b`)
 )
 
 type envRule struct {
@@ -107,7 +134,7 @@ func includedPart(line string) string {
 func DetectPlatform(md string) Platform {
 	sections := ParseSections(md)
 	lines := strings.Split(md, "\n")
-	p := Platform{Sources: map[string]Citation{}}
+	p := Platform{Sources: map[string]Citation{}, CertificateState: DecisionUnknown, BackupState: DecisionUnknown}
 	cite := func(field string, i int) {
 		if _, ok := p.Sources[field]; ok {
 			return
@@ -217,8 +244,12 @@ func DetectPlatform(md string) Platform {
 			p.LoadBalancer = true
 			cite("loadBalancer", i)
 		}
-		if certificateRe.MatchString(line) {
+		if certificateNoRe.MatchString(line) {
+			p.CertificateState = DecisionNo
+			cite("certificates", i)
+		} else if certificateRe.MatchString(line) {
 			set("certificates", &p.Certificates, "TLS-сертификаты")
+			p.CertificateState = DecisionYes
 		}
 		if vmRe.MatchString(line) && !p.VMs {
 			p.VMs = true
@@ -239,6 +270,45 @@ func DetectPlatform(md string) Platform {
 				set("network", &p.Network, "Внутренняя сеть")
 			}
 		}
+		// Network properties are independent: a private segment may still have
+		// controlled outbound access through a proxy.
+		if p.NetworkProfile.Ingress == "" {
+			switch {
+			case publicIngressRe.MatchString(line) && !negationRe.MatchString(line):
+				p.NetworkProfile.Ingress = "public"
+				cite("network.ingress", i)
+			case closedNetRe.MatchString(line) || internalNetRe.MatchString(line):
+				p.NetworkProfile.Ingress = "private"
+				cite("network.ingress", i)
+			}
+		}
+		if p.NetworkProfile.Egress == "" {
+			switch {
+			case proxyEgressRe.MatchString(line):
+				p.NetworkProfile.Egress = "proxy"
+				cite("network.egress", i)
+			case closedNetRe.MatchString(line):
+				p.NetworkProfile.Egress = "none"
+				cite("network.egress", i)
+			case externalNetRe.MatchString(line):
+				p.NetworkProfile.Egress = "open"
+				cite("network.egress", i)
+			}
+		}
+		if p.NetworkProfile.Segment == "" {
+			switch {
+			case isolationNetRe.MatchString(line):
+				p.NetworkProfile.Segment = "isolated"
+				cite("network.segment", i)
+			case internalNetRe.MatchString(line):
+				p.NetworkProfile.Segment = "internal"
+				cite("network.segment", i)
+			}
+		}
+		if p.NetworkProfile.TLS == "" && (p.LoadBalancer || tlsTerminationRe.MatchString(line)) {
+			p.NetworkProfile.TLS = "terminated"
+			cite("network.tls", i)
+		}
 		if accessRe.MatchString(line) {
 			set("access", &p.Access, "Разграничение доступа")
 		}
@@ -246,8 +316,10 @@ func DetectPlatform(md string) Platform {
 			switch {
 			case backupNoRe.MatchString(line):
 				set("backups", &p.Backups, "Бэкапы не предусмотрены")
+				p.BackupState = DecisionNo
 			case backupYesRe.MatchString(line):
 				set("backups", &p.Backups, "Резервное копирование")
+				p.BackupState = DecisionYes
 			}
 		}
 		for _, domain := range domainRe.FindAllString(strings.ToLower(line), -1) {
