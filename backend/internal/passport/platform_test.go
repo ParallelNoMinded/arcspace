@@ -65,6 +65,25 @@ func TestDetectPlatformEmpty(t *testing.T) {
 	}
 }
 
+func TestDetectPlatformDeploymentTopology(t *testing.T) {
+	p := DetectPlatform(`
+CI/CD пайплайн собирает образы в Harbor container registry.
+Входной HTTPS-трафик идёт через балансировщик на домен app.example.ru во внутренней сети.
+Сертификаты TLS выпускает провайдер. Доступ разграничивается через RBAC, согласованный с безопасностью заказчика.
+Приложение размещается на VM: 4 vCPU и 16 GB RAM. Мониторинг: Prometheus и Grafana.
+Резервное копирование БД выполняется ежедневно.
+`)
+	if p.Registry == "" || p.CICD == "" || !p.LoadBalancer || p.Certificates == "" || !p.VMs || p.Monitoring == "" {
+		t.Fatalf("deployment facts are incomplete: %+v", p)
+	}
+	if p.Network != "Внутренняя сеть" || p.Access == "" || !p.CustomerSecurity || p.Backups == "" {
+		t.Fatalf("network/security facts are incomplete: %+v", p)
+	}
+	if len(p.Domains) != 1 || p.Domains[0] != "app.example.ru" || p.Sizing == "" {
+		t.Fatalf("domains/sizing = %v / %q", p.Domains, p.Sizing)
+	}
+}
+
 func TestDetectPlatformExcludedProvider(t *testing.T) {
 	p := DetectPlatform("Размещение: Yandex Cloud, регион ru-central1.\nAWS запрещён политикой безопасности.\n")
 	if p.Provider != "Yandex Cloud" || p.Region != "ru-central1" {

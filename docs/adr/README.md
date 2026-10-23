@@ -62,6 +62,7 @@ All architectural decisions for ArcSpace are recorded as ADR files in this direc
 | [056](056-plantuml-render-cache.md) | Кэширование рендеринга PlantUML в процессе API | Accepted | 2026-10-20 |
 | [057](057-archmodel-module.md) | Модель архитектуры — отдельный модуль `internal/archmodel` | Accepted (expand) | 2026-10-21 |
 | [058](058-project-context-assistant-dialog.md) | Помощник в контексте открытого проекта | Accepted | 2026-10-22 |
+| [059](059-deploy-topology-facts.md) | Топология Deploy из явных фактов PRD | Accepted | 2026-10-23 |
 
 ## Нумерация
 

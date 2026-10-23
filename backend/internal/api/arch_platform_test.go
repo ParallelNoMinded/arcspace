@@ -57,8 +57,31 @@ func TestRenderDeployFromPassport(t *testing.T) {
 	}
 	// Без паспорта облако не выдумывается.
 	code, _ = renderDeploy(platformModel())
-	if !strings.Contains(code, "Облако не задано в PRD") || strings.Contains(code, "Yandex") {
+	if !strings.Contains(code, "Размещение не задано в PRD") || strings.Contains(code, "Yandex") {
 		t.Errorf("deploy without passport:\n%s", code)
+	}
+}
+
+func TestRenderDeployTopologyOnlyFromPRD(t *testing.T) {
+	m := platformModel()
+	prd := `
+Хостинг: Yandex Cloud. Kubernetes запрещён.
+CI/CD пайплайн складывает образы в Harbor container registry.
+Внешняя сеть, балансировщик и TLS-сертификаты для app.example.ru.
+RBAC согласован с безопасностью заказчика. Мониторинг Prometheus.
+VM: 4 vCPU и 16 GB RAM. Резервное копирование выполняется ежедневно.
+`
+	attachPlatform(m, prd)
+	code, _ := renderDeploy(m)
+	for _, want := range []string{"Yandex Cloud", "dn_delivery", "dn_cicd", "dn_registry", "dn_lb", "dn_certificates", "dn_domains", "dn_access", "dn_monitoring", "VM: Узлы приложений", "4 vCPU и 16 GB", "Резервное копирование"} {
+		if !strings.Contains(code, want) {
+			t.Errorf("deploy lacks %q:\n%s", want, code)
+		}
+	}
+	// Неявное облако не превращается в дефолтного провайдера.
+	code, _ = renderDeploy(platformModel())
+	if !strings.Contains(code, "Размещение не задано в PRD") || strings.Contains(code, `"Облако"`) {
+		t.Errorf("deploy without explicit provider:\n%s", code)
 	}
 }
 

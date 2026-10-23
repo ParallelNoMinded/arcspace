@@ -127,6 +127,7 @@ export interface C4Diagram {
   openapiSpec?: string;
 
   summary: string;
+  deployViews?: Partial<Record<"runtime" | "network" | "delivery" | "operations", string>>;
 
   // "model" — схема нарисована сервером из модели архитектуры (ADR-041).
   source?: string;
