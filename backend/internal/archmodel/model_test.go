@@ -104,3 +104,18 @@ func TestTabs(t *testing.T) {
 		t.Fatal("api tab without operations must be nil")
 	}
 }
+
+func TestDeployViewsRequirePRDFacts(t *testing.T) {
+	m := sample()
+	v := archmodel.RenderTab(m, "deploy")
+	if len(v.DeployViews) != 1 || v.DeployViews["runtime"] == "" {
+		t.Fatalf("views without PRD facts = %#v", v.DeployViews)
+	}
+	m.Platform = &archmodel.Platform{Network: "Внутренняя сеть", Registry: "Container Registry", Monitoring: "Prometheus"}
+	v = archmodel.RenderTab(m, "deploy")
+	for _, want := range []string{"network", "delivery", "operations"} {
+		if v.DeployViews[want] == "" {
+			t.Errorf("missing %s view: %#v", want, v.DeployViews)
+		}
+	}
+}

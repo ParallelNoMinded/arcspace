@@ -131,6 +131,20 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
     queryDeployView && deployViewIDs.has(queryDeployView) ? queryDeployView as "runtime" | "network" | "delivery" | "operations" : "runtime",
   );
   const [deployViewSvg, setDeployViewSvg] = useState<string | null>(null);
+  const deployViewTabs = ([
+    ["runtime", "Runtime"],
+    ["network", "Сеть и доступ"],
+    ["delivery", "Поставка"],
+    ["operations", "Эксплуатация"],
+  ] as const).filter(([id]) => id === "runtime" || Boolean(s.diagrams.deploy?.deployViews?.[id]));
+  useEffect(() => {
+    if (deployView !== "runtime" && !s.diagrams.deploy?.deployViews?.[deployView]) {
+      setDeployView("runtime");
+      const next = new URLSearchParams(searchParams);
+      next.delete("deployView");
+      setSearchParams(next, { replace: true });
+    }
+  }, [deployView, s.diagrams.deploy?.deployViews, searchParams, setSearchParams]);
   useEffect(() => {
     if (s.activeC4Tab !== "deploy" || deployView === "runtime") { setDeployViewSvg(null); return; }
     const code = s.diagrams.deploy?.deployViews?.[deployView];
@@ -469,13 +483,16 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
             </div>
             {s.activeC4Tab === "deploy" && s.dashboardTab === "schema" && (
               <div className="flex gap-1 overflow-x-auto" role="tablist" aria-label="Срезы Deploy">
-                {([ ["runtime", "Runtime"], ["network", "Сеть и доступ"], ["delivery", "Поставка"], ["operations", "Эксплуатация"] ] as const).map(([id, label]) => (
+                {deployViewTabs.map(([id, label]) => (
                   <button key={id} type="button" role="tab" aria-selected={deployView === id} onClick={() => { setDeployView(id); const next = new URLSearchParams(searchParams); if (id === "runtime") next.delete("deployView"); else next.set("deployView", id); setSearchParams(next, { replace: true }); }}
                     className={`shrink-0 rounded-md border px-2.5 py-1 text-xs font-mono ${deployView === id ? "border-cyan-400 bg-cyan-950/30 text-cyan-300" : "border-panel text-muted hover:text-primary"}`}>
                     {label}
                   </button>
                 ))}
               </div>
+            )}
+            {s.activeC4Tab === "deploy" && s.dashboardTab === "schema" && deployViewTabs.length === 1 && (
+              <p className="text-[12px] text-muted">Сеть, поставка и эксплуатация не показаны: в PRD нет подтверждённых фактов. Откройте «Контроль архитектуры → Схемы контроля», чтобы закрыть пробел решением или уточнением PRD.</p>
             )}
             {s.projectId && s.projectId !== "saving..." && s.activeC4Tab === "c3" && s.dashboardTab === "schema" && (
               <C3Toolbar projectId={s.projectId} version={s.diagrams.c3}
