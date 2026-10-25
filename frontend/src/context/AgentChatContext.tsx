@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { addAgentMessage, createAgentThread, deleteAgentThread, fetchFCCHealth, fetchFCCModels, fetchFCCProviders, fetchMyVaultKeys, fetchVaultShared, getAgentThread, listAgentThreads, sendFCCMessage, updateAgentThread, type AgentThread, type FCCModelEntry, type ProviderInfo } from "../services/api";
+import { addAgentMessage, createAgentThread, deleteAgentThread, fetchFCCHealth, fetchFCCModels, fetchFCCProviders, fetchMyVaultKeys, getAgentThread, listAgentThreads, sendFCCMessage, updateAgentThread, type AgentThread, type FCCModelEntry, type ProviderInfo } from "../services/api";
 import type { C4Tab } from "../types";
 
 export interface AgentScope { projectId: string; projectName: string; page: string; diagramTab?: C4Tab; diagramView?: string; }
@@ -27,9 +27,10 @@ export function AgentChatProvider({ scope, activeProvider, activeModel, children
     const check = () => fetchFCCHealth().then(() => setStatus("online")).catch(() => setStatus("offline"));
     check();
     // /v1/models содержит включённые глобальные провайдеры. Дополняем его
-    // личными и shared-записями Vault: у ключа без своей модели берём
+    // только личными записями Vault: shared-ключи в помощнике не предлагаем.
+    // У ключа без своей модели берём
     // effectiveModel карточки провайдера, как в остальных селекторах моделей.
-    void Promise.all([fetchFCCModels().catch(() => [] as FCCModelEntry[]), fetchFCCProviders().catch(() => [] as ProviderInfo[]), fetchMyVaultKeys().catch(() => []), fetchVaultShared().catch(() => [])]).then(([baseModels, providerList, ownKeys, sharedKeys]) => {
+    void Promise.all([fetchFCCModels().catch(() => [] as FCCModelEntry[]), fetchFCCProviders().catch(() => [] as ProviderInfo[]), fetchMyVaultKeys().catch(() => [])]).then(([baseModels, providerList, ownKeys]) => {
       const ids = new Set(baseModels.map((entry) => entry.id));
       const addKey = (key: { provider: string; model?: string }) => {
         const provider = providerList.find((item) => item.name.toLowerCase() === key.provider.toLowerCase());
@@ -37,7 +38,6 @@ export function AgentChatProvider({ scope, activeProvider, activeModel, children
         if (model) ids.add(`${key.provider}/${model}`);
       };
       ownKeys.forEach(addKey);
-      sharedKeys.forEach(addKey);
       setProviders(providerList);
       setModels([...ids].map((id) => ({ id, object: "model" })));
     });
