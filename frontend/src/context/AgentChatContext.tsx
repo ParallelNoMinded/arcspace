@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { addAgentMessage, createAgentThread, deleteAgentThread, fetchFCCHealth, fetchFCCModels, fetchFCCProviders, getAgentThread, listAgentThreads, sendFCCMessage, updateAgentThread, type AgentThread, type FCCModelEntry, type ProviderInfo } from "../services/api";
+import { addAgentMessage, createAgentThread, deleteAgentThread, fetchFCCHealth, fetchFCCModels, fetchFCCProviders, fetchMyVaultKeys, fetchVaultShared, getAgentThread, listAgentThreads, sendFCCMessage, updateAgentThread, type AgentThread, type FCCModelEntry, type ProviderInfo } from "../services/api";
 import type { C4Tab } from "../types";
 
 export interface AgentScope { projectId: string; projectName: string; page: string; diagramTab?: C4Tab; diagramView?: string; }
@@ -23,7 +23,28 @@ export function AgentChatProvider({ scope, activeProvider, activeModel, children
   const select = useCallback(async (id: string) => { const d = await getAgentThread(id); setThread(d.session); setMsgs(d.messages.map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: m.content || "", model: m.model, tokens: m.tokensIn || m.tokensOut ? { in: m.tokensIn || 0, out: m.tokensOut || 0 } : undefined }))); localStorage.setItem("arcspace.lastThreadId", id); return d.session; }, []);
   const newThread = useCallback(async () => { const t = await createAgentThread(); setThread(t); setMsgs([]); setThreads((v) => [t, ...v]); localStorage.setItem("arcspace.lastThreadId", t.id); }, []);
   const syncScope = useCallback(async (t: AgentThread) => { const projectIds = scopeRef.current.projectId && scopeRef.current.projectId !== "saving..." ? [scopeRef.current.projectId] : []; if (JSON.stringify(t.projectIds) === JSON.stringify(projectIds)) return t; return saveThread(t, { projectIds }); }, [saveThread]);
-  useEffect(() => { const check = () => fetchFCCHealth().then(() => setStatus("online")).catch(() => setStatus("offline")); check(); fetchFCCModels().then(setModels).catch(() => {}); fetchFCCProviders().then(setProviders).catch(() => {}); const timer = window.setInterval(check, 10000); void (async () => { const list = await load(); const id = localStorage.getItem("arcspace.lastThreadId"); if (list.find((x) => x.id === id)) await select(id!); else if (list[0]) await select(list[0].id); else await newThread(); })(); return () => window.clearInterval(timer); }, [load, newThread, select]);
+  useEffect(() => {
+    const check = () => fetchFCCHealth().then(() => setStatus("online")).catch(() => setStatus("offline"));
+    check();
+    // /v1/models содержит включённые глобальные провайдеры. Дополняем его
+    // личными и shared-записями Vault: у ключа без своей модели берём
+    // effectiveModel карточки провайдера, как в остальных селекторах моделей.
+    void Promise.all([fetchFCCModels().catch(() => [] as FCCModelEntry[]), fetchFCCProviders().catch(() => [] as ProviderInfo[]), fetchMyVaultKeys().catch(() => []), fetchVaultShared().catch(() => [])]).then(([baseModels, providerList, ownKeys, sharedKeys]) => {
+      const ids = new Set(baseModels.map((entry) => entry.id));
+      const addKey = (key: { provider: string; model?: string }) => {
+        const provider = providerList.find((item) => item.name.toLowerCase() === key.provider.toLowerCase());
+        const model = key.model?.trim() || provider?.effectiveModel || provider?.model;
+        if (model) ids.add(`${key.provider}/${model}`);
+      };
+      ownKeys.forEach(addKey);
+      sharedKeys.forEach(addKey);
+      setProviders(providerList);
+      setModels([...ids].map((id) => ({ id, object: "model" })));
+    });
+    const timer = window.setInterval(check, 10000);
+    void (async () => { const list = await load(); const id = localStorage.getItem("arcspace.lastThreadId"); if (list.find((x) => x.id === id)) await select(id!); else if (list[0]) await select(list[0].id); else await newThread(); })();
+    return () => window.clearInterval(timer);
+  }, [load, newThread, select]);
   useEffect(() => { if (thread) void syncScope(thread); }, [scope.projectId, syncScope, thread]);
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth" }); }, [msgs]);
   const send = useCallback(async () => {
