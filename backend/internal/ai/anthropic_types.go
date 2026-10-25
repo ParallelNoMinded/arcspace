@@ -34,6 +34,7 @@ type chatContext struct {
 	Page        string `json:"page,omitempty"`
 	ProjectName string `json:"projectName,omitempty"`
 	DiagramTab  string `json:"diagramTab,omitempty"`
+	DiagramView string `json:"diagramView,omitempty"`
 }
 
 type anthropicMsg struct {
