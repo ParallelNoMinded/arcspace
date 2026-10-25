@@ -849,7 +849,7 @@ export async function toggleMCPServer(name: string, enabled: boolean): Promise<v
   });
 }
 
-export async function sendFCCMessage(model: string, messages: { role: string; content: string }[], tools?: { name: string; description: string }[], sessionId?: string, context?: { page: string; projectName: string; diagramTab?: string }): Promise<FCCMessageResponse> {
+export async function sendFCCMessage(model: string, messages: { role: string; content: string }[], tools?: { name: string; description: string }[], sessionId?: string, context?: { page: string; projectName: string; diagramTab?: string; diagramView?: string }): Promise<FCCMessageResponse> {
   return request<FCCMessageResponse>("/api/fcc/v1/messages", {
     method: "POST",
     body: JSON.stringify({ model, messages, tools, max_tokens: 4096, session_id: sessionId, context }),
@@ -861,6 +861,7 @@ export async function sendFCCMessage(model: string, messages: { role: string; co
 export interface AgentThreadConfig {
   provider: string;
   model: string;
+  modelOwner?: string;
   skillNames: string[];
   mcpNames: string[];
   claudeMdPaths: string[];
@@ -872,6 +873,7 @@ export interface AgentThread {
   title: string;
   provider: string;
   model: string;
+  modelOwner?: string;
   skillNames: string[];
   mcpNames: string[];
   claudeMdPaths: string[];

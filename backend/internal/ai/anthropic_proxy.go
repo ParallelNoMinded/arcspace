@@ -359,9 +359,13 @@ func buildContextSystemPrompt(mcpHost *mcp.MCPHost, deps *AnthropicDeps, sess *d
 				`SELECT COALESCE(result::text, '') FROM saved_projects WHERE id = $1`, sess.ProjectIDs[0],
 			).Scan(&result)
 			if err == nil {
-				if code := diagramSource(result, key); code != "" {
+				if code := diagramSource(result, key, pageContext.DiagramTab, pageContext.DiagramView); code != "" {
 					sb.WriteString("\n### Current diagram source\n")
-					sb.WriteString("The user is viewing diagram " + pageContext.DiagramTab + ". Its current PlantUML source follows. ")
+					view := pageContext.DiagramTab
+					if pageContext.DiagramView != "" && pageContext.DiagramView != "runtime" {
+						view += " / " + pageContext.DiagramView
+					}
+					sb.WriteString("The user is viewing diagram " + view + ". Its current PlantUML source follows. ")
 					sb.WriteString("When asked to change this diagram, propose a complete replacement in a fenced ```puml block. Do not claim it was applied; the user must confirm it in the interface. Preserve unrelated elements.\n```puml\n")
 					sb.WriteString(truncateChars(code, 18_000))
 					sb.WriteString("\n```\n")
@@ -480,16 +484,20 @@ func diagramResultKey(tab string) (string, bool) {
 	return key, ok
 }
 
-func diagramSource(resultJSON []byte, key string) string {
+func diagramSource(resultJSON []byte, key, tab, view string) string {
 	var result map[string]json.RawMessage
 	if json.Unmarshal(resultJSON, &result) != nil {
 		return ""
 	}
 	var diagram struct {
-		PumlCode string `json:"pumlCode"`
+		PumlCode    string            `json:"pumlCode"`
+		DeployViews map[string]string `json:"deployViews"`
 	}
 	if json.Unmarshal(result[key], &diagram) != nil {
 		return ""
+	}
+	if tab == "deploy" && view != "" && view != "runtime" && diagram.DeployViews[view] != "" {
+		return strings.TrimSpace(diagram.DeployViews[view])
 	}
 	return strings.TrimSpace(diagram.PumlCode)
 }
@@ -828,6 +836,11 @@ func handleAnthropicNonStreaming(w http.ResponseWriter, r *http.Request, req *an
 		}
 
 		choice := oaiResp.Choices[0]
+		toolCalls, invalidToolCalls := validToolCalls(choice.Message.ToolCalls)
+		if invalidToolCalls > 0 {
+			slog.Warn("upstream returned malformed tool call arguments", "model", req.model, "count", invalidToolCalls)
+		}
+		choice.Message.ToolCalls = toolCalls
 		assistantMsg := openaiMsg{Role: "assistant", Content: choice.Message.Content}
 		if len(choice.Message.ToolCalls) > 0 {
 			assistantMsg.ToolCalls = choice.Message.ToolCalls
@@ -840,7 +853,11 @@ func handleAnthropicNonStreaming(w http.ResponseWriter, r *http.Request, req *an
 				slog.Warn("tool loop exhausted", "model", req.model, "round", round, "toolCalls", len(choice.Message.ToolCalls), "inputTokens", totalInput)
 			}
 			if content == "" {
-				content = "(инструменты вызваны — уточните вопрос, чтобы продолжить)"
+				if invalidToolCalls > 0 {
+					content = "Модель вернула неполный вызов инструмента. Выберите другую модель и повторите запрос."
+				} else {
+					content = "(инструменты вызваны — уточните вопрос, чтобы продолжить)"
+				}
 			}
 			resp := anthropicMsgResp{
 				ID:         fmt.Sprintf("msg_%x", time.Now().UnixNano()),
@@ -863,6 +880,24 @@ func handleAnthropicNonStreaming(w http.ResponseWriter, r *http.Request, req *an
 
 		msgs = append(msgs, executeToolCalls(r.Context(), choice.Message.ToolCalls, req)...)
 	}
+}
+
+// validToolCalls leaves only calls whose arguments can safely be sent back to
+// an OpenAI-compatible upstream. Some free models return a truncated JSON
+// argument string; echoing it in the next tool round makes OpenRouter reject
+// the entire conversation with HTTP 400.
+func validToolCalls(toolCalls []openaiToolCall) ([]openaiToolCall, int) {
+	valid := make([]openaiToolCall, 0, len(toolCalls))
+	invalid := 0
+	for _, tc := range toolCalls {
+		var args map[string]json.RawMessage
+		if strings.TrimSpace(tc.Function.Arguments) == "" || json.Unmarshal([]byte(tc.Function.Arguments), &args) != nil || args == nil {
+			invalid++
+			continue
+		}
+		valid = append(valid, tc)
+	}
+	return valid, invalid
 }
 
 func executeToolCalls(ctx context.Context, toolCalls []openaiToolCall, req *anthropicRequest) []openaiMsg {

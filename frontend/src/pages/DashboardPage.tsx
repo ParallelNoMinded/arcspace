@@ -735,7 +735,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
         ensureSvg={ensureSvg}
       />
       <AgentDialog
-        scope={{ projectId: s.projectId, projectName: s.projectName || projectName || "", page: agentPage, diagramTab: s.activeSection === "architecture" && s.dashboardTab === "schema" && s.activeC4Tab !== "api" ? s.activeC4Tab : undefined }}
+        scope={{ projectId: s.projectId, projectName: s.projectName || projectName || "", page: agentPage, diagramTab: s.activeSection === "architecture" && s.dashboardTab === "schema" && s.activeC4Tab !== "api" ? s.activeC4Tab : undefined, diagramView: s.activeSection === "architecture" && s.dashboardTab === "schema" && s.activeC4Tab === "deploy" ? deployView : undefined }}
         activeProvider={s.activeProvider}
         activeModel={s.activeModel}
         onApplyDiagram={(tab, pumlCode) => {
