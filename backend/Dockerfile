@@ -1,5 +1,9 @@
+# Defaults point at upstream; CI overrides them with the mirrors.raftds.com proxy.
+ARG DOCKERHUB_REGISTRY=docker.io
+
 # ===== Stage 1: Build frontend =====
-FROM node:20-alpine AS frontend-builder
+FROM ${DOCKERHUB_REGISTRY}/library/node:20-alpine AS frontend-builder
+ARG NPM_CONFIG_REGISTRY=https://registry.npmjs.org/
 WORKDIR /app
 COPY frontend/package*.json ./
 RUN npm ci
@@ -7,10 +11,13 @@ COPY frontend/ ./
 RUN npx vite build
 
 # ===== Stage 2: Build backend =====
-FROM golang:1.25-alpine AS backend-builder
+FROM ${DOCKERHUB_REGISTRY}/library/golang:1.25-alpine AS backend-builder
+ARG APK_MIRROR=https://dl-cdn.alpinelinux.org/alpine
+ARG GOPROXY=https://proxy.golang.org,direct
 WORKDIR /app
 
-RUN apk add --no-cache curl
+RUN sed -i "s#https\?://dl-cdn.alpinelinux.org/alpine#${APK_MIRROR}#" /etc/apk/repositories && \
+    apk add --no-cache curl
 
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download
@@ -21,9 +28,11 @@ COPY --from=frontend-builder /app/dist/ ./cmd/server/dist/
 RUN CGO_ENABLED=0 go build -o /app/arcspace ./cmd/server
 
 # ===== Stage 3: Runtime =====
-FROM alpine:3.20
+FROM ${DOCKERHUB_REGISTRY}/library/alpine:3.20
+ARG APK_MIRROR=https://dl-cdn.alpinelinux.org/alpine
 
-RUN apk add --no-cache ca-certificates tzdata openjdk17-jre graphviz curl && \
+RUN sed -i "s#https\?://dl-cdn.alpinelinux.org/alpine#${APK_MIRROR}#" /etc/apk/repositories && \
+    apk add --no-cache ca-certificates tzdata openjdk17-jre graphviz curl && \
     curl -LsSf https://astral.sh/uv/install.sh | sh && \
     ln -s /root/.local/bin/uv /usr/local/bin/uv && \
     ln -s /root/.local/bin/uvx /usr/local/bin/uvx

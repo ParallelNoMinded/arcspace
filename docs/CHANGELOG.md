@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Infrastructure
+- **CI через зеркала mirrors.raftds.com:** образы джобов (Docker Hub, quay.io),
+  Go-модули, npm и источники для зеркалирования образов в Harbor берутся через
+  кэширующий прокси; адрес задан CI-переменной `MIRROR_HOST`. `backend/Dockerfile`
+  принимает `DOCKERHUB_REGISTRY`, `NPM_CONFIG_REGISTRY`, `GOPROXY` и `APK_MIRROR`
+  как build args (по умолчанию — апстрим), CI передаёт их через
+  `build_extra_args` компонента `docker-build`.
+
 ### Fixed
 - **Помощник и Deploy-срезы:** помощник получает исходник активного среза Deploy
   («Сеть и доступ», «Поставка» или «Эксплуатация»), а не только runtime-схему.
