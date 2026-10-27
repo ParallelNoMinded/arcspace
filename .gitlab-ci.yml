@@ -4,10 +4,16 @@ stages:
   - build
   - deploy
 
-# Go-джобы: proxy.golang.org иногда не резолвится с раннеров (DNS "server
-# misbehaving"). Модули кэшируем между прогонами, скачивание повторяем.
+# Docker Hub, proxy.golang.org и registry.npmjs.org с раннеров нестабильны —
+# образы и пакеты тянем через кэширующий прокси mirrors.raftds.com. Зеркало
+# тоже бывает отдаёт 502/обрывы на холодном кэше, поэтому ретраи остаются.
+variables:
+  MIRROR_HOST: mirrors.raftds.com
+  GOPROXY: https://$MIRROR_HOST/go,direct
+  NPM_CONFIG_REGISTRY: https://$MIRROR_HOST/npm/
+
 .go-job:
-  image: golang:1.25-alpine
+  image: $MIRROR_HOST/library/golang:1.25-alpine
   variables:
     GOPATH: $CI_PROJECT_DIR/.go
   cache:
@@ -35,8 +41,7 @@ lint-backend:
 
 lint-frontend:
   stage: lint
-  image: node:20-alpine
-  # npm registry иногда недоступен с раннеров (ETIMEDOUT) — повторяем.
+  image: $MIRROR_HOST/library/node:20-alpine
   retry:
     max: 2
     when:
@@ -59,8 +64,7 @@ test-backend:
 
 test-frontend:
   stage: test
-  image: node:20-alpine
-  # npm registry иногда недоступен с раннеров (ETIMEDOUT) — повторяем.
+  image: $MIRROR_HOST/library/node:20-alpine
   retry:
     max: 2
     when:
@@ -80,10 +84,10 @@ test-frontend:
 mirror-hermes-image:
   stage: build
   image:
-    name: quay.io/skopeo/stable:latest
+    name: $MIRROR_HOST/upstream/quay/skopeo/stable:latest
     entrypoint: [""]
   variables:
-    HERMES_SOURCE_IMAGE: docker.io/nousresearch/hermes-agent
+    HERMES_SOURCE_IMAGE: $MIRROR_HOST/nousresearch/hermes-agent
     HERMES_IMAGE_TAG: latest
   rules:
     - if: '$CI_COMMIT_BRANCH == "main"'
@@ -104,7 +108,7 @@ mirror-hermes-image:
 mirror-observability-images:
   stage: build
   image:
-    name: quay.io/skopeo/stable:latest
+    name: $MIRROR_HOST/upstream/quay/skopeo/stable:latest
     entrypoint: [""]
   variables:
     OBS_IMAGES: >-
@@ -128,7 +132,7 @@ mirror-observability-images:
     - |
       for img in $OBS_IMAGES; do
         echo "mirror $img"
-        skopeo copy --retry-times 5 --dest-creds "$HARBOR_USERNAME:$HARBOR_PASSWORD" "docker://docker.io/$img" "docker://$HARBOR_HOST/arcspace/$img"
+        skopeo copy --retry-times 5 --dest-creds "$HARBOR_USERNAME:$HARBOR_PASSWORD" "docker://$MIRROR_HOST/$img" "docker://$HARBOR_HOST/arcspace/$img"
       done
 
 include:
@@ -139,6 +143,11 @@ include:
     inputs:
       image_tag: $CI_COMMIT_SHORT_SHA
       containerfile_name: backend/Dockerfile
+      build_extra_args: >-
+        --build-arg DOCKERHUB_REGISTRY=$MIRROR_HOST
+        --build-arg NPM_CONFIG_REGISTRY=$NPM_CONFIG_REGISTRY
+        --build-arg GOPROXY=$GOPROXY
+        --build-arg APK_MIRROR=https://$MIRROR_HOST/apk/alpine
       rules:
         - if: '$CI_COMMIT_BRANCH == "main"'
   # Деплой по SSH через docker compose на прод-сервер, ручной гейт, только main.
