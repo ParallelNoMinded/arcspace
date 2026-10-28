@@ -10,7 +10,7 @@ import { RiskPanel } from "../components/RiskPanel";
 import { NormRiskPanel } from "../components/NormRiskPanel";
 import { RegenerateModal } from "../components/RegenerateModal";
 import { EditableProjectTitle } from "../components/EditableProjectTitle";
-import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, Wrench, Link as LinkIcon, RefreshCw, Activity, Gauge, ShieldCheck, GraduationCap, ListTree, AlertTriangle, Users, SlidersHorizontal, MessageSquarePlus, BookOpen, Sparkles, Waves, Package, Bell } from "lucide-react";
+import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, Wrench, Link as LinkIcon, RefreshCw, Activity, Gauge, ShieldCheck, GraduationCap, ListTree, AlertTriangle, Users, SlidersHorizontal, MessageSquarePlus, BookOpen, Sparkles, Package, Bell } from "lucide-react";
 import { useUIState, useUIActions } from "../context/DashboardContext";
 import { useDiagramState, useDiagramActions } from "../context/DiagramContext";
 import { useNormsState, useNormsActions } from "../context/NormsContext";
@@ -201,7 +201,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
           <NavDropdown
             label="Архитектура"
             icon={<Layers className="w-3.5 h-3.5" />}
-            active={s.activeSection === "architecture" || s.activeSection === "control"}
+            active={s.activeSection === "architecture" || s.activeSection === "control" || (s.activeSection === "monitoring" && isProjectMonitorTab)}
             activeClass="border-cyan-400 text-cyan-300 bg-cyan-950/20"
             items={[
               {
@@ -219,6 +219,29 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 title: s.projectId ? "Паспорт PRD, дрейфы, графы и трассировка" : "Откройте проект",
                 onClick: () => { if (s.projectId && s.projectId !== "saving...") a.onSetActiveSection("control"); },
                 active: s.activeSection === "control",
+              },
+              {
+                id: "arch-prd",
+                label: "Исходный PRD",
+                icon: <BookOpen className="w-3.5 h-3.5 text-cyan-400" />,
+                onClick: () => setPrdModalOpen(true),
+                title: "Требования проекта в отдельном окне",
+              },
+              {
+                id: "arch-consistency",
+                label: "Консистентность",
+                icon: <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />,
+                onClick: () => { setMonitorTab("consistency"); a.onSetActiveSection("monitoring"); },
+                active: s.activeSection === "monitoring" && monitorTab === "consistency",
+                title: "Консистентность артефактов и качество Q",
+              },
+              {
+                id: "arch-stability",
+                label: "Стабильность",
+                icon: <Activity className="w-3.5 h-3.5 text-cyan-400" />,
+                onClick: () => { setMonitorTab("stability"); a.onSetActiveSection("monitoring"); },
+                active: s.activeSection === "monitoring" && monitorTab === "stability",
+                title: "История генераций проекта и дрейф между прогонами",
               },
             ]}
           />
@@ -288,67 +311,17 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
               },
             ]}
           />
-          <NavDropdown
-            label="Проекты"
-            icon={<FolderOpen className="w-3.5 h-3.5" />}
-            active={s.activeSection === "calibration" || s.activeSection === "docs" || (s.activeSection === "monitoring" && isProjectMonitorTab)}
-            activeClass="border-amber-400 text-amber-300 bg-amber-950/20"
-            items={[
-              {
-                id: "projects-list",
-                label: "Список проектов",
-                icon: <FolderOpen className="w-3.5 h-3.5 text-cyan-400" />,
-                onClick: a.onGoToProjects,
-                title: "Открыть список проектов",
-              },
-              ...(isAdmin ? [{
-                id: "projects-calibration",
-                label: "Калибровка Hermes",
-                icon: <GraduationCap className="w-3.5 h-3.5 text-[var(--accent)]" />,
-                onClick: () => a.onSetActiveSection("calibration"),
-                active: s.activeSection === "calibration",
-                title: "Сравнить WBS проекта с оценкой «Доли» и обучить Hermes",
-              }] : []),
-              {
-                id: "projects-docs",
-                label: "Документация",
-                icon: <BookOpen className="w-3.5 h-3.5 text-cyan-400" />,
-                onClick: () => { if (s.projectId && s.projectId !== "saving...") a.onSetActiveSection("docs"); },
-                active: s.activeSection === "docs",
-                title: "GitLab Docs и синхронизация проектной документации",
-              },
-              {
-                id: "projects-consistency",
-                label: "Консистентность",
-                icon: <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />,
-                onClick: () => { setMonitorTab("consistency"); a.onSetActiveSection("monitoring"); },
-                active: s.activeSection === "monitoring" && monitorTab === "consistency",
-                title: "Консистентность артефактов и качество Q",
-              },
-              {
-                id: "projects-stability",
-                label: "Стабильность",
-                icon: <Waves className="w-3.5 h-3.5 text-cyan-400" />,
-                onClick: () => { setMonitorTab("stability"); a.onSetActiveSection("monitoring"); },
-                active: s.activeSection === "monitoring" && monitorTab === "stability",
-                title: "История генераций проекта и дрейф между прогонами",
-              },
-              {
-                id: "projects-prd",
-                label: "PRD",
-                icon: <BookOpen className="w-3.5 h-3.5 text-cyan-400" />,
-                onClick: () => setPrdModalOpen(true),
-                title: "Требования проекта в отдельном окне",
-              },
-              {
-                id: "projects-slides",
-                label: "Защита (Слайды)",
-                icon: <Sparkles className="w-3.5 h-3.5 text-amber-400" />,
-                onClick: () => { a.onSetCurrentSlideIdx(0); a.onSetIsSlidesOpen(true); },
-                title: "Открыть защиту проекта",
-              },
-            ]}
-          />
+          <button
+            type="button"
+            onClick={() => { a.onSetCurrentSlideIdx(0); a.onSetIsSlidesOpen(true); }}
+            title="Открыть защиту проекта"
+            className={`shrink-0 px-5 py-3 text-xs font-mono uppercase tracking-wider transition-colors border-b-2 flex items-center gap-1.5 ${
+              s.isSlidesOpen ? "border-amber-400 text-amber-300 bg-amber-950/20" : "border-transparent text-secondary hover:text-primary"
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            Защита
+          </button>
           {isAdmin && (
           <NavDropdown
             label="Мониторинг"
@@ -391,7 +364,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
           <NavDropdown
             label="Администрирование"
             icon={<ShieldCheck className="w-3.5 h-3.5" />}
-            active={["wbs", "skills", "mcp", "providers"].includes(s.activeSection)}
+            active={["wbs", "skills", "mcp", "providers", "calibration"].includes(s.activeSection)}
             activeClass="border-red-400 text-red-300 bg-red-950/20"
             items={[
               {
@@ -422,6 +395,14 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 onClick: () => a.onSetActiveSection("wbs"),
                 active: s.activeSection === "wbs",
                 title: "Редактор структуры работ и оценок проекта",
+              },
+              {
+                id: "admin-calibration",
+                label: "Калибровка Hermes",
+                icon: <GraduationCap className="w-3.5 h-3.5 text-[var(--accent)]" />,
+                onClick: () => a.onSetActiveSection("calibration"),
+                active: s.activeSection === "calibration",
+                title: "Сравнить WBS проекта с оценкой «Доли» и обучить Hermes",
               },
               {
                 id: "admin-access",
