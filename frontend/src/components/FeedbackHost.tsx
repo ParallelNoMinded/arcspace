@@ -26,9 +26,9 @@ export function FeedbackButton({ compact = false }: { compact?: boolean }) {
   );
 }
 
-/** Маршруты со своей шапкой и кнопкой (дашборд, стартовый экран). */
+/** Маршруты со своей шапкой и кнопкой. */
 function hasHeaderButton(path: string) {
-  return path === "/" || path === "/new" || path === "/workspace" || path.startsWith("/p/");
+  return path === "/" || path === "/new" || path === "/projects" || path === "/workspace" || path.startsWith("/p/");
 }
 
 /** Форма со ссылками «Мои обращения» и (админу) «Бэклог обращений»; роль
