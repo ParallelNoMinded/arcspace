@@ -220,11 +220,34 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 onClick: () => { if (s.projectId && s.projectId !== "saving...") a.onSetActiveSection("control"); },
                 active: s.activeSection === "control",
               },
+            ]}
+          />
+          <NavDropdown
+            label="Выгрузки"
+            icon={<Package className="w-3.5 h-3.5" />}
+            active={s.activeSection === "docs"}
+            activeClass="border-emerald-400 text-emerald-300 bg-emerald-950/20"
+            items={[
+              ...(isAdmin ? [{
+                id: "export-dolya",
+                label: "В Долю",
+                icon: <Calculator className="w-3.5 h-3.5 text-emerald-400" />,
+                title: "Передать план работ в Долю",
+                onClick: () => { if (s.projectId && s.projectId !== "saving...") { a.onSetActiveSection("architecture"); a.onSetDashboardTab("wbs"); } },
+              }] : []),
+              {
+                id: "export-gitlab",
+                label: "В GitLab",
+                icon: <BookOpen className="w-3.5 h-3.5 text-cyan-400" />,
+                title: "Синхронизация проектной документации с GitLab",
+                onClick: () => { if (s.projectId && s.projectId !== "saving...") a.onSetActiveSection("docs"); },
+                active: s.activeSection === "docs",
+              },
               ...DOC_PACKAGES.map((pkg) => ({
-                id: `arch-package-${pkg.id}`,
-                label: `Скачать: ${pkg.title.replace("Пакет документов для ", "пакет ")}`,
+                id: `export-package-${pkg.id}`,
+                label: pkg.title.replace("Пакет документов для ", "Пакет "),
                 icon: <Package className="w-3.5 h-3.5 text-emerald-400" />,
-                title: s.projectId ? pkg.title : "Откройте проект, чтобы скачать пакет",
+                title: s.projectId ? pkg.title : "Откройте проект, чтобы выгрузить пакет",
                 onClick: () => { if (s.projectId && s.projectId !== "saving...") setPackageOpen(pkg); },
               })),
             ]}
