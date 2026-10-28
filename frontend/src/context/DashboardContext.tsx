@@ -37,6 +37,7 @@ export interface UIActions {
   onSetIsSlidesOpen: (v: boolean) => void;
   onSetCurrentSlideIdx: (idx: number) => void;
   onGoToLanding: () => void;
+  onGoToProjects: () => void;
   onSelectSlide: (idx: number) => void;
   onPrevSlide: () => void;
   onNextSlide: () => void;

@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 import { Routes, Route, Navigate, useNavigate, useParams } from "react-router-dom";
 
 import { LandingPage } from "./pages/LandingPage";
-import { HomePage } from "./pages/HomePage";
 import { AnalyzingPage } from "./pages/AnalyzingPage";
 import { DashboardPage, C4_TABS } from "./pages/DashboardPage";
 import { ModelPickerModal } from "./components/ModelPickerModal";
@@ -31,7 +30,6 @@ import { ProjectTabs } from "./components/ProjectTabs";
 import { MAX_PROJECT_TITLE } from "./components/EditableProjectTitle";
 import type { PrdSource } from "./domain/prd";
 import { ProjectList } from "./components/ProjectList";
-import { Header } from "./components/Header";
 import { FeedbackHost } from "./components/FeedbackHost";
 import { OnboardingHost } from "./features/onboarding";
 import { AdminFeedbackPage } from "./pages/AdminFeedbackPage";
@@ -1138,6 +1136,7 @@ setActiveC4Tab("c1");
             onSetDashboardTab: setDashboardTab, onToggleTheme: toggleTheme, onSetShowHelp: setShowHelp,
             onSetIsSlidesOpen: setIsSlidesOpen, onSetCurrentSlideIdx: setCurrentSlideIdx,
             onGoToLanding: () => navigate("/"),
+            onGoToProjects: () => navigate("/projects"),
             onSelectSlide: (idx) => setCurrentSlideIdx(idx),
             onPrevSlide: () => setCurrentSlideIdx(idx => Math.max(0, idx - 1)),
             onNextSlide: () => setCurrentSlideIdx(idx => Math.min((presentationSlides?.length ?? 1) - 1, idx + 1)),
@@ -1171,10 +1170,6 @@ setActiveC4Tab("c1");
       <Routes>
         <Route
           path="/"
-          element={<HomePage onCreate={() => navigate("/new")} onProjects={() => navigate("/projects")} onOpenProject={(id) => navigate(`/p/${id}`)} />}
-        />
-        <Route
-          path="/new"
           element={
             <LandingPage
               requirementsInput={requirementsInput}
@@ -1230,11 +1225,18 @@ setActiveC4Tab("c1");
         <Route
           path="/projects"
           element={
-            <div className="h-dvh min-h-0 flex flex-col bg-page text-primary">
-              <Header onGoToLanding={() => navigate("/")} />
-              <main className="w-full max-w-4xl flex-1 min-h-0 mx-auto px-6 py-6 overflow-y-auto">
+            <div className="h-dvh flex flex-col items-center px-6 pt-20 pb-6 relative overflow-hidden">
+              <div className="absolute top-6 left-6 z-10">
+                <button
+                  onClick={goBack}
+                  className="px-4 py-2 bg-elevated border-2 border-panel hover:border-cyan-500/60 text-xs text-primary font-mono rounded-lg transition-colors cursor-pointer"
+                >
+                  ← Назад
+                </button>
+              </div>
+              <div className="w-full max-w-4xl flex-1 min-h-0 z-10">
                 <ProjectList onOpenProject={(id) => navigate(`/p/${id}`)} />
-              </main>
+              </div>
             </div>
           }
         />
