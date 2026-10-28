@@ -23,7 +23,7 @@ export function HomePage({ onCreate, onProjects, onOpenProject }: Props) {
   }, []);
 
   return (
-    <div className="min-h-dvh bg-page text-primary">
+    <div className="h-dvh min-h-0 overflow-y-auto bg-page text-primary">
       <Header onGoToLanding={() => window.scrollTo({ top: 0, behavior: "smooth" })} />
       <main className="mx-auto w-full max-w-6xl px-5 py-10 sm:px-8">
         <section className="grid gap-8 rounded-2xl border border-panel bg-panel/60 p-7 shadow-2xl shadow-black/10 lg:grid-cols-[1.4fr_0.8fr] lg:p-10">
