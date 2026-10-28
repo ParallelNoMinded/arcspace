@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Clock3, FolderOpen, Plus, Sparkles } from "lucide-react";
+import { Clock3, FolderOpen, Plus } from "lucide-react";
 import { Header } from "../components/Header";
 import { listProjects, type ProjectListItem } from "../services/api";
 
@@ -28,7 +28,6 @@ export function HomePage({ onCreate, onProjects, onOpenProject }: Props) {
       <main className="mx-auto w-full max-w-6xl px-5 py-10 sm:px-8">
         <section className="grid gap-8 rounded-2xl border border-panel bg-panel/60 p-7 shadow-2xl shadow-black/10 lg:grid-cols-[1.4fr_0.8fr] lg:p-10">
           <div>
-            <p className="mb-3 inline-flex items-center gap-2 rounded-full border border-cyan-400/25 bg-cyan-950/20 px-3 py-1 text-xs font-mono text-cyan-300"><Sparkles className="h-3.5 w-3.5" /> Рабочее пространство пресейла</p>
             <h1 className="max-w-2xl text-3xl font-semibold tracking-tight text-heading sm:text-4xl">От PRD к архитектуре и готовой выгрузке.</h1>
             <p className="mt-4 max-w-xl text-base leading-7 text-secondary">ArcSpace помогает быстро разобрать требования проекта, согласовать архитектуру и подготовить материалы для передачи в работу.</p>
             <div className="mt-7 flex flex-wrap gap-3">

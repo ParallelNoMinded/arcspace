@@ -31,6 +31,7 @@ import { ProjectTabs } from "./components/ProjectTabs";
 import { MAX_PROJECT_TITLE } from "./components/EditableProjectTitle";
 import type { PrdSource } from "./domain/prd";
 import { ProjectList } from "./components/ProjectList";
+import { Header } from "./components/Header";
 import { FeedbackHost } from "./components/FeedbackHost";
 import { OnboardingHost } from "./features/onboarding";
 import { AdminFeedbackPage } from "./pages/AdminFeedbackPage";
@@ -1230,18 +1231,11 @@ setActiveC4Tab("c1");
         <Route
           path="/projects"
           element={
-            <div className="h-dvh flex flex-col items-center px-6 pt-20 pb-6 relative overflow-hidden">
-              <div className="absolute top-6 left-6 z-10">
-                <button
-                  onClick={goBack}
-                  className="px-4 py-2 bg-elevated border-2 border-panel hover:border-cyan-500/60 text-xs text-primary font-mono rounded-lg transition-colors cursor-pointer"
-                >
-                  ← Назад
-                </button>
-              </div>
-              <div className="w-full max-w-4xl flex-1 min-h-0 z-10">
+            <div className="h-dvh min-h-0 flex flex-col bg-page text-primary">
+              <Header onGoToLanding={() => navigate("/")} />
+              <main className="w-full max-w-4xl flex-1 min-h-0 mx-auto px-6 py-6 overflow-y-auto">
                 <ProjectList onOpenProject={(id) => navigate(`/p/${id}`)} />
-              </div>
+              </main>
             </div>
           }
         />
