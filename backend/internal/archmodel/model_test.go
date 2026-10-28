@@ -3,10 +3,12 @@ package archmodel_test
 import (
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 
 	"arcspace/backend/internal/archmodel"
 	"arcspace/backend/internal/c4puml"
+	"arcspace/backend/internal/passport"
 )
 
 func sample() *archmodel.Model {
@@ -116,6 +118,26 @@ func TestDeployViewsRequirePRDFacts(t *testing.T) {
 	for _, want := range []string{"network", "delivery", "operations"} {
 		if v.DeployViews[want] == "" {
 			t.Errorf("missing %s view: %#v", want, v.DeployViews)
+		}
+	}
+}
+
+func TestNetworkViewShowsTrustZonesAndTrafficPath(t *testing.T) {
+	m := sample()
+	m.Platform = &archmodel.Platform{
+		Network:        "Внутренняя сеть",
+		NetworkProfile: passport.NetworkProfile{Ingress: "public", Egress: "proxy", Segment: "internal", TLS: "terminated"},
+		Domains:        []string{"app.example.ru"}, LoadBalancer: true, Certificates: "cert-manager",
+		Access: "RBAC", CustomerSecurity: true,
+	}
+	view := archmodel.RenderTab(m, "deploy").DeployViews["network"]
+	for _, want := range []string{
+		"LAYOUT_LEFT_RIGHT()", "Публичный ingress", "Внутренний сегмент", "Исходящий доступ через proxy",
+		"Разграничение доступа", "Rel_R(dn_network_ingress, dn_network_lb", "Rel_R(dn_network_lb, dn_network_runtime",
+		"Rel_R(dn_network_runtime, dn_network_egress",
+	} {
+		if !strings.Contains(view, want) {
+			t.Errorf("network view does not contain %q:\n%s", want, view)
 		}
 	}
 }
