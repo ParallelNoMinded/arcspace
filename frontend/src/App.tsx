@@ -1138,7 +1138,6 @@ setActiveC4Tab("c1");
             onSetDashboardTab: setDashboardTab, onToggleTheme: toggleTheme, onSetShowHelp: setShowHelp,
             onSetIsSlidesOpen: setIsSlidesOpen, onSetCurrentSlideIdx: setCurrentSlideIdx,
             onGoToLanding: () => navigate("/"),
-            onGoToProjects: () => navigate("/projects"),
             onSelectSlide: (idx) => setCurrentSlideIdx(idx),
             onPrevSlide: () => setCurrentSlideIdx(idx => Math.max(0, idx - 1)),
             onNextSlide: () => setCurrentSlideIdx(idx => Math.min((presentationSlides?.length ?? 1) - 1, idx + 1)),
