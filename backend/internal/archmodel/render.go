@@ -83,12 +83,31 @@ func RenderTab(m *Model, tab string) *View {
 // основным кодом для совместимости, остальные виды показывают ровно свой аспект.
 func renderDeployViews(m *Model, runtime string) map[string]string {
 	p := deployPlatform(m)
-	wrap := func(title, layout, body string) string {
-		return "@startuml\n!include <C4/C4_Deployment>\n" + layout + "\ntitle " + title + "\n\n" + body + "\nSHOW_LEGEND()\n@enduml"
+	wrap := func(title string, body string) string {
+		return "@startuml\n!include <C4/C4_Deployment>\nLAYOUT_TOP_DOWN()\ntitle " + title + "\n\n" + body + "\nSHOW_LEGEND()\n@enduml"
 	}
 	views := map[string]string{"runtime": runtime}
 	if hasNetworkView(p) {
-		views["network"] = wrap("Deploy — Сеть и доступ", "LAYOUT_LEFT_RIGHT()", renderDeployNetworkView(m, p))
+		network := deployNetworkLabel(p)
+		var net strings.Builder
+		net.WriteString(fmt.Sprintf("Deployment_Node(net, %s, %s) {\n", q("Сеть и доступ"), q(network)))
+		if len(p.Domains) > 0 {
+			net.WriteString(fmt.Sprintf("  Deployment_Node(domains, %s, %s)\n", q("Домены"), q(strings.Join(p.Domains, ", "))))
+		}
+		if p.LoadBalancer {
+			net.WriteString(fmt.Sprintf("  Deployment_Node(lb, %s, %s)\n", q("Балансировщик"), q("Входной трафик")))
+		}
+		if p.Certificates != "" {
+			net.WriteString(fmt.Sprintf("  Deployment_Node(certs, %s, %s)\n", q("Сертификаты"), q(p.Certificates)))
+		}
+		if p.Access != "" || p.CustomerSecurity {
+			net.WriteString(fmt.Sprintf("  Deployment_Node(access, %s, %s)\n", q("Доступ"), q("RBAC / политики заказчика")))
+		}
+		net.WriteString("}\n")
+		if p.LoadBalancer && p.Certificates != "" {
+			net.WriteString("Rel_R(certs, lb, \"TLS\")\n")
+		}
+		views["network"] = wrap("Deploy — Сеть и доступ", net.String())
 	}
 	var delivery strings.Builder
 	if p.CICD != "" || p.Registry != "" {
@@ -108,7 +127,7 @@ func renderDeployViews(m *Model, runtime string) map[string]string {
 		}
 	}
 	if p.CICD != "" || p.Registry != "" {
-		views["delivery"] = wrap("Deploy — Поставка", "LAYOUT_TOP_DOWN()", delivery.String())
+		views["delivery"] = wrap("Deploy — Поставка", delivery.String())
 	}
 	if hasOperationsView(p) {
 		var ops strings.Builder
@@ -122,146 +141,9 @@ func renderDeployViews(m *Model, runtime string) map[string]string {
 			ops.WriteString(fmt.Sprintf("  Deployment_Node(dn_monitoring, %s, %s)\n", q(p.Monitoring), q("Метрики, логи, алерты")))
 		}
 		ops.WriteString("}\n")
-		views["operations"] = wrap("Deploy — Эксплуатация", "LAYOUT_TOP_DOWN()", ops.String())
+		views["operations"] = wrap("Deploy — Эксплуатация", ops.String())
 	}
 	return views
-}
-
-// renderDeployNetworkView показывает доверенные зоны и путь трафика, а не
-// перечень несвязанных фактов. Узлы появляются только при подтверждении PRD;
-// «Контур приложений» — ссылка на уже существующую Runtime-схему, а не новая
-// инфраструктурная гипотеза.
-func renderDeployNetworkView(m *Model, p Platform) string {
-	var b strings.Builder
-	b.WriteString(fmt.Sprintf("Deployment_Node(dn_network, %s, %s) {\n", q("Сеть и доступ"), q(deployNetworkLabel(p))))
-
-	hasIngress := p.NetworkProfile.Ingress != "" || len(p.Domains) > 0 || p.LoadBalancer || p.Certificates != ""
-	if hasIngress {
-		b.WriteString(fmt.Sprintf("  Deployment_Node(dn_network_ingress, %s, %s) {\n", q(networkIngressTitle(p)), q(networkIngressDescription(p))))
-		if len(p.Domains) > 0 {
-			b.WriteString(fmt.Sprintf("    Deployment_Node(dn_network_domains, %s, %s)\n", q("Домены"), q(strings.Join(p.Domains, ", "))))
-		}
-		if p.Certificates != "" {
-			b.WriteString(fmt.Sprintf("    Deployment_Node(dn_network_certs, %s, %s)\n", q("Сертификаты"), q(p.Certificates)))
-		}
-		if p.LoadBalancer {
-			b.WriteString(fmt.Sprintf("    Deployment_Node(dn_network_lb, %s, %s)\n", q("Балансировщик"), q("Распределяет входной трафик")))
-		}
-		b.WriteString("  }\n")
-	}
-
-	b.WriteString(fmt.Sprintf("  Deployment_Node(dn_network_private, %s, %s) {\n", q(networkPrivateTitle(p)), q(networkPrivateDescription(p))))
-	if len(m.Containers) > 0 {
-		b.WriteString(fmt.Sprintf("    Deployment_Node(dn_network_runtime, %s, %s)\n", q("Контур приложений"), q("Сервисы основной Deploy-схемы")))
-	}
-	if p.Access != "" || p.CustomerSecurity {
-		b.WriteString(fmt.Sprintf("    Deployment_Node(dn_network_access, %s, %s)\n", q("Разграничение доступа"), q(networkAccessDescription(p))))
-	}
-	b.WriteString("  }\n")
-
-	if p.NetworkProfile.Egress != "" {
-		b.WriteString(fmt.Sprintf("  Deployment_Node(dn_network_egress, %s, %s)\n", q(networkEgressTitle(p)), q(networkEgressDescription(p))))
-	}
-	b.WriteString("}\n")
-
-	if hasIngress && len(p.Domains) > 0 {
-		b.WriteString("Rel_D(dn_network_domains, dn_network_ingress, \"маршрут домена\")\n")
-	}
-	if hasIngress && p.Certificates != "" {
-		b.WriteString("Rel_D(dn_network_certs, dn_network_ingress, \"TLS\")\n")
-	}
-	if hasIngress && p.LoadBalancer {
-		b.WriteString("Rel_R(dn_network_ingress, dn_network_lb, \"разрешённый ingress\")\n")
-		if len(m.Containers) > 0 {
-			b.WriteString("Rel_R(dn_network_lb, dn_network_runtime, \"внутренний маршрут\")\n")
-		}
-	} else if hasIngress && len(m.Containers) > 0 {
-		b.WriteString("Rel_R(dn_network_ingress, dn_network_runtime, \"разрешённый ingress\")\n")
-	}
-	if (p.Access != "" || p.CustomerSecurity) && len(m.Containers) > 0 {
-		b.WriteString("Rel_D(dn_network_access, dn_network_runtime, \"политики доступа\")\n")
-	}
-	if p.NetworkProfile.Egress != "" && len(m.Containers) > 0 {
-		b.WriteString("Rel_R(dn_network_runtime, dn_network_egress, \"исходящий трафик\")\n")
-	}
-	return b.String()
-}
-
-func networkIngressTitle(p Platform) string {
-	switch p.NetworkProfile.Ingress {
-	case "public":
-		return "Публичный ingress"
-	case "private":
-		return "Приватный ingress"
-	default:
-		return "Точка входа"
-	}
-}
-
-func networkIngressDescription(p Platform) string {
-	switch p.NetworkProfile.Ingress {
-	case "public":
-		return "Вход из интернета"
-	case "private":
-		return "Только корпоративная сеть или VPN"
-	default:
-		return "Режим входа указан в связанных фактах PRD"
-	}
-}
-
-func networkPrivateTitle(p Platform) string {
-	if p.NetworkProfile.Segment == "isolated" {
-		return "Изолированный сегмент"
-	}
-	return "Внутренний сегмент"
-}
-
-func networkPrivateDescription(p Platform) string {
-	switch p.NetworkProfile.Segment {
-	case "isolated":
-		return "Изолирован от внешней сети"
-	case "internal":
-		return "Сервисы и данные не доступны напрямую снаружи"
-	default:
-		return "Контур приложений и данных"
-	}
-}
-
-func networkAccessDescription(p Platform) string {
-	parts := make([]string, 0, 2)
-	if p.Access != "" {
-		parts = append(parts, p.Access)
-	}
-	if p.CustomerSecurity {
-		parts = append(parts, "Политики ИБ заказчика")
-	}
-	return strings.Join(parts, " · ")
-}
-
-func networkEgressTitle(p Platform) string {
-	switch p.NetworkProfile.Egress {
-	case "proxy":
-		return "Исходящий доступ через proxy"
-	case "none":
-		return "Исходящий доступ запрещён"
-	case "open":
-		return "Открытый исходящий доступ"
-	default:
-		return "Исходящий доступ"
-	}
-}
-
-func networkEgressDescription(p Platform) string {
-	switch p.NetworkProfile.Egress {
-	case "proxy":
-		return "Выход во внешние сервисы только через proxy"
-	case "none":
-		return "Выход во внешние сервисы не разрешён"
-	case "open":
-		return "Выход во внешние сервисы разрешён"
-	default:
-		return "Режим egress указан в PRD"
-	}
 }
 
 func hasNetworkView(p Platform) bool {

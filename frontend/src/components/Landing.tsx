@@ -1,11 +1,14 @@
 import React, { useState, useRef, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
-import { FileCode, ArrowRight, Upload, FileText, BookOpen, ChevronDown, GitBranch } from "lucide-react";
+import { FileCode, ArrowRight, Upload, FileText, BookOpen, ChevronDown, Sun, Moon, GitBranch } from "lucide-react";
+import { useTheme } from "../context/ThemeContext";
 import { SirinPicker, type SirinPick } from "./SirinPicker";
 import type { PrdSource } from "../domain/prd";
+import { Splash } from "./Splash";
 import { DotSwarm } from "./DotSwarm";
-import type { LandingNavTarget } from "./LandingNav";
-import { Header } from "./Header";
+import { LandingNav, type LandingNavTarget } from "./LandingNav";
+import { AccessModal } from "./AccessModal";
+import { FeedbackButton } from "./FeedbackHost";
+import { GuideButton } from "../features/guide/GuideButton";
 import type { SectionTab } from "../types";
 import { listProjects, type ProjectListItem } from "../services/api";
 
@@ -66,14 +69,20 @@ export function Landing({
   onProjectNameChange,
   architectName = "",
   onArchitectNameChange,
+  onNavigateSection,
+  onOpenFriction,
+  onGoToProjects,
+  onOpenModelPresets,
+  onOpenFeedbackAdmin,
   showRequiredFields = false,
   onFieldsValidated,
 }: LandingProps) {
-	const navigate = useNavigate();
+  const { theme, toggleTheme } = useTheme();
   const [dragActive, setDragActive] = useState(false);
   const [fileName, setFileName] = useState<string | null>(null);
   const [sirinOpen, setSirinOpen] = useState(false);
   const [srcOpen, setSrcOpen] = useState(false);
+  const [accessOpen, setAccessOpen] = useState(false);
   // Подсказка вместо молчаливого disabled: пусто или переполнение лимита.
   const [notice, setNotice] = useState<string | null>(null);
   const srcRef = useRef<HTMLDivElement>(null);
@@ -82,6 +91,15 @@ export function Landing({
   const fileInputRef = useRef<HTMLInputElement>(null);
   // Тема наследуется со страницы (переключатель в верхней панели),
   // светлая поддерживается токенами темы.
+  // Сплит лендинга: сначала сплэш (анимация + логотип + «СТАРТ»),
+  // затем этот блок загрузки PRD.
+  const [started, setStarted] = useState(false);
+  // Обучение при первом входе показывает сам стартовый экран, а не заставку.
+  useEffect(() => {
+    const show = () => setStarted(true);
+    window.addEventListener("arcspace:show-start", show);
+    return () => window.removeEventListener("arcspace:show-start", show);
+  }, []);
   // Проекты для выбора базовой версии PRD — грузим, когда PRD загружен.
   const [projects, setProjects] = useState<ProjectListItem[] | null>(null);
   // Обязательные поля: подсветка после попытки запуска; имя занято — подсказка версии.
@@ -206,6 +224,10 @@ export function Landing({
     onAnalyze(requirementsInput);
   };
 
+  if (!started) {
+    return <Splash onStart={() => setStarted(true)} />;
+  }
+
   return (
     <div
       className="h-dvh flex flex-col px-6 relative overflow-hidden bg-page"
@@ -214,8 +236,50 @@ export function Landing({
       {/* вихри точек на фоне страницы */}
       <DotSwarm variant="vortex" className="absolute inset-0 pointer-events-none" />
 
-      <div className="relative z-20 -mx-6">
-        <Header onGoToLanding={() => navigate("/")} />
+      {/* верхняя панель: лого | меню | отступ — выше карточки, чтобы
+          дропдауны меню открывались поверх неё */}
+      <div className="relative z-20 w-full flex items-start gap-4 pt-4">
+        <button
+          onClick={() => setStarted(false)}
+          title="Назад на стартовый экран"
+          className="flex items-center gap-2.5 cursor-pointer shrink-0"
+        >
+          <div className="w-11 h-11 rounded-lg bg-transparent border border-cyan-400/50 shadow-[0_0_15px_rgba(6,182,212,0.3)] flex items-center justify-center">
+            <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-blue-600 font-black text-base tracking-tighter">
+              AS
+            </span>
+          </div>
+          <div className="text-left hidden sm:block">
+            <div className="text-base font-semibold tracking-wider text-heading font-sans">
+              ARC<span className="text-cyan-400">SPACE</span>
+            </div>
+            <div className="text-[10px] text-muted font-mono uppercase tracking-wider">
+              Пространство Архитектора
+            </div>
+          </div>
+        </button>
+        <div className="flex-1 flex justify-center min-w-0">
+          <LandingNav
+            onNavigateSection={onNavigateSection}
+            onOpenAccess={() => setAccessOpen(true)}
+            onOpenFriction={onOpenFriction}
+            onGoToProjects={onGoToProjects}
+            onOpenModelPresets={onOpenModelPresets}
+            onOpenFeedbackAdmin={onOpenFeedbackAdmin}
+          />
+        </div>
+        <div className="shrink-0 flex justify-end gap-2" aria-hidden={false}>
+          <FeedbackButton compact />
+          <GuideButton compact />
+          <button
+            id="toggle_theme_btn"
+            onClick={toggleTheme}
+            className="w-9 h-9 flex items-center justify-center rounded-lg border transition-all cursor-pointer bg-elevated border-panel text-primary hover:bg-elevated/80"
+            title={theme === "dark" ? "Светлая тема" : "Тёмная тема"}
+          >
+            {theme === "dark" ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-accent" />}
+          </button>
+        </div>
       </div>
 
       <div className="flex-1 flex flex-col items-center justify-center w-full relative z-10 min-h-0 overflow-y-auto py-4">
@@ -399,6 +463,7 @@ export function Landing({
       </div>
       </div>
 
+      {accessOpen && <AccessModal onClose={() => setAccessOpen(false)} />}
       {notice && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm px-4"
