@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Routes, Route, Navigate, useNavigate, useParams } from "react-router-dom";
 
 import { LandingPage } from "./pages/LandingPage";
+import { HomePage } from "./pages/HomePage";
 import { AnalyzingPage } from "./pages/AnalyzingPage";
 import { DashboardPage, C4_TABS } from "./pages/DashboardPage";
 import { ModelPickerModal } from "./components/ModelPickerModal";
@@ -1170,6 +1171,10 @@ setActiveC4Tab("c1");
       <Routes>
         <Route
           path="/"
+          element={<HomePage onCreate={() => navigate("/new")} onProjects={() => navigate("/projects")} onOpenProject={(id) => navigate(`/p/${id}`)} />}
+        />
+        <Route
+          path="/new"
           element={
             <LandingPage
               requirementsInput={requirementsInput}
