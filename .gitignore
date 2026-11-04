@@ -54,3 +54,4 @@ secrets/
 
 # repowise local index (machine-local, several MB per repo)
 .repowise/
+.claude/settings.local.json
