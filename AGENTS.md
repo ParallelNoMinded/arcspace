@@ -18,6 +18,29 @@
 - **Архитектурные решения** — `docs/adr/`, индекс и правила нумерации — `docs/adr/README.md`. Не переоткрывай принятые решения без причины.
 - **План развития** — `frontend/src/features/guide/content/backlog.md`.
 
+## Инструменты кодовой базы (Repowise)
+
+MCP-сервер `repowise` поднимается из корня этого репозитория (запись в
+`opencode.json`, путь относительный). Индекс собирается локально, без
+LLM-вызовов и без API-ключа.
+
+Требуется один раз на машину и на клон:
+
+- `repowise` в PATH: `uv tool install repowise` (нужен Python >= 3.11).
+- Собрать индекс: `repowise init --yes --no-prose --no-hook --no-editor-setup
+  --no-agents --no-claude-md --no-onboarding -x '.claude/**' -x '.opencode/**'
+  -x '.delta/**' -x '.codegraph/**' -x '.theme-backup/**' -x 'workspace/**'
+  -x 'template/**' -x 'dist/**' -x 'secrets/**'`.
+- Держать индекс свежим: `repowise hook install --no-workspace` — post-commit
+  хук, в клон не попадает, ставится каждым разработчиком отдельно. Без него
+  индекс устаревает; вручную — `repowise update`.
+- Семантический поиск (опционально): нужен запущенный Ollama с моделью
+  `embeddinggemma`, затем `repowise reindex --embedder ollama`. Без Ollama
+  поиск откатывается на full-text.
+
+Каталог `.repowise/` машинно-локальный и в git не хранится. Если MCP-инструменты
+не отвечают, первым делом проверь `repowise doctor` и наличие `.repowise/`.
+
 ## Прочее
 
 - **СТРОГО READ ONLY для агентов: `.env` и любые файлы секретов** (`*.env`, `*.env.*`, `secrets/**`, `*.key`, `*.pem`, токены). Агенту ЗАПРЕЩЕНО создавать, изменять, дозаписывать и удалять их содержимое любым инструментом (editor, `Set-Content`, `Add-Content`, перенаправления `>` / `>>`, `echo >` и т.п.). Разрешено только чтение. Любые изменения конфигурации и секретов вносит исключительно пользователь вручную.
