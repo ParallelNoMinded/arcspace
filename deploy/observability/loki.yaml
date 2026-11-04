@@ -1,4 +1,4 @@
-# Loki 3.x: логи с ретеншном 7 дней, хранение — SeaweedFS S3 (bucket loki).
+# Loki 3.x: логи с ретеншном 2 дня, хранение — SeaweedFS S3 (bucket loki).
 auth_enabled: false
 
 server:
@@ -38,12 +38,12 @@ storage_config:
 
 compactor:
   working_directory: /loki/compactor
-  # Ретеншн: удалять данные старше 168h (7 дней). Требует S3-бэкенда.
+  # Ретеншн: удалять данные старше 48h (2 дня). Требует S3-бэкенда.
   retention_enabled: true
   delete_request_store: s3
 
 limits_config:
-  retention_period: 168h
+  retention_period: 48h
   allow_structured_metadata: true
   reject_old_samples: false
 

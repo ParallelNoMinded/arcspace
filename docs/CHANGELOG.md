@@ -9,6 +9,10 @@
   принимает `DOCKERHUB_REGISTRY`, `NPM_CONFIG_REGISTRY`, `GOPROXY` и `APK_MIRROR`
   как build args (по умолчанию — апстрим), CI передаёт их через
   `build_extra_args` компонента `docker-build`.
+- **Рост диска на проде:** ретеншн логов (Loki) и трейсов (Tempo) сокращён с 7
+  до 2 дней (в пределах ADR-051 «не более 7 дней»). SeaweedFS: тома по 1 ГБ
+  вместо 4 ГБ и `garbageThreshold=0.1`, чтобы vacuum освобождал место после
+  ретеншна. Stdout всех контейнеров ротируется (json-file, 3×20 МБ).
 
 ### Fixed
 - **Помощник и Deploy-срезы:** помощник получает исходник активного среза Deploy
