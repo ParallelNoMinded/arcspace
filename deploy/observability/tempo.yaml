@@ -1,4 +1,4 @@
-# Tempo 2.x: трейсы с ретеншном 7 дней, хранение — SeaweedFS S3 (bucket tempo).
+# Tempo 2.x: трейсы с ретеншном 2 дня, хранение — SeaweedFS S3 (bucket tempo).
 server:
   http_listen_port: 3200
 
@@ -21,8 +21,8 @@ ingester:
 
 compactor:
   compaction:
-    # Ретеншн трейсов: 7 дней.
-    block_retention: 168h
+    # Ретеншн трейсов: 2 дня.
+    block_retention: 48h
     compacted_block_retention: 1h
 
 storage:

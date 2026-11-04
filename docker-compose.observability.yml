@@ -6,7 +6,7 @@
 # Базовый docker-compose.yml не меняется: oauth2-proxy → arcspace:8080 напрямую,
 # пока не применён этот override (OAUTH2_PROXY_UPSTREAMS → Envoy).
 #
-# Ретеншн: логи+трейсы 7дн (Loki/Tempo compactor), метрики 7дн (Prometheus TSDB).
+# Ретеншн: логи+трейсы 2дн (Loki/Tempo compactor), метрики 7дн (Prometheus TSDB).
 # Хранение — SeaweedFS S3 (отдельный инстанс, чужие стеки не трогаются).
 #
 # Прод (deploy/README.md, «Наблюдаемость на проде»): образы — из Harbor
@@ -17,12 +17,25 @@
 
 # arcspace.config-hash — хеш смонтированного конфига (deploy/observability/config-hashes.sh):
 # compose пересоздаёт контейнер при смене метки, а смену файла конфига не замечает.
+# Ротация stdout контейнеров (якорь из docker-compose.yml в override не виден).
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "3"
+
 services:
   seaweedfs:
     image: ${OBS_REGISTRY:-docker.io}/chrislusf/seaweedfs:3.80
     labels:
       - arcspace.config-hash=${OBS_HASH_SEAWEEDFS:-}
-    command: "server -dir=/data -ip=seaweedfs -master.volumeSizeLimitMB=4096 -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json -volume.max=0"
+    # Удаление в SeaweedFS только помечает иглы удалёнными: место освобождает
+    # vacuum, а он трогает том лишь при доле мусора > garbageThreshold (по
+    # умолчанию 0.3). Loki/Tempo стирают данные равномерно по томам, поэтому при
+    # 4 ГБ томах и 30% порог почти не срабатывал — диск копил удалённое.
+    # Тома по 1 ГБ и порог 10% — vacuum освобождает место по ходу ретеншна.
+    command: "server -dir=/data -ip=seaweedfs -master.volumeSizeLimitMB=1024 -master.garbageThreshold=0.1 -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json -volume.max=0"
+    logging: *default-logging
     volumes:
       - seaweed-data:/data
       - ./deploy/observability/seaweedfs-s3.json:/etc/seaweedfs/s3.json:ro
@@ -54,6 +67,7 @@ services:
 
   otel-collector:
     image: ${OBS_REGISTRY:-docker.io}/otel/opentelemetry-collector-contrib:0.127.0
+    logging: *default-logging
     labels:
       - arcspace.config-hash=${OBS_HASH_OTEL_COLLECTOR:-}
     command: ["--config=/etc/otelcol/config.yaml"]
@@ -82,6 +96,7 @@ services:
 
   loki:
     image: ${OBS_REGISTRY:-docker.io}/grafana/loki:3.4.2
+    logging: *default-logging
     labels:
       - arcspace.config-hash=${OBS_HASH_LOKI:-}
     command: ["-config.file=/etc/loki/config.yaml"]
@@ -97,6 +112,7 @@ services:
 
   tempo:
     image: ${OBS_REGISTRY:-docker.io}/grafana/tempo:2.7.2
+    logging: *default-logging
     labels:
       - arcspace.config-hash=${OBS_HASH_TEMPO:-}
     command: ["-config.file=/etc/tempo/config.yaml"]
@@ -112,6 +128,7 @@ services:
 
   phoenix:
     image: ${OBS_REGISTRY:-docker.io}/arizephoenix/phoenix:version-8.10.0
+    logging: *default-logging
     environment:
       - PHOENIX_WORKING_DIR=/data
       # Под подпутём (прод: /phoenix) — Envoy срезает префикс, Phoenix строит ссылки с ним.
@@ -124,6 +141,7 @@ services:
 
   prometheus:
     image: ${OBS_REGISTRY:-docker.io}/prom/prometheus:v3.3.1
+    logging: *default-logging
     labels:
       - arcspace.config-hash=${OBS_HASH_PROMETHEUS:-}
     command:
@@ -138,6 +156,7 @@ services:
 
   grafana:
     image: ${OBS_REGISTRY:-docker.io}/grafana/grafana:11.6.1
+    logging: *default-logging
     labels:
       - arcspace.config-hash=${OBS_HASH_GRAFANA:-}
     environment:
@@ -176,6 +195,7 @@ services:
 
   envoy:
     image: ${OBS_REGISTRY:-docker.io}/envoyproxy/envoy:v1.33-latest
+    logging: *default-logging
     labels:
       - arcspace.config-hash=${OBS_HASH_ENVOY:-}
     command: ["-c", "/etc/envoy/envoy.yaml", "--service-cluster", "arcspace"]
