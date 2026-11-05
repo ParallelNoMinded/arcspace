@@ -8,6 +8,11 @@
   изменения сохранены тегами `archive/*`. Правила — `AGENTS.md`.
 
 ### Infrastructure
+- **Предохранители от переполнения диска.** SeaweedFS ограничен
+  `SEAWEEDFS_MAX_VOLUMES` томами по 1 ГБ (по умолчанию 40 ГБ); сервис
+  `seaweedfs-vacuum` раз в сутки сжимает тома с порогом 1% и удаляет брошенные
+  multipart-загрузки. Новый встроенный алерт «Диск сервера заполнен» (80% —
+  medium, 90% — critical; `DISK_WARN_PERCENT`, `DISK_CRIT_PERCENT`).
 - **CI через зеркала mirrors.raftds.com:** образы джобов (Docker Hub, quay.io),
   Go-модули, npm и источники для зеркалирования образов в Harbor берутся через
   кэширующий прокси; адрес задан CI-переменной `MIRROR_HOST`. `backend/Dockerfile`

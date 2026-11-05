@@ -116,3 +116,37 @@ func TestJobRules(t *testing.T) {
 		t.Fatal("no stuck jobs")
 	}
 }
+
+type fakeDisk struct {
+	used, total uint64
+	err         error
+}
+
+func (f fakeDisk) Usage() (uint64, uint64, error) { return f.used, f.total, f.err }
+
+func TestDiskUsage(t *testing.T) {
+	ctx := context.Background()
+	cases := []struct {
+		disk fakeDisk
+		key  string
+	}{
+		{fakeDisk{used: 50, total: 100}, ""},
+		{fakeDisk{used: 85, total: 100}, "disk_usage_warn"},
+		{fakeDisk{used: 95, total: 100}, "disk_usage"},
+		{fakeDisk{err: context.Canceled}, ""},
+		{fakeDisk{}, ""},
+	}
+	for _, c := range cases {
+		res, err := DiskUsage(c.disk, 80, 90).Evaluate(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		if len(res.Signals) == 1 {
+			got = res.Signals[0].Key
+		}
+		if len(res.Signals) > 1 || got != c.key {
+			t.Fatalf("%+v: got %+v, want %q", c.disk, res.Signals, c.key)
+		}
+	}
+}

@@ -238,3 +238,32 @@ func JobsStuck(src JobCounts, wait time.Duration) alerting.Rule {
 			Detail: "Воркеры заняты или остановлены", Link: "monitoring:jobs"}}}, nil
 	}}
 }
+
+// DiskSpace reports usage of the filesystem the service runs on.
+type DiskSpace interface {
+	Usage() (used, total uint64, err error)
+}
+
+// DiskUsage fires when the disk is fuller than warnPct (medium) or critPct
+// (critical). An unsupported platform or unreadable disk stays silent.
+func DiskUsage(src DiskSpace, warnPct, critPct float64) alerting.Rule {
+	return alerting.Rule{ID: "disk_usage", Evaluate: func(context.Context) (alerting.Result, error) {
+		used, total, err := src.Usage()
+		if err != nil || total == 0 {
+			return alerting.Result{}, nil
+		}
+		pct := float64(used) * 100 / float64(total)
+		key, sev := "disk_usage_warn", alerting.SevMedium
+		switch {
+		case pct >= critPct:
+			key, sev = "disk_usage", alerting.SevCritical
+		case pct < warnPct:
+			return alerting.Result{}, nil
+		}
+		const gb = 1 << 30
+		return alerting.Result{Signals: []alerting.Signal{{Key: key, Severity: sev,
+			Title:  fmt.Sprintf("Диск сервера заполнен на %.0f%%", pct),
+			Detail: fmt.Sprintf("Свободно %.0f ГБ из %.0f ГБ. Проверьте тома Docker и SeaweedFS (deploy/observability/storage-cleanup.sh)", float64(total-used)/gb, float64(total)/gb),
+			Link:   "monitoring:overview"}}}, nil
+	}}
+}
