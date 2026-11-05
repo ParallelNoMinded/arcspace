@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Changed
+- **Две ветки: `dev` и `main`.** Разработка идёт только в `dev`, `main` — продакшен,
+  обновляется через MR `dev` → `main`. Остальные ветки удалены; невлитые
+  изменения сохранены тегами `archive/*`. Правила — `AGENTS.md`.
+
 ### Infrastructure
 - **CI через зеркала mirrors.raftds.com:** образы джобов (Docker Hub, quay.io),
   Go-модули, npm и источники для зеркалирования образов в Harbor берутся через
@@ -13,6 +18,10 @@
   до 2 дней (в пределах ADR-051 «не более 7 дней»). SeaweedFS: тома по 1 ГБ
   вместо 4 ГБ и `garbageThreshold=0.1`, чтобы vacuum освобождал место после
   ретеншна. Stdout всех контейнеров ротируется (json-file, 3×20 МБ).
+- **Ретеншн Phoenix — 7 дней:** сервис `phoenix-retention` (тот же образ Phoenix)
+  раз в 6 ч удаляет трейсы старше 7 дней через GraphQL `clearProject`.
+  `deploy/observability/storage-cleanup.sh` — разовая очистка на сервере:
+  vacuum и недокачанные multipart-загрузки SeaweedFS, старые образы Docker.
 
 ### Fixed
 - **Помощник и Deploy-срезы:** помощник получает исходник активного среза Deploy

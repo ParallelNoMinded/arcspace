@@ -51,3 +51,7 @@ secrets/
 
 # Theme experiments backup (восстановленные изменения, не для git)
 .theme-backup/
+
+# repowise local index (machine-local, several MB per repo)
+.repowise/
+.claude/settings.local.json
