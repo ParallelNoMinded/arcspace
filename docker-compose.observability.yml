@@ -34,7 +34,9 @@ services:
     # умолчанию 0.3). Loki/Tempo стирают данные равномерно по томам, поэтому при
     # 4 ГБ томах и 30% порог почти не срабатывал — диск копил удалённое.
     # Тома по 1 ГБ и порог 10% — vacuum освобождает место по ходу ретеншна.
-    command: "server -dir=/data -ip=seaweedfs -master.volumeSizeLimitMB=1024 -master.garbageThreshold=0.1 -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json -volume.max=0"
+    # -volume.max — потолок числа томов (= ГБ на диске): при сбое ретеншна
+    # Loki/Tempo упрутся в лимит и перестанут писать, а диск сервера не кончится.
+    command: "server -dir=/data -ip=seaweedfs -master.volumeSizeLimitMB=1024 -master.garbageThreshold=0.1 -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json -volume.max=${SEAWEEDFS_MAX_VOLUMES:-40}"
     logging: *default-logging
     volumes:
       - seaweed-data:/data
@@ -64,6 +66,25 @@ services:
         buckets=$$(echo s3.bucket.list | weed shell -master=seaweedfs:9333)
         echo "$$buckets" | grep -qw loki && echo "$$buckets" | grep -qw tempo
     restart: "no"
+
+  # Раз в сутки дожимает то, что не берёт авто-vacuum мастера (порог 10%):
+  # vacuum с порогом 1% и удаление брошенных multipart-загрузок. То же, что
+  # разовый deploy/observability/storage-cleanup.sh, без docker prune.
+  seaweedfs-vacuum:
+    image: ${OBS_REGISTRY:-docker.io}/chrislusf/seaweedfs:3.80
+    logging: *default-logging
+    depends_on:
+      seaweedfs:
+        condition: service_healthy
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        while true; do
+          printf 'lock\ns3.clean.uploads -timeAgo=24h\nvolume.vacuum -garbageThreshold=0.01\nunlock\n' | weed shell -master=seaweedfs:9333 -filer=seaweedfs:8888
+          echo "vacuum done: $$(date -u +%FT%TZ)"
+          sleep 86400
+        done
+    restart: unless-stopped
 
   otel-collector:
     image: ${OBS_REGISTRY:-docker.io}/otel/opentelemetry-collector-contrib:0.127.0

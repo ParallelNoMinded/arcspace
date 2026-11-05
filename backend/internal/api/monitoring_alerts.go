@@ -129,6 +129,13 @@ func envFloat(key string, def float64) float64 {
 	return def
 }
 
+func envString(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
+}
+
 // LLMHistory — журнал LLM-вызовов, который читают правила.
 type LLMHistory interface {
 	rules.LLMStats
@@ -138,6 +145,8 @@ type LLMHistory interface {
 // AlertRules — встроенные правила. Пороги — в коде, бюджеты LLM — env
 // (0 — правило выключено): LLM_DAILY_BUDGET_USD на сутки, LLM_RUN_BUDGET_USD
 // на один прогон генерации за 24 ч.
+// Диск: DISK_ALERT_PATH (по умолчанию /), пороги DISK_WARN_PERCENT (80) и
+// DISK_CRIT_PERCENT (90).
 func AlertRules(pool *pgxpool.Pool, llm LLMHistory) []alerting.Rule {
 	jobs := pgJobCounts{pool: pool}
 	return []alerting.Rule{
@@ -148,6 +157,7 @@ func AlertRules(pool *pgxpool.Pool, llm LLMHistory) []alerting.Rule {
 		rules.LLMUnpriced(llm, ai.IsPriced),
 		rules.JobFailures(jobs, 30*time.Minute, 3),
 		rules.JobsStuck(jobs, 10*time.Minute),
+		rules.DiskUsage(statfsDisk{path: envString("DISK_ALERT_PATH", "/")}, envFloat("DISK_WARN_PERCENT", 80), envFloat("DISK_CRIT_PERCENT", 90)),
 		driftRule.Rule(),
 	}
 }
