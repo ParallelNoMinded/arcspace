@@ -62,10 +62,6 @@ func (h *ProjectHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if len(parts) >= 2 && parts[1] == "wbs-flat" {
-		if auth.ContextRole(r.Context()) != auth.RoleAdmin {
-			JSONError(w, "WBS доступен только администраторам", http.StatusForbidden)
-			return
-		}
 		h.handleWBSFlat(w, r, projectID, parts)
 		return
 	}
