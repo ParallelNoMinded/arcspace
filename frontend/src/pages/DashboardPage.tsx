@@ -232,9 +232,17 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
           <NavDropdown
             label="Расчет"
             icon={<Calculator className="w-3.5 h-3.5" />}
-            active={s.activeSection === "gpucalc" || s.activeSection === "norms" || s.activeSection === "risks" || ((s.activeSection === "architecture") && s.dashboardTab === "risks")}
+            active={s.activeSection === "gpucalc" || s.activeSection === "norms" || s.activeSection === "wbs" || s.activeSection === "risks" || ((s.activeSection === "architecture") && (s.dashboardTab === "wbs" || s.dashboardTab === "risks"))}
             activeClass="border-emerald-400 text-emerald-300 bg-emerald-950/20"
             items={[
+              {
+                id: "calc-wbs",
+                label: "WBS",
+                icon: <ListTree className="w-3.5 h-3.5 text-emerald-400" />,
+                onClick: () => a.onSetActiveSection("wbs"),
+                active: s.activeSection === "wbs",
+                title: "Редактор структуры работ и оценок проекта",
+              },
               {
                 id: "calc-risks",
                 label: "Риски",
@@ -368,7 +376,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
           <NavDropdown
             label="Администрирование"
             icon={<ShieldCheck className="w-3.5 h-3.5" />}
-            active={["wbs", "skills", "mcp", "providers"].includes(s.activeSection)}
+            active={["skills", "mcp", "providers"].includes(s.activeSection)}
             activeClass="border-red-400 text-red-300 bg-red-950/20"
             items={[
               {
@@ -391,14 +399,6 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 icon: <Cpu className="w-3.5 h-3.5 text-cyan-400" />,
                 onClick: () => a.onSetActiveSection("providers"),
                 active: s.activeSection === "providers",
-              },
-              {
-                id: "admin-wbs",
-                label: "WBS",
-                icon: <ListTree className="w-3.5 h-3.5 text-emerald-400" />,
-                onClick: () => a.onSetActiveSection("wbs"),
-                active: s.activeSection === "wbs",
-                title: "Редактор структуры работ и оценок проекта",
               },
               {
                 id: "admin-access",
@@ -616,7 +616,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
           </div>
         )}
 
-        {isAdmin && s.activeSection === "architecture" && s.dashboardTab === "wbs" && (
+        {s.activeSection === "architecture" && s.dashboardTab === "wbs" && (
           <div className="h-full overflow-auto">
             <WBSEditor projectId={s.projectId} projectName={projectName} />
           </div>
@@ -639,7 +639,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
           </div>
         )}
 
-        {isAdmin && s.activeSection === "wbs" && (
+        {s.activeSection === "wbs" && (
           <div className="h-full overflow-auto">
             <WBSEditor projectId={s.projectId} projectName={projectName} />
           </div>
