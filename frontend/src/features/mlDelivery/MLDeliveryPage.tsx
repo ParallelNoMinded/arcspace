@@ -19,6 +19,8 @@ export function MLDeliveryPage({ projectId }: { projectId: string }) {
   const [job, setJob] = useState("");
   const [sel, setSel] = useState<string[]>([]);
   const [open, setOpen] = useState("");
+  const [wikiNote, setWikiNote] = useState("");
+  const [parentUrl, setParentUrl] = useState("");
 
   const loadArt = () => mlDeliveryApi.artifacts(projectId).then(setArt);
 
@@ -45,7 +47,11 @@ export function MLDeliveryPage({ projectId }: { projectId: string }) {
 
   const run = async (fn: () => Promise<MLDeliveryResponse>) => {
     setBusy(true); setError("");
-    try { const d = await fn(); setData(d); setLink(d.state.threadUrl ?? ""); }
+    try {
+      const d = await fn(); setData(d); setLink(d.state.threadUrl ?? "");
+      if (d.wikiError) setWikiNote(`Утверждено, но в SalesWiki не опубликовано: ${d.wikiError}`);
+      else if (d.wikiPublished !== undefined) setWikiNote(`Опубликовано в SalesWiki: ${d.wikiPublished}`);
+    }
     catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
   };
@@ -155,6 +161,26 @@ export function MLDeliveryPage({ projectId }: { projectId: string }) {
             : <button type="button" disabled={busy || !st.docsVersion} onClick={() => void run(() => mlDeliveryApi.approve(projectId))}
                 className="h-9 px-3 rounded-md border border-[var(--border-color)] text-[12.5px] text-primary hover:bg-panel disabled:opacity-40 cursor-pointer">Утвердить документы</button>}
         </div>
+        {st.docsStatus === "approved" && (
+          <div className="space-y-1.5">
+            <div className="flex gap-2 flex-wrap items-center">
+              <input value={parentUrl} onChange={(e) => setParentUrl(e.target.value)} aria-label="Ссылка на родителя в SalesWiki"
+                placeholder={st.wiki ? "Родитель выбран; другая ссылка заменит его" : "Родитель в SalesWiki: найдём по названию треда или вставьте ссылку"}
+                className="flex-1 min-w-64 h-9 px-3 rounded-md border border-[var(--border-color)] bg-transparent text-[13px] text-primary" />
+              <button type="button" disabled={busy} onClick={() => void run(() => mlDeliveryApi.publish(projectId, parentUrl.trim()))}
+                className="h-9 px-3 rounded-md border border-[var(--border-color)] text-[12.5px] text-primary hover:bg-panel disabled:opacity-40 cursor-pointer">
+                В SalesWiki
+              </button>
+            </div>
+            {st.wiki?.publishedAt && (
+              <p className="text-[12.5px] text-secondary">
+                В SalesWiki: версия {st.wiki.publishedVersion}, {fmt(st.wiki.publishedAt)}
+                {st.wiki.parentUrl && <> · <a className="underline" href={st.wiki.parentUrl} target="_blank" rel="noopener noreferrer">родитель</a></>}
+              </p>
+            )}
+          </div>
+        )}
+        {wikiNote && <p className="text-[12.5px] text-secondary">{wikiNote}</p>}
         {job && <p className="text-[12.5px] text-secondary flex items-center gap-2"><Loader2 className="w-3.5 h-3.5 animate-spin" />{job}</p>}
         <ul className="divide-y divide-[var(--border-color)]">
           {art.docs.map((d) => (

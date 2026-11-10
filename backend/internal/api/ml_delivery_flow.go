@@ -8,6 +8,7 @@ package api
 //   PUT  /api/projects/{id}/ml-delivery               — {hasDS?, threadUrl?}
 //   POST /api/projects/{id}/ml-delivery/thread/fetch  — {ref?} загрузить тред (ссылка из состояния, если ref пуст)
 //   POST /api/projects/{id}/ml-delivery/facts         — {provider?, model?} собрать факты из PRD и треда → 202 jobId
+//   POST /api/projects/{id}/ml-delivery/publish       — {parentUrl?} опубликовать утверждённые документы в SalesWiki (то же делает approve)
 //   POST /api/projects/{id}/ml-delivery/docs          — {docs?, provider?, model?} создать документы (все 01–08 или выбранные) → 202 jobId
 //   GET  /api/projects/{id}/ml-delivery/artifacts     — {facts, docs}
 //   PUT  /api/projects/{id}/ml-delivery/docs/{num}    — {markdown} правка документа (снимает подтверждение)
@@ -17,6 +18,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -230,10 +232,48 @@ func (h *ProjectHandler) handleMLDelivery(w http.ResponseWriter, r *http.Request
 			return
 		}
 		st.DocsStatus, st.Approval = mldelivery.StatusApproved, &mldelivery.Approval{By: user, At: time.Now().UTC(), Version: st.DocsVersion}
+		resp := map[string]any{"rocketChatEnabled": cfg.Enabled()}
+		// Утверждение не зависит от вики: сбой публикации возвращаем отдельным полем wikiError.
+		if wiki := SirinConfigFromEnv(); wiki.Enabled() {
+			docs, _ := loadMLDocs(ctx, h.Pool, projectID)
+			n, perr := publishToWiki(ctx, newOutlineClient(wiki), &st, docs, user, "")
+			resp["wikiPublished"] = n
+			if perr != nil {
+				resp["wikiError"] = perr.Error()
+			}
+		}
 		if !h.saveMLState(ctx, w, projectID, &st, user) {
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"state": st, "rocketChatEnabled": cfg.Enabled()})
+		resp["state"] = st
+		writeJSON(w, http.StatusOK, resp)
+
+	case rest == "publish" && r.Method == http.MethodPost:
+		var body struct {
+			ParentURL string `json:"parentUrl"`
+		}
+		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body)
+		wiki := SirinConfigFromEnv()
+		if !wiki.Enabled() {
+			JSONError(w, "SalesWiki не настроен: задайте SALESWIKI_API_TOKEN", http.StatusServiceUnavailable)
+			return
+		}
+		if st.DocsStatus != mldelivery.StatusApproved {
+			JSONError(w, "публикуются только утверждённые документы", http.StatusBadRequest)
+			return
+		}
+		docs, _ := loadMLDocs(ctx, h.Pool, projectID)
+		n, perr := publishToWiki(ctx, newOutlineClient(wiki), &st, docs, user, body.ParentURL)
+		if st.Wiki != nil { // при частичном сбое id созданных документов тоже сохраняем
+			if !h.saveMLState(ctx, w, projectID, &st, user) {
+				return
+			}
+		}
+		if perr != nil {
+			JSONError(w, fmt.Sprintf("%s (опубликовано: %d)", perr, n), http.StatusBadGateway)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"state": st, "rocketChatEnabled": cfg.Enabled(), "wikiPublished": n})
 
 	case rest == "reopen" && r.Method == http.MethodPost:
 		if st.DocsVersion > 0 {

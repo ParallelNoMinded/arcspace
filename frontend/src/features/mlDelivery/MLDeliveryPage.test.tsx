@@ -3,7 +3,7 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import type { MLDeliveryResponse } from "./api";
 
 const empty: MLDeliveryResponse = { state: { version: 1, hasDS: false }, rocketChatEnabled: true };
-const api = vi.hoisted(() => ({ get: vi.fn(), update: vi.fn(), fetchThread: vi.fn(), artifacts: vi.fn(), startFacts: vi.fn(), startDocs: vi.fn(), saveDoc: vi.fn(), approve: vi.fn(), reopen: vi.fn() }));
+const api = vi.hoisted(() => ({ get: vi.fn(), update: vi.fn(), fetchThread: vi.fn(), artifacts: vi.fn(), startFacts: vi.fn(), startDocs: vi.fn(), saveDoc: vi.fn(), approve: vi.fn(), reopen: vi.fn(), publish: vi.fn() }));
 vi.mock("./api", () => ({ mlDeliveryApi: api }));
 const wait = vi.hoisted(() => vi.fn());
 vi.mock("../../services/api", () => ({ waitForJobResult: wait }));
@@ -102,5 +102,21 @@ describe("MLDeliveryPage", () => {
   it("hides the YAML front matter in the rendered view only", () => {
     expect(stripFrontMatter("---\ntags:\n  - ml\nstatus: draft\n---\n\n# 05 Plan\n")).toBe("# 05 Plan\n");
     expect(stripFrontMatter("# Без шапки\n---\nтекст")).toBe("# Без шапки\n---\nтекст");
+  });
+
+  it("reports a failed wiki publication after approval and republishes with a parent link", async () => {
+    const approved = { ...withFacts, state: { ...withFacts.state, docsStatus: "approved" as const, approval: { by: "a@b", at: "2026-11-09T11:00:00Z", version: 1 } } };
+    api.get.mockResolvedValue(withFacts);
+    api.artifacts.mockResolvedValue({ facts: [], docs: [doc] });
+    api.approve.mockResolvedValue({ ...approved, wikiError: "нет документа с заголовком треда" });
+    api.publish.mockResolvedValue({ ...approved, wikiPublished: 2, state: { ...approved.state, wiki: { parentId: "p", parentTitle: "t", publishedAt: "2026-11-09T12:00:00Z", publishedVersion: 1 } } });
+    render(<MLDeliveryPage projectId="p1" />);
+    fireEvent.click(await screen.findByText("Утвердить документы"));
+    expect(await screen.findByText(/в SalesWiki не опубликовано: нет документа/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Ссылка на родителя в SalesWiki"), { target: { value: "https://w/doc/x-abc" } });
+    fireEvent.click(screen.getByText("В SalesWiki"));
+    await waitFor(() => expect(api.publish).toHaveBeenCalledWith("p1", "https://w/doc/x-abc"));
+    expect(await screen.findByText(/Опубликовано в SalesWiki: 2/)).toBeTruthy();
+    expect(await screen.findByText(/В SalesWiki: версия 1/)).toBeTruthy();
   });
 });

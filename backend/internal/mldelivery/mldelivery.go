@@ -22,6 +22,7 @@ type State struct {
 	DocsStatus      string     `json:"docsStatus,omitempty"` // "", draft, approved
 	OpenTBD         int        `json:"openTbd,omitempty"`
 	Approval        *Approval  `json:"approval,omitempty"`
+	Wiki            *Wiki      `json:"wiki,omitempty"` // публикация утверждённых документов в SalesWiki
 	UpdatedBy       string     `json:"updatedBy,omitempty"`
 	UpdatedAt       time.Time  `json:"updatedAt,omitzero"`
 }
@@ -37,4 +38,20 @@ type Approval struct {
 	By      string    `json:"by"`
 	At      time.Time `json:"at"`
 	Version int       `json:"version"`
+}
+
+// Wiki — куда и что опубликовано: родитель Opportunity в SalesWiki и id созданных документов.
+type Wiki struct {
+	ParentID         string             `json:"parentId"`
+	ParentTitle      string             `json:"parentTitle"`
+	ParentURL        string             `json:"parentUrl,omitempty"`
+	Docs             map[string]WikiDoc `json:"docs,omitempty"` // по номеру документа
+	PublishedAt      *time.Time         `json:"publishedAt,omitempty"`
+	PublishedVersion int                `json:"publishedVersion,omitempty"`
+	PublishedBy      string             `json:"publishedBy,omitempty"`
+}
+
+type WikiDoc struct {
+	ID  string `json:"id"`
+	URL string `json:"url,omitempty"`
 }

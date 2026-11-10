@@ -16,6 +16,7 @@ export interface MLDeliveryState {
   docsStatus?: "" | "draft" | "approved";
   openTbd?: number;
   approval?: { by: string; at: string; version: number };
+  wiki?: { parentId: string; parentTitle: string; parentUrl?: string; docs?: Record<string, { id: string; url?: string }>; publishedAt?: string; publishedVersion?: number; publishedBy?: string };
   updatedBy?: string;
   updatedAt?: string;
 }
@@ -23,6 +24,8 @@ export interface MLDeliveryState {
 export interface MLDeliveryResponse {
   state: MLDeliveryState;
   rocketChatEnabled: boolean;
+  wikiPublished?: number;
+  wikiError?: string;
   thread?: { title: string; messages: number; chars: number };
 }
 
@@ -56,5 +59,7 @@ export const mlDeliveryApi = {
   saveDoc: (projectId: string, num: string, markdown: string) =>
     call<{ state: MLDeliveryState; docs: MLDoc[] }>(`${base(projectId)}/docs/${num}`, { method: "PUT", body: JSON.stringify({ markdown }) }),
   approve: (projectId: string) => call<MLDeliveryResponse>(`${base(projectId)}/approve`, { method: "POST", body: "{}" }),
+  publish: (projectId: string, parentUrl?: string) =>
+    call<MLDeliveryResponse>(`${base(projectId)}/publish`, { method: "POST", body: JSON.stringify({ parentUrl: parentUrl ?? "" }) }),
   reopen: (projectId: string) => call<MLDeliveryResponse>(`${base(projectId)}/reopen`, { method: "POST", body: "{}" }),
 };
