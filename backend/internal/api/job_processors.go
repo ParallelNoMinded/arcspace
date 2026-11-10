@@ -2,8 +2,8 @@ package api
 
 import (
 	"context"
-	"errors"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -209,6 +209,11 @@ func (s *JobProcessorSet) analyzeProcessor(ctx context.Context, job *jobs.Job, e
 				// обновятся с Carry при следующем построении паспорта по новому PRD.
 				if err := savePassport(ctx, s.Pool, pid, basePassport); err != nil {
 					slog.Warn("carry base passport failed", "project", pid, "error", err)
+				}
+			}
+			if baseline != nil {
+				if err := carryMLDelivery(ctx, s.Pool, baseline.ProjectID, pid); err != nil {
+					slog.Warn("carry ml delivery failed", "project", pid, "error", err)
 				}
 			}
 		} else {

@@ -231,7 +231,7 @@ func (h *ProjectHandler) handleMLDelivery(w http.ResponseWriter, r *http.Request
 			JSONError(w, "документы ещё не созданы", http.StatusBadRequest)
 			return
 		}
-		st.DocsStatus, st.Approval = mldelivery.StatusApproved, &mldelivery.Approval{By: user, At: time.Now().UTC(), Version: st.DocsVersion}
+		st.DocsStatus, st.Stale, st.Approval = mldelivery.StatusApproved, false, &mldelivery.Approval{By: user, At: time.Now().UTC(), Version: st.DocsVersion}
 		resp := map[string]any{"rocketChatEnabled": cfg.Enabled()}
 		// Утверждение не зависит от вики: сбой публикации возвращаем отдельным полем wikiError.
 		if wiki := SirinConfigFromEnv(); wiki.Enabled() {

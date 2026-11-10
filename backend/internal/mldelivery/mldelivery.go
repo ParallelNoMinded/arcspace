@@ -22,7 +22,9 @@ type State struct {
 	DocsStatus      string     `json:"docsStatus,omitempty"` // "", draft, approved
 	OpenTBD         int        `json:"openTbd,omitempty"`
 	Approval        *Approval  `json:"approval,omitempty"`
-	Wiki            *Wiki      `json:"wiki,omitempty"` // публикация утверждённых документов в SalesWiki
+	Stale           bool       `json:"stale,omitempty"`       // перенесено из прошлой версии PRD: факты и документы надо перепроверить
+	CarriedFrom     string     `json:"carriedFrom,omitempty"` // id проекта, из которого перенесено
+	Wiki            *Wiki      `json:"wiki,omitempty"`        // публикация утверждённых документов в SalesWiki
 	UpdatedBy       string     `json:"updatedBy,omitempty"`
 	UpdatedAt       time.Time  `json:"updatedAt,omitzero"`
 }

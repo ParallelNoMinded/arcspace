@@ -135,3 +135,53 @@ func TestMLDeliveryWikiPublish(t *testing.T) {
 		t.Errorf("publish with explicit parent: %d", code)
 	}
 }
+
+func TestCarryMLDelivery(t *testing.T) {
+	pool := testPool(t)
+	defer pool.Close()
+	ctx := context.Background()
+	ids := make([]string, 2)
+	for i := range ids {
+		if err := pool.QueryRow(ctx, `INSERT INTO saved_projects (author, title, requirements, result) VALUES ('t@x', 'carry', 'prd', '{}') RETURNING id`).Scan(&ids[i]); err != nil {
+			t.Fatal(err)
+		}
+		id := ids[i]
+		t.Cleanup(func() { _, _ = pool.Exec(ctx, `DELETE FROM saved_projects WHERE id=$1`, id) })
+	}
+	base, next := ids[0], ids[1]
+	if err := saveMLDocs(ctx, pool, base, 3, []mldelivery.Doc{{Num: "01", Title: "PRD сервиса", Markdown: "# 01", GeneratedAt: time.Now()}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO ml_delivery_sources (project_id, kind, ref, content, messages) VALUES ($1,'rocketchat','abcdefghij0123456','тред',1)`, base); err != nil {
+		t.Fatal(err)
+	}
+	st := mldelivery.State{HasDS: true, ThreadURL: "u", DocsVersion: 3, DocsStatus: mldelivery.StatusApproved, FactsCount: 5,
+		Approval: &mldelivery.Approval{By: "ds@x", Version: 3}, Wiki: &mldelivery.Wiki{ParentID: "p1"}}
+	if err := saveMLDelivery(ctx, pool, base, st); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := carryMLDelivery(ctx, pool, base, next); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := loadMLDelivery(ctx, pool, next)
+	if !got.Stale || got.CarriedFrom != base || got.DocsStatus != mldelivery.StatusDraft || got.Approval != nil || got.Wiki == nil || got.Wiki.ParentID != "p1" || !got.HasDS {
+		t.Fatalf("carried state: %+v", got)
+	}
+	docs, _ := loadMLDocs(ctx, pool, next)
+	thr, _ := loadMLThreads(ctx, pool, next)
+	if len(docs) != 1 || len(thr) == 0 {
+		t.Errorf("carried docs=%d threads=%d", len(docs), len(thr))
+	}
+	if b, _ := loadMLDelivery(ctx, pool, base); b.Stale || b.DocsStatus != mldelivery.StatusApproved {
+		t.Error("base project must stay untouched")
+	}
+
+	// Проект без ML Delivery ничего не переносит.
+	var empty string
+	_ = pool.QueryRow(ctx, `INSERT INTO saved_projects (author, title, requirements, result) VALUES ('t@x', 'e', 'p', '{}') RETURNING id`).Scan(&empty)
+	t.Cleanup(func() { _, _ = pool.Exec(ctx, `DELETE FROM saved_projects WHERE id=$1`, empty) })
+	if err := carryMLDelivery(ctx, pool, empty, next); err != nil {
+		t.Fatal(err)
+	}
+}

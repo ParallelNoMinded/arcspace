@@ -252,7 +252,7 @@ func (s *JobProcessorSet) mlDeliveryProcessor(ctx context.Context, job *jobs.Job
 		if err != nil {
 			return nil, "", err
 		}
-		st.DocsVersion, st.DocsAt, st.DocsStatus, st.Approval, st.OpenTBD = version, &now, mldelivery.StatusDraft, nil, countOpenTBD(all)
+		st.DocsVersion, st.DocsAt, st.DocsStatus, st.Approval, st.OpenTBD, st.Stale = version, &now, mldelivery.StatusDraft, nil, countOpenTBD(all), false
 		if err := s.saveMLState(ctx, req.ProjectID, &st, job.Author); err != nil {
 			return nil, "", err
 		}
@@ -269,4 +269,37 @@ func (s *JobProcessorSet) mlDeliveryProcessor(ctx context.Context, job *jobs.Job
 func (s *JobProcessorSet) saveMLState(ctx context.Context, projectID string, st *mldelivery.State, user string) error {
 	st.Version, st.UpdatedBy, st.UpdatedAt = 1, user, time.Now().UTC()
 	return saveMLDelivery(ctx, s.Pool, projectID, *st)
+}
+
+// carryMLDelivery переносит ML Delivery в новую версию проекта (новая версия PRD создаёт новый проект):
+// тред, заметки, факты, документы и привязку к вики. Документы становятся черновиком с пометкой
+// «нужна повторная проверка»: PRD изменился, утверждение прошлой версии на них не распространяется.
+func carryMLDelivery(ctx context.Context, pool *pgxpool.Pool, baseID, newID string) error {
+	base, err := loadMLDelivery(ctx, pool, baseID)
+	if err != nil {
+		return err
+	}
+	if !base.HasDS && base.ThreadURL == "" && base.DocsVersion == 0 {
+		return nil
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO ml_delivery_sources (project_id, kind, ref, title, content, messages, fetched_by, fetched_at)
+		SELECT $2, kind, ref, title, content, messages, fetched_by, fetched_at FROM ml_delivery_sources WHERE project_id=$1
+		ON CONFLICT DO NOTHING`, baseID, newID); err != nil {
+		return err
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO ml_delivery_docs (project_id, num, title, version, na, na_reason, markdown, tbd, warnings, generated_at, edited_by, edited_at)
+		SELECT $2, num, title, version, na, na_reason, markdown, tbd, warnings, generated_at, edited_by, edited_at FROM ml_delivery_docs WHERE project_id=$1
+		ON CONFLICT DO NOTHING`, baseID, newID); err != nil {
+		return err
+	}
+	st := base
+	st.CarriedFrom = baseID
+	if st.DocsVersion > 0 || st.FactsCount > 0 {
+		st.Stale = true
+		st.Approval = nil
+		if st.DocsVersion > 0 {
+			st.DocsStatus = mldelivery.StatusDraft
+		}
+	}
+	return saveMLDelivery(ctx, pool, newID, st)
 }
