@@ -8,6 +8,14 @@ export interface MLDeliveryState {
   threadTitle?: string;
   threadMessages?: number;
   threadFetchedAt?: string;
+  notes?: string;
+  factsCount?: number;
+  factsAt?: string;
+  docsVersion?: number;
+  docsAt?: string;
+  docsStatus?: "" | "draft" | "approved";
+  openTbd?: number;
+  approval?: { by: string; at: string; version: number };
   updatedBy?: string;
   updatedAt?: string;
 }
@@ -17,6 +25,11 @@ export interface MLDeliveryResponse {
   rocketChatEnabled: boolean;
   thread?: { title: string; messages: number; chars: number };
 }
+
+export interface MLFact { id: string; topic: string; statement: string; source: "prd" | "thread"; msgId?: string; line?: number; quote: string }
+export interface MLTBD { doc: string; question: string; owner: string; impact: string }
+export interface MLDoc { num: string; title: string; na?: boolean; naReason?: string; markdown?: string; tbd?: MLTBD[]; warnings?: string[]; generatedAt: string }
+export interface MLArtifacts { facts: MLFact[]; docs: MLDoc[] }
 
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { headers: { "Content-Type": "application/json" }, ...init });
@@ -30,8 +43,18 @@ const base = (projectId: string) => `/api/projects/${encodeURIComponent(projectI
 
 export const mlDeliveryApi = {
   get: (projectId: string) => call<MLDeliveryResponse>(base(projectId)),
-  update: (projectId: string, patch: { hasDS?: boolean; threadUrl?: string }) =>
+  update: (projectId: string, patch: { hasDS?: boolean; threadUrl?: string; notes?: string }) =>
     call<MLDeliveryResponse>(base(projectId), { method: "PUT", body: JSON.stringify(patch) }),
   fetchThread: (projectId: string, ref?: string) =>
     call<MLDeliveryResponse>(`${base(projectId)}/thread/fetch`, { method: "POST", body: JSON.stringify({ ref: ref ?? "" }) }),
+  artifacts: (projectId: string) => call<MLArtifacts>(`${base(projectId)}/artifacts`),
+  // Фоновые задачи: запуск возвращает jobId, результат ждём через waitForJobResult.
+  startFacts: (projectId: string) =>
+    call<{ jobId: string }>(`${base(projectId)}/facts`, { method: "POST", body: "{}" }),
+  startDocs: (projectId: string, docs?: string[]) =>
+    call<{ jobId: string }>(`${base(projectId)}/docs`, { method: "POST", body: JSON.stringify({ docs: docs ?? [] }) }),
+  saveDoc: (projectId: string, num: string, markdown: string) =>
+    call<{ state: MLDeliveryState; docs: MLDoc[] }>(`${base(projectId)}/docs/${num}`, { method: "PUT", body: JSON.stringify({ markdown }) }),
+  approve: (projectId: string) => call<MLDeliveryResponse>(`${base(projectId)}/approve`, { method: "POST", body: "{}" }),
+  reopen: (projectId: string) => call<MLDeliveryResponse>(`${base(projectId)}/reopen`, { method: "POST", body: "{}" }),
 };

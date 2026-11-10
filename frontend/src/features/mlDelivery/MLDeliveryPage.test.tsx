@@ -3,14 +3,18 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import type { MLDeliveryResponse } from "./api";
 
 const empty: MLDeliveryResponse = { state: { version: 1, hasDS: false }, rocketChatEnabled: true };
-const api = vi.hoisted(() => ({ get: vi.fn(), update: vi.fn(), fetchThread: vi.fn() }));
+const api = vi.hoisted(() => ({ get: vi.fn(), update: vi.fn(), fetchThread: vi.fn(), artifacts: vi.fn(), startFacts: vi.fn(), startDocs: vi.fn(), saveDoc: vi.fn(), approve: vi.fn(), reopen: vi.fn() }));
 vi.mock("./api", () => ({ mlDeliveryApi: api }));
+const wait = vi.hoisted(() => vi.fn());
+vi.mock("../../services/api", () => ({ waitForJobResult: wait }));
 
 import { MLDeliveryPage } from "./MLDeliveryPage";
 
 beforeEach(() => {
   Object.values(api).forEach((f) => f.mockReset());
+  wait.mockReset();
   api.get.mockResolvedValue(empty);
+  api.artifacts.mockResolvedValue({ facts: [], docs: [] });
 });
 
 describe("MLDeliveryPage", () => {
@@ -47,5 +51,50 @@ describe("MLDeliveryPage", () => {
     fireEvent.change(screen.getByLabelText("Ссылка на тред"), { target: { value: "bad" } });
     fireEvent.click(screen.getByText("Сохранить"));
     expect(await screen.findByText("нужна ссылка на сообщение")).toBeTruthy();
+  });
+
+  const withFacts: MLDeliveryResponse = { ...empty, state: { version: 1, hasDS: true, factsCount: 2, docsVersion: 1, docsStatus: "draft", openTbd: 1 } };
+  const doc = { num: "01", title: "PRD", markdown: "# 01\nТекст [F1]", tbd: [{ doc: "01", question: "Кто владелец?", owner: "BDM", impact: "часы не оцениваются" }], generatedAt: "2026-11-09T10:00:00Z" };
+
+  it("collects facts through a background job and refreshes the state", async () => {
+    api.startFacts.mockResolvedValue({ jobId: "j1" });
+    wait.mockResolvedValue({});
+    api.get.mockResolvedValueOnce(empty).mockResolvedValue(withFacts);
+    render(<MLDeliveryPage projectId="p1" />);
+    fireEvent.click(await screen.findByText("Собрать факты"));
+    await waitFor(() => expect(wait).toHaveBeenCalledWith("j1"));
+    expect(await screen.findByText(/Фактов: 2/)).toBeTruthy();
+  });
+
+  it("shows job failure but still refreshes partial documents", async () => {
+    api.get.mockResolvedValue(withFacts);
+    api.artifacts.mockResolvedValue({ facts: [], docs: [doc] });
+    api.startDocs.mockResolvedValue({ jobId: "j2" });
+    wait.mockRejectedValue(new Error("сохранено документов: 1, повторите создание"));
+    render(<MLDeliveryPage projectId="p1" />);
+    fireEvent.click(await screen.findByText("Создать все документы"));
+    expect(await screen.findByText(/повторите создание/)).toBeTruthy();
+    expect(screen.getByText("01 PRD")).toBeTruthy();
+  });
+
+  it("regenerates only selected docs, edits one and approves", async () => {
+    api.get.mockResolvedValue(withFacts);
+    api.artifacts.mockResolvedValue({ facts: [], docs: [doc] });
+    api.startDocs.mockResolvedValue({ jobId: "j3" });
+    wait.mockResolvedValue({});
+    api.saveDoc.mockResolvedValue({ state: withFacts.state, docs: [doc] });
+    api.approve.mockResolvedValue({ ...withFacts, state: { ...withFacts.state, docsStatus: "approved", approval: { by: "a@b", at: "2026-11-09T11:00:00Z", version: 1 } } });
+    render(<MLDeliveryPage projectId="p1" />);
+    fireEvent.click(await screen.findByLabelText("Выбрать 01"));
+    fireEvent.click(screen.getByText(/Пересоздать выбранные/));
+    await waitFor(() => expect(api.startDocs).toHaveBeenCalledWith("p1", ["01"]));
+    fireEvent.click(await screen.findByText("01 PRD"));
+    expect(await screen.findByText(/Кто владелец\?/)).toBeTruthy();
+    fireEvent.click(screen.getByText("Править"));
+    fireEvent.change(screen.getByLabelText("Текст 01"), { target: { value: "# новый" } });
+    fireEvent.click(screen.getByText(/Сохранить \(снимет/));
+    await waitFor(() => expect(api.saveDoc).toHaveBeenCalledWith("p1", "01", "# новый"));
+    fireEvent.click(await screen.findByText("Утвердить документы"));
+    expect(await screen.findByText(/Утверждено: a@b/)).toBeTruthy();
   });
 });

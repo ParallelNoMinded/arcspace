@@ -1,9 +1,10 @@
 // «ML Delivery Pipeline»: отметка «в проекте есть DS-часть» и привязка треда Opportunity
-// из Rocket Chat. Генерация документов 01–08 и влияние на оценку — следующие этапы.
+// из Rocket Chat, факты, документы 01–08 (черновик → утверждение DS). Влияние на оценку — следующие этапы.
 
 import { useEffect, useState } from "react";
 import { Download, Loader2 } from "lucide-react";
-import { mlDeliveryApi, type MLDeliveryResponse } from "./api";
+import { waitForJobResult } from "../../services/api";
+import { mlDeliveryApi, type MLArtifacts, type MLDeliveryResponse } from "./api";
 
 const fmt = (iso?: string) => (iso ? new Date(iso).toLocaleString("ru-RU") : "");
 
@@ -12,15 +13,35 @@ export function MLDeliveryPage({ projectId }: { projectId: string }) {
   const [link, setLink] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [art, setArt] = useState<MLArtifacts>({ facts: [], docs: [] });
+  const [notes, setNotes] = useState("");
+  const [job, setJob] = useState("");
+  const [sel, setSel] = useState<string[]>([]);
+  const [open, setOpen] = useState("");
+  const [draft, setDraft] = useState<string | null>(null);
+
+  const loadArt = () => mlDeliveryApi.artifacts(projectId).then(setArt);
 
   useEffect(() => {
     let alive = true;
     setError("");
     mlDeliveryApi.get(projectId)
-      .then((d) => { if (alive) { setData(d); setLink(d.state.threadUrl ?? ""); } })
+      .then((d) => { if (alive) { setData(d); setLink(d.state.threadUrl ?? ""); setNotes(d.state.notes ?? ""); } })
       .catch((e) => alive && setError(e instanceof Error ? e.message : String(e)));
+    mlDeliveryApi.artifacts(projectId).then((a) => alive && setArt(a)).catch(() => undefined);
     return () => { alive = false; };
   }, [projectId]);
+
+  // Фоновая задача (факты или документы): ждём результат и перечитываем состояние и артефакты.
+  const runJob = async (start: () => Promise<{ jobId: string }>, label: string) => {
+    setBusy(true); setError(""); setJob(label);
+    try {
+      await waitForJobResult((await start()).jobId);
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    try { setData(await mlDeliveryApi.get(projectId)); await loadArt(); }
+    catch (e) { setError((p) => p || (e instanceof Error ? e.message : String(e))); }
+    finally { setBusy(false); setJob(""); }
+  };
 
   const run = async (fn: () => Promise<MLDeliveryResponse>) => {
     setBusy(true); setError("");
@@ -36,7 +57,7 @@ export function MLDeliveryPage({ projectId }: { projectId: string }) {
   }
   const st = data.state;
   return (
-    <div className="h-full overflow-auto p-6 max-w-3xl space-y-5">
+    <div className="h-full overflow-auto p-6 max-w-4xl space-y-5">
       <header>
         <h2 className="text-[16px] text-primary font-semibold">ML Delivery Pipeline</h2>
         <p className="text-[12.5px] text-secondary mt-1">
@@ -74,6 +95,111 @@ export function MLDeliveryPage({ projectId }: { projectId: string }) {
             Загружено: «{st.threadTitle}», сообщений: {st.threadMessages}, {fmt(st.threadFetchedAt)}
           </p>
         ) : st.threadUrl ? <p className="text-[12.5px] text-secondary">Тред привязан, но ещё не загружен.</p> : null}
+      </section>
+
+      <section className="rounded-lg border border-panel bg-panel p-4 space-y-3">
+        <h3 className="text-[13px] text-primary font-medium">Факты</h3>
+        <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} aria-label="Заметки DS"
+          placeholder="Заметки DS: уточнения, которых нет в треде (добавляются к фактам)"
+          className="w-full px-3 py-2 rounded-md border border-[var(--border-color)] bg-transparent text-[13px] text-primary" />
+        <div className="flex gap-2 items-center">
+          <button type="button" disabled={busy || notes === (st.notes ?? "")}
+            onClick={() => void run(() => mlDeliveryApi.update(projectId, { notes }))}
+            className="h-9 px-3 rounded-md border border-[var(--border-color)] text-[12.5px] text-secondary hover:text-primary disabled:opacity-40 cursor-pointer">
+            Сохранить заметки
+          </button>
+          <button type="button" disabled={busy}
+            onClick={() => void runJob(() => mlDeliveryApi.startFacts(projectId), "Собираем факты…")}
+            className="h-9 px-3 rounded-md border border-[var(--border-color)] text-[12.5px] text-primary hover:bg-panel disabled:opacity-40 cursor-pointer">
+            Собрать факты
+          </button>
+          <span className="text-[12.5px] text-secondary">
+            {st.factsCount ? `Фактов: ${st.factsCount}, ${fmt(st.factsAt)}` : "Факты ещё не собраны"}
+          </span>
+        </div>
+        {art.facts.length > 0 && (
+          <details className="text-[12.5px] text-secondary">
+            <summary className="cursor-pointer">Показать факты ({art.facts.length})</summary>
+            <ul className="mt-2 space-y-1.5">
+              {art.facts.map((f) => (
+                <li key={f.id}><b className="text-primary">{f.id}</b> [{f.topic}] {f.statement}
+                  <div className="opacity-70">«{f.quote}» — {f.source === "prd" ? `PRD, строка ${f.line}` : `тред, сообщение ${f.msgId}`}</div></li>
+              ))}
+            </ul>
+          </details>
+        )}
+      </section>
+
+      <section className="rounded-lg border border-panel bg-panel p-4 space-y-3">
+        <div className="flex items-center gap-2 flex-wrap">
+          <h3 className="text-[13px] text-primary font-medium">Документы 01–08</h3>
+          {st.docsStatus === "approved"
+            ? <span className="text-[12px] text-success">Утверждено: {st.approval?.by}, {fmt(st.approval?.at)} (версия {st.approval?.version})</span>
+            : st.docsVersion ? <span className="text-[12px] text-warning">Черновик, не проверено DS</span> : null}
+          {!!st.openTbd && <span className="text-[12px] text-secondary">Открытых TBD: {st.openTbd}</span>}
+        </div>
+        <div className="flex gap-2 flex-wrap">
+          <button type="button" disabled={busy || (!st.factsCount && !st.notes)}
+            onClick={() => void runJob(() => mlDeliveryApi.startDocs(projectId), "Создаём документы (до 10 минут)…")}
+            className="h-9 px-3 rounded-md border border-[var(--border-color)] text-[12.5px] text-primary hover:bg-panel disabled:opacity-40 cursor-pointer">
+            Создать все документы
+          </button>
+          <button type="button" disabled={busy || sel.length === 0}
+            onClick={() => void runJob(() => mlDeliveryApi.startDocs(projectId, sel), "Пересоздаём выбранные документы…")}
+            className="h-9 px-3 rounded-md border border-[var(--border-color)] text-[12.5px] text-primary hover:bg-panel disabled:opacity-40 cursor-pointer">
+            Пересоздать выбранные ({sel.length})
+          </button>
+          {st.docsStatus === "approved"
+            ? <button type="button" disabled={busy} onClick={() => void run(() => mlDeliveryApi.reopen(projectId))}
+                className="h-9 px-3 rounded-md border border-[var(--border-color)] text-[12.5px] text-secondary hover:text-primary cursor-pointer">Снять утверждение</button>
+            : <button type="button" disabled={busy || !st.docsVersion} onClick={() => void run(() => mlDeliveryApi.approve(projectId))}
+                className="h-9 px-3 rounded-md border border-[var(--border-color)] text-[12.5px] text-primary hover:bg-panel disabled:opacity-40 cursor-pointer">Утвердить документы</button>}
+        </div>
+        {job && <p className="text-[12.5px] text-secondary flex items-center gap-2"><Loader2 className="w-3.5 h-3.5 animate-spin" />{job}</p>}
+        <ul className="divide-y divide-[var(--border-color)]">
+          {art.docs.map((d) => (
+            <li key={d.num} className="py-2">
+              <div className="flex items-center gap-2 text-[13px]">
+                <input type="checkbox" aria-label={`Выбрать ${d.num}`} checked={sel.includes(d.num)}
+                  onChange={(e) => setSel(e.target.checked ? [...sel, d.num] : sel.filter((n) => n !== d.num))} />
+                <button type="button" className="text-primary hover:underline cursor-pointer text-left"
+                  onClick={() => { setOpen(open === d.num ? "" : d.num); setDraft(null); }}>
+                  {d.num} {d.title}
+                </button>
+                {d.na && <span className="text-[12px] text-secondary">N/A: {d.naReason}</span>}
+                {!!d.tbd?.length && <span className="text-[12px] text-warning">TBD: {d.tbd.length}</span>}
+              </div>
+              {open === d.num && !d.na && (
+                <div className="mt-2 space-y-2">
+                  {draft === null
+                    ? <pre className="whitespace-pre-wrap text-[12.5px] text-secondary max-h-96 overflow-auto">{d.markdown}</pre>
+                    : <textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={18} aria-label={`Текст ${d.num}`}
+                        className="w-full px-3 py-2 rounded-md border border-[var(--border-color)] bg-transparent text-[12.5px] text-primary font-mono" />}
+                  <div className="flex gap-2">
+                    {draft === null
+                      ? <button type="button" onClick={() => setDraft(d.markdown ?? "")} className="h-8 px-3 rounded-md border border-[var(--border-color)] text-[12.5px] text-secondary hover:text-primary cursor-pointer">Править</button>
+                      : <>
+                          <button type="button" disabled={busy || !draft.trim()}
+                            onClick={async () => {
+                              setBusy(true); setError("");
+                              try { await mlDeliveryApi.saveDoc(projectId, d.num, draft); setDraft(null); setData(await mlDeliveryApi.get(projectId)); await loadArt(); }
+                              catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+                              finally { setBusy(false); }
+                            }}
+                            className="h-8 px-3 rounded-md border border-[var(--border-color)] text-[12.5px] text-primary cursor-pointer disabled:opacity-40">Сохранить (снимет утверждение)</button>
+                          <button type="button" onClick={() => setDraft(null)} className="h-8 px-3 text-[12.5px] text-secondary cursor-pointer">Отмена</button>
+                        </>}
+                  </div>
+                  {!!d.tbd?.length && (
+                    <ul className="text-[12.5px] text-secondary list-disc pl-5">
+                      {d.tbd.map((t, i) => <li key={i}>{t.question} <span className="opacity-70">(владелец: {t.owner}; {t.impact})</span></li>)}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
       </section>
 
       {error && <p className="text-[12.5px] text-danger">{error}</p>}
