@@ -17,3 +17,19 @@ func TestProjectSummaryCountsArtifactsRisksAndBackgroundJob(t *testing.T) {
 		t.Fatalf("unexpected risks/job summary: %+v", summary)
 	}
 }
+
+func TestProjectSummaryMLDeliveryBadge(t *testing.T) {
+	for want, result := range map[string]string{
+		"":          `{}`,
+		"unchecked": `{"mlDelivery":{"hasDS":true,"docsStatus":"draft"}}`,
+		"stale":     `{"mlDelivery":{"hasDS":true,"docsStatus":"draft","stale":true}}`,
+		"approved":  `{"mlDelivery":{"hasDS":true,"docsStatus":"approved"}}`,
+	} {
+		if got := projectSummary("PRD", []byte(result), "", "").MLDelivery; got != want {
+			t.Errorf("%s: got %q", result, got)
+		}
+	}
+	if projectSummary("PRD", []byte(`{"mlDelivery":{"hasDS":false,"docsStatus":"draft"}}`), "", "").MLDelivery != "" {
+		t.Error("project without a DS part must have no badge")
+	}
+}

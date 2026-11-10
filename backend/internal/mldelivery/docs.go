@@ -65,7 +65,7 @@ type Doc struct {
 
 var (
 	naRe  = regexp.MustCompile(`(?is)^\s*N/A\s*[:\-—]\s*(.+)$`)
-	tbdRe = regexp.MustCompile(`TBD:\s*([^\n(]+?)\s*\(владелец:\s*([^;)\n]+?)\s*;\s*влияние:\s*([^)\n]+?)\s*\)`)
+	tbdRe = regexp.MustCompile(`TBD:\s*([^\n(]+?)\s*\(владелец:\s*([^;)\n]+?)\s*(?:;\s*влияние:\s*([^)\n]+?)\s*)?\)`)
 	refRe = regexp.MustCompile(`\[(F\d+)\]`)
 	// весь ответ обёрнут в блок кода: ```markdown … ```
 	wholeFenceRe = regexp.MustCompile("(?s)^```[A-Za-z]*[ \\t]*\\n(.*?)\\n?```\\s*$")
@@ -85,7 +85,7 @@ func DocTypeByNum(num string) (DocType, bool) {
 }
 
 // ExtractTBD находит в тексте документа открытые вопросы формата
-// «TBD: вопрос (владелец: …; влияние: …)». Применяется и к тексту, исправленному DS.
+// «TBD: вопрос (владелец: …; влияние: …)»; влияние модель иногда опускает, это допустимо. Применяется и к тексту, исправленному DS.
 func ExtractTBD(num, markdown string) []TBD {
 	var out []TBD
 	for _, m := range tbdRe.FindAllStringSubmatch(markdown, -1) {

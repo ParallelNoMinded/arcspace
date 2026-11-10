@@ -14,6 +14,7 @@ import { Label } from "./ui/label";
 import { plural, type EstimateMode } from "@/domain/wbs/estimate";
 import { TRACK_LABEL, taskTrack, type TaskTrack } from "@/domain/wbs/tracks";
 import type { GenerateTrack } from "../../services/wbsFlatApi";
+import { MLDeliveryFlag } from "../../features/mlDelivery/MLDeliveryFlag";
 import { ModelPickerModal } from "../ModelPickerModal";
 import type { ModelChoice } from "../../domain/modelPick";
 
@@ -302,6 +303,7 @@ export function WBSArcspaceActions({ projectId, projectName, estimateMode = "ful
           </div>
         )}
       </div>
+      <MLDeliveryFlag projectId={projectId} />
       <Button
         data-tour="wbs-export-dolya"
         size="sm"

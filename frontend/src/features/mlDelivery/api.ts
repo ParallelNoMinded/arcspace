@@ -14,6 +14,8 @@ export interface MLDeliveryState {
   docsVersion?: number;
   docsAt?: string;
   docsStatus?: "" | "draft" | "approved";
+  stale?: boolean;
+  carriedFrom?: string;
   openTbd?: number;
   approval?: { by: string; at: string; version: number };
   wiki?: { parentId: string; parentTitle: string; parentUrl?: string; docs?: Record<string, { id: string; url?: string }>; publishedAt?: string; publishedVersion?: number; publishedBy?: string };

@@ -10,6 +10,7 @@ vi.mock("../../services/api", () => ({ waitForJobResult: wait }));
 
 import { MLDeliveryPage } from "./MLDeliveryPage";
 import { stripFrontMatter } from "./MarkdownDoc";
+import { MLDeliveryFlag, mlFlagText } from "./MLDeliveryFlag";
 
 beforeEach(() => {
   Object.values(api).forEach((f) => f.mockReset());
@@ -118,5 +119,34 @@ describe("MLDeliveryPage", () => {
     await waitFor(() => expect(api.publish).toHaveBeenCalledWith("p1", "https://w/doc/x-abc"));
     expect(await screen.findByText(/Опубликовано в SalesWiki: 2/)).toBeTruthy();
     expect(await screen.findByText(/В SalesWiki: версия 1/)).toBeTruthy();
+  });
+
+  it("shows the stale banner for a project carried over from an older PRD", async () => {
+    api.get.mockResolvedValue({ ...empty, state: { version: 1, hasDS: true, docsVersion: 2, docsStatus: "draft", stale: true } });
+    render(<MLDeliveryPage projectId="p1" />);
+    expect(await screen.findByText(/Перенесено из прошлой версии PRD/)).toBeTruthy();
+  });
+
+  it("flag: shown for unchecked and stale DS projects, hidden for approved, non-DS and API errors", async () => {
+    expect(mlFlagText("approved")).toBe("");
+    api.get.mockResolvedValue({ ...empty, state: { version: 1, hasDS: true, docsStatus: "draft" } });
+    const { unmount } = render(<MLDeliveryFlag projectId="p1" />);
+    expect(await screen.findByText("ML Delivery не проверен DS")).toBeTruthy();
+    unmount();
+    api.get.mockResolvedValue({ ...empty, state: { version: 1, hasDS: true, docsStatus: "draft", stale: true } });
+    const second = render(<MLDeliveryFlag projectId="p1" />);
+    expect(await screen.findByText(/нужна повторная проверка DS/)).toBeTruthy();
+    second.unmount();
+    for (const res of [{ ...empty, state: { version: 1, hasDS: true, docsStatus: "approved" } }, empty]) {
+      api.get.mockResolvedValue(res);
+      const r = render(<MLDeliveryFlag projectId="p1" />);
+      await waitFor(() => expect(api.get).toHaveBeenCalled());
+      expect(r.container.textContent).toBe("");
+      r.unmount();
+    }
+    api.get.mockRejectedValue(new Error("x"));
+    const failed = render(<MLDeliveryFlag projectId="p1" />);
+    await waitFor(() => expect(api.get).toHaveBeenCalled());
+    expect(failed.container.textContent).toBe("");
   });
 });

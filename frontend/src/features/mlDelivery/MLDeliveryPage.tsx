@@ -71,6 +71,12 @@ export function MLDeliveryPage({ projectId }: { projectId: string }) {
         </p>
       </header>
 
+      {st.stale && (
+        <p className="rounded-md border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-[12.5px] text-amber-300">
+          Перенесено из прошлой версии PRD. Пересоберите факты, перепроверьте и заново утвердите документы.
+        </p>
+      )}
+
       <label className="flex items-center gap-2 text-[13px] text-primary cursor-pointer">
         <input type="checkbox" checked={st.hasDS} disabled={busy}
           onChange={(e) => void run(() => mlDeliveryApi.update(projectId, { hasDS: e.target.checked }))} />

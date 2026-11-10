@@ -196,3 +196,10 @@ type freshLLM func(purpose, prompt string, fresh bool) (string, error)
 func (f freshLLM) Complete(_ context.Context, purpose, prompt string, fresh bool) (string, error) {
 	return f(purpose, prompt, fresh)
 }
+
+func TestExtractTBDWithoutImpact(t *testing.T) {
+	got := ExtractTBD("05", "| Точность | TBD: знаменатель и правила проверки [F31] (владелец: DS Lead + QA) | x |\nTBD: порог критичности (владелец: аналитик; влияние: пороги раздела 3)")
+	if len(got) != 2 || got[0].Owner != "DS Lead + QA" || got[0].Impact != "" || got[1].Impact != "пороги раздела 3" {
+		t.Fatalf("%+v", got)
+	}
+}
