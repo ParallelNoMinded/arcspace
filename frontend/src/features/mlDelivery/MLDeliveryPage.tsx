@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import { Download, Loader2 } from "lucide-react";
 import { waitForJobResult } from "../../services/api";
+import { MarkdownDoc } from "./MarkdownDoc";
 import { mlDeliveryApi, type MLArtifacts, type MLDeliveryResponse } from "./api";
 
 const fmt = (iso?: string) => (iso ? new Date(iso).toLocaleString("ru-RU") : "");
@@ -18,7 +19,6 @@ export function MLDeliveryPage({ projectId }: { projectId: string }) {
   const [job, setJob] = useState("");
   const [sel, setSel] = useState<string[]>([]);
   const [open, setOpen] = useState("");
-  const [draft, setDraft] = useState<string | null>(null);
 
   const loadArt = () => mlDeliveryApi.artifacts(projectId).then(setArt);
 
@@ -163,7 +163,7 @@ export function MLDeliveryPage({ projectId }: { projectId: string }) {
                 <input type="checkbox" aria-label={`Выбрать ${d.num}`} checked={sel.includes(d.num)}
                   onChange={(e) => setSel(e.target.checked ? [...sel, d.num] : sel.filter((n) => n !== d.num))} />
                 <button type="button" className="text-primary hover:underline cursor-pointer text-left"
-                  onClick={() => { setOpen(open === d.num ? "" : d.num); setDraft(null); }}>
+                  onClick={() => setOpen(open === d.num ? "" : d.num)}>
                   {d.num} {d.title}
                 </button>
                 {d.na && <span className="text-[12px] text-secondary">N/A: {d.naReason}</span>}
@@ -171,25 +171,12 @@ export function MLDeliveryPage({ projectId }: { projectId: string }) {
               </div>
               {open === d.num && !d.na && (
                 <div className="mt-2 space-y-2">
-                  {draft === null
-                    ? <pre className="whitespace-pre-wrap text-[12.5px] text-secondary max-h-96 overflow-auto">{d.markdown}</pre>
-                    : <textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={18} aria-label={`Текст ${d.num}`}
-                        className="w-full px-3 py-2 rounded-md border border-[var(--border-color)] bg-transparent text-[12.5px] text-primary font-mono" />}
-                  <div className="flex gap-2">
-                    {draft === null
-                      ? <button type="button" onClick={() => setDraft(d.markdown ?? "")} className="h-8 px-3 rounded-md border border-[var(--border-color)] text-[12.5px] text-secondary hover:text-primary cursor-pointer">Править</button>
-                      : <>
-                          <button type="button" disabled={busy || !draft.trim()}
-                            onClick={async () => {
-                              setBusy(true); setError("");
-                              try { await mlDeliveryApi.saveDoc(projectId, d.num, draft); setDraft(null); setData(await mlDeliveryApi.get(projectId)); await loadArt(); }
-                              catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-                              finally { setBusy(false); }
-                            }}
-                            className="h-8 px-3 rounded-md border border-[var(--border-color)] text-[12.5px] text-primary cursor-pointer disabled:opacity-40">Сохранить (снимет утверждение)</button>
-                          <button type="button" onClick={() => setDraft(null)} className="h-8 px-3 text-[12.5px] text-secondary cursor-pointer">Отмена</button>
-                        </>}
-                  </div>
+                  <MarkdownDoc markdown={d.markdown ?? ""} busy={busy} onSave={async (md) => {
+                    setBusy(true); setError("");
+                    try { await mlDeliveryApi.saveDoc(projectId, d.num, md); setData(await mlDeliveryApi.get(projectId)); await loadArt(); }
+                    catch (e) { setError(e instanceof Error ? e.message : String(e)); throw e; }
+                    finally { setBusy(false); }
+                  }} />
                   {!!d.tbd?.length && (
                     <ul className="text-[12.5px] text-secondary list-disc pl-5">
                       {d.tbd.map((t, i) => <li key={i}>{t.question} <span className="opacity-70">(владелец: {t.owner}; {t.impact})</span></li>)}

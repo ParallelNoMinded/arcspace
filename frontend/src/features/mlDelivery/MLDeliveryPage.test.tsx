@@ -9,6 +9,7 @@ const wait = vi.hoisted(() => vi.fn());
 vi.mock("../../services/api", () => ({ waitForJobResult: wait }));
 
 import { MLDeliveryPage } from "./MLDeliveryPage";
+import { stripFrontMatter } from "./MarkdownDoc";
 
 beforeEach(() => {
   Object.values(api).forEach((f) => f.mockReset());
@@ -91,10 +92,15 @@ describe("MLDeliveryPage", () => {
     fireEvent.click(await screen.findByText("01 PRD"));
     expect(await screen.findByText(/Кто владелец\?/)).toBeTruthy();
     fireEvent.click(screen.getByText("Править"));
-    fireEvent.change(screen.getByLabelText("Текст 01"), { target: { value: "# новый" } });
-    fireEvent.click(screen.getByText(/Сохранить \(снимет/));
+    fireEvent.change(screen.getByLabelText("Текст документа"), { target: { value: "# новый" } });
+    fireEvent.click(screen.getAllByText("Сохранить").at(-1)!); // кнопка редактора, не поле ссылки
     await waitFor(() => expect(api.saveDoc).toHaveBeenCalledWith("p1", "01", "# новый"));
     fireEvent.click(await screen.findByText("Утвердить документы"));
     expect(await screen.findByText(/Утверждено: a@b/)).toBeTruthy();
+  });
+
+  it("hides the YAML front matter in the rendered view only", () => {
+    expect(stripFrontMatter("---\ntags:\n  - ml\nstatus: draft\n---\n\n# 05 Plan\n")).toBe("# 05 Plan\n");
+    expect(stripFrontMatter("# Без шапки\n---\nтекст")).toBe("# Без шапки\n---\nтекст");
   });
 });
