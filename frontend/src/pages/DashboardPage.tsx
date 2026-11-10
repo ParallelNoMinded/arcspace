@@ -21,6 +21,7 @@ import { GpuCalcPage } from "./GpuCalcPage";
 import { CalibrationPage } from "./CalibrationPage";
 // Контроль архитектуры — отдельный модуль со своим бандлом (cytoscape).
 const ArchControlPage = lazy(() => import("../features/archControl").then((m) => ({ default: m.ArchControlPage })));
+const MLDeliveryPage = lazy(() => import("../features/mlDelivery").then((m) => ({ default: m.MLDeliveryPage })));
 import { AgentDialog } from "../components/AgentDialog";
 import { NormsPage } from "./NormsPage";
 import { SkillsPage } from "./SkillsPage";
@@ -158,7 +159,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
   }, [s.activeC4Tab, s.diagrams.deploy?.deployViews, deployView, theme]);
   const agentPage = s.activeSection === "architecture"
     ? s.dashboardTab === "schema" ? `Схема ${s.activeC4Tab.toUpperCase()}` : s.dashboardTab === "risks" ? "Риски" : "WBS"
-    : ({ control: "Контроль архитектуры", docs: "Документация", risks: "Риски", norms: "Нормативы", gpucalc: "GPU-калькулятор", monitoring: "Мониторинг", wbs: "WBS" } as Record<string, string>)[s.activeSection] ?? "Рабочая область";
+    : ({ control: "Контроль архитектуры", "ml-delivery": "ML Delivery Pipeline", docs: "Документация", risks: "Риски", norms: "Нормативы", gpucalc: "GPU-калькулятор", monitoring: "Мониторинг", wbs: "WBS" } as Record<string, string>)[s.activeSection] ?? "Рабочая область";
   // Анализ строит C1, C2 и WBS; остальные схемы — по клику на вкладку.
   // Переход по ссылке алерта: "monitoring:<tab>" | "project:<id>:control".
   const openAlertLink = (link: string) => {
@@ -201,7 +202,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
           <NavDropdown
             label="Архитектура"
             icon={<Layers className="w-3.5 h-3.5" />}
-            active={s.activeSection === "architecture" || s.activeSection === "control"}
+            active={s.activeSection === "architecture" || s.activeSection === "control" || s.activeSection === "ml-delivery"}
             activeClass="border-cyan-400 text-cyan-300 bg-cyan-950/20"
             items={[
               {
@@ -219,6 +220,14 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 title: s.projectId ? "Паспорт PRD, дрейфы, графы и трассировка" : "Откройте проект",
                 onClick: () => { if (s.projectId && s.projectId !== "saving...") a.onSetActiveSection("control"); },
                 active: s.activeSection === "control",
+              },
+              {
+                id: "arch-ml-delivery",
+                label: "ML Delivery Pipeline",
+                icon: <Sparkles className="w-3.5 h-3.5 text-cyan-400" />,
+                title: s.projectId ? "DS-часть проекта: тред Opportunity и документы ML Delivery" : "Откройте проект",
+                onClick: () => { if (s.projectId && s.projectId !== "saving...") a.onSetActiveSection("ml-delivery"); },
+                active: s.activeSection === "ml-delivery",
               },
               ...DOC_PACKAGES.map((pkg) => ({
                 id: `arch-package-${pkg.id}`,
@@ -681,6 +690,11 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
         {s.activeSection === "gpucalc" && <GpuCalcPage />}
         {isAdmin && s.activeSection === "calibration" && <CalibrationPage />}
         {s.activeSection === "docs" && s.projectId && s.projectId !== "saving..." && <ProjectDocsPanel projectId={s.projectId} projectName={s.projectName || projectName || ""} />}
+        {s.activeSection === "ml-delivery" && s.projectId && s.projectId !== "saving..." && (
+          <Suspense fallback={<div className="flex-1 flex items-center justify-center text-secondary text-[13px]">Загрузка…</div>}>
+            <MLDeliveryPage projectId={s.projectId} />
+          </Suspense>
+        )}
         {s.activeSection === "control" && s.projectId && s.projectId !== "saving..." && (
           <Suspense fallback={<div className="flex-1 flex items-center justify-center text-secondary text-[13px]">Загрузка…</div>}>
             <ArchControlPage projectId={s.projectId} onFix={(tab, feedback) => {
