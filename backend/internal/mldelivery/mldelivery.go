@@ -1,6 +1,6 @@
-// Package mldelivery — состояние ML Delivery Pipeline проекта (saved_projects.result.mlDelivery).
-// На этапе P0: флаг «есть DS-часть» и привязка треда Opportunity из Rocket Chat.
-// Текст треда хранится отдельно (таблица ml_delivery_sources), чтобы не раздувать result.
+// Package mldelivery — ML Delivery Pipeline проекта: состояние (saved_projects.result.mlDelivery),
+// извлечение фактов и создание документов 01–08. Тексты (тред, факты, документы) хранятся
+// отдельно (таблицы ml_delivery_sources и ml_delivery_docs), чтобы не раздувать result.
 package mldelivery
 
 import "time"
@@ -14,6 +14,27 @@ type State struct {
 	ThreadTitle     string     `json:"threadTitle,omitempty"`
 	ThreadMessages  int        `json:"threadMessages,omitempty"`
 	ThreadFetchedAt *time.Time `json:"threadFetchedAt,omitempty"`
+	Notes           string     `json:"notes,omitempty"` // заметки DS: добавляются к фактам при создании документов
+	FactsCount      int        `json:"factsCount,omitempty"`
+	FactsAt         *time.Time `json:"factsAt,omitempty"`
+	DocsVersion     int        `json:"docsVersion,omitempty"`
+	DocsAt          *time.Time `json:"docsAt,omitempty"`
+	DocsStatus      string     `json:"docsStatus,omitempty"` // "", draft, approved
+	OpenTBD         int        `json:"openTbd,omitempty"`
+	Approval        *Approval  `json:"approval,omitempty"`
 	UpdatedBy       string     `json:"updatedBy,omitempty"`
 	UpdatedAt       time.Time  `json:"updatedAt,omitzero"`
+}
+
+// Статусы набора документов. Approved ставит только человек.
+const (
+	StatusDraft    = "draft"
+	StatusApproved = "approved"
+)
+
+// Approval — кто, когда и какую версию документов подтвердил.
+type Approval struct {
+	By      string    `json:"by"`
+	At      time.Time `json:"at"`
+	Version int       `json:"version"`
 }

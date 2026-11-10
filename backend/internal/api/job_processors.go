@@ -13,6 +13,7 @@ import (
 	"arcspace/backend/internal/artifacts"
 	"arcspace/backend/internal/db"
 	"arcspace/backend/internal/jobs"
+	"arcspace/backend/internal/mldelivery"
 	"arcspace/backend/internal/passport"
 	"arcspace/backend/internal/vault"
 
@@ -31,6 +32,8 @@ type JobProcessorSet struct {
 	// Jobs — менеджер очереди для цепочек job (Production: analyze → diagram_all).
 	// Задаётся после создания менеджера: процессоры передаются в его конструктор.
 	Jobs *jobs.Manager
+	// MLDeliveryLLM подменяет модель для ML Delivery (тесты); по умолчанию — роутер ArcSpace.
+	MLDeliveryLLM func(ctx context.Context, author, provider, model string) mldelivery.LLM
 }
 
 // jobRouter возвращает роутер с персональными ключами автора job (если в vault
@@ -90,6 +93,7 @@ func (s *JobProcessorSet) Processors() map[jobs.JobType]jobs.Processor {
 		jobs.JobWBSHermes:       s.wbsHermesProcessor,
 		jobs.JobHermesCalibrate: s.hermesCalibrateProcessor,
 		jobs.JobPassport:        s.passportProcessor,
+		jobs.JobMLDelivery:      s.mlDeliveryProcessor,
 	}
 }
 

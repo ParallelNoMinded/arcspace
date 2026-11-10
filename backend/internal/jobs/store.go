@@ -25,6 +25,8 @@ const (
 	JobHermesCalibrate JobType = "hermes_calibrate"
 	// JobPassport — архитектурный паспорт PRD: факты, пробелы и альтернативы.
 	JobPassport JobType = "passport"
+	// JobMLDelivery — ML Delivery Pipeline: факты из треда и PRD, документы 01–08.
+	JobMLDelivery JobType = "ml_delivery"
 )
 
 type Status string

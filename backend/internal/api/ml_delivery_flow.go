@@ -7,6 +7,12 @@ package api
 //   GET  /api/projects/{id}/ml-delivery               — состояние и признак «Rocket Chat настроен»
 //   PUT  /api/projects/{id}/ml-delivery               — {hasDS?, threadUrl?}
 //   POST /api/projects/{id}/ml-delivery/thread/fetch  — {ref?} загрузить тред (ссылка из состояния, если ref пуст)
+//   POST /api/projects/{id}/ml-delivery/facts         — {provider?, model?} собрать факты из PRD и треда → 202 jobId
+//   POST /api/projects/{id}/ml-delivery/docs          — {docs?, provider?, model?} создать документы (все 01–08 или выбранные) → 202 jobId
+//   GET  /api/projects/{id}/ml-delivery/artifacts     — {facts, docs}
+//   PUT  /api/projects/{id}/ml-delivery/docs/{num}    — {markdown} правка документа (снимает подтверждение)
+//   POST /api/projects/{id}/ml-delivery/approve       — подтвердить документы (любой пользователь, фиксируются email и время)
+//   POST /api/projects/{id}/ml-delivery/reopen        — снять подтверждение
 
 import (
 	"context"
@@ -17,6 +23,7 @@ import (
 	"time"
 
 	"arcspace/backend/internal/auth"
+	"arcspace/backend/internal/jobs"
 	"arcspace/backend/internal/mldelivery"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -62,8 +69,9 @@ func (h *ProjectHandler) handleMLDelivery(w http.ResponseWriter, r *http.Request
 		var body struct {
 			HasDS     *bool   `json:"hasDS"`
 			ThreadURL *string `json:"threadUrl"`
+			Notes     *string `json:"notes"`
 		}
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body); err != nil {
 			JSONError(w, "invalid json", http.StatusBadRequest)
 			return
 		}
@@ -85,6 +93,13 @@ func (h *ProjectHandler) handleMLDelivery(w http.ResponseWriter, r *http.Request
 		}
 		if body.HasDS != nil {
 			st.HasDS = *body.HasDS
+		}
+		if body.Notes != nil {
+			if len([]rune(*body.Notes)) > mlMaxNotes {
+				JSONError(w, "заметки слишком длинные", http.StatusBadRequest)
+				return
+			}
+			st.Notes = strings.TrimSpace(*body.Notes)
 		}
 		if !h.saveMLState(ctx, w, projectID, &st, user) {
 			return
@@ -141,6 +156,94 @@ func (h *ProjectHandler) handleMLDelivery(w http.ResponseWriter, r *http.Request
 		writeJSON(w, http.StatusOK, map[string]any{"state": st, "rocketChatEnabled": true,
 			"thread": map[string]any{"title": th.Title, "messages": n, "chars": len([]rune(content))}})
 
+	case rest == "facts" && r.Method == http.MethodPost:
+		var n int
+		_ = h.Pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM ml_delivery_sources WHERE project_id=$1 AND kind='rocketchat')
+			+ (SELECT CASE WHEN length(trim(COALESCE(requirements,''))) > 0 THEN 1 ELSE 0 END FROM saved_projects WHERE id=$1)`, projectID).Scan(&n)
+		if n == 0 {
+			JSONError(w, "нет источников: у проекта нет PRD и не загружен тред", http.StatusBadRequest)
+			return
+		}
+		h.enqueueMLDelivery(w, r, mlDeliveryJobReq{ProjectID: projectID, Step: mlStepFacts}, user)
+
+	case rest == "docs" && r.Method == http.MethodPost:
+		var body struct {
+			Docs     []string `json:"docs"`
+			Provider string   `json:"provider"`
+			Model    string   `json:"model"`
+		}
+		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body)
+		for _, n := range body.Docs {
+			if _, ok := mldelivery.DocTypeByNum(n); !ok {
+				JSONError(w, "неизвестный документ "+n, http.StatusBadRequest)
+				return
+			}
+		}
+		if st.FactsCount == 0 && st.Notes == "" {
+			JSONError(w, "сначала соберите факты или добавьте заметки DS", http.StatusBadRequest)
+			return
+		}
+		h.enqueueMLDelivery(w, r, mlDeliveryJobReq{ProjectID: projectID, Step: mlStepDocs, Docs: body.Docs, Provider: body.Provider, Model: body.Model}, user)
+
+	case rest == "artifacts" && r.Method == http.MethodGet:
+		facts, err := loadMLFacts(ctx, h.Pool, projectID)
+		if err == nil {
+			var docs []mldelivery.Doc
+			if docs, err = loadMLDocs(ctx, h.Pool, projectID); err == nil {
+				if facts == nil {
+					facts = []mldelivery.Fact{}
+				}
+				writeJSON(w, http.StatusOK, map[string]any{"facts": facts, "docs": docs})
+				return
+			}
+		}
+		slog.Error("ml-delivery: load artifacts", "project", projectID, "error", err)
+		JSONError(w, "database error", http.StatusInternalServerError)
+
+	case strings.HasPrefix(rest, "docs/") && r.Method == http.MethodPut:
+		num := strings.TrimPrefix(rest, "docs/")
+		dt, ok := mldelivery.DocTypeByNum(num)
+		var body struct {
+			Markdown string `json:"markdown"`
+		}
+		if !ok || json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body) != nil || strings.TrimSpace(body.Markdown) == "" {
+			JSONError(w, "нужен существующий документ и непустой текст", http.StatusBadRequest)
+			return
+		}
+		tbd, _ := json.Marshal(mldelivery.ExtractTBD(dt.Num, body.Markdown))
+		tag, err := h.Pool.Exec(ctx, `UPDATE ml_delivery_docs SET markdown=$3, na=FALSE, na_reason='', tbd=$4::jsonb, edited_by=$5, edited_at=NOW() WHERE project_id=$1 AND num=$2`,
+			projectID, dt.Num, body.Markdown, string(tbd), user)
+		if err != nil || tag.RowsAffected() == 0 {
+			JSONError(w, "документ ещё не создан", http.StatusNotFound)
+			return
+		}
+		docs, _ := loadMLDocs(ctx, h.Pool, projectID)
+		st.DocsStatus, st.Approval, st.OpenTBD = mldelivery.StatusDraft, nil, countOpenTBD(docs) // правка снимает подтверждение
+		if !h.saveMLState(ctx, w, projectID, &st, user) {
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"state": st, "docs": docs})
+
+	case rest == "approve" && r.Method == http.MethodPost:
+		if st.DocsVersion == 0 {
+			JSONError(w, "документы ещё не созданы", http.StatusBadRequest)
+			return
+		}
+		st.DocsStatus, st.Approval = mldelivery.StatusApproved, &mldelivery.Approval{By: user, At: time.Now().UTC(), Version: st.DocsVersion}
+		if !h.saveMLState(ctx, w, projectID, &st, user) {
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"state": st, "rocketChatEnabled": cfg.Enabled()})
+
+	case rest == "reopen" && r.Method == http.MethodPost:
+		if st.DocsVersion > 0 {
+			st.DocsStatus, st.Approval = mldelivery.StatusDraft, nil
+		}
+		if !h.saveMLState(ctx, w, projectID, &st, user) {
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"state": st, "rocketChatEnabled": cfg.Enabled()})
+
 	default:
 		JSONError(w, "not found", http.StatusNotFound)
 	}
@@ -155,4 +258,22 @@ func (h *ProjectHandler) saveMLState(ctx context.Context, w http.ResponseWriter,
 		return false
 	}
 	return true
+}
+
+// mlMaxNotes — предел заметок DS в символах.
+const mlMaxNotes = 20000
+
+func (h *ProjectHandler) enqueueMLDelivery(w http.ResponseWriter, r *http.Request, req mlDeliveryJobReq, user string) {
+	if h.JobManager == nil {
+		JSONError(w, "очередь задач недоступна", http.StatusServiceUnavailable)
+		return
+	}
+	payload, _ := json.Marshal(req)
+	job, err := h.JobManager.Enqueue(r.Context(), jobs.JobMLDelivery, user, "", payload)
+	if err != nil {
+		slog.Error("enqueue ml_delivery", "project", req.ProjectID, "step", req.Step, "error", err)
+		JSONError(w, "failed to create job", http.StatusServiceUnavailable)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{"jobId": job.ID, "position": job.Position, "status": job.Status})
 }

@@ -27,7 +27,7 @@ func TestTemplatesEmbedded(t *testing.T) {
 			t.Errorf("template %s: %v (%d bytes)", dt.File, err, len(b))
 		}
 		for _, r := range dt.Requires {
-			if _, ok := docType(r); !ok || r >= dt.Num {
+			if _, ok := DocTypeByNum(r); !ok || r >= dt.Num {
 				t.Errorf("doc %s requires %s: must be an earlier document", dt.Num, r)
 			}
 		}
@@ -35,8 +35,8 @@ func TestTemplatesEmbedded(t *testing.T) {
 }
 
 func TestParseDoc(t *testing.T) {
-	d01, _ := docType("01")
-	d07, _ := docType("07")
+	d01, _ := DocTypeByNum("01")
+	d07, _ := DocTypeByNum("07")
 
 	d, err := parseDoc(d01, "```markdown\n"+longDoc("PRD")+"\n```", testFacts)
 	if err != nil || d.NA || !strings.HasPrefix(d.Markdown, "# PRD") || strings.Contains(d.Markdown, "```") {
@@ -47,6 +47,11 @@ func TestParseDoc(t *testing.T) {
 	}
 	if len(d.Warnings) != 0 {
 		t.Errorf("unexpected warnings: %v", d.Warnings)
+	}
+
+	d, _ = parseDoc(d01, longDoc("PRD")+"\n**Owner:** TBD: [владелец проекта] (владелец: BDM; влияние: бюджет)\nTBD: ? (владелец: A; влияние: B)\n", testFacts)
+	if len(d.TBD) != 1 {
+		t.Errorf("template placeholders and stubs are not questions: %+v", d.TBD)
 	}
 
 	d, _ = parseDoc(d01, longDoc("PRD")+" Ещё факт [F9] и [F9].", testFacts)
@@ -156,4 +161,38 @@ type funcLLM func(purpose, prompt string) (string, error)
 
 func (f funcLLM) Complete(_ context.Context, purpose, prompt string, _ bool) (string, error) {
 	return f(purpose, prompt)
+}
+
+func TestGenerateDocsRetryAndPartial(t *testing.T) {
+	// Мусорный ответ один раз: повтор в обход кэша (fresh) исправляет.
+	calls, freshSeen := 0, false
+	flaky := freshLLM(func(purpose, prompt string, fresh bool) (string, error) {
+		calls++
+		freshSeen = freshSeen || fresh
+		if calls == 1 {
+			return "Не могу", nil
+		}
+		return longDoc("PRD"), nil
+	})
+	got, err := GenerateDocs(context.Background(), flaky, testFacts, "", []string{"01"}, nil)
+	if err != nil || len(got) != 1 || calls != 2 || !freshSeen {
+		t.Fatalf("retry: %v %d calls=%d fresh=%v", err, len(got), calls, freshSeen)
+	}
+	// Документ 02 не удаётся и после повтора: 01 возвращается вместе с ошибкой.
+	broken := freshLLM(func(purpose, prompt string, fresh bool) (string, error) {
+		if purpose == "mldelivery.doc.02" {
+			return "всё плохо", nil
+		}
+		return longDoc("PRD"), nil
+	})
+	got, err = GenerateDocs(context.Background(), broken, testFacts, "", []string{"01", "02", "04"}, nil)
+	if err == nil || len(got) != 1 || got[0].Num != "01" || !strings.Contains(err.Error(), "02") {
+		t.Fatalf("partial: %v %+v", err, got)
+	}
+}
+
+type freshLLM func(purpose, prompt string, fresh bool) (string, error)
+
+func (f freshLLM) Complete(_ context.Context, purpose, prompt string, fresh bool) (string, error) {
+	return f(purpose, prompt, fresh)
 }
