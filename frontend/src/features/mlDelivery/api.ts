@@ -15,6 +15,8 @@ export interface MLDeliveryState {
   docsAt?: string;
   docsStatus?: "" | "draft" | "approved";
   stale?: boolean;
+  dsTasks?: { proposalAt?: string; proposalVersion?: number; basis?: "approved" | "draft"; appliedAt?: string; appliedBy?: string };
+  estimateBefore?: EstimateSnapshot;
   carriedFrom?: string;
   openTbd?: number;
   approval?: { by: string; at: string; version: number };
@@ -30,6 +32,14 @@ export interface MLDeliveryResponse {
   wikiError?: string;
   thread?: { title: string; messages: number; chars: number };
 }
+
+export interface EstimateSnapshot { at: string; fullHours: number; aiHours: number; tasks: number }
+export interface DSTask { id?: string; storyId?: string; newStory?: string; name: string; description?: string; hours: number; role?: string; mlRef: string; rationale?: string }
+export interface DSExisting { id: string; storyId: string; name: string; hours: number; role?: string; mlRef: string }
+export interface DSChange { kind: "add" | "change" | "remove"; key: string; task?: DSTask; before?: DSExisting; manual?: boolean }
+export interface DSProposal { basis: "approved" | "draft"; docsVersion: number; changes: DSChange[]; warnings?: string[]; createdAt: string }
+export interface DSEstimate { before?: EstimateSnapshot; after: EstimateSnapshot }
+export interface DSTasksResponse { proposal: DSProposal | null; proposalStale: boolean; estimate: DSEstimate }
 
 export interface MLFact { id: string; topic: string; statement: string; source: "prd" | "thread"; msgId?: string; line?: number; quote: string }
 export interface MLTBD { doc: string; question: string; owner: string; impact: string }
@@ -64,4 +74,8 @@ export const mlDeliveryApi = {
   publish: (projectId: string, parentUrl?: string) =>
     call<MLDeliveryResponse>(`${base(projectId)}/publish`, { method: "POST", body: JSON.stringify({ parentUrl: parentUrl ?? "" }) }),
   reopen: (projectId: string) => call<MLDeliveryResponse>(`${base(projectId)}/reopen`, { method: "POST", body: "{}" }),
+  tasks: (projectId: string) => call<DSTasksResponse>(`${base(projectId)}/tasks`),
+  startTasks: (projectId: string) => call<{ jobId: string }>(`${base(projectId)}/tasks`, { method: "POST", body: "{}" }),
+  applyTasks: (projectId: string, keys: string[]) =>
+    call<{ applied: number; state: MLDeliveryState; estimate: DSEstimate }>(`${base(projectId)}/tasks/apply`, { method: "POST", body: JSON.stringify({ keys }) }),
 };

@@ -4,8 +4,10 @@
 import { useEffect, useState } from "react";
 import { Download, Loader2 } from "lucide-react";
 import { waitForJobResult } from "../../services/api";
+import { getWBSFlat } from "../../services/wbsFlatApi";
+import * as wbsStore from "../../components/wbs/wbs-store";
 import { MarkdownDoc } from "./MarkdownDoc";
-import { mlDeliveryApi, type MLArtifacts, type MLDeliveryResponse } from "./api";
+import { mlDeliveryApi, type DSTasksResponse, type MLArtifacts, type MLDeliveryResponse } from "./api";
 
 const fmt = (iso?: string) => (iso ? new Date(iso).toLocaleString("ru-RU") : "");
 
@@ -20,9 +22,13 @@ export function MLDeliveryPage({ projectId }: { projectId: string }) {
   const [sel, setSel] = useState<string[]>([]);
   const [open, setOpen] = useState("");
   const [wikiNote, setWikiNote] = useState("");
+  const [ds, setDs] = useState<DSTasksResponse | null>(null);
+  const [dsSel, setDsSel] = useState<string[]>([]);
+  const [dsNote, setDsNote] = useState("");
   const [parentUrl, setParentUrl] = useState("");
 
   const loadArt = () => mlDeliveryApi.artifacts(projectId).then(setArt);
+  const loadDs = () => mlDeliveryApi.tasks(projectId).then(setDs);
 
   useEffect(() => {
     let alive = true;
@@ -31,6 +37,7 @@ export function MLDeliveryPage({ projectId }: { projectId: string }) {
       .then((d) => { if (alive) { setData(d); setLink(d.state.threadUrl ?? ""); setNotes(d.state.notes ?? ""); } })
       .catch((e) => alive && setError(e instanceof Error ? e.message : String(e)));
     mlDeliveryApi.artifacts(projectId).then((a) => alive && setArt(a)).catch(() => undefined);
+    mlDeliveryApi.tasks(projectId).then((t) => alive && setDs(t)).catch(() => undefined);
     return () => { alive = false; };
   }, [projectId]);
 
@@ -40,9 +47,23 @@ export function MLDeliveryPage({ projectId }: { projectId: string }) {
     try {
       await waitForJobResult((await start()).jobId);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-    try { setData(await mlDeliveryApi.get(projectId)); await loadArt(); }
+    try { setData(await mlDeliveryApi.get(projectId)); await loadArt(); await loadDs(); setDsSel([]); }
     catch (e) { setError((p) => p || (e instanceof Error ? e.message : String(e))); }
     finally { setBusy(false); setJob(""); }
+  };
+
+  // Применение выбранных DS-задач меняет WBS: подтягиваем свежую версию в браузерное хранилище редактора.
+  const applyDs = async () => {
+    setBusy(true); setError(""); setDsNote("");
+    try {
+      const r = await mlDeliveryApi.applyTasks(projectId, dsSel);
+      setDsSel([]);
+      setDsNote(`Применено изменений: ${r.applied}`);
+      try { wbsStore.replace(projectId, await getWBSFlat(projectId)); } catch { /* редактор подхватит при открытии */ }
+      setData(await mlDeliveryApi.get(projectId));
+      await loadDs();
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
   };
 
   const run = async (fn: () => Promise<MLDeliveryResponse>) => {
@@ -219,6 +240,60 @@ export function MLDeliveryPage({ projectId }: { projectId: string }) {
             </li>
           ))}
         </ul>
+      </section>
+
+      <section className="rounded-lg border border-panel bg-panel p-4 space-y-3">
+        <div className="flex items-center gap-2 flex-wrap">
+          <h3 className="text-[13px] text-primary font-medium">DS-задачи в WBS</h3>
+          {st.dsTasks?.basis === "draft" && <span className="text-[12px] text-warning">Основано на непроверенных документах</span>}
+          {st.dsTasks?.basis === "approved" && <span className="text-[12px] text-success">Основано на утверждённых документах</span>}
+        </div>
+        <p className="text-[12.5px] text-secondary">
+          Предлагает DS-задачи по документам (компоненты 02, контракт 04, оценка качества 05, план 06). В WBS попадает только то, что вы отметите.
+        </p>
+        <div className="flex gap-2 flex-wrap">
+          <button type="button" disabled={busy || !st.docsVersion}
+            onClick={() => void runJob(() => mlDeliveryApi.startTasks(projectId), "Готовим DS-задачи…")}
+            className="h-9 px-3 rounded-md border border-[var(--border-color)] text-[12.5px] text-primary hover:bg-panel disabled:opacity-40 cursor-pointer">
+            Обновить DS-задачи по документам
+          </button>
+          <button type="button" disabled={busy || dsSel.length === 0} onClick={() => void applyDs()}
+            className="h-9 px-3 rounded-md border border-[var(--border-color)] text-[12.5px] text-primary hover:bg-panel disabled:opacity-40 cursor-pointer">
+            Применить выбранное ({dsSel.length})
+          </button>
+        </div>
+        {dsNote && <p className="text-[12.5px] text-success">{dsNote}</p>}
+        {ds?.estimate.before && (
+          <p className="text-[12.5px] text-secondary">
+            Оценка WBS, часы: до — полная {ds.estimate.before.fullHours}, AI {ds.estimate.before.aiHours}; сейчас — полная {ds.estimate.after.fullHours}, AI {ds.estimate.after.aiHours}
+            {" "}(разница: полная {ds.estimate.after.fullHours - ds.estimate.before.fullHours >= 0 ? "+" : ""}{ds.estimate.after.fullHours - ds.estimate.before.fullHours}, AI {ds.estimate.after.aiHours - ds.estimate.before.aiHours >= 0 ? "+" : ""}{ds.estimate.after.aiHours - ds.estimate.before.aiHours})
+          </p>
+        )}
+        {ds?.proposalStale && <p className="text-[12.5px] text-warning">Документы изменились после подготовки предложения: подготовьте его заново.</p>}
+        {!!ds?.proposal?.warnings?.length && <p className="text-[12px] text-secondary">Отброшено моделью некорректных задач: {ds.proposal.warnings.length}</p>}
+        {ds?.proposal && ds.proposal.changes.length === 0 && <p className="text-[12.5px] text-secondary">Изменений нет: DS-задачи соответствуют документам.</p>}
+        {!!ds?.proposal?.changes.length && (
+          <ul className="divide-y divide-[var(--border-color)]">
+            {ds.proposal.changes.map((c) => (
+              <li key={c.key} className="py-2 flex gap-2 items-start text-[13px]">
+                <input type="checkbox" aria-label={`Применить ${c.key}`} className="mt-1" checked={dsSel.includes(c.key)}
+                  onChange={(e) => setDsSel(e.target.checked ? [...dsSel, c.key] : dsSel.filter((k) => k !== c.key))} />
+                <div className="space-y-0.5">
+                  <div className="text-primary">
+                    <b>{c.kind === "add" ? "Добавить" : c.kind === "change" ? "Изменить" : "Убрать"}</b>{" "}
+                    {c.task?.name ?? c.before?.name}
+                    {c.task && <span className="text-secondary"> · {c.task.hours} ч · {c.task.role || "ML-инженер"} · {c.task.mlRef}</span>}
+                    {c.kind === "change" && c.before && <span className="text-secondary"> (было {c.before.hours} ч)</span>}
+                    {c.kind === "remove" && c.before && <span className="text-secondary"> · {c.before.hours} ч · {c.before.mlRef}</span>}
+                  </div>
+                  {c.manual && <div className="text-[12px] text-warning">Задача правилась вручную после генерации: проверьте перед применением.</div>}
+                  {c.task?.rationale && <div className="text-[12px] text-secondary">{c.task.rationale}</div>}
+                  {c.task?.newStory && <div className="text-[12px] text-secondary">Новая история: {c.task.newStory}</div>}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
       {error && <p className="text-[12.5px] text-danger">{error}</p>}

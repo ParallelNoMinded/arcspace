@@ -3,10 +3,13 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import type { MLDeliveryResponse } from "./api";
 
 const empty: MLDeliveryResponse = { state: { version: 1, hasDS: false }, rocketChatEnabled: true };
-const api = vi.hoisted(() => ({ get: vi.fn(), update: vi.fn(), fetchThread: vi.fn(), artifacts: vi.fn(), startFacts: vi.fn(), startDocs: vi.fn(), saveDoc: vi.fn(), approve: vi.fn(), reopen: vi.fn(), publish: vi.fn() }));
+const api = vi.hoisted(() => ({ get: vi.fn(), update: vi.fn(), fetchThread: vi.fn(), artifacts: vi.fn(), startFacts: vi.fn(), startDocs: vi.fn(), saveDoc: vi.fn(), approve: vi.fn(), reopen: vi.fn(), publish: vi.fn(), tasks: vi.fn(), startTasks: vi.fn(), applyTasks: vi.fn() }));
 vi.mock("./api", () => ({ mlDeliveryApi: api }));
 const wait = vi.hoisted(() => vi.fn());
 vi.mock("../../services/api", () => ({ waitForJobResult: wait }));
+const wbs = vi.hoisted(() => ({ getWBSFlat: vi.fn(), replace: vi.fn() }));
+vi.mock("../../services/wbsFlatApi", () => ({ getWBSFlat: wbs.getWBSFlat }));
+vi.mock("../../components/wbs/wbs-store", () => ({ replace: wbs.replace }));
 
 import { MLDeliveryPage } from "./MLDeliveryPage";
 import { stripFrontMatter } from "./MarkdownDoc";
@@ -17,6 +20,8 @@ beforeEach(() => {
   wait.mockReset();
   api.get.mockResolvedValue(empty);
   api.artifacts.mockResolvedValue({ facts: [], docs: [] });
+  api.tasks.mockResolvedValue({ proposal: null, proposalStale: false, estimate: { after: { at: "", fullHours: 40, aiHours: 10, tasks: 1 } } });
+  wbs.getWBSFlat.mockReset(); wbs.replace.mockReset();
 });
 
 describe("MLDeliveryPage", () => {
@@ -148,5 +153,34 @@ describe("MLDeliveryPage", () => {
     const failed = render(<MLDeliveryFlag projectId="p1" />);
     await waitFor(() => expect(api.get).toHaveBeenCalled());
     expect(failed.container.textContent).toBe("");
+  });
+
+  it("prepares DS tasks, applies the selected ones, refreshes the WBS store and shows before/after", async () => {
+    const st = { version: 1, hasDS: true, docsVersion: 1, docsStatus: "draft" as const };
+    const proposal = { basis: "draft" as const, docsVersion: 1, createdAt: "2026-11-16T10:00:00Z", changes: [
+      { kind: "add" as const, key: "add:0", task: { name: "Guardrails", hours: 12, role: "ML-инженер", mlRef: "02 §5", storyId: "S1", rationale: "из 02" } },
+      { kind: "change" as const, key: "change:TSK-0010", manual: true, before: { id: "TSK-0010", storyId: "S1", name: "Золотой набор", hours: 16, mlRef: "05 §3" }, task: { name: "Золотой набор", hours: 20, mlRef: "05 §3" } },
+    ] };
+    api.get.mockResolvedValue({ ...empty, state: st });
+    api.tasks.mockResolvedValueOnce({ proposal: null, proposalStale: false, estimate: { after: { at: "", fullHours: 40, aiHours: 10, tasks: 1 } } })
+      .mockResolvedValueOnce({ proposal, proposalStale: false, estimate: { after: { at: "", fullHours: 40, aiHours: 10, tasks: 1 } } })
+      .mockResolvedValue({ proposal: { ...proposal, changes: [proposal.changes[1]] }, proposalStale: false,
+        estimate: { before: { at: "", fullHours: 40, aiHours: 10, tasks: 1 }, after: { at: "", fullHours: 52, aiHours: 22, tasks: 2 } } });
+    api.startTasks.mockResolvedValue({ jobId: "jt" });
+    wait.mockResolvedValue({});
+    api.applyTasks.mockResolvedValue({ applied: 1, state: { ...st, dsTasks: { basis: "draft" } }, estimate: {} });
+    wbs.getWBSFlat.mockResolvedValue({ phases: [], epics: [], stories: [], tasks: [], risks: [] });
+
+    render(<MLDeliveryPage projectId="p1" />);
+    fireEvent.click(await screen.findByText("Обновить DS-задачи по документам"));
+    expect(await screen.findByText(/Guardrails/)).toBeTruthy();
+    expect(screen.getByText(/правилась вручную/)).toBeTruthy();
+    const apply = screen.getByText(/Применить выбранное/).closest("button") as HTMLButtonElement;
+    expect(apply.disabled).toBe(true); // пока ничего не отмечено, в WBS ничего не уйдёт
+    fireEvent.click(screen.getByLabelText("Применить add:0"));
+    fireEvent.click(apply);
+    await waitFor(() => expect(api.applyTasks).toHaveBeenCalledWith("p1", ["add:0"]));
+    await waitFor(() => expect(wbs.replace).toHaveBeenCalledWith("p1", expect.objectContaining({ tasks: [] })));
+    expect(await screen.findByText(/разница: полная \+12, AI \+12/)).toBeTruthy();
   });
 });
