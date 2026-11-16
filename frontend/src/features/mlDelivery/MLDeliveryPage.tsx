@@ -261,11 +261,19 @@ export function MLDeliveryPage({ projectId }: { projectId: string }) {
             className="h-9 px-3 rounded-md border border-[var(--border-color)] text-[12.5px] text-primary hover:bg-panel disabled:opacity-40 cursor-pointer">
             Обновить DS-задачи по документам
           </button>
+          {st.dsTasks?.appliedAt && (st.estimateReview
+            ? <button type="button" disabled={busy} onClick={() => void run(() => mlDeliveryApi.reviewEstimate(projectId, false))}
+                className="h-9 px-3 rounded-md border border-[var(--border-color)] text-[12.5px] text-secondary hover:text-primary cursor-pointer">Снять отметку «оценка проверена»</button>
+            : <button type="button" disabled={busy} onClick={() => void run(() => mlDeliveryApi.reviewEstimate(projectId, true))}
+                className="h-9 px-3 rounded-md border border-[var(--border-color)] text-[12.5px] text-primary hover:bg-panel cursor-pointer">Оценка DS-части проверена</button>)}
           <button type="button" disabled={busy || dsSel.length === 0} onClick={() => void applyDs()}
             className="h-9 px-3 rounded-md border border-[var(--border-color)] text-[12.5px] text-primary hover:bg-panel disabled:opacity-40 cursor-pointer">
             Применить выбранное ({dsSel.length})
           </button>
         </div>
+        {st.estimateReview
+          ? <p className="text-[12.5px] text-success">Оценка DS-части проверена: {st.estimateReview.by}, {fmt(st.estimateReview.at)}</p>
+          : st.dsTasks?.appliedAt && <p className="text-[12.5px] text-warning">Оценка DS-части не проверена DS</p>}
         {dsNote && <p className="text-[12.5px] text-success">{dsNote}</p>}
         {ds?.estimate.before && (
           <p className="text-[12.5px] text-secondary">

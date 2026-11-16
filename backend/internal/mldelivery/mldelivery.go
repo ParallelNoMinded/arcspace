@@ -24,11 +24,13 @@ type State struct {
 	Approval        *Approval  `json:"approval,omitempty"`
 	Stale           bool       `json:"stale,omitempty"`       // перенесено из прошлой версии PRD: факты и документы надо перепроверить
 	CarriedFrom     string     `json:"carriedFrom,omitempty"` // id проекта, из которого перенесено
-	DSTasks         *DSTasksState     `json:"dsTasks,omitempty"`
-	EstimateBefore  *EstimateSnapshot `json:"estimateBefore,omitempty"` // оценка WBS до первого применения DS-задач
-	Wiki            *Wiki      `json:"wiki,omitempty"`        // публикация утверждённых документов в SalesWiki
-	UpdatedBy       string     `json:"updatedBy,omitempty"`
-	UpdatedAt       time.Time  `json:"updatedAt,omitzero"`
+	// EstimateReview — отметка DS «оценка DS-части проверена»; сбрасывается новым применением DS-задач.
+	EstimateReview *Approval         `json:"estimateReview,omitempty"`
+	DSTasks        *DSTasksState     `json:"dsTasks,omitempty"`
+	EstimateBefore *EstimateSnapshot `json:"estimateBefore,omitempty"` // оценка WBS до первого применения DS-задач
+	Wiki           *Wiki             `json:"wiki,omitempty"`           // публикация утверждённых документов в SalesWiki
+	UpdatedBy      string            `json:"updatedBy,omitempty"`
+	UpdatedAt      time.Time         `json:"updatedAt,omitzero"`
 }
 
 // Статусы набора документов. Approved ставит только человек.

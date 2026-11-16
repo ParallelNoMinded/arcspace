@@ -364,6 +364,7 @@ func (h *ProjectHandler) mlTasksApply(ctx context.Context, w http.ResponseWriter
 		st.DSTasks = &mldelivery.DSTasksState{}
 	}
 	st.DSTasks.Basis, st.DSTasks.AppliedAt, st.DSTasks.AppliedBy = basis, &now, user
+	st.EstimateReview = nil // оценка изменилась: прежняя отметка DS недействительна
 	if !h.saveMLState(ctx, w, projectID, &st, user) {
 		return
 	}

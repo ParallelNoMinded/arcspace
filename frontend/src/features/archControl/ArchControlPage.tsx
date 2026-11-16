@@ -9,7 +9,7 @@ import { ModelPickerModal } from "../../components/ModelPickerModal";
 import type { ModelChoice } from "../../domain/modelPick";
 import { archControlApi } from "./api";
 import { mlDeliveryApi } from "../mlDelivery/api";
-import { mlFlagText } from "../mlDelivery/MLDeliveryFlag";
+import { mlBadge, mlFlagText } from "../mlDelivery/MLDeliveryFlag";
 import { trustIndex } from "./metrics";
 import type { DecisionDraft, GraphResponse, Passport, Revision } from "./types";
 import type { FixTab } from "./FindingActions";
@@ -77,7 +77,7 @@ export function ArchControlPage({ projectId, onFix, onOpenMLDelivery }: { projec
     let alive = true;
     setMlFlag("");
     mlDeliveryApi.get(projectId).then(({ state }) => {
-      if (alive && state.hasDS) setMlFlag(mlFlagText(state.stale ? "stale" : state.docsStatus === "approved" ? "approved" : "unchecked"));
+      if (alive && state.hasDS) setMlFlag(mlFlagText(mlBadge(state)));
     }).catch(() => undefined);
     return () => { alive = false; };
   }, [projectId]);

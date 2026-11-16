@@ -128,6 +128,8 @@ type wbsTaskInfo struct {
 	GuideVersion    int          `json:"guide_version" jsonschema:"версия руководства по оценке — передай её в submit_wbs"`
 	Architecture    *ArchContext `json:"architecture,omitempty" jsonschema:"архитектура проекта по схемам и спеке: называй задачи этими терминами (контейнеры, пути API, таблицы)"`
 	EstimationGuide string       `json:"estimation_guide" jsonschema:"руководство по оценке (утверждённые ориентиры экспертов и уроки калибровки) — следуй ему"`
+	Constraints     string       `json:"constraints,omitempty" jsonschema:"зафиксированные факты и решения паспорта PRD, включая факты из ML Delivery (DS-часть) — обязательны для задач"`
+	MLDelivery      string       `json:"ml_delivery,omitempty" jsonschema:"статус документов ML Delivery у проекта с DS-частью"`
 }
 
 func (m *ArcspaceMCP) getWBSTask(ctx context.Context, _ *mcp.CallToolRequest, in jobArg) (*mcp.CallToolResult, wbsTaskInfo, error) {
@@ -176,6 +178,8 @@ func (m *ArcspaceMCP) getWBSTask(ctx context.Context, _ *mcp.CallToolRequest, in
 	if summary != nil {
 		info.AnalysisSummary = *summary
 	}
+	info.Constraints = projectConstraints(ctx, m.Pool, projectID)
+	info.MLDelivery = mlDeliveryNote(ctx, m.Pool, projectID)
 	return nil, info, nil
 }
 

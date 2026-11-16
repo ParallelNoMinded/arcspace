@@ -15,6 +15,7 @@ export interface MLDeliveryState {
   docsAt?: string;
   docsStatus?: "" | "draft" | "approved";
   stale?: boolean;
+  estimateReview?: { by: string; at: string; version: number };
   dsTasks?: { proposalAt?: string; proposalVersion?: number; basis?: "approved" | "draft"; appliedAt?: string; appliedBy?: string };
   estimateBefore?: EstimateSnapshot;
   carriedFrom?: string;
@@ -80,4 +81,6 @@ export const mlDeliveryApi = {
   startTasks: (projectId: string) => call<{ jobId: string }>(`${base(projectId)}/tasks`, { method: "POST", body: "{}" }),
   applyTasks: (projectId: string, keys: string[]) =>
     call<{ applied: number; state: MLDeliveryState; estimate: DSEstimate }>(`${base(projectId)}/tasks/apply`, { method: "POST", body: JSON.stringify({ keys }) }),
+  reviewEstimate: (projectId: string, on: boolean) =>
+    call<MLDeliveryResponse>(`${base(projectId)}/tasks/${on ? "review" : "unreview"}`, { method: "POST", body: "{}" }),
 };

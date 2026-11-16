@@ -63,3 +63,19 @@ func syncMLFactsToPassport(ctx context.Context, pool *pgxpool.Pool, projectID st
 	}
 	return n, ""
 }
+
+// mlDeliveryNote — подсказка агенту, как относиться к DS-части проекта; пусто, если DS-части нет.
+func mlDeliveryNote(ctx context.Context, pool *pgxpool.Pool, projectID string) string {
+	st, err := loadMLDelivery(ctx, pool, projectID)
+	if err != nil || !st.HasDS {
+		return ""
+	}
+	status := "документы ML Delivery не созданы"
+	switch {
+	case st.DocsVersion > 0 && st.DocsStatus == mldelivery.StatusApproved && !st.Stale:
+		status = "документы ML Delivery утверждены DS"
+	case st.DocsVersion > 0:
+		status = "документы ML Delivery — черновик, DS их не проверил"
+	}
+	return "В проекте есть DS-часть: " + status + ". DS-работы (роль ML-инженер) строй только по PRD и фактам из constraints, не придумывай состав DS-работ; точные DS-задачи по документам DS добавляет отдельным шагом в ArcSpace."
+}

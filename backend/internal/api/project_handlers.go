@@ -42,7 +42,8 @@ type ProjectSummary struct {
 	BackgroundJob  string `json:"backgroundJob,omitempty"`
 	BackgroundType string `json:"backgroundType,omitempty"`
 	// MLDelivery — "" (в проекте нет DS-части), "unchecked" (документы не утверждены DS),
-	// "stale" (перенесено из прошлой версии PRD, нужна повторная проверка), "approved".
+	// "stale" (перенесено из прошлой версии PRD, нужна повторная проверка), "estimate" (оценка DS-части не проверена),
+	// "approved".
 	MLDelivery string `json:"mlDelivery,omitempty"`
 }
 
@@ -56,6 +57,8 @@ func mlDeliveryBadge(resultJSON []byte) string {
 	switch {
 	case r.ML.Stale:
 		return "stale"
+	case r.ML.DocsStatus == mldelivery.StatusApproved && r.ML.DSTasks != nil && r.ML.DSTasks.AppliedAt != nil && r.ML.EstimateReview == nil:
+		return "estimate" // документы утверждены, но оценка DS-части не проверена
 	case r.ML.DocsStatus == mldelivery.StatusApproved:
 		return "approved"
 	}

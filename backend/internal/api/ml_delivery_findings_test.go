@@ -44,6 +44,11 @@ func TestDSFindings(t *testing.T) {
 	ok.DSTasks = &mldelivery.DSTasksState{Basis: mldelivery.BasisDraft, AppliedAt: &now}
 	docs := []mldelivery.Doc{{Num: "05", Warnings: []string{"ссылка на несуществующий факт F99"}}}
 	m := msgs(ok, docs)
+	if len(m) != 4 || !has(m, "Оценка DS-части не проверена") {
+		t.Errorf("unreviewed estimate: %v", m)
+	}
+	ok.EstimateReview = &mldelivery.Approval{By: "ds@x"}
+	m = msgs(ok, docs)
 	if len(m) != 3 || !has(m, "остались открытые вопросы TBD: 2") || !has(m, "основаны на непроверенных") || !has(m, "Документ 05: ссылка на несуществующий факт F99") {
 		t.Errorf("combined: %v", m)
 	}

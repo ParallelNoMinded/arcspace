@@ -3,11 +3,19 @@
 
 import { useEffect, useState } from "react";
 import { AlertTriangle } from "lucide-react";
-import { mlDeliveryApi } from "./api";
+import { mlDeliveryApi, type MLDeliveryState } from "./api";
 
 export const mlFlagText = (badge: string | undefined) =>
   badge === "stale" ? "ML Delivery: PRD изменился, нужна повторная проверка DS"
+    : badge === "estimate" ? "Оценка DS-части не проверена"
     : badge === "unchecked" ? "ML Delivery не проверен DS" : "";
+
+/** Значок состояния DS-части: тот же порядок проверок, что у сводки проекта на сервере. */
+export function mlBadge(state: MLDeliveryState): "stale" | "estimate" | "approved" | "unchecked" {
+  if (state.stale) return "stale";
+  if (state.docsStatus !== "approved") return "unchecked";
+  return state.dsTasks?.appliedAt && !state.estimateReview ? "estimate" : "approved";
+}
 
 export function MLDeliveryFlag({ projectId }: { projectId: string }) {
   const [text, setText] = useState("");
@@ -15,7 +23,7 @@ export function MLDeliveryFlag({ projectId }: { projectId: string }) {
     let alive = true;
     mlDeliveryApi.get(projectId).then(({ state }) => {
       if (!alive || !state.hasDS) return;
-      setText(mlFlagText(state.stale ? "stale" : state.docsStatus === "approved" ? "approved" : "unchecked"));
+      setText(mlFlagText(mlBadge(state)));
     }).catch(() => undefined);
     return () => { alive = false; };
   }, [projectId]);

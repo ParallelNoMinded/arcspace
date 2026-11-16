@@ -1151,7 +1151,7 @@ export interface ProjectListItem {
     openRisks: number;
     backgroundJob?: "queued" | "running";
     backgroundType?: string;
-    mlDelivery?: "unchecked" | "stale" | "approved";
+    mlDelivery?: "unchecked" | "stale" | "estimate" | "approved";
   };
 }
 

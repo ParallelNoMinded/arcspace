@@ -3,7 +3,7 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import type { MLDeliveryResponse } from "./api";
 
 const empty: MLDeliveryResponse = { state: { version: 1, hasDS: false }, rocketChatEnabled: true };
-const api = vi.hoisted(() => ({ get: vi.fn(), update: vi.fn(), fetchThread: vi.fn(), artifacts: vi.fn(), startFacts: vi.fn(), startDocs: vi.fn(), saveDoc: vi.fn(), approve: vi.fn(), reopen: vi.fn(), publish: vi.fn(), tasks: vi.fn(), startTasks: vi.fn(), applyTasks: vi.fn() }));
+const api = vi.hoisted(() => ({ get: vi.fn(), update: vi.fn(), fetchThread: vi.fn(), artifacts: vi.fn(), startFacts: vi.fn(), startDocs: vi.fn(), saveDoc: vi.fn(), approve: vi.fn(), reopen: vi.fn(), publish: vi.fn(), tasks: vi.fn(), startTasks: vi.fn(), applyTasks: vi.fn(), reviewEstimate: vi.fn() }));
 vi.mock("./api", () => ({ mlDeliveryApi: api }));
 const wait = vi.hoisted(() => vi.fn());
 vi.mock("../../services/api", () => ({ waitForJobResult: wait }));
@@ -13,7 +13,7 @@ vi.mock("../../components/wbs/wbs-store", () => ({ replace: wbs.replace }));
 
 import { MLDeliveryPage } from "./MLDeliveryPage";
 import { stripFrontMatter } from "./MarkdownDoc";
-import { MLDeliveryFlag, mlFlagText } from "./MLDeliveryFlag";
+import { MLDeliveryFlag, mlBadge, mlFlagText } from "./MLDeliveryFlag";
 import { DSRiskPanel, hoursRange } from "./DSRiskPanel";
 
 beforeEach(() => {
@@ -206,5 +206,22 @@ describe("MLDeliveryPage", () => {
     const none = render(<DSRiskPanel projectId="p1" />);
     await waitFor(() => expect(api.get).toHaveBeenCalled());
     expect(none.container.textContent).toBe("");
+  });
+
+  it("DS marks the estimate as reviewed; the flag follows the same order as the server badge", async () => {
+    const applied = { version: 1, hasDS: true, docsVersion: 1, docsStatus: "approved" as const, dsTasks: { appliedAt: "2026-11-16T10:00:00Z", basis: "approved" as const } };
+    expect(mlBadge(applied)).toBe("estimate");
+    expect(mlBadge({ ...applied, estimateReview: { by: "ds@x", at: "", version: 1 } })).toBe("approved");
+    expect(mlBadge({ ...applied, stale: true })).toBe("stale");
+    expect(mlBadge({ ...applied, docsStatus: "draft" })).toBe("unchecked");
+    expect(mlFlagText("estimate")).toBe("Оценка DS-части не проверена");
+
+    api.get.mockResolvedValue({ ...empty, state: applied });
+    api.reviewEstimate.mockResolvedValue({ ...empty, state: { ...applied, estimateReview: { by: "ds@x", at: "2026-11-16T11:00:00Z", version: 1 } } });
+    render(<MLDeliveryPage projectId="p1" />);
+    expect(await screen.findByText("Оценка DS-части не проверена DS")).toBeTruthy();
+    fireEvent.click(screen.getByText("Оценка DS-части проверена"));
+    await waitFor(() => expect(api.reviewEstimate).toHaveBeenCalledWith("p1", true));
+    expect(await screen.findByText(/Оценка DS-части проверена: ds@x/)).toBeTruthy();
   });
 });

@@ -15,6 +15,7 @@ package api
 //   POST /api/projects/{id}/ml-delivery/tasks         — {provider?, model?} подготовить предложение DS-задач по документам → 202 jobId
 //   GET  /api/projects/{id}/ml-delivery/tasks         — {proposal, proposalStale, estimate{before, after}}
 //   POST /api/projects/{id}/ml-delivery/tasks/apply   — {keys} применить выбранные изменения к WBS (первое применение снимает оценку «до»)
+//   POST /api/projects/{id}/ml-delivery/tasks/review  — отметка DS «оценка DS-части проверена» (tasks/unreview снимает)
 //   POST /api/projects/{id}/ml-delivery/approve       — подтвердить документы (любой пользователь, фиксируются email и время)
 //   POST /api/projects/{id}/ml-delivery/reopen        — снять подтверждение
 
@@ -253,6 +254,20 @@ func (h *ProjectHandler) handleMLDelivery(w http.ResponseWriter, r *http.Request
 			return
 		}
 		h.mlTasksApply(ctx, w, projectID, user, st, body.Keys)
+
+	case (rest == "tasks/review" || rest == "tasks/unreview") && r.Method == http.MethodPost:
+		if st.DSTasks == nil || st.DSTasks.AppliedAt == nil {
+			JSONError(w, "DS-задачи ещё не применены к WBS", http.StatusBadRequest)
+			return
+		}
+		st.EstimateReview = nil
+		if rest == "tasks/review" {
+			st.EstimateReview = &mldelivery.Approval{By: user, At: time.Now().UTC(), Version: st.DocsVersion}
+		}
+		if !h.saveMLState(ctx, w, projectID, &st, user) {
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"state": st, "rocketChatEnabled": cfg.Enabled()})
 
 	case rest == "approve" && r.Method == http.MethodPost:
 		if st.DocsVersion == 0 {

@@ -187,6 +187,30 @@ func TestMLDeliveryDSTasksFlow(t *testing.T) {
 		t.Errorf("wbs after apply: %d epics %d stories %d tasks", len(res.WBSEpics), len(res.WBSStories), len(res.WBSTasks))
 	}
 
+	// Отметка DS «оценка проверена»: после применения можно, новое применение её сбрасывает.
+	if code, out = do(http.MethodPost, "tasks/review", ``); code != 200 || out["state"].(map[string]any)["estimateReview"] == nil {
+		t.Fatalf("review: %d %v", code, out)
+	}
+	if code, out = do(http.MethodPost, "tasks/unreview", ``); code != 200 || out["state"].(map[string]any)["estimateReview"] != nil {
+		t.Fatalf("unreview: %d %v", code, out)
+	}
+	do(http.MethodPost, "tasks/review", ``)
+	st2, _ := loadMLDelivery(ctx, pool, id)
+	if st2.EstimateReview == nil {
+		t.Fatal("review not saved")
+	}
+	// Без применённых DS-задач отметку ставить не к чему.
+	if code, _ := (func() (int, map[string]any) {
+		var other string
+		_ = pool.QueryRow(ctx, `INSERT INTO saved_projects (author, title, requirements, result) VALUES ('t@x','o','p','{}') RETURNING id`).Scan(&other)
+		t.Cleanup(func() { _, _ = pool.Exec(ctx, `DELETE FROM saved_projects WHERE id=$1`, other) })
+		rec := httptest.NewRecorder()
+		h.handleMLDelivery(rec, httptest.NewRequest(http.MethodPost, "/x", strings.NewReader("")), other, []string{other, "ml-delivery", "tasks/review"})
+		return rec.Code, nil
+	})(); code != 400 {
+		t.Errorf("review without applied DS tasks: %d", code)
+	}
+
 	// Без документов предложение не запускается; без очереди — 503.
 	if code, _ := do(http.MethodPost, "tasks", `{}`); code != 503 {
 		t.Errorf("enqueue without job manager: %d", code)
