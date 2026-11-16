@@ -45,7 +45,7 @@ function Gauge({ score }: { score: number }) {
   );
 }
 
-export function ArchControlPage({ projectId, onFix, onOpenMLDelivery }: { projectId: string; onFix?: (tab: FixTab, feedback: string) => void; onOpenMLDelivery?: () => void }) {
+export function ArchControlPage({ projectId, onFix, onOpenMLDelivery, onOpenWBS }: { projectId: string; onFix?: (tab: FixTab, feedback: string) => void; onOpenMLDelivery?: () => void; onOpenWBS?: () => void }) {
   const [tab, setTab] = useState<Tab>("overview");
   const [data, setData] = useState<GraphResponse | null>(null);
   const [passport, setPassport] = useState<Passport | null>(null);
@@ -57,6 +57,7 @@ export function ArchControlPage({ projectId, onFix, onOpenMLDelivery }: { projec
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [mlFlag, setMlFlag] = useState("");
+  const [mlEstimate, setMlEstimate] = useState(false); // документы утверждены, ждёт проверки оценка: это делается на странице WBS
 
   const load = useCallback(async () => {
     setError("");
@@ -75,9 +76,9 @@ export function ArchControlPage({ projectId, onFix, onOpenMLDelivery }: { projec
   // Флаг ML Delivery: не блокирует ничего, только напоминает; ошибка загрузки его просто скрывает.
   useEffect(() => {
     let alive = true;
-    setMlFlag("");
+    setMlFlag(""); setMlEstimate(false);
     mlDeliveryApi.get(projectId).then(({ state }) => {
-      if (alive && state.hasDS) setMlFlag(mlFlagText(mlBadge(state)));
+      if (alive && state.hasDS) { setMlFlag(mlFlagText(mlBadge(state))); setMlEstimate(mlBadge(state) === "estimate"); }
     }).catch(() => undefined);
     return () => { alive = false; };
   }, [projectId]);
@@ -125,8 +126,8 @@ export function ArchControlPage({ projectId, onFix, onOpenMLDelivery }: { projec
   const recordDecision = (d: DecisionDraft) => run(() => archControlApi.recordDecision(projectId, d),
     "Решение записано в паспорт: стало ограничением для генерации, граф пересчитан.");
 
-  const queue: { text: string; go: Tab | "ml"; action: string }[] = [
-    ...(mlFlag ? [{ text: mlFlag, go: "ml" as const, action: "открыть" }] : []),
+  const queue: { text: string; go: Tab | "ml" | "wbs"; action: string }[] = [
+    ...(mlFlag ? [{ text: mlFlag, go: (mlEstimate ? "wbs" : "ml") as "wbs" | "ml", action: "открыть" }] : []),
     ...(built ? [] : [{ text: "Паспорт PRD ещё не построен: схемам не на что опереться", go: "passport" as Tab, action: "построить" }]),
     ...(passport?.gaps.filter((g) => g.status === "open" && g.escalate).map((g) => ({ text: `Пробел ${g.id}: ${g.title}`, go: "passport" as Tab, action: "выбрать альтернативу" })) ?? []),
     ...findings.filter((f) => f.severity === "critical").map((f) => ({ text: f.message, go: "drift" as Tab, action: "критичный дрейф" })),
@@ -186,7 +187,7 @@ export function ArchControlPage({ projectId, onFix, onOpenMLDelivery }: { projec
                 <ul>{queue.map((q, i) => (
                   <li key={i} className="flex items-center justify-between gap-3 px-4 py-2.5 border-t border-[var(--border-subtle)] first:border-t-0 text-[12.5px]">
                     <span className="text-primary">{q.text}</span>
-                    <button type="button" onClick={() => (q.go === "ml" ? onOpenMLDelivery?.() : q.go === "overview" ? fixBaseline() : q.go === "passport" && !built ? setPicker(true) : setTab(q.go))} className="shrink-0 h-7 px-2.5 rounded-md border border-[var(--border-color)] text-secondary hover:text-primary cursor-pointer">{q.action}</button>
+                    <button type="button" onClick={() => (q.go === "ml" ? onOpenMLDelivery?.() : q.go === "wbs" ? onOpenWBS?.() : q.go === "overview" ? fixBaseline() : q.go === "passport" && !built ? setPicker(true) : setTab(q.go))} className="shrink-0 h-7 px-2.5 rounded-md border border-[var(--border-color)] text-secondary hover:text-primary cursor-pointer">{q.action}</button>
                   </li>
                 ))}</ul>
               )}

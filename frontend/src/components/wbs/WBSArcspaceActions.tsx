@@ -17,6 +17,7 @@ import type { GenerateTrack } from "../../services/wbsFlatApi";
 import { scopeImpact, scopeOf, useWBSSelection } from "./selection";
 import { ModelPickerModal } from "../ModelPickerModal";
 import type { ModelChoice } from "../../domain/modelPick";
+import { DSTasksAction } from "../../features/mlDelivery/DSTasksAction";
 
 // Действия, которых нет в Доле, но есть в arcspace: генерация задач AI,
 // экспорт (CSV/Excel/TXT/PDF), push в Долю и экспорт архитектуры в GitLab.
@@ -297,6 +298,7 @@ export function WBSArcspaceActions({ projectId, projectName, estimateMode = "ful
           </div>
         )}
       </div>
+      <DSTasksAction projectId={projectId} />
       {hermesAvailable && (
         <Button size="sm" variant="outline" onClick={generateHermes} disabled={generating || hermesRunning}
           title="Экспериментально: WBS целиком (обе оценки) генерирует агент Hermes — заменит текущую WBS">

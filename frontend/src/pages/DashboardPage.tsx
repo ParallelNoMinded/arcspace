@@ -700,7 +700,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
         )}
         {s.activeSection === "control" && s.projectId && s.projectId !== "saving..." && (
           <Suspense fallback={<div className="flex-1 flex items-center justify-center text-secondary text-[13px]">Загрузка…</div>}>
-            <ArchControlPage projectId={s.projectId} onOpenMLDelivery={() => a.onSetActiveSection("ml-delivery")} onFix={(tab, feedback) => {
+            <ArchControlPage projectId={s.projectId} onOpenMLDelivery={() => a.onSetActiveSection("ml-delivery")} onOpenWBS={() => a.onSetActiveSection("wbs")} onFix={(tab, feedback) => {
               // Адресная починка: открыть схему и перегенерировать её с находкой в фидбеке.
               a.onSetActiveSection("architecture");
               a.onSetDashboardTab("schema");
