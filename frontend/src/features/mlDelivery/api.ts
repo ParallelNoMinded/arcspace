@@ -40,7 +40,7 @@ export interface EstimateSnapshot { at: string; fullHours: number; aiHours: numb
 export interface DSTask { id?: string; storyId?: string; newStory?: string; name: string; description?: string; hours: number; role?: string; mlRef: string; rationale?: string }
 export interface DSExisting { id: string; storyId: string; name: string; hours: number; role?: string; mlRef: string }
 export interface DSChange { kind: "add" | "change" | "remove"; key: string; task?: DSTask; before?: DSExisting; manual?: boolean }
-export interface DSProposal { basis: "approved" | "draft"; docsVersion: number; changes: DSChange[]; warnings?: string[]; skipped?: { name: string; duplicateOf: string }[]; createdAt: string }
+export interface DSProposal { basis: "approved" | "draft"; docsVersion: number; changes: DSChange[]; warnings?: string[]; skipped?: { name: string; duplicateOf: string }[]; removed?: { name: string; duplicateOf: string }[]; createdAt: string }
 export interface DSEstimate { before?: EstimateSnapshot; after: EstimateSnapshot }
 export interface DSTasksResponse { proposal: DSProposal | null; proposalStale: boolean; estimate: DSEstimate }
 

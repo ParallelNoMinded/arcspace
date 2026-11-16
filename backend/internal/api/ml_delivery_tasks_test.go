@@ -251,3 +251,51 @@ func TestMLDeliveryDSTasksFlow(t *testing.T) {
 		t.Errorf("enqueue without job manager: %d", code)
 	}
 }
+
+func TestMLDeliveryRemovesDuplicateDSTasks(t *testing.T) {
+	pool := testPool(t)
+	defer pool.Close()
+	ctx := context.Background()
+	hash := func(story, name, desc string, h float64, role string) string {
+		return mldelivery.TaskHash(story, name, desc, h, role)
+	}
+	result := `{"wbsPhases":[{"id":"PH1","name":"MVP"}],"wbsEpics":[{"id":"E1","phaseId":"PH1","name":"Поиск"}],
+		"wbsStories":[{"id":"S1","epicId":"E1","name":"Оценка"}],
+		"wbsTasks":[
+		 {"id":"TSK-0001","storyId":"S1","name":"Эталонный набор вопросов и ответов","description":"д","estimatedHours":80,"aiHours":80,"roleName":"ML-инженер","mlRef":"05 §3","mlHash":"` + hash("S1", "Эталонный набор вопросов и ответов", "д", 80, "ML-инженер") + `"},
+		 {"id":"TSK-0002","storyId":"S1","name":"Создание эталонного набора","description":"д","estimatedHours":60,"aiHours":60,"roleName":"ML-инженер","mlRef":"05 §3","mlHash":"` + hash("S1", "Создание эталонного набора", "д", 60, "ML-инженер") + `"}]}`
+	var id string
+	if err := pool.QueryRow(ctx, `INSERT INTO saved_projects (author, title, requirements, result) VALUES ('t@x','ds','prd',$1::jsonb) RETURNING id`, result).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = pool.Exec(ctx, `DELETE FROM saved_projects WHERE id=$1`, id) })
+	if err := saveMLDocs(ctx, pool, id, 1, []mldelivery.Doc{{Num: "05", Title: "Evaluation Plan", Markdown: "# 05\nнабор", GeneratedAt: time.Now()}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveMLDelivery(ctx, pool, id, mldelivery.State{Version: 1, HasDS: true, DocsVersion: 1, DocsStatus: mldelivery.StatusApproved, Approval: &mldelivery.Approval{By: "ds@x"}}); err != nil {
+		t.Fatal(err)
+	}
+	// Модель вернула обе задачи без изменений.
+	answer := `{"tasks":[
+		{"id":"TSK-0001","storyId":"S1","name":"Эталонный набор вопросов и ответов","description":"д","hours":80,"role":"ML-инженер","mlRef":"05 §3"},
+		{"id":"TSK-0002","storyId":"S1","name":"Создание эталонного набора","description":"д","hours":60,"role":"ML-инженер","mlRef":"05 §3"}]}`
+	set := &JobProcessorSet{Pool: pool, MLDeliveryLLM: func(context.Context, string, string, string) mldelivery.LLM { return &tasksFake{answer: answer} }}
+	payload, _ := json.Marshal(mlDeliveryJobReq{ProjectID: id, Step: mlStepTasks})
+	raw, _, err := set.mlDeliveryProcessor(ctx, &jobs.Job{ID: "j", Author: "ds@x", Payload: payload}, func(string, interface{}) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out map[string]any
+	_ = json.Unmarshal(raw, &out)
+	if out["removedDuplicates"] != float64(1) || out["pending"] != float64(0) {
+		t.Fatalf("job result: %v", out)
+	}
+	res, _ := loadWBSResult(ctx, pool, id)
+	if len(res.WBSTasks) != 1 || res.WBSTasks[0].ID != "TSK-0001" {
+		t.Fatalf("the newer duplicate must be gone: %+v", res.WBSTasks)
+	}
+	p, _ := loadMLProposal(ctx, pool, id)
+	if p == nil || len(p.Removed) != 1 || p.Removed[0].Name != "Создание эталонного набора" {
+		t.Fatalf("removed list: %+v", p)
+	}
+}

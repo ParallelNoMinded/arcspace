@@ -126,7 +126,7 @@ func (s *JobProcessorSet) mlTasksStep(ctx context.Context, job *jobs.Job, req ml
 	// Новые задачи и обновления не правленных вручную задач попадают в WBS сразу; удаление и перезапись
 	// ручных правок остаются предложением до решения DS. Применённое помечено mlRef и базой (черновик/утверждено).
 	auto := map[string]bool{}
-	added, changed := 0, 0
+	added, changed, removedDups := 0, 0, 0
 	for _, c := range p.Changes {
 		switch {
 		case c.Kind == "add":
@@ -135,6 +135,9 @@ func (s *JobProcessorSet) mlTasksStep(ctx context.Context, job *jobs.Job, req ml
 		case c.Kind == "change" && !c.Manual:
 			auto[c.Key] = true
 			changed++
+		case c.Kind == "remove" && c.Duplicate && !c.Manual: // дубль: система убирает сама, список остаётся в Removed
+			auto[c.Key] = true
+			removedDups++
 		}
 	}
 	pending := len(p.Changes) - len(auto)
@@ -148,8 +151,8 @@ func (s *JobProcessorSet) mlTasksStep(ctx context.Context, job *jobs.Job, req ml
 	if applyErr != nil {
 		return nil, "", fmt.Errorf("DS-задачи не применены: %w", applyErr)
 	}
-	emit("done", map[string]any{"added": added, "changed": changed})
-	out, err := json.Marshal(map[string]any{"added": added, "changed": changed, "skipped": len(p.Skipped), "pending": pending, "warnings": len(p.Warnings)})
+	emit("done", map[string]any{"added": added, "changed": changed, "removedDuplicates": removedDups})
+	out, err := json.Marshal(map[string]any{"added": added, "changed": changed, "removedDuplicates": removedDups, "skipped": len(p.Skipped), "pending": pending, "warnings": len(p.Warnings)})
 	return out, req.ProjectID, err
 }
 

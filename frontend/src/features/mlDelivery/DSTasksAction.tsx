@@ -52,8 +52,8 @@ export function DSTasksAction({ projectId }: { projectId: string }) {
     setBusy(false);
   };
   const runJob = () => guard(async () => {
-    const r = await waitForJobResult<{ added: number; changed: number; skipped: number; pending: number }>((await mlDeliveryApi.startTasks(projectId)).jobId);
-    setNote(`Добавлено задач: ${r.added}, обновлено: ${r.changed}, пропущено дублей: ${r.skipped}, ждут вашего решения: ${r.pending}`);
+    const r = await waitForJobResult<{ added: number; changed: number; removedDuplicates?: number; skipped: number; pending: number }>((await mlDeliveryApi.startTasks(projectId)).jobId);
+    setNote(`Добавлено задач: ${r.added}, обновлено: ${r.changed}, пропущено дублей: ${r.skipped}, убрано дублей: ${r.removedDuplicates ?? 0}, ждут вашего решения: ${r.pending}`);
   });
   const apply = () => guard(async () => {
     const r = await mlDeliveryApi.applyTasks(projectId, sel);
@@ -73,7 +73,7 @@ export function DSTasksAction({ projectId }: { projectId: string }) {
           <DialogHeader><DialogTitle>DS-задачи из ML Delivery Pipeline</DialogTitle></DialogHeader>
           <div className="space-y-3 text-[13px]">
             <p className="text-[12.5px] text-secondary">
-              Задачи составляются по утверждённым документам (компоненты 02, контракт 04, оценка качества 05, план 06) и добавляются в WBS с полным описанием и ссылкой на раздел документа. Задачи, похожие на существующие, не добавляются. Новые задачи помечены «ML Delivery Pipeline»; затем их проверяет DS. Обновление добавленных задач, которые вы правили вручную, и удаление устаревших — только по вашему решению ниже.
+              Задачи составляются по утверждённым документам (компоненты 02, контракт 04, оценка качества 05, план 06) и добавляются в WBS с полным описанием и ссылкой на раздел документа. Задачи, похожие на существующие, не добавляются, а дубли среди уже добавленных убираются сами (правленные вами вручную не трогаются). Новые задачи помечены «ML Delivery Pipeline»; затем их проверяет DS. Обновление добавленных задач, которые вы правили вручную, и удаление устаревших — только по вашему решению ниже.
             </p>
             <div className="flex gap-2 flex-wrap">
               <button type="button" className={btn} disabled={busy || !approved} onClick={() => void runJob()}>
@@ -103,6 +103,12 @@ export function DSTasksAction({ projectId }: { projectId: string }) {
               <details className="text-[12px] text-secondary">
                 <summary className="cursor-pointer">Не добавлено как дубли: {ds.proposal.skipped.length}</summary>
                 <ul className="mt-1 list-disc pl-5">{ds.proposal.skipped.map((k, i) => <li key={i}>«{k.name}» похожа на «{k.duplicateOf}»</li>)}</ul>
+              </details>
+            )}
+            {!!ds?.proposal?.removed?.length && (
+              <details className="text-[12px] text-secondary">
+                <summary className="cursor-pointer">Убрано как дубли уже добавленных задач: {ds.proposal.removed.length}</summary>
+                <ul className="mt-1 list-disc pl-5">{ds.proposal.removed.map((k, i) => <li key={i}>«{k.name}» дублировала «{k.duplicateOf}»</li>)}</ul>
               </details>
             )}
             {!!ds?.proposal?.changes.length && <p className="text-[12.5px] text-primary">Ждёт вашего решения:</p>}

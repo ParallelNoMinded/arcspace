@@ -42,19 +42,20 @@ describe("DSTasksAction", () => {
     const estimate = { before: { at: "", fullHours: 40, aiHours: 10, tasks: 1 }, after: { at: "", fullHours: 52, aiHours: 22, tasks: 3 } };
     api.get.mockResolvedValue({ ...base, state: st });
     api.tasks.mockResolvedValueOnce(noProposal).mockResolvedValue({ proposal: { basis: "approved", docsVersion: 1, createdAt: "", changes: [manual, pending],
-      skipped: [{ name: "Настройка индекса", duplicateOf: "Настройка Managed RAG" }] }, proposalStale: false, estimate });
+      skipped: [{ name: "Настройка индекса", duplicateOf: "Настройка Managed RAG" }], removed: [{ name: "Создание эталонного набора", duplicateOf: "Эталонный набор вопросов и ответов" }] }, proposalStale: false, estimate });
     api.startTasks.mockResolvedValue({ jobId: "jt" });
-    wait.mockResolvedValue({ added: 2, changed: 1, skipped: 1, pending: 2 });
+    wait.mockResolvedValue({ added: 2, changed: 1, removedDuplicates: 1, skipped: 1, pending: 2 });
     api.applyTasks.mockResolvedValue({ applied: 1, state: st, estimate });
     wbs.getWBSFlat.mockResolvedValue({ phases: [], epics: [], stories: [], tasks: [], risks: [] });
 
     render(<DSTasksAction projectId="p1" />);
     fireEvent.click((await screen.findByText("DS-задачи")).closest("button")!);
     fireEvent.click(await screen.findByText("Добавить DS-задачи по документам"));
-    expect(await screen.findByText(/Добавлено задач: 2, обновлено: 1, пропущено дублей: 1, ждут вашего решения: 2/)).toBeTruthy();
+    expect(await screen.findByText(/Добавлено задач: 2, обновлено: 1, пропущено дублей: 1, убрано дублей: 1, ждут вашего решения: 2/)).toBeTruthy();
     expect(api.applyTasks).not.toHaveBeenCalled();
     await waitFor(() => expect(wbs.replace).toHaveBeenCalledWith("p1", expect.objectContaining({ tasks: [] })));
     expect(screen.getByText(/Не добавлено как дубли: 1/)).toBeTruthy();
+    expect(screen.getByText(/Убрано как дубли уже добавленных задач: 1/)).toBeTruthy();
     expect(screen.getByText(/правилась вручную/)).toBeTruthy();
     expect(screen.getByText(/разница: полная \+12, AI \+12/)).toBeTruthy();
 

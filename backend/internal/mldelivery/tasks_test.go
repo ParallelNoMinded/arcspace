@@ -127,3 +127,62 @@ func TestMLRefNormalizedAndValidated(t *testing.T) {
 		t.Errorf("changes=%+v warnings=%v", p.Changes, p.Warnings)
 	}
 }
+
+func TestSimilarTitlesIgnoreGenericWorkWords(t *testing.T) {
+	for _, c := range [][2]string{
+		{"Эталонный набор вопросов и ответов", "Создание эталонного набора"},
+		{"Проверка точности таблиц ГОСТ", "Оценка точности таблиц ГОСТ"},
+	} {
+		if !SimilarTitles(c[0], c[1]) {
+			t.Errorf("must be similar: %v", c)
+		}
+	}
+	for _, c := range [][2]string{
+		{"Настройка Managed RAG", "Настройка индекса корпуса"},
+		{"Создание эталонного набора", "Создание промпта ответа"},
+		{"Оценка качества классификации", "Оценка стоимости запросов"},
+	} {
+		if SimilarTitles(c[0], c[1]) {
+			t.Errorf("must differ: %v", c)
+		}
+	}
+}
+
+func TestBuildProposalRemovesDuplicatesAlreadyInWBS(t *testing.T) {
+	mk := func(id, name string) ExistingTask {
+		e := ExistingTask{ID: id, StoryID: "S1", Name: name, Description: "д", Hours: 10, Role: "ML-инженер", MLRef: "05 §3"}
+		e.MLHash = TaskHash(e.StoryID, e.Name, e.Description, e.Hours, e.Role)
+		return e
+	}
+	older, dup := mk("TSK-0010", "Эталонный набор вопросов и ответов"), mk("TSK-0011", "Создание эталонного набора")
+	edited := mk("TSK-0012", "Создание эталонного набора для регресса")
+	edited.Hours = 99 // правили вручную: не трогаем
+	other := ExistingTask{ID: "TSK-0001", StoryID: "S1", Name: "Хранение секретов"}
+	secret := mk("TSK-0013", "Хранение секретов")
+
+	// Модель вернула обе задачи как обновления: дубль всё равно убирается, оставшаяся не меняется.
+	proposed := []DSTask{
+		{ID: older.ID, StoryID: "S1", Name: older.Name, Description: "д", Hours: 10, Role: "ML-инженер", MLRef: "05 §3"},
+		{ID: dup.ID, StoryID: "S1", Name: dup.Name, Description: "д", Hours: 10, Role: "ML-инженер", MLRef: "05 §3"},
+		{ID: edited.ID, StoryID: "S1", Name: edited.Name, Description: "д", Hours: 10, Role: "ML-инженер", MLRef: "05 §3"},
+	}
+	p := BuildProposal(proposed, []ExistingTask{older, dup, edited, secret}, []ExistingTask{other}, testStories)
+	rm := map[string]Change{}
+	for _, c := range p.Changes {
+		rm[c.Key] = c
+	}
+	if c, ok := rm["remove:TSK-0011"]; !ok || !c.Duplicate || c.Manual {
+		t.Errorf("newer duplicate must be removed automatically: %+v", p.Changes)
+	}
+	if c, ok := rm["remove:TSK-0013"]; !ok || !c.Duplicate { // дубль прочей задачи WBS
+		t.Errorf("duplicate of a base task must be removed: %+v", p.Changes)
+	}
+	for _, k := range []string{"remove:TSK-0010", "remove:TSK-0012"} {
+		if c, ok := rm[k]; ok && c.Duplicate {
+			t.Errorf("%s must stay: %+v", k, c)
+		}
+	}
+	if len(p.Removed) != 2 || p.Removed[0].DuplicateOf != "Эталонный набор вопросов и ответов" {
+		t.Errorf("removed list: %+v", p.Removed)
+	}
+}

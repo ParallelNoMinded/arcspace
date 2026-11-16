@@ -71,6 +71,8 @@ type Change struct {
 	Task   *DSTask       `json:"task,omitempty"`
 	Before *ExistingTask `json:"before,omitempty"`
 	Manual bool          `json:"manual,omitempty"` // существующая задача правилась вручную после генерации
+	// Duplicate — remove: задача дублирует другую; не правленную вручную такую задачу система убирает сама.
+	Duplicate bool `json:"duplicate,omitempty"`
 }
 
 // Proposal — результат шага «подготовить обновление DS-задач».
@@ -80,6 +82,7 @@ type Proposal struct {
 	Changes     []Change  `json:"changes"`
 	Warnings    []string  `json:"warnings,omitempty"`
 	Skipped     []Skipped `json:"skipped,omitempty"` // задачи, которые не добавлены, потому что такая уже есть в WBS
+	Removed     []Skipped `json:"removed,omitempty"` // уже добавленные DS-задачи, убранные как дубли (Name — убранная, DuplicateOf — оставшаяся)
 	CreatedAt   time.Time `json:"createdAt"`
 }
 
@@ -89,7 +92,9 @@ type Skipped struct {
 	DuplicateOf string `json:"duplicateOf"`
 }
 
-var titleStop = map[string]bool{"и": true, "в": true, "на": true, "по": true, "для": true, "с": true, "из": true, "к": true, "от": true, "до": true, "за": true, "при": true, "о": true, "об": true, "а": true, "или": true}
+var titleStop = map[string]bool{"и": true, "в": true, "на": true, "по": true, "для": true, "с": true, "из": true, "к": true, "от": true, "до": true, "за": true, "при": true, "о": true, "об": true, "а": true, "или": true,
+	// Общие слова работ (после усечения до 5 букв): «Создание эталонного набора» = «Эталонный набор».
+	"созда": true, "настр": true, "подго": true, "разра": true, "реали": true, "прове": true, "оценк": true, "внедр": true, "добав": true}
 
 func titleTokens(s string) map[string]bool {
 	out := map[string]bool{}
@@ -127,7 +132,7 @@ func SimilarTitles(a, b string) bool {
 	if minLen >= 2 && common == minLen {
 		return true
 	}
-	return minLen >= 3 && (float64(common)/float64(union) >= 0.7 || float64(common)/float64(minLen) >= 0.75)
+	return minLen >= 3 && (float64(common)/float64(union) >= 0.7 || float64(common)/float64(minLen) >= 0.66)
 }
 
 // TaskHash — хеш полей задачи, которые правит человек; по нему видно ручные правки.
@@ -168,6 +173,7 @@ func BuildProposal(proposed []DSTask, existing, others []ExistingTask, stories [
 		byID[e.ID] = e
 	}
 	matched := map[string]bool{}
+	dupOf := existingDuplicates(existing, others)
 	for i, t := range proposed {
 		t.Name, t.MLRef, t.Role = strings.TrimSpace(t.Name), strings.TrimSpace(t.MLRef), strings.TrimSpace(t.Role)
 		t.MLRef = normalizeMLRef(t.MLRef)
@@ -192,6 +198,10 @@ func BuildProposal(proposed []DSTask, existing, others []ExistingTask, stories [
 			t.Role = DefaultDSRole
 		}
 		cur, isUpdate := byID[t.ID]
+		if _, dup := dupOf[t.ID]; isUpdate && dup {
+			matched[t.ID] = true // дубль уберём ниже, обновлять его не нужно
+			continue
+		}
 		if isUpdate && t.StoryID == "" && t.NewStory == "" {
 			t.StoryID = cur.StoryID
 		}
@@ -225,16 +235,50 @@ func BuildProposal(proposed []DSTask, existing, others []ExistingTask, stories [
 	}
 	ids := make([]string, 0, len(existing))
 	for _, e := range existing {
-		if !matched[e.ID] {
+		if _, dup := dupOf[e.ID]; dup || !matched[e.ID] {
 			ids = append(ids, e.ID)
 		}
 	}
 	sort.Strings(ids)
 	for _, id := range ids {
 		e := byID[id]
-		p.Changes = append(p.Changes, Change{Kind: "remove", Key: "remove:" + id, Before: &e, Manual: e.edited()})
+		dup, isDup := dupOf[id]
+		p.Changes = append(p.Changes, Change{Kind: "remove", Key: "remove:" + id, Before: &e, Manual: e.edited(), Duplicate: isDup})
+		if isDup {
+			p.Removed = append(p.Removed, Skipped{Name: e.Name, DuplicateOf: dup})
+		}
 	}
 	return p
+}
+
+// existingDuplicates — уже добавленные DS-задачи, не правленные вручную, которые дублируют прочую задачу WBS
+// или более раннюю DS-задачу (остаётся задача с меньшим номером): id → название оставшейся задачи.
+func existingDuplicates(existing, others []ExistingTask) map[string]string {
+	sorted := append([]ExistingTask(nil), existing...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].ID < sorted[j].ID })
+	dups := map[string]string{}
+	var kept []ExistingTask
+	for _, e := range sorted {
+		if !e.edited() {
+			if name := firstSimilar(e.Name, others, kept); name != "" {
+				dups[e.ID] = name
+				continue
+			}
+		}
+		kept = append(kept, e)
+	}
+	return dups
+}
+
+func firstSimilar(name string, lists ...[]ExistingTask) string {
+	for _, l := range lists {
+		for _, e := range l {
+			if SimilarTitles(name, e.Name) {
+				return e.Name
+			}
+		}
+	}
+	return ""
 }
 
 // duplicateOf — название задачи, на которую похожа новая; пусто, если дубля нет.
