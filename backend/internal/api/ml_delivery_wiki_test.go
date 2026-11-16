@@ -191,6 +191,22 @@ func TestMLDeliveryWikiPublish(t *testing.T) {
 	if len(wiki) != before+1+1 { // контейнер и один новый документ 02; документ 01 переиспользован
 		t.Errorf("docs in wiki: %d -> %d", before, len(wiki))
 	}
+	// Родителя, папку и документы удалили в вики: ссылки в состоянии устарели. Родитель ищется заново по заголовку
+	// треда, папка и документы создаются заново, публикация не падает на 404.
+	st5, _ := loadMLDelivery(ctx, pool, id)
+	st5.Wiki = &mldelivery.Wiki{ParentID: "gone-parent", FolderID: "gone-folder", Docs: map[string]mldelivery.WikiDoc{"01": {ID: "gone1"}, "02": {ID: "gone2"}}}
+	st5.ThreadTitle = "[Raft] Урал-Цинк - RAG"
+	_ = saveMLDelivery(ctx, pool, id, st5)
+	if code, out := do("publish", `{}`); code != 200 {
+		t.Fatalf("publish with deleted parent: %d %v", code, out)
+	}
+	st6, _ := loadMLDelivery(ctx, pool, id)
+	if st6.Wiki.ParentID != "parent1" || st6.Wiki.FolderID == "" || st6.Wiki.FolderID == "gone-folder" || st6.Wiki.Docs["01"].ID == "gone1" {
+		t.Errorf("stale links must be replaced: %+v", st6.Wiki)
+	}
+	if wiki[st6.Wiki.Docs["02"].ID]["parentDocumentId"] != st6.Wiki.FolderID {
+		t.Errorf("recreated doc must lie in the new folder: %v", wiki[st6.Wiki.Docs["02"].ID])
+	}
 }
 
 func TestCarryMLDelivery(t *testing.T) {

@@ -85,7 +85,14 @@ func resolveWikiParent(ctx context.Context, c *outlineClient, st mldelivery.Stat
 		return mldelivery.Wiki{ParentID: d.ID, ParentTitle: d.Title, ParentURL: c.cfg.URL + d.URL}, nil
 	}
 	if st.Wiki != nil && st.Wiki.ParentID != "" {
-		return *st.Wiki, nil
+		_, err := c.documentInfo(ctx, st.Wiki.ParentID)
+		if err == nil {
+			return *st.Wiki, nil
+		}
+		if !strings.Contains(err.Error(), "HTTP 404") {
+			return mldelivery.Wiki{}, err
+		}
+		// родитель удалён в вики — ищем заново по заголовку треда (ссылки на прежние документы теряют силу)
 	}
 	if st.ThreadTitle == "" {
 		return mldelivery.Wiki{}, fmt.Errorf("родитель не определён: не загружен тред, укажите ссылку на документ-родитель в SalesWiki")
@@ -129,6 +136,14 @@ func publishToWiki(ctx context.Context, c *outlineClient, st *mldelivery.State, 
 	// Документы лежат в пустом документе «ML Delivery Pipeline» под родителем. Если родитель сменился, контейнер
 	// создаётся заново; если контейнера ещё не было (прежняя публикация клала документы прямо под родителя),
 	// существующие документы переносятся в него.
+	if st.Wiki.FolderID != "" && prevParent == w.ParentID {
+		if _, err := c.documentInfo(ctx, st.Wiki.FolderID); err != nil {
+			if !strings.Contains(err.Error(), "HTTP 404") {
+				return 0, err
+			}
+			st.Wiki.FolderID, st.Wiki.FolderURL = "", "" // папку удалили в вики
+		}
+	}
 	if st.Wiki.FolderID == "" || (prevParent != "" && prevParent != w.ParentID) {
 		folder, err := c.createChildDocument(ctx, w.ParentID, wikiFolderTitle, "", true)
 		if err != nil {
