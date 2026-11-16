@@ -1,0 +1,65 @@
+package api
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"arcspace/backend/internal/mldelivery"
+	"arcspace/backend/internal/passport"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// Факты треда Opportunity из ML Delivery попадают в паспорт PRD как предложенные: архитектор
+// фиксирует нужные, и они становятся ограничениями генерации схем и задач. Факты самого PRD уже
+// в паспорте, их не дублируем. Модель не вызывается.
+
+var mlTopicDim = map[string]string{
+	"scope": "scope", "data": "stores", "quality": "nfr", "models": "stack", "integrations": "integrations",
+	"infrastructure": "platform", "security": "security", "load": "nfr", "timeline": "scope",
+	"constraints": "scope", "risks": "scope",
+}
+
+func mlFactsToPassport(facts []mldelivery.Fact) []passport.Fact {
+	var out []passport.Fact
+	for _, f := range facts {
+		if f.Source != mldelivery.SourceThread {
+			continue
+		}
+		dim := mlTopicDim[f.Topic]
+		if dim == "" {
+			dim = "scope"
+		}
+		key := []rune(strings.TrimSpace(f.Statement))
+		if len(key) > 60 {
+			key = append(key[:60], '…')
+		}
+		out = append(out, passport.Fact{
+			ID: "ML-" + f.ID, Dim: dim, Key: string(key), Value: f.Statement,
+			Citation: passport.Citation{Section: "ML Delivery, тред Rocket Chat, сообщение " + f.MsgID, Quote: f.Quote},
+		})
+	}
+	return out
+}
+
+// syncMLFactsToPassport добавляет факты треда в уже построенный паспорт. Возвращает число
+// добавленных фактов и пояснение, если добавлять некуда.
+func syncMLFactsToPassport(ctx context.Context, pool *pgxpool.Pool, projectID string) (int, string) {
+	facts, err := loadMLFacts(ctx, pool, projectID)
+	if err != nil {
+		return 0, "факты ML Delivery не прочитаны: " + err.Error()
+	}
+	p, _, err := loadPassport(ctx, pool, projectID)
+	if err != nil {
+		return 0, "паспорт не прочитан: " + err.Error()
+	}
+	if p == nil || p.Runs == 0 {
+		return 0, "паспорт PRD не построен: факты ML Delivery добавятся при следующем утверждении после его построения"
+	}
+	n := p.ReplaceExternal(passport.OriginMLDelivery, mlFactsToPassport(facts))
+	if err := savePassport(ctx, pool, projectID, p); err != nil {
+		return 0, fmt.Sprintf("паспорт не сохранён: %v", err)
+	}
+	return n, ""
+}

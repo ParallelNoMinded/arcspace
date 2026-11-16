@@ -30,6 +30,8 @@ export interface MLDeliveryResponse {
   rocketChatEnabled: boolean;
   wikiPublished?: number;
   wikiError?: string;
+  passportFacts?: number;
+  passportNote?: string;
   thread?: { title: string; messages: number; chars: number };
 }
 

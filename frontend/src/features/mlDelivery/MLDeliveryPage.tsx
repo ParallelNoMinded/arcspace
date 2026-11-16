@@ -70,8 +70,12 @@ export function MLDeliveryPage({ projectId }: { projectId: string }) {
     setBusy(true); setError("");
     try {
       const d = await fn(); setData(d); setLink(d.state.threadUrl ?? "");
-      if (d.wikiError) setWikiNote(`Утверждено, но в SalesWiki не опубликовано: ${d.wikiError}`);
-      else if (d.wikiPublished !== undefined) setWikiNote(`Опубликовано в SalesWiki: ${d.wikiPublished}`);
+      const notes: string[] = [];
+      if (d.wikiError) notes.push(`Утверждено, но в SalesWiki не опубликовано: ${d.wikiError}`);
+      else if (d.wikiPublished !== undefined) notes.push(`Опубликовано в SalesWiki: ${d.wikiPublished}`);
+      if (d.passportNote) notes.push(d.passportNote);
+      else if (d.passportFacts !== undefined) notes.push(`В паспорт PRD добавлено предложенных фактов из треда: ${d.passportFacts}`);
+      if (notes.length) setWikiNote(notes.join(". "));
     }
     catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }

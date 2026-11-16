@@ -270,6 +270,11 @@ func (h *ProjectHandler) handleMLDelivery(w http.ResponseWriter, r *http.Request
 				resp["wikiError"] = perr.Error()
 			}
 		}
+		if n, note := syncMLFactsToPassport(ctx, h.Pool, projectID); note != "" {
+			resp["passportNote"] = note
+		} else {
+			resp["passportFacts"] = n
+		}
 		if !h.saveMLState(ctx, w, projectID, &st, user) {
 			return
 		}

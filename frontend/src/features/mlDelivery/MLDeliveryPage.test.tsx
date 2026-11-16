@@ -115,11 +115,12 @@ describe("MLDeliveryPage", () => {
     const approved = { ...withFacts, state: { ...withFacts.state, docsStatus: "approved" as const, approval: { by: "a@b", at: "2026-11-09T11:00:00Z", version: 1 } } };
     api.get.mockResolvedValue(withFacts);
     api.artifacts.mockResolvedValue({ facts: [], docs: [doc] });
-    api.approve.mockResolvedValue({ ...approved, wikiError: "нет документа с заголовком треда" });
+    api.approve.mockResolvedValue({ ...approved, wikiError: "нет документа с заголовком треда", passportFacts: 3 });
     api.publish.mockResolvedValue({ ...approved, wikiPublished: 2, state: { ...approved.state, wiki: { parentId: "p", parentTitle: "t", publishedAt: "2026-11-09T12:00:00Z", publishedVersion: 1 } } });
     render(<MLDeliveryPage projectId="p1" />);
     fireEvent.click(await screen.findByText("Утвердить документы"));
     expect(await screen.findByText(/в SalesWiki не опубликовано: нет документа/)).toBeTruthy();
+    expect(screen.getByText(/В паспорт PRD добавлено предложенных фактов из треда: 3/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Ссылка на родителя в SalesWiki"), { target: { value: "https://w/doc/x-abc" } });
     fireEvent.click(screen.getByText("В SalesWiki"));
     await waitFor(() => expect(api.publish).toHaveBeenCalledWith("p1", "https://w/doc/x-abc"));

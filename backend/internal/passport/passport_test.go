@@ -115,3 +115,36 @@ func TestDecideAndConstraints(t *testing.T) {
 		t.Errorf("unknown gap: %v", err)
 	}
 }
+
+func TestReplaceExternal(t *testing.T) {
+	p := Passport{Runs: 1, Facts: []Fact{
+		{ID: "F01", Dim: "platform", Key: "Платформа", Value: "cloud.ru", Status: "locked", Origin: "rules"},
+		{ID: "ML-F1", Dim: "scope", Key: "Цель", Value: "старое", Status: "proposed", Origin: OriginMLDelivery},
+		{ID: "ML-F2", Dim: "nfr", Key: "Нагрузка", Value: "1000 диалогов", Status: "locked", Origin: OriginMLDelivery, Citation: Citation{Section: "ML Delivery, тред"}},
+	}}
+	added := p.ReplaceExternal(OriginMLDelivery, []Fact{
+		{ID: "ML-F1", Dim: "scope", Key: "Цель", Value: "новое", Citation: Citation{Section: "тред"}},
+		{ID: "ML-F2", Dim: "nfr", Key: "Нагрузка", Value: "не должно заменить зафиксированное"},
+		{ID: "ML-F3", Dim: "security", Key: "152-ФЗ", Value: "данные в РФ"},
+	})
+	if added != 2 || len(p.Facts) != 4 {
+		t.Fatalf("added=%d facts=%+v", added, p.Facts)
+	}
+	byID := map[string]Fact{}
+	for _, f := range p.Facts {
+		byID[f.ID] = f
+	}
+	if byID["F01"].Status != "locked" || byID["F01"].Origin != "rules" {
+		t.Errorf("foreign fact must stay: %+v", byID["F01"])
+	}
+	if byID["ML-F1"].Value != "новое" || byID["ML-F1"].Status != "proposed" || byID["ML-F1"].Origin != OriginMLDelivery {
+		t.Errorf("proposed fact must be replaced: %+v", byID["ML-F1"])
+	}
+	if byID["ML-F2"].Value != "1000 диалогов" || byID["ML-F2"].Status != "locked" {
+		t.Errorf("locked fact must be kept: %+v", byID["ML-F2"])
+	}
+	c := p.Constraints()
+	if !strings.Contains(c, "Нагрузка: 1000 диалогов (ML Delivery, тред)") || !strings.Contains(c, "Платформа: cloud.ru (PRD ") {
+		t.Errorf("source attribution in constraints: %s", c)
+	}
+}

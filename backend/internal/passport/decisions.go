@@ -194,7 +194,11 @@ func (p *Passport) Constraints() string {
 	var b strings.Builder
 	for _, f := range p.Facts {
 		if f.Status == "locked" {
-			b.WriteString(fmt.Sprintf("- [%s] %s: %s (PRD %s)\n", DimensionLabels[f.Dim], f.Key, f.Value, f.Citation.Section))
+			src := "PRD " + f.Citation.Section
+			if f.Origin == OriginMLDelivery {
+				src = f.Citation.Section
+			}
+			b.WriteString(fmt.Sprintf("- [%s] %s: %s (%s)\n", DimensionLabels[f.Dim], f.Key, f.Value, src))
 		}
 	}
 	for _, d := range p.ActiveDecisions() {
