@@ -154,7 +154,9 @@ func publishToWiki(ctx context.Context, c *outlineClient, st *mldelivery.State, 
 		migrate = true
 	}
 	n := 0
-	for _, d := range docs {
+	// Outline кладёт новый дочерний документ выше прежних, поэтому идём с конца: 01 создаётся последним и остаётся первым.
+	for i := len(docs) - 1; i >= 0; i-- {
+		d := docs[i]
 		if d.NA || strings.TrimSpace(d.Markdown) == "" {
 			continue
 		}

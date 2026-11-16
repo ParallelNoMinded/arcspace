@@ -115,6 +115,11 @@ func TestMLDeliveryWikiPublish(t *testing.T) {
 		t.Fatalf("want folder + 2 docs, got %d", n)
 	}
 	wst := out["state"].(map[string]any)["wiki"].(map[string]any)
+	// Outline ставит новый документ наверх: 02 создаётся раньше 01 (id в подставной вики растут по порядку создания).
+	docIDs := wst["docs"].(map[string]any)
+	if docIDs["02"].(map[string]any)["id"].(string) >= docIDs["01"].(map[string]any)["id"].(string) {
+		t.Errorf("documents must be created in reverse order: %v", docIDs)
+	}
 	folderID, _ := wst["folderId"].(string)
 	folder := wiki[folderID]
 	if folderID == "" || folder["title"] != wikiFolderTitle || folder["parentDocumentId"] != "parent1" || folder["text"] != "" {
