@@ -84,6 +84,7 @@ type outlineDoc struct {
 	UpdatedAt        time.Time  `json:"updatedAt"`
 	PublishedAt      *time.Time `json:"publishedAt"`
 	ArchivedAt       *time.Time `json:"archivedAt"`
+	DeletedAt        *time.Time `json:"deletedAt"`
 	Template         bool       `json:"template"`
 	CollectionID     string     `json:"collectionId"`
 	ParentDocumentID string     `json:"parentDocumentId"`

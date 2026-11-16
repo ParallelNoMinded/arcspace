@@ -207,6 +207,29 @@ func TestMLDeliveryWikiPublish(t *testing.T) {
 	if wiki[st6.Wiki.Docs["02"].ID]["parentDocumentId"] != st6.Wiki.FolderID {
 		t.Errorf("recreated doc must lie in the new folder: %v", wiki[st6.Wiki.Docs["02"].ID])
 	}
+	// Родитель на месте, а папка и документы в корзине (info отдаёт их с deletedAt, update даёт 403).
+	st7, _ := loadMLDelivery(ctx, pool, id)
+	trashed := st7.Wiki.FolderID
+	wiki[trashed]["deletedAt"] = "2026-11-16T10:00:00Z"
+	for _, d := range st7.Wiki.Docs {
+		wiki[d.ID]["deletedAt"] = "2026-11-16T10:00:00Z"
+	}
+	if code, out := do("publish", `{}`); code != 200 {
+		t.Fatalf("publish with trashed folder: %d %v", code, out)
+	}
+	st8, _ := loadMLDelivery(ctx, pool, id)
+	if st8.Wiki.FolderID == trashed || st8.Wiki.Docs["01"].ID == st7.Wiki.Docs["01"].ID || wiki[st8.Wiki.Docs["01"].ID]["parentDocumentId"] != st8.Wiki.FolderID {
+		t.Errorf("trashed folder and docs must be recreated: %+v", st8.Wiki)
+	}
+	// Папка жива, в корзине только один документ: пересоздаётся он один, в той же папке.
+	wiki[st8.Wiki.Docs["02"].ID]["deletedAt"] = "2026-11-16T10:00:00Z"
+	if code, out := do("publish", `{}`); code != 200 {
+		t.Fatalf("publish with one trashed doc: %d %v", code, out)
+	}
+	st9, _ := loadMLDelivery(ctx, pool, id)
+	if st9.Wiki.FolderID != st8.Wiki.FolderID || st9.Wiki.Docs["02"].ID == st8.Wiki.Docs["02"].ID || st9.Wiki.Docs["01"].ID != st8.Wiki.Docs["01"].ID {
+		t.Errorf("only the trashed doc must be recreated: %+v", st9.Wiki)
+	}
 }
 
 func TestCarryMLDelivery(t *testing.T) {

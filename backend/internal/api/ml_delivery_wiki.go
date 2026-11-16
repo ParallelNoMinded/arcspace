@@ -85,11 +85,11 @@ func resolveWikiParent(ctx context.Context, c *outlineClient, st mldelivery.Stat
 		return mldelivery.Wiki{ParentID: d.ID, ParentTitle: d.Title, ParentURL: c.cfg.URL + d.URL}, nil
 	}
 	if st.Wiki != nil && st.Wiki.ParentID != "" {
-		_, err := c.documentInfo(ctx, st.Wiki.ParentID)
-		if err == nil {
+		d, err := c.documentInfo(ctx, st.Wiki.ParentID)
+		if err == nil && d.DeletedAt == nil {
 			return *st.Wiki, nil
 		}
-		if !strings.Contains(err.Error(), "HTTP 404") {
+		if err != nil && !strings.Contains(err.Error(), "HTTP 404") {
 			return mldelivery.Wiki{}, err
 		}
 		// родитель удалён в вики — ищем заново по заголовку треда (ссылки на прежние документы теряют силу)
@@ -113,7 +113,7 @@ func resolveWikiParent(ctx context.Context, c *outlineClient, st mldelivery.Stat
 
 // publishToWiki создаёт или обновляет документы. st.Wiki обновляется по ходу, чтобы при сбое
 // посреди набора повторная публикация не создала дубли. Документы N/A не публикуются.
-// shortcut: удалённый в вики документ определяется по HTTP 404 при обновлении и создаётся заново.
+// shortcut: удалённый в вики документ определяется по HTTP 404/403 при обновлении и создаётся заново.
 func publishToWiki(ctx context.Context, c *outlineClient, st *mldelivery.State, docs []mldelivery.Doc, user, parentRef string) (int, error) {
 	if st.DocsStatus != mldelivery.StatusApproved || st.Approval == nil {
 		return 0, fmt.Errorf("публикуются только утверждённые документы")
@@ -137,11 +137,12 @@ func publishToWiki(ctx context.Context, c *outlineClient, st *mldelivery.State, 
 	// создаётся заново; если контейнера ещё не было (прежняя публикация клала документы прямо под родителя),
 	// существующие документы переносятся в него.
 	if st.Wiki.FolderID != "" && prevParent == w.ParentID {
-		if _, err := c.documentInfo(ctx, st.Wiki.FolderID); err != nil {
-			if !strings.Contains(err.Error(), "HTTP 404") {
-				return 0, err
-			}
-			st.Wiki.FolderID, st.Wiki.FolderURL = "", "" // папку удалили в вики
+		f, err := c.documentInfo(ctx, st.Wiki.FolderID)
+		if err != nil && !strings.Contains(err.Error(), "HTTP 404") {
+			return 0, err
+		}
+		if err != nil || f.DeletedAt != nil {
+			st.Wiki.FolderID, st.Wiki.FolderURL = "", "" // папку удалили в вики (корзина тоже считается)
 		}
 	}
 	if st.Wiki.FolderID == "" || (prevParent != "" && prevParent != w.ParentID) {
@@ -165,7 +166,8 @@ func publishToWiki(ctx context.Context, c *outlineClient, st *mldelivery.State, 
 			if err == nil && migrate {
 				err = c.moveDocument(ctx, prev.ID, st.Wiki.FolderID)
 			}
-			if err != nil && strings.Contains(err.Error(), "HTTP 404") {
+			// Документ в корзине Outline обновить не даёт: 403, а не 404; настоящий отказ в правах повторится и при создании.
+			if err != nil && (strings.Contains(err.Error(), "HTTP 404") || strings.Contains(err.Error(), "HTTP 403")) {
 				out, err = c.createChildDocument(ctx, st.Wiki.FolderID, title, text, true)
 			}
 		} else {
