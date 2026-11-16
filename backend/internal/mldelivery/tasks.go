@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -169,12 +170,16 @@ func BuildProposal(proposed []DSTask, existing, others []ExistingTask, stories [
 	matched := map[string]bool{}
 	for i, t := range proposed {
 		t.Name, t.MLRef, t.Role = strings.TrimSpace(t.Name), strings.TrimSpace(t.MLRef), strings.TrimSpace(t.Role)
+		t.MLRef = normalizeMLRef(t.MLRef)
 		switch {
 		case t.Name == "":
 			p.Warnings = append(p.Warnings, fmt.Sprintf("задача %d: нет названия", i+1))
 			continue
 		case t.MLRef == "":
 			p.Warnings = append(p.Warnings, fmt.Sprintf("«%s»: нет ссылки на раздел документа", t.Name))
+			continue
+		case !mlRefRe.MatchString(t.MLRef):
+			p.Warnings = append(p.Warnings, fmt.Sprintf("«%s»: ссылка %q не указывает на документ 01–08", t.Name, t.MLRef))
 			continue
 		case strings.TrimSpace(t.Description) == "":
 			p.Warnings = append(p.Warnings, fmt.Sprintf("«%s»: нет описания", t.Name))
@@ -277,4 +282,14 @@ func ProposeTasks(ctx context.Context, llm LLM, docs []Doc, stories []StoryRef, 
 		}
 	}
 	return BuildProposal(tasks, existing, others, stories), nil
+}
+
+var (
+	mlRefRe      = regexp.MustCompile(`^0[1-8]( |$)`)
+	mlRefSplitRe = regexp.MustCompile(`^(\d)\s+(\d)\b`)
+)
+
+// normalizeMLRef чинит номер документа, разорванный моделью («0 6 §4» → «06 §4»); сверка с 01–08 — в mlRefRe.
+func normalizeMLRef(ref string) string {
+	return mlRefSplitRe.ReplaceAllString(strings.TrimSpace(ref), "$1$2")
 }

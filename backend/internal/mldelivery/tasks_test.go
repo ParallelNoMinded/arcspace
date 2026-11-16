@@ -110,3 +110,20 @@ func TestBuildProposalDuplicatesAndDescription(t *testing.T) {
 		}
 	}
 }
+
+func TestMLRefNormalizedAndValidated(t *testing.T) {
+	if got := normalizeMLRef(" 0 6 §4 "); got != "06 §4" {
+		t.Errorf("normalize: %q", got)
+	}
+	if got := normalizeMLRef("05 §2"); got != "05 §2" {
+		t.Errorf("must not touch a valid ref: %q", got)
+	}
+	mk := func(name, ref string) DSTask {
+		return DSTask{Name: name, Description: "д", Hours: 8, MLRef: ref, StoryID: "S1"}
+	}
+	p := BuildProposal([]DSTask{mk("Починенная ссылка", "0 6 §4"), mk("Нет такого документа", "09 §1"), mk("Выдуманная ссылка", "раздел 3"), mk("Без раздела", "02")},
+		nil, nil, []StoryRef{{ID: "S1", Name: "История"}})
+	if len(p.Changes) != 2 || p.Changes[0].Task.MLRef != "06 §4" || len(p.Warnings) != 2 {
+		t.Errorf("changes=%+v warnings=%v", p.Changes, p.Warnings)
+	}
+}
