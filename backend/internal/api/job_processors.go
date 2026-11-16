@@ -1023,6 +1023,8 @@ func (s *JobProcessorSet) wbsProcessor(ctx context.Context, job *jobs.Job, emit 
 		ProjectID string `json:"projectId"`
 		Track     string `json:"track"`
 		Fresh     bool   `json:"fresh"`
+		// Scope — точечная перегенерация выбранных эпиков, историй и задач (пусто — все).
+		Scope TaskScope `json:"scope"`
 		// Provider/Model — модель из окна выбора при генерации задач WBS.
 		Provider string `json:"provider"`
 		Model    string `json:"model"`
@@ -1039,7 +1041,7 @@ func (s *JobProcessorSet) wbsProcessor(ctx context.Context, job *jobs.Job, emit 
 
 	// GenerateTasks обновляет saved_projects сам и возвращает payload.
 	router := s.jobRouterWithModel(ctx, job.Author, payload.Provider, payload.Model)
-	resultJSON, err := generateTasksCore(ctx, s.Pool, payload.ProjectID, s.Queue, router, payload.Track)
+	resultJSON, err := generateTasksCore(ctx, s.Pool, payload.ProjectID, s.Queue, router, payload.Track, payload.Scope)
 	if err != nil {
 		return nil, "", err
 	}

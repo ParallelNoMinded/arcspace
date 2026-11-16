@@ -92,10 +92,33 @@ describe("WBSEditor: треки", () => {
     await act(async () => { fireEvent.click(screen.getByRole("menuitem", { name: /AI-разработка/ })); });
     // Перед генерацией — окно выбора модели (по умолчанию — null).
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Сгенерировать" })); });
-    expect(generateTasks).toHaveBeenCalledWith(pid, "ai", null);
+    expect(generateTasks).toHaveBeenCalledWith(pid, "ai", null, undefined);
     expect(confirm).not.toHaveBeenCalled(); // AI-задач не было — заменять нечего
     await waitFor(() => expect(screen.queryByTestId("ai-track-missing")).toBeNull());
     expect(await screen.findByText("Сгенерировать CRUD и форму заявки")).toBeTruthy();
+    confirm.mockRestore();
+  });
+});
+
+describe("WBSEditor: точечная перегенерация", () => {
+  it("выбранная история уходит в scope, остальное не передаётся; выбор сбрасывается после генерации", async () => {
+    const pid = "tracks-scope";
+    server = seed(pid, false);
+    window.localStorage.setItem("wbs-view-mode", "tree");
+    window.localStorage.setItem("wbs-estimate-mode", "full");
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    generateTasks.mockReset();
+    generateTasks.mockImplementation(async () => seed(pid, false));
+    render(<WBSEditor projectId={pid} projectName="P" />);
+    expect(await screen.findByText("REST API заявки (вручную)", {}, { timeout: 5000 })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Пересоздать выбранное/ })).toBeNull();
+
+    fireEvent.click(screen.getByLabelText("Выбрать «Создание заявки» для перегенерации"));
+    fireEvent.click(screen.getByLabelText("Выбрать «Форма заявки (вручную)» для перегенерации"));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Пересоздать выбранное \(2\)/ })); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Сгенерировать" })); });
+    expect(generateTasks).toHaveBeenCalledWith(pid, "full", null, { epics: [], stories: ["st1"], tasks: ["TSK-0002"] });
+    await waitFor(() => expect(screen.queryByRole("button", { name: /Пересоздать выбранное/ })).toBeNull());
     confirm.mockRestore();
   });
 });

@@ -1,3 +1,4 @@
+import { SelectBox } from "./selection";
 import { useState } from "react";
 import { ChevronDown, ChevronRight, Plus, Pencil, Trash2, Copy, GripVertical, ArrowRightFromLine } from "lucide-react";
 import { useSortable } from "@dnd-kit/sortable";
@@ -79,6 +80,7 @@ export function EpicRow({ epic, epicIndex, phaseIndex, currency, onRefresh, canV
           </button>
         )}
 
+        <SelectBox kind="epic" id={epic.id} name={epic.name} />
         <div className="w-3 shrink-0" />
         <button onClick={() => setExpanded(!expanded)} className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer">
           {expanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}

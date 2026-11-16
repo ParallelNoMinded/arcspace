@@ -220,12 +220,14 @@ func (h *ProjectHandler) enqueueGenerateTasks(w http.ResponseWriter, r *http.Req
 	var body struct {
 		Track string `json:"track"`
 		Fresh bool   `json:"fresh,omitempty"`
+		// Scope — точечная перегенерация: только выбранные эпики, истории, задачи.
+		Scope TaskScope `json:"scope"`
 		// Provider/Model — модель из окна выбора (пусто — модель по умолчанию).
 		Provider string `json:"provider,omitempty"`
 		Model    string `json:"model,omitempty"`
 	}
-	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&body)
-	payload, _ := json.Marshal(map[string]any{"projectId": projectID, "track": normalizeTrack(body.Track), "fresh": body.Fresh,
+	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body)
+	payload, _ := json.Marshal(map[string]any{"projectId": projectID, "track": normalizeTrack(body.Track), "fresh": body.Fresh, "scope": body.Scope,
 		"provider": strings.TrimSpace(body.Provider), "model": strings.TrimSpace(body.Model)})
 	author := auth.ContextEmail(r.Context())
 	job, err := h.JobManager.Enqueue(r.Context(), jobs.JobWBSTasks, author, "", payload)

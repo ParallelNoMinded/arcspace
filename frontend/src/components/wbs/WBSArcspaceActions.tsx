@@ -14,6 +14,7 @@ import { Label } from "./ui/label";
 import { plural, type EstimateMode } from "@/domain/wbs/estimate";
 import { TRACK_LABEL, taskTrack, type TaskTrack } from "@/domain/wbs/tracks";
 import type { GenerateTrack } from "../../services/wbsFlatApi";
+import { scopeOf, useWBSSelection } from "./selection";
 import { MLDeliveryFlag } from "../../features/mlDelivery/MLDeliveryFlag";
 import { ModelPickerModal } from "../ModelPickerModal";
 import type { ModelChoice } from "../../domain/modelPick";
@@ -128,6 +129,17 @@ export function WBSArcspaceActions({ projectId, projectName, estimateMode = "ful
 
   // Генерация задач — сначала окно выбора модели (трек ждёт выбора).
   const [pickTrack, setPickTrack] = useState<GenerateTrack | null>(null);
+  // Точечная перегенерация: выбранные в дереве эпики, истории и задачи (задача = задачи её истории).
+  const selection = useWBSSelection();
+  const [scoped, setScoped] = useState(false);
+  const selectedCount = selection?.selected.size ?? 0;
+  const regenerateSelected = () => {
+    if (!selection || selectedCount === 0) return;
+    const track: GenerateTrack = estimateMode === "ai" ? "ai" : "full";
+    if (!window.confirm(`Задачи выбранных элементов (${selectedCount}) в наборе «${TRACK_LABEL[track]}» будут заменены новыми: ручные правки этих задач пропадут, остальные не тронем. Продолжить?`)) return;
+    setScoped(true);
+    setPickTrack(track);
+  };
 
   // Перегенерация задач трека (ADR-029): задачи другого трека не меняются.
   const generateTasks = (track: GenerateTrack) => {
@@ -141,12 +153,13 @@ export function WBSArcspaceActions({ projectId, projectName, estimateMode = "ful
     setPickTrack(track);
   };
 
-  const runGenerateTasks = async (track: GenerateTrack, choice: ModelChoice) => {
+  const runGenerateTasks = async (track: GenerateTrack, choice: ModelChoice, scope?: ReturnType<typeof scopeOf>) => {
     setGenerating(true);
     onMessage(null);
     try {
-      const d = await wbsFlatApi.generateTasks(projectId, track, choice);
+      const d = await wbsFlatApi.generateTasks(projectId, track, choice, scope);
       store.replace(projectId, d);
+      if (scope) selection?.clear();
       const count = (tr: TaskTrack) => d.tasks.filter((t) => taskTrack(t) === tr).length;
       const parts = (track === "both" ? (["full", "ai"] as TaskTrack[]) : [track as TaskTrack])
         .filter((tr) => count(tr) > 0)
@@ -303,6 +316,12 @@ export function WBSArcspaceActions({ projectId, projectName, estimateMode = "ful
           </div>
         )}
       </div>
+      {selectedCount > 0 && (
+        <Button size="sm" variant="outline" onClick={regenerateSelected} disabled={generating}
+          title="Пересоздать задачи только выбранных эпиков, историй и задач (задача = задачи её истории)">
+          <Hammer className="h-3.5 w-3.5" /> Пересоздать выбранное ({selectedCount})
+        </Button>
+      )}
       <MLDeliveryFlag projectId={projectId} />
       <Button
         data-tour="wbs-export-dolya"
@@ -352,11 +371,13 @@ export function WBSArcspaceActions({ projectId, projectName, estimateMode = "ful
         <ModelPickerModal
           title="Генерация задач WBS"
           description={`Набор задач: ${pickTrack === "both" ? "оба набора" : TRACK_LABEL[pickTrack]}. Выберите модель для генерации.`}
-          onClose={() => setPickTrack(null)}
+          onClose={() => { setPickTrack(null); setScoped(false); }}
           onConfirm={(choice) => {
             const track = pickTrack;
+            const scope = scoped && selection ? scopeOf(selection.selected) : undefined;
             setPickTrack(null);
-            void runGenerateTasks(track, choice);
+            setScoped(false);
+            void runGenerateTasks(track, choice, scope);
           }}
         />
       )}

@@ -1,3 +1,4 @@
+import { SelectBox } from "./selection";
 import { useState } from "react";
 import { Pencil, Trash2, Copy, ArrowRight, GripVertical, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { useSortable } from "@dnd-kit/sortable";
@@ -80,6 +81,7 @@ export function TaskRow({ task, taskIndex, storyIndex, epicIndex, phaseIndex, cu
         </button>
       )}
 
+      <SelectBox kind="task" id={task.id} name={task.name} />
       <div className="w-14 shrink-0 self-stretch border-r border-subtle" /> {/* extra indent vs story */}
 
       <span className="text-[11.25px] font-mono text-muted w-14 shrink-0 pl-1">

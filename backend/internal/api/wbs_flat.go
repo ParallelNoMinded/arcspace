@@ -862,15 +862,16 @@ func GenerateTasks(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, p
 	defer cancel()
 
 	var body struct {
-		Track string `json:"track"`
+		Track string    `json:"track"`
+		Scope TaskScope `json:"scope"`
 	}
-	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&body)
-	out, err := generateTasksCore(ctx, pool, projectID, queue, router, body.Track)
+	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body)
+	out, err := generateTasksCore(ctx, pool, projectID, queue, router, body.Track, body.Scope)
 	if err != nil {
 		code := http.StatusInternalServerError
 		if strings.Contains(err.Error(), "not found") {
 			code = http.StatusNotFound
-		} else if strings.Contains(err.Error(), "no stories") {
+		} else if strings.Contains(err.Error(), "no stories") || strings.Contains(err.Error(), "unknown ") {
 			code = http.StatusBadRequest
 		}
 		JSONError(w, err.Error(), code)
@@ -881,9 +882,10 @@ func GenerateTasks(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, p
 }
 
 // generateTasksCore генерирует задачи WBS по stories проекта для трека
-// full | ai | both (wbs_tracks.go): задачи другого трека сохраняются. Пишет в
-// saved_projects только WBS-ключи (атомарно) и возвращает WBSFlatPayload.
-func generateTasksCore(ctx context.Context, pool *pgxpool.Pool, projectID string, queue *ai.RequestQueue, router *ai.Router, track string) ([]byte, error) {
+// full | ai | both (wbs_tracks.go): задачи другого трека сохраняются. Непустой scope
+// пересоздаёт задачи только выбранных историй (wbs_scope.go). Пишет в saved_projects
+// только WBS-ключи (атомарно) и возвращает WBSFlatPayload.
+func generateTasksCore(ctx context.Context, pool *pgxpool.Pool, projectID string, queue *ai.RequestQueue, router *ai.Router, track string, scope TaskScope) ([]byte, error) {
 	track = normalizeTrack(track)
 	var resultJSON []byte
 	var requirements string
@@ -904,6 +906,31 @@ func generateTasksCore(ctx context.Context, pool *pgxpool.Pool, projectID string
 
 	stories := resp.WBSStories
 	epics := resp.WBSEpics
+	var scopedStories map[string]bool
+	if !scope.Empty() {
+		var err error
+		if scopedStories, err = scope.storyIDs(epics, stories, resp.WBSTasks); err != nil {
+			return nil, err
+		}
+		if len(scopedStories) == 0 {
+			return nil, fmt.Errorf("no stories in the selected scope")
+		}
+		var selected []WBSStory
+		epicHas := map[string]bool{}
+		for _, st := range stories {
+			if scopedStories[st.ID] {
+				selected = append(selected, st)
+				epicHas[st.EpicID] = true
+			}
+		}
+		var selEpics []WBSEpic
+		for _, e := range epics {
+			if epicHas[e.ID] {
+				selEpics = append(selEpics, e)
+			}
+		}
+		stories, epics = selected, selEpics
+	}
 	if len(stories) == 0 {
 		// В PRD нет готовых сторей — генерируем недостающие уровни WBS через ИИ
 		// (эпики+стори целиком либо только стори, если эпики уже есть),
@@ -981,7 +1008,7 @@ func generateTasksCore(ctx context.Context, pool *pgxpool.Pool, projectID string
 		twg.Add(1)
 		go func(tr string) {
 			defer twg.Done()
-			tasks, err := generateTrackTasks(ctx, queue, router, tr, taskGroups, resp.WBSStories, normIdx, projectContext)
+			tasks, err := generateTrackTasks(ctx, queue, router, tr, taskGroups, stories, normIdx, projectContext)
 			tmu.Lock()
 			defer tmu.Unlock()
 			if err != nil {
@@ -1000,7 +1027,13 @@ func generateTasksCore(ctx context.Context, pool *pgxpool.Pool, projectID string
 		return nil, fmt.Errorf("AI failed to generate tasks: %s", msg)
 	}
 
-	merged, removed := replaceTrackTasks(resp.WBSTasks, generated)
+	var merged []WBSTask
+	var removed map[string]bool
+	if scopedStories != nil {
+		merged, removed = replaceScopedTasks(resp.WBSTasks, generated, scopedStories)
+	} else {
+		merged, removed = replaceTrackTasks(resp.WBSTasks, generated)
+	}
 	resp.WBSTasks = merged
 	resp.WBSRisks = dropRisksOfTasks(resp.WBSRisks, removed)
 	pruneWBSRisks(&resp)
