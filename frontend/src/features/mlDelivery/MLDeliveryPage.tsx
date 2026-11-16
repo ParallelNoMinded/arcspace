@@ -222,6 +222,7 @@ export function MLDeliveryPage({ projectId }: { projectId: string }) {
               <p className="text-[12.5px] text-secondary">
                 В SalesWiki: версия {st.wiki.publishedVersion}, {fmt(st.wiki.publishedAt)}
                 {st.wiki.parentUrl && <> · <a className="underline" href={st.wiki.parentUrl} target="_blank" rel="noopener noreferrer">родитель</a></>}
+                {st.wiki.folderUrl && <> · <a className="underline" href={st.wiki.folderUrl} target="_blank" rel="noopener noreferrer">папка «ML Delivery Pipeline»</a></>}
               </p>
             )}
           </div>

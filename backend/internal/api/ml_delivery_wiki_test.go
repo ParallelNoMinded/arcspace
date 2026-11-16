@@ -23,8 +23,35 @@ func TestWikiDocRefAndTitle(t *testing.T) {
 			t.Errorf("%q: %q want %q", in, got, want)
 		}
 	}
-	if got := wikiTitle(mldelivery.Doc{Title: "PRD сервиса"}); strings.Contains(got, "PRD") || got != "ML Delivery Требования к сервису" {
-		t.Errorf("title: %q", got)
+	d := mldelivery.Doc{Num: "01", Title: "PRD сервиса", Markdown: "---\ntags:\n  - ml\n---\n\n# 01 PRD: RAG-ассистент для сайта Урал-Цинк [F14]\n\n**Status:** Draft  \n**Owner:** [Руководитель]  \n\n## 1. Цель\nТекст"}
+	if got := wikiTitle(d); got != "01 PRD: RAG-ассистент для сайта Урал-Цинк" {
+		t.Errorf("title from the first heading: %q", got)
+	}
+	if got := wikiTitle(mldelivery.Doc{Num: "03", Title: "ADR", Markdown: "текст без заголовка"}); got != "03 ADR" {
+		t.Errorf("fallback title: %q", got)
+	}
+	long := mldelivery.Doc{Markdown: "# " + strings.Repeat("я", 150)}
+	if got := wikiTitle(long); len([]rune(got)) != 100 {
+		t.Errorf("title must fit Outline's limit: %d", len([]rune(got)))
+	}
+	st := mldelivery.State{Approval: &mldelivery.Approval{By: "ds@x", Version: 2, At: time.Date(2026, 11, 16, 0, 0, 0, 0, time.UTC)}}
+	txt := wikiText(d, st)
+	if !strings.HasPrefix(txt, mlWikiMarker+" 2, утверждено: ds@x, 2026-11-16") || strings.Contains(txt, "tags:") || strings.Contains(txt, "# 01 PRD") {
+		t.Errorf("text must start with the marker, have no YAML and no duplicated title: %.200s", txt)
+	}
+	if !strings.Contains(txt, "**Status:** Draft\n\n**Owner:**") || !strings.Contains(txt, "## 1. Цель") {
+		t.Errorf("hard breaks must become paragraphs, sections stay: %q", txt)
+	}
+	// Сирин не принимает такой документ за PRD, хотя в названии есть «PRD».
+	cfg := SirinConfigFromEnv()
+	now := time.Now()
+	doc := outlineDoc{Title: wikiTitle(d), Text: txt + strings.Repeat(" текст", 20), PublishedAt: &now}
+	if sirinSelect(cfg, doc) {
+		t.Error("Sirin must skip ML Delivery Pipeline documents")
+	}
+	doc.Text = "# PRD\n" + strings.Repeat("настоящий документ ", 10)
+	if !sirinSelect(cfg, doc) {
+		t.Error("a real PRD must still be selected")
 	}
 }
 
@@ -43,7 +70,7 @@ func TestMLDeliveryWikiPublish(t *testing.T) {
 	t.Cleanup(func() { _, _ = pool.Exec(ctx, `DELETE FROM saved_projects WHERE id=$1`, id) })
 	now := time.Now().UTC()
 	docs := []mldelivery.Doc{
-		{Num: "01", Title: "PRD сервиса", Markdown: "---\ntags:\n  - ml\n---\n\n# 01 Сервис\nТекст [F1]", GeneratedAt: now},
+		{Num: "01", Title: "PRD сервиса", Markdown: "---\ntags:\n  - ml\n---\n\n# 01 PRD: Сервис [F1]\n\nТекст", GeneratedAt: now},
 		{Num: "02", Title: "System Design", Markdown: "# 02\nДизайн", GeneratedAt: now},
 		{Num: "07", Title: "Security Note", NA: true, NAReason: "нет ПДн", GeneratedAt: now},
 	}
@@ -78,24 +105,35 @@ func TestMLDeliveryWikiPublish(t *testing.T) {
 		t.Errorf("publish draft: %d", code)
 	}
 
-	// Утверждение публикует сразу: 2 документа (07 — N/A, пропущен), заголовки без «PRD», шапка YAML убрана.
+	// Утверждение публикует сразу: 2 документа (07 — N/A, пропущен) внутри пустого документа «ML Delivery Pipeline»
+	// под родителем; названия — первые заголовки документов, YAML-шапка убрана.
 	_, out := do("approve", ``)
 	if out["wikiPublished"].(float64) != 2 || out["wikiError"] != nil {
 		t.Fatalf("approve publish: %v", out)
 	}
-	if n, titles := children(); n != 2 || strings.Contains(titles, "PRD") {
-		t.Fatalf("children: %d %s", n, titles)
-	}
-	for k, d := range wiki {
-		if k == "parent1" {
-			continue
-		}
-		txt := d["text"].(string)
-		if strings.Contains(txt, "tags:") || !strings.Contains(txt, "утверждено:") {
-			t.Errorf("text: %.120s", txt)
-		}
+	if n, _ := children(); n != 3 {
+		t.Fatalf("want folder + 2 docs, got %d", n)
 	}
 	wst := out["state"].(map[string]any)["wiki"].(map[string]any)
+	folderID, _ := wst["folderId"].(string)
+	folder := wiki[folderID]
+	if folderID == "" || folder["title"] != wikiFolderTitle || folder["parentDocumentId"] != "parent1" || folder["text"] != "" {
+		t.Fatalf("folder: %v", folder)
+	}
+	titles := map[string]bool{}
+	for k, d := range wiki {
+		if k == "parent1" || k == folderID {
+			continue
+		}
+		titles[d["title"].(string)] = true
+		txt := d["text"].(string)
+		if d["parentDocumentId"] != folderID || strings.Contains(txt, "tags:") || !strings.HasPrefix(txt, mlWikiMarker) {
+			t.Errorf("doc must lie in the folder, without YAML, with the marker: parent=%v text=%.120s", d["parentDocumentId"], txt)
+		}
+	}
+	if !titles["01 PRD: Сервис"] || !titles["02"] {
+		t.Errorf("titles: %v", titles)
+	}
 	if wst["parentId"] != "parent1" || len(wst["docs"].(map[string]any)) != 2 {
 		t.Fatalf("wiki state: %v", wst)
 	}
@@ -110,7 +148,7 @@ func TestMLDeliveryWikiPublish(t *testing.T) {
 	if out["wikiPublished"].(float64) != 2 {
 		t.Fatalf("republish: %v", out)
 	}
-	if n, _ := children(); n != 2 {
+	if n, _ := children(); n != 3 {
 		t.Errorf("duplicates after republish: %d", n)
 	}
 	found := false
@@ -133,6 +171,25 @@ func TestMLDeliveryWikiPublish(t *testing.T) {
 	}
 	if code, _ := do("publish", `{"parentUrl":"https://x/doc/p-parent1"}`); code != 200 {
 		t.Errorf("publish with explicit parent: %d", code)
+	}
+
+	// Прежняя раскладка (документы прямо под родителем, контейнера нет): публикация создаёт контейнер,
+	// переносит в него существующие документы и обновляет их названия, а не плодит копии.
+	wiki["old1"] = map[string]any{"id": "old1", "title": "ML Delivery Требования к сервису", "text": "старое", "collectionId": "col1", "parentDocumentId": "parent1"}
+	before := len(wiki)
+	st3, _ := loadMLDelivery(ctx, pool, id)
+	st3.Wiki = &mldelivery.Wiki{ParentID: "parent1", ParentTitle: "p", Docs: map[string]mldelivery.WikiDoc{"01": {ID: "old1"}}}
+	st3.ThreadTitle = "[Raft] Урал-Цинк - RAG"
+	_ = saveMLDelivery(ctx, pool, id, st3)
+	if code, out := do("publish", `{}`); code != 200 {
+		t.Fatalf("migrate publish: %d %v", code, out)
+	}
+	st4, _ := loadMLDelivery(ctx, pool, id)
+	if st4.Wiki.FolderID == "" || wiki["old1"]["parentDocumentId"] != st4.Wiki.FolderID || wiki["old1"]["title"] != "01 PRD: Сервис" {
+		t.Errorf("old doc must move into the new folder and be renamed: %v folder=%q", wiki["old1"], st4.Wiki.FolderID)
+	}
+	if len(wiki) != before+1+1 { // контейнер и один новый документ 02; документ 01 переиспользован
+		t.Errorf("docs in wiki: %d -> %d", before, len(wiki))
 	}
 }
 

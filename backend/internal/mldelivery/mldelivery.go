@@ -51,6 +51,8 @@ type Wiki struct {
 	ParentID         string             `json:"parentId"`
 	ParentTitle      string             `json:"parentTitle"`
 	ParentURL        string             `json:"parentUrl,omitempty"`
+	FolderID         string             `json:"folderId,omitempty"` // пустой документ «ML Delivery Pipeline» под родителем; в нём лежат документы
+	FolderURL        string             `json:"folderUrl,omitempty"`
 	Docs             map[string]WikiDoc `json:"docs,omitempty"` // по номеру документа
 	PublishedAt      *time.Time         `json:"publishedAt,omitempty"`
 	PublishedVersion int                `json:"publishedVersion,omitempty"`

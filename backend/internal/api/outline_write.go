@@ -49,6 +49,16 @@ func (c *outlineClient) updateDocument(ctx context.Context, id, title, text stri
 	return r.Data, err
 }
 
+// moveDocument переносит документ внутрь другого документа той же коллекции.
+func (c *outlineClient) moveDocument(ctx context.Context, id, parentID string) error {
+	parent, err := c.documentInfo(ctx, parentID)
+	if err != nil {
+		return fmt.Errorf("parent document: %w", err)
+	}
+	var r map[string]any
+	return c.call(ctx, "documents.move", map[string]any{"id": id, "collectionId": parent.CollectionID, "parentDocumentId": parent.ID}, &r)
+}
+
 // deleteDocument — по умолчанию в корзину SalesWiki (permanent=false).
 func (c *outlineClient) deleteDocument(ctx context.Context, id string, permanent bool) error {
 	var r map[string]any

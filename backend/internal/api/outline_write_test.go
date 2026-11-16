@@ -37,14 +37,24 @@ func fakeOutlineWriter(t *testing.T) (*httptest.Server, map[string]map[string]an
 			}
 			out(d)
 		case "/api/documents.create":
-			if b["parentDocumentId"] != "parent1" || b["collectionId"] != "col1" {
+			pid, _ := b["parentDocumentId"].(string)
+			if _, ok := docs[pid]; !ok || b["collectionId"] != "col1" {
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
 			n++
 			id := "doc" + string(rune('0'+n))
-			docs[id] = map[string]any{"id": id, "title": b["title"], "text": b["text"], "collectionId": "col1", "parentDocumentId": "parent1", "publish": b["publish"]}
+			docs[id] = map[string]any{"id": id, "title": b["title"], "text": b["text"], "collectionId": "col1", "parentDocumentId": pid, "publish": b["publish"]}
 			out(docs[id])
+		case "/api/documents.move":
+			d, ok := docs[b["id"].(string)]
+			pid, _ := b["parentDocumentId"].(string)
+			if _, pok := docs[pid]; !ok || !pok || b["collectionId"] != "col1" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			d["parentDocumentId"] = pid
+			out(map[string]any{"documents": []any{d}})
 		case "/api/documents.update":
 			d, ok := docs[b["id"].(string)]
 			if !ok {

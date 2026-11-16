@@ -21,7 +21,7 @@ export interface MLDeliveryState {
   carriedFrom?: string;
   openTbd?: number;
   approval?: { by: string; at: string; version: number };
-  wiki?: { parentId: string; parentTitle: string; parentUrl?: string; docs?: Record<string, { id: string; url?: string }>; publishedAt?: string; publishedVersion?: number; publishedBy?: string };
+  wiki?: { parentId: string; parentTitle: string; parentUrl?: string; folderUrl?: string; docs?: Record<string, { id: string; url?: string }>; publishedAt?: string; publishedVersion?: number; publishedBy?: string };
   updatedBy?: string;
   updatedAt?: string;
 }

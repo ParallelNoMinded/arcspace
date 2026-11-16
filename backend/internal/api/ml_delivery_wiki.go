@@ -18,15 +18,50 @@ const wikiPresaleCollection = "Presale materials"
 
 var wikiFrontMatterRe = regexp.MustCompile(`^\s*---\n[\s\S]*?\n---\s*\n`)
 
-// wikiTitle — заголовок документа в вики: без слова «PRD» (иначе Сирин примет его за PRD).
-func wikiTitle(d mldelivery.Doc) string {
-	return "ML Delivery " + strings.NewReplacer("PRD сервиса", "Требования к сервису", "PRD", "Требования").Replace(d.Title)
+// wikiFolderTitle — пустой документ-контейнер под родителем Opportunity: в нём лежат все документы
+// ML Delivery Pipeline, и их можно свернуть одним щелчком.
+const wikiFolderTitle = "ML Delivery Pipeline"
+
+// mlWikiMarker открывает текст каждого опубликованного документа. По нему Сирин пропускает эти документы:
+// в названии есть «PRD» («01 PRD: …»), но это не PRD проекта.
+const mlWikiMarker = "> ML Delivery Pipeline, версия"
+
+var (
+	wikiH1Re    = regexp.MustCompile(`(?m)^#[ \t]+(.+?)[ \t]*$\n?`)
+	wikiRefRe   = regexp.MustCompile(`\s*\[F\d+\]`)
+	wikiBreakRe = regexp.MustCompile(`(?m)[ ]{2,}\n`)
+)
+
+// wikiBody — текст документа без YAML-шапки; из него же берётся первый заголовок.
+func wikiBody(d mldelivery.Doc) string {
+	return wikiFrontMatterRe.ReplaceAllString(d.Markdown, "")
 }
 
+// wikiTitle — название документа в вики: его первый заголовок («01 PRD: RAG-ассистент для сайта …»).
+// Без заголовка — номер и название типа. Ссылки на факты [F14] из названия убираются.
+func wikiTitle(d mldelivery.Doc) string {
+	if m := wikiH1Re.FindStringSubmatch(wikiBody(d)); m != nil {
+		if t := strings.TrimSpace(wikiRefRe.ReplaceAllString(m[1], "")); t != "" {
+			if r := []rune(t); len(r) > 100 { // предел названия в Outline
+				t = string(r[:100])
+			}
+			return t
+		}
+	}
+	return d.Num + " " + d.Title
+}
+
+// wikiText — тело документа: пометка об источнике, затем текст без первого заголовка (он стал названием).
+// Строки, оканчивающиеся двумя пробелами, становятся абзацами: Outline не сохраняет такой перенос,
+// и поля шапки («Owner», «Team Lead») склеивались бы в одну строку.
 func wikiText(d mldelivery.Doc, st mldelivery.State) string {
-	head := fmt.Sprintf("> ML Delivery Pipeline, версия %d, утверждено: %s, %s. Источник: ArcSpace; правки вносите в ArcSpace, при следующей публикации текст будет заменён.\n\n",
-		st.Approval.Version, st.Approval.By, st.Approval.At.Format("2006-01-02"))
-	return head + wikiFrontMatterRe.ReplaceAllString(d.Markdown, "")
+	head := fmt.Sprintf("%s %d, утверждено: %s, %s. Источник: ArcSpace; правки вносите в ArcSpace, при следующей публикации текст будет заменён.\n\n",
+		mlWikiMarker, st.Approval.Version, st.Approval.By, st.Approval.At.Format("2006-01-02"))
+	body := wikiBody(d)
+	if loc := wikiH1Re.FindStringIndex(body); loc != nil {
+		body = body[:loc[0]] + body[loc[1]:]
+	}
+	return head + wikiBreakRe.ReplaceAllString(strings.TrimLeft(body, "\n"), "\n\n")
 }
 
 // wikiDocRef — id или urlId документа из ссылки вида https://host/doc/<slug>-<urlId> либо сам id.
@@ -80,13 +115,28 @@ func publishToWiki(ctx context.Context, c *outlineClient, st *mldelivery.State, 
 	if err != nil {
 		return 0, err
 	}
-	if st.Wiki != nil && st.Wiki.ParentID == w.ParentID {
-		w.Docs = st.Wiki.Docs // родитель тот же — обновляем созданное
+	prevParent, migrate := "", false
+	if st.Wiki != nil {
+		prevParent = st.Wiki.ParentID
+		if prevParent == w.ParentID {
+			w.Docs, w.FolderID, w.FolderURL = st.Wiki.Docs, st.Wiki.FolderID, st.Wiki.FolderURL // родитель тот же — обновляем созданное
+		}
 	}
 	if w.Docs == nil {
 		w.Docs = map[string]mldelivery.WikiDoc{}
 	}
 	st.Wiki = &w
+	// Документы лежат в пустом документе «ML Delivery Pipeline» под родителем. Если родитель сменился, контейнер
+	// создаётся заново; если контейнера ещё не было (прежняя публикация клала документы прямо под родителя),
+	// существующие документы переносятся в него.
+	if st.Wiki.FolderID == "" || (prevParent != "" && prevParent != w.ParentID) {
+		folder, err := c.createChildDocument(ctx, w.ParentID, wikiFolderTitle, "", true)
+		if err != nil {
+			return 0, fmt.Errorf("документ «%s»: %w", wikiFolderTitle, err)
+		}
+		st.Wiki.FolderID, st.Wiki.FolderURL = folder.ID, c.cfg.URL+folder.URL
+		migrate = true
+	}
 	n := 0
 	for _, d := range docs {
 		if d.NA || strings.TrimSpace(d.Markdown) == "" {
@@ -94,13 +144,17 @@ func publishToWiki(ctx context.Context, c *outlineClient, st *mldelivery.State, 
 		}
 		title, text := wikiTitle(d), wikiText(d, *st)
 		var out outlineDoc
+		var err error
 		if prev, ok := w.Docs[d.Num]; ok {
 			out, err = c.updateDocument(ctx, prev.ID, title, text, true)
+			if err == nil && migrate {
+				err = c.moveDocument(ctx, prev.ID, st.Wiki.FolderID)
+			}
 			if err != nil && strings.Contains(err.Error(), "HTTP 404") {
-				out, err = c.createChildDocument(ctx, w.ParentID, title, text, true)
+				out, err = c.createChildDocument(ctx, st.Wiki.FolderID, title, text, true)
 			}
 		} else {
-			out, err = c.createChildDocument(ctx, w.ParentID, title, text, true)
+			out, err = c.createChildDocument(ctx, st.Wiki.FolderID, title, text, true)
 		}
 		if err != nil {
 			return n, fmt.Errorf("документ %s: %w", d.Num, err)
