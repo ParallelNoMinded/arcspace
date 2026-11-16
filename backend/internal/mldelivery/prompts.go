@@ -80,3 +80,50 @@ func docPrompt(dt DocType, template string, facts []Fact, notes string, ctxDocs 
 	b.WriteString("\n## Шаблон\n" + template)
 	return b.String()
 }
+
+// tasksPrompt — запрос DS-задач WBS по документам ML Delivery.
+func tasksPrompt(docs []Doc, stories []StoryRef, existing []ExistingTask, notes string) string {
+	var b strings.Builder
+	b.WriteString(`Ты помогаешь DS-инженеру на пресейле составить DS-задачи для WBS по документам ML Delivery Pipeline.
+Задачи берёшь из компонентов System Design (02), контракта Service Spec (04), критериев и набора проверок Evaluation Plan (05) и плана поставки (06): всё, что нужно сделать, чтобы сервис заработал и прошёл оценку качества.
+
+Правила:
+- Только работы, которые следуют из документов. Не добавляй обучение, fine-tuning и MLOps: компания использует готовые модели.
+- К каждой задаче: mlRef — документ и раздел-источник («02 §3», «05 §2»), hours — часы числом (0 < часы <= 400), role — одна из: `)
+	b.WriteString(strings.Join(DSRoles, ", "))
+	b.WriteString(`, rationale — одной фразой, из чего получены часы, и чего в документах не хватает (TBD) для точной оценки.
+- storyId — id истории из списка ниже, куда задача относится по смыслу. Если подходящей истории нет, оставь storyId пустым и укажи newStory — название новой истории.
+- Задачи, которые уже есть в блоке «Существующие DS-задачи», не дублируй: чтобы изменить такую задачу, верни её с тем же id. Если задача больше не нужна, просто не возвращай её.
+- Не придумывай факты, которых нет в документах. Часы ставь по объёму работы из документов; если сведений мало, бери нижнюю разумную оценку и опиши это в rationale.
+- Ответ: только JSON {"tasks":[{"id":"","storyId":"","newStory":"","name":"","description":"","acceptanceCriteria":"","hours":0,"role":"","mlRef":"","rationale":""}]}, без пояснений.
+
+`)
+	b.WriteString("Истории WBS:\n")
+	for _, s := range stories {
+		fmt.Fprintf(&b, "- %s [%s] %s\n", s.ID, s.Epic, s.Name)
+	}
+	b.WriteString("\nСуществующие DS-задачи:\n")
+	if len(existing) == 0 {
+		b.WriteString("(нет)\n")
+	}
+	for _, e := range existing {
+		fmt.Fprintf(&b, "- %s | история %s | %s | %.1f ч | %s | %s\n", e.ID, e.StoryID, e.Name, e.Hours, e.Role, e.MLRef)
+	}
+	if n := strings.TrimSpace(notes); n != "" {
+		b.WriteString("\nЗаметки DS:\n" + n + "\n")
+	}
+	for _, d := range docs {
+		if d.NA || strings.TrimSpace(d.Markdown) == "" {
+			continue
+		}
+		fmt.Fprintf(&b, "\n=== Документ %s %s ===\n%s\n", d.Num, d.Title, truncateRunes(d.Markdown, 12000))
+	}
+	return b.String()
+}
+
+func truncateRunes(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "\n…(обрезано)"
+	}
+	return s
+}

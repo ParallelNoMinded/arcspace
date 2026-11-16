@@ -295,6 +295,13 @@ type WBSTask struct {
 	// ArchRefs — id элементов архитектуры (контейнеры, таблицы, пути API,
 	// внешние системы), которые задача создаёт или меняет (ADR-040).
 	ArchRefs []string `json:"archRefs,omitempty" jsonschema:"id элементов архитектуры из задания (контейнеры, таблицы, пути API, внешние системы), которые задача создаёт или меняет"`
+	// DS-задача из документов ML Delivery (ml_delivery_tasks.go): MLRef — раздел документа-источника,
+	// MLHash — хеш полей на момент создания (видно ручные правки), MLBasis — approved|draft:
+	// на утверждённых или непроверенных документах основана задача, MLTwin — id полной задачи у её AI-двойника.
+	MLRef   string `json:"mlRef,omitempty"`
+	MLHash  string `json:"mlHash,omitempty"`
+	MLBasis string `json:"mlBasis,omitempty"`
+	MLTwin  string `json:"mlTwin,omitempty"`
 }
 
 type TechMappingItem struct {

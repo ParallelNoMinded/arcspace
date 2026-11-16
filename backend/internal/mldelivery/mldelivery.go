@@ -24,6 +24,8 @@ type State struct {
 	Approval        *Approval  `json:"approval,omitempty"`
 	Stale           bool       `json:"stale,omitempty"`       // перенесено из прошлой версии PRD: факты и документы надо перепроверить
 	CarriedFrom     string     `json:"carriedFrom,omitempty"` // id проекта, из которого перенесено
+	DSTasks         *DSTasksState     `json:"dsTasks,omitempty"`
+	EstimateBefore  *EstimateSnapshot `json:"estimateBefore,omitempty"` // оценка WBS до первого применения DS-задач
 	Wiki            *Wiki      `json:"wiki,omitempty"`        // публикация утверждённых документов в SalesWiki
 	UpdatedBy       string     `json:"updatedBy,omitempty"`
 	UpdatedAt       time.Time  `json:"updatedAt,omitzero"`
@@ -56,4 +58,21 @@ type Wiki struct {
 type WikiDoc struct {
 	ID  string `json:"id"`
 	URL string `json:"url,omitempty"`
+}
+
+// DSTasksState — предложение DS-задач и их применение к WBS.
+type DSTasksState struct {
+	ProposalAt      *time.Time `json:"proposalAt,omitempty"`
+	ProposalVersion int        `json:"proposalVersion,omitempty"` // версия документов, по которой построено предложение
+	Basis           string     `json:"basis,omitempty"`           // approved | draft: основа последнего применения
+	AppliedAt       *time.Time `json:"appliedAt,omitempty"`
+	AppliedBy       string     `json:"appliedBy,omitempty"`
+}
+
+// EstimateSnapshot — часы WBS на момент снимка: «до» первого применения DS-задач.
+type EstimateSnapshot struct {
+	At        time.Time `json:"at"`
+	FullHours float64   `json:"fullHours"`
+	AIHours   float64   `json:"aiHours"`
+	Tasks     int       `json:"tasks"`
 }

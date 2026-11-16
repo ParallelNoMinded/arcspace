@@ -34,6 +34,7 @@ func MLDeliveryJobMaxDuration() time.Duration {
 const (
 	mlStepFacts = "facts"
 	mlStepDocs  = "docs"
+	mlStepTasks = "tasks"
 	mlSystem    = "Ты помощник DS-инженера на пресейле. Точно следуй инструкциям пользователя и формату ответа."
 )
 
@@ -66,7 +67,7 @@ func (l mlLLM) Complete(ctx context.Context, purpose, prompt string, fresh bool)
 		})
 	}
 	var rf *ai.ResponseFormat
-	if strings.HasPrefix(purpose, "mldelivery.facts") {
+	if strings.HasPrefix(purpose, "mldelivery.facts") || strings.HasPrefix(purpose, "mldelivery.tasks") {
 		rf = &ai.ResponseFormat{Type: ai.ResponseFormatJSONObject}
 	}
 	resp, err := call(rf)
@@ -262,6 +263,9 @@ func (s *JobProcessorSet) mlDeliveryProcessor(ctx context.Context, job *jobs.Job
 		emit("done", map[string]any{"docs": len(docs), "tbd": st.OpenTBD})
 		out, err := json.Marshal(map[string]any{"docs": len(docs), "tbd": st.OpenTBD, "version": version})
 		return out, req.ProjectID, err
+
+	case mlStepTasks:
+		return s.mlTasksStep(ctx, job, req, st, emit)
 	}
 	return nil, "", fmt.Errorf("unknown step %q", req.Step)
 }

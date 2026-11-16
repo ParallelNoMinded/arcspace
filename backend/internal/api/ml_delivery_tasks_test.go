@@ -1,0 +1,194 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"arcspace/backend/internal/jobs"
+	"arcspace/backend/internal/mldelivery"
+)
+
+type tasksFake struct{ answer string }
+
+func (f *tasksFake) Complete(_ context.Context, purpose, _ string, _ bool) (string, error) {
+	if purpose != "mldelivery.tasks" {
+		return "", context.Canceled
+	}
+	return f.answer, nil
+}
+
+func TestApplyDSChanges(t *testing.T) {
+	w := &dsWBS{
+		Phases:  []WBSPhase{{ID: "PH1"}},
+		Epics:   []WBSEpic{{ID: "E1", PhaseID: "PH1", Name: "Поиск"}},
+		Stories: []WBSStory{{ID: "S1", EpicID: "E1", Name: "Ответы"}},
+		Tasks:   []WBSTask{{ID: "TSK-0001", StoryID: "S1", EstimatedHours: 10}, {ID: "AIT-0001", StoryID: "S1", EstimatedHours: 4, Track: TrackAI}},
+	}
+	p := mldelivery.Proposal{Changes: []mldelivery.Change{
+		{Kind: "add", Key: "add:0", Task: &mldelivery.DSTask{StoryID: "S1", Name: "Guardrails", Hours: 12, Role: "ML-инженер", MLRef: "02 §5"}},
+		{Kind: "add", Key: "add:1", Task: &mldelivery.DSTask{NewStory: "Оценка качества", Name: "Золотой набор", Hours: 16, Role: "ML-инженер", MLRef: "05 §2"}},
+		{Kind: "add", Key: "add:2", Task: &mldelivery.DSTask{NewStory: "Оценка качества", Name: "Прогон оценки", Hours: 8, Role: "ML-инженер", MLRef: "05 §3"}},
+		{Kind: "add", Key: "add:3", Task: &mldelivery.DSTask{StoryID: "S1", Name: "Не выбрана", Hours: 1, MLRef: "x"}},
+	}}
+	n, err := applyDSChanges(w, p, map[string]bool{"add:0": true, "add:1": true, "add:2": true}, mldelivery.BasisDraft)
+	if err != nil || n != 3 {
+		t.Fatalf("n=%d %v", n, err)
+	}
+	if len(w.Tasks) != 2+3*2 { // у каждой DS-задачи есть AI-двойник, потому что AI-набор уже есть
+		t.Errorf("tasks=%d", len(w.Tasks))
+	}
+	var twin, full int
+	for _, x := range w.Tasks {
+		if x.MLRef == "" {
+			continue
+		}
+		if x.MLBasis != mldelivery.BasisDraft || x.MLHash == "" {
+			t.Errorf("basis/hash: %+v", x)
+		}
+		if x.Track == TrackAI && x.MLTwin != "" && x.EstimatedHours > 0 {
+			twin++
+		} else if x.Track == "" {
+			full++
+		}
+	}
+	if twin != 3 || full != 3 {
+		t.Errorf("twin=%d full=%d", twin, full)
+	}
+	// Новая история создана один раз на два задания, эпик DS — один, в первой фазе.
+	if len(w.Epics) != 2 || w.Epics[1].ID != dsEpicID || w.Epics[1].PhaseID != "PH1" || len(w.Stories) != 2 || w.Stories[1].Name != "Оценка качества" {
+		t.Errorf("structure: %+v %+v", w.Epics, w.Stories)
+	}
+	if w.Tasks[2].ID != "TSK-0002" || w.Tasks[3].ID != "AIT-0002" {
+		t.Errorf("ids: %s %s", w.Tasks[2].ID, w.Tasks[3].ID)
+	}
+
+	// Изменение обновляет задачу и её двойника, удаление убирает обеих.
+	full0 := w.Tasks[2]
+	p2 := mldelivery.Proposal{Changes: []mldelivery.Change{
+		{Kind: "change", Key: "change:" + full0.ID, Before: &mldelivery.ExistingTask{ID: full0.ID}, Task: &mldelivery.DSTask{StoryID: "S1", Name: "Guardrails v2", Hours: 20, Role: "ML-инженер", MLRef: "02 §5"}},
+		{Kind: "remove", Key: "remove:TSK-0003", Before: &mldelivery.ExistingTask{ID: "TSK-0003"}},
+	}}
+	if n, err := applyDSChanges(w, p2, map[string]bool{"change:" + full0.ID: true, "remove:TSK-0003": true}, mldelivery.BasisApproved); err != nil || n != 2 {
+		t.Fatalf("n=%d %v", n, err)
+	}
+	names := map[string]float64{}
+	for _, x := range w.Tasks {
+		names[x.ID] = x.EstimatedHours
+		if x.Name == "Guardrails v2" && x.MLBasis != mldelivery.BasisApproved {
+			t.Errorf("basis must follow the latest apply: %+v", x)
+		}
+	}
+	if names["TSK-0002"] != 20 || names["AIT-0002"] != 20 {
+		t.Errorf("change must update both tracks: %v", names)
+	}
+	if _, ok := names["TSK-0003"]; ok || len(w.Tasks) != 2+3*2-2 {
+		t.Errorf("remove must drop both tracks: %v", names)
+	}
+	// Изменение задачи, которой уже нет в WBS, — конфликт, а не молчаливый пропуск.
+	gone := mldelivery.Proposal{Changes: []mldelivery.Change{{Kind: "change", Key: "change:TSK-9999", Before: &mldelivery.ExistingTask{ID: "TSK-9999"},
+		Task: &mldelivery.DSTask{StoryID: "S1", Name: "x", Hours: 1, MLRef: "02"}}}}
+	if _, err := applyDSChanges(w, gone, map[string]bool{"change:TSK-9999": true}, mldelivery.BasisDraft); err == nil {
+		t.Error("change of a missing task must fail")
+	}
+	if f, a := estimateHours([]WBSTask{{EstimatedHours: 10, AIHours: 3}, {EstimatedHours: 4, Track: TrackAI}}); f != 10 || a != 4 {
+		t.Errorf("hours with AI track: %v %v", f, a)
+	}
+	if f, a := estimateHours([]WBSTask{{EstimatedHours: 10, AIHours: 3}}); f != 10 || a != 3 {
+		t.Errorf("hours without AI track: %v %v", f, a)
+	}
+}
+
+func TestMLDeliveryDSTasksFlow(t *testing.T) {
+	pool := testPool(t)
+	defer pool.Close()
+	ctx := context.Background()
+	result := `{"wbsPhases":[{"id":"PH1","name":"MVP"}],"wbsEpics":[{"id":"E1","phaseId":"PH1","name":"Поиск"}],
+		"wbsStories":[{"id":"S1","epicId":"E1","name":"Ответы по ГОСТ"}],
+		"wbsTasks":[{"id":"TSK-0001","storyId":"S1","name":"Поиск","estimatedHours":40,"aiHours":10}]}`
+	var id string
+	if err := pool.QueryRow(ctx, `INSERT INTO saved_projects (author, title, requirements, result) VALUES ('t@x','ds','prd',$1::jsonb) RETURNING id`, result).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = pool.Exec(ctx, `DELETE FROM saved_projects WHERE id=$1`, id) })
+	if err := saveMLDocs(ctx, pool, id, 1, []mldelivery.Doc{{Num: "02", Title: "System Design", Markdown: "# 02\nкомпоненты", GeneratedAt: time.Now()}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveMLDelivery(ctx, pool, id, mldelivery.State{Version: 1, HasDS: true, DocsVersion: 1, DocsStatus: mldelivery.StatusDraft}); err != nil {
+		t.Fatal(err)
+	}
+
+	fake := &tasksFake{answer: `{"tasks":[
+		{"storyId":"S1","name":"Guardrails","description":"фильтры","hours":12,"role":"ML-инженер","mlRef":"02 §5","rationale":"из 02"},
+		{"newStory":"Оценка качества","name":"Золотой набор","hours":16,"mlRef":"05 §2"}]}`}
+	set := &JobProcessorSet{Pool: pool, MLDeliveryLLM: func(context.Context, string, string, string) mldelivery.LLM { return fake }}
+	payload, _ := json.Marshal(mlDeliveryJobReq{ProjectID: id, Step: mlStepTasks})
+	if _, _, err := set.mlDeliveryProcessor(ctx, &jobs.Job{ID: "j", Author: "ds@x", Payload: payload}, func(string, interface{}) {}); err != nil {
+		t.Fatal(err)
+	}
+
+	h := &ProjectHandler{Pool: pool}
+	do := func(method, sub, body string) (int, map[string]any) {
+		rec := httptest.NewRecorder()
+		h.handleMLDelivery(rec, httptest.NewRequest(method, "/x", strings.NewReader(body)), id, []string{id, "ml-delivery", sub})
+		var out map[string]any
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		return rec.Code, out
+	}
+	_, out := do(http.MethodGet, "tasks", "")
+	prop := out["proposal"].(map[string]any)
+	if len(prop["changes"].([]any)) != 2 || prop["basis"] != "draft" || out["proposalStale"] != false {
+		t.Fatalf("proposal: %v", out)
+	}
+	if est := out["estimate"].(map[string]any); est["before"] != nil || est["after"].(map[string]any)["fullHours"].(float64) != 40 {
+		t.Fatalf("estimate before apply: %v", est)
+	}
+
+	// Проверки входа.
+	if code, _ := do(http.MethodPost, "tasks/apply", `{"keys":[]}`); code != 400 {
+		t.Errorf("empty keys: %d", code)
+	}
+	if code, _ := do(http.MethodPost, "tasks/apply", `{"keys":["add:99"]}`); code != 400 {
+		t.Errorf("unknown key: %d", code)
+	}
+
+	// Применяем одно изменение: снимок «до» сохраняется, часы растут, второе остаётся на выбор.
+	code, out := do(http.MethodPost, "tasks/apply", `{"keys":["add:0"]}`)
+	if code != 200 || out["applied"].(float64) != 1 {
+		t.Fatalf("apply: %d %v", code, out)
+	}
+	est := out["estimate"].(map[string]any)
+	if est["before"].(map[string]any)["fullHours"].(float64) != 40 || est["after"].(map[string]any)["fullHours"].(float64) != 52 {
+		t.Fatalf("before/after: %v", est)
+	}
+	dsState := out["state"].(map[string]any)["dsTasks"].(map[string]any)
+	if dsState["basis"] != "draft" || dsState["appliedBy"] == "" {
+		t.Errorf("state: %v", dsState)
+	}
+	_, out = do(http.MethodGet, "tasks", "")
+	if len(out["proposal"].(map[string]any)["changes"].([]any)) != 1 {
+		t.Errorf("applied change must leave the proposal: %v", out["proposal"])
+	}
+
+	// Второе применение не затирает снимок «до».
+	if code, out = do(http.MethodPost, "tasks/apply", `{"keys":["add:1"]}`); code != 200 {
+		t.Fatalf("apply 2: %d %v", code, out)
+	}
+	est = out["estimate"].(map[string]any)
+	if est["before"].(map[string]any)["fullHours"].(float64) != 40 || est["after"].(map[string]any)["fullHours"].(float64) != 68 {
+		t.Errorf("before must stay: %v", est)
+	}
+	res, _ := loadWBSResult(ctx, pool, id)
+	if len(res.WBSEpics) != 2 || len(res.WBSStories) != 2 || len(res.WBSTasks) != 3 {
+		t.Errorf("wbs after apply: %d epics %d stories %d tasks", len(res.WBSEpics), len(res.WBSStories), len(res.WBSTasks))
+	}
+
+	// Без документов предложение не запускается; без очереди — 503.
+	if code, _ := do(http.MethodPost, "tasks", `{}`); code != 503 {
+		t.Errorf("enqueue without job manager: %d", code)
+	}
+}

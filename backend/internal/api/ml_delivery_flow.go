@@ -12,6 +12,9 @@ package api
 //   POST /api/projects/{id}/ml-delivery/docs          — {docs?, provider?, model?} создать документы (все 01–08 или выбранные) → 202 jobId
 //   GET  /api/projects/{id}/ml-delivery/artifacts     — {facts, docs}
 //   PUT  /api/projects/{id}/ml-delivery/docs/{num}    — {markdown} правка документа (снимает подтверждение)
+//   POST /api/projects/{id}/ml-delivery/tasks         — {provider?, model?} подготовить предложение DS-задач по документам → 202 jobId
+//   GET  /api/projects/{id}/ml-delivery/tasks         — {proposal, proposalStale, estimate{before, after}}
+//   POST /api/projects/{id}/ml-delivery/tasks/apply   — {keys} применить выбранные изменения к WBS (первое применение снимает оценку «до»)
 //   POST /api/projects/{id}/ml-delivery/approve       — подтвердить документы (любой пользователь, фиксируются email и время)
 //   POST /api/projects/{id}/ml-delivery/reopen        — снять подтверждение
 
@@ -225,6 +228,31 @@ func (h *ProjectHandler) handleMLDelivery(w http.ResponseWriter, r *http.Request
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"state": st, "docs": docs})
+
+	case rest == "tasks" && r.Method == http.MethodPost:
+		var body struct {
+			Provider string `json:"provider"`
+			Model    string `json:"model"`
+		}
+		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body)
+		if st.DocsVersion == 0 {
+			JSONError(w, "сначала создайте документы", http.StatusBadRequest)
+			return
+		}
+		h.enqueueMLDelivery(w, r, mlDeliveryJobReq{ProjectID: projectID, Step: mlStepTasks, Provider: body.Provider, Model: body.Model}, user)
+
+	case rest == "tasks" && r.Method == http.MethodGet:
+		h.mlTasksGet(ctx, w, projectID, st)
+
+	case rest == "tasks/apply" && r.Method == http.MethodPost:
+		var body struct {
+			Keys []string `json:"keys"`
+		}
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body) != nil {
+			JSONError(w, "invalid request body", http.StatusBadRequest)
+			return
+		}
+		h.mlTasksApply(ctx, w, projectID, user, st, body.Keys)
 
 	case rest == "approve" && r.Method == http.MethodPost:
 		if st.DocsVersion == 0 {
