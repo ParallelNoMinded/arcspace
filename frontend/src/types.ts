@@ -262,6 +262,12 @@ export interface WBSTask {
 
   track?: "ai";
 
+  // Задача из документов ML Delivery Pipeline: раздел-источник и основа (черновик или утверждённые документы).
+
+  mlRef?: string;
+
+  mlBasis?: "approved" | "draft";
+
   // Структурированное обоснование оценки: декомпозиция, факторы, допущения, AI-часть.
 
   estimateDetails?: {

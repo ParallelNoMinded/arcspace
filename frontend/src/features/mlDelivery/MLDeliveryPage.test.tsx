@@ -138,7 +138,7 @@ describe("MLDeliveryPage", () => {
     expect(mlFlagText("approved")).toBe("");
     api.get.mockResolvedValue({ ...empty, state: { version: 1, hasDS: true, docsStatus: "draft" } });
     const { unmount } = render(<MLDeliveryFlag projectId="p1" />);
-    expect(await screen.findByText("ML Delivery не проверен DS")).toBeTruthy();
+    expect(await screen.findByText("ML Delivery Pipeline не проверен DS")).toBeTruthy();
     unmount();
     api.get.mockResolvedValue({ ...empty, state: { version: 1, hasDS: true, docsStatus: "draft", stale: true } });
     const second = render(<MLDeliveryFlag projectId="p1" />);
@@ -157,33 +157,43 @@ describe("MLDeliveryPage", () => {
     expect(failed.container.textContent).toBe("");
   });
 
-  it("prepares DS tasks, applies the selected ones, refreshes the WBS store and shows before/after", async () => {
+  it("DS tasks job adds tasks to the WBS itself; the page shows the summary, duplicates and decisions left to the DS", async () => {
     const st = { version: 1, hasDS: true, docsVersion: 1, docsStatus: "draft" as const };
-    const proposal = { basis: "draft" as const, docsVersion: 1, createdAt: "2026-11-16T10:00:00Z", changes: [
-      { kind: "add" as const, key: "add:0", task: { name: "Guardrails", hours: 12, role: "ML-инженер", mlRef: "02 §5", storyId: "S1", rationale: "из 02" } },
-      { kind: "change" as const, key: "change:TSK-0010", manual: true, before: { id: "TSK-0010", storyId: "S1", name: "Золотой набор", hours: 16, mlRef: "05 §3" }, task: { name: "Золотой набор", hours: 20, mlRef: "05 §3" } },
-    ] };
+    const pending = { kind: "remove" as const, key: "remove:TSK-0012", before: { id: "TSK-0012", storyId: "S1", name: "Устарело", hours: 4, mlRef: "06 §1" } };
+    const manual = { kind: "change" as const, key: "change:TSK-0010", manual: true, before: { id: "TSK-0010", storyId: "S1", name: "Золотой набор", hours: 16, mlRef: "05 §3" }, task: { name: "Золотой набор", hours: 20, mlRef: "05 §3" } };
+    const estimate = { before: { at: "", fullHours: 40, aiHours: 10, tasks: 1 }, after: { at: "", fullHours: 52, aiHours: 22, tasks: 3 } };
     api.get.mockResolvedValue({ ...empty, state: st });
     api.tasks.mockResolvedValueOnce({ proposal: null, proposalStale: false, estimate: { after: { at: "", fullHours: 40, aiHours: 10, tasks: 1 } } })
-      .mockResolvedValueOnce({ proposal, proposalStale: false, estimate: { after: { at: "", fullHours: 40, aiHours: 10, tasks: 1 } } })
-      .mockResolvedValue({ proposal: { ...proposal, changes: [proposal.changes[1]] }, proposalStale: false,
-        estimate: { before: { at: "", fullHours: 40, aiHours: 10, tasks: 1 }, after: { at: "", fullHours: 52, aiHours: 22, tasks: 2 } } });
+      .mockResolvedValue({ proposal: { basis: "draft", docsVersion: 1, createdAt: "", changes: [manual, pending],
+        skipped: [{ name: "Настройка индекса", duplicateOf: "Настройка Managed RAG" }] }, proposalStale: false, estimate });
     api.startTasks.mockResolvedValue({ jobId: "jt" });
-    wait.mockResolvedValue({});
+    wait.mockResolvedValue({ added: 2, changed: 1, skipped: 1, pending: 2, warnings: 0 });
     api.applyTasks.mockResolvedValue({ applied: 1, state: { ...st, dsTasks: { basis: "draft" } }, estimate: {} });
     wbs.getWBSFlat.mockResolvedValue({ phases: [], epics: [], stories: [], tasks: [], risks: [] });
 
     render(<MLDeliveryPage projectId="p1" />);
     fireEvent.click(await screen.findByText("Обновить DS-задачи по документам"));
-    expect(await screen.findByText(/Guardrails/)).toBeTruthy();
-    expect(screen.getByText(/правилась вручную/)).toBeTruthy();
-    const apply = screen.getByText(/Применить выбранное/).closest("button") as HTMLButtonElement;
-    expect(apply.disabled).toBe(true); // пока ничего не отмечено, в WBS ничего не уйдёт
-    fireEvent.click(screen.getByLabelText("Применить add:0"));
-    fireEvent.click(apply);
-    await waitFor(() => expect(api.applyTasks).toHaveBeenCalledWith("p1", ["add:0"]));
+    expect(await screen.findByText(/Добавлено задач: 2, обновлено: 1, пропущено дублей: 1, ждут вашего решения: 2/)).toBeTruthy();
+    expect(api.applyTasks).not.toHaveBeenCalled(); // выбирать, что добавить, не нужно
     await waitFor(() => expect(wbs.replace).toHaveBeenCalledWith("p1", expect.objectContaining({ tasks: [] })));
-    expect(await screen.findByText(/разница: полная \+12, AI \+12/)).toBeTruthy();
+    expect(screen.getByText(/Не добавлено как дубли: 1/)).toBeTruthy();
+    expect(screen.getByText(/Ждёт вашего решения/)).toBeTruthy();
+    expect(screen.getByText(/правилась вручную/)).toBeTruthy();
+    expect(screen.getByText(/разница: полная \+12, AI \+12/)).toBeTruthy();
+
+    const apply = screen.getByText(/Применить выбранное/).closest("button") as HTMLButtonElement;
+    expect(apply.disabled).toBe(true); // решения DS без отметки не применяются
+    fireEvent.click(screen.getByLabelText("Применить remove:TSK-0012"));
+    fireEvent.click(apply);
+    await waitFor(() => expect(api.applyTasks).toHaveBeenCalledWith("p1", ["remove:TSK-0012"]));
+  });
+
+  it("SalesWiki block is visible for a draft with a hint, the button is disabled until approval", async () => {
+    api.get.mockResolvedValue({ ...empty, state: { version: 1, hasDS: true, docsVersion: 1, docsStatus: "draft" } });
+    render(<MLDeliveryPage projectId="p1" />);
+    const btn = (await screen.findByText("В SalesWiki")).closest("button") as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
+    expect(screen.getByText(/публикуются только утверждённые документы/)).toBeTruthy();
   });
 
   it("risk panel: lists open TBD with a summed hours range, hidden without DS part or questions", async () => {

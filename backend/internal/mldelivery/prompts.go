@@ -84,7 +84,7 @@ func docPrompt(dt DocType, template string, facts []Fact, notes string, ctxDocs 
 }
 
 // tasksPrompt — запрос DS-задач WBS по документам ML Delivery.
-func tasksPrompt(docs []Doc, stories []StoryRef, existing []ExistingTask, notes string) string {
+func tasksPrompt(docs []Doc, stories []StoryRef, existing, others []ExistingTask, notes string) string {
 	var b strings.Builder
 	b.WriteString(`Ты помогаешь DS-инженеру на пресейле составить DS-задачи для WBS по документам ML Delivery Pipeline.
 Задачи берёшь из компонентов System Design (02), контракта Service Spec (04), критериев и набора проверок Evaluation Plan (05) и плана поставки (06): всё, что нужно сделать, чтобы сервис заработал и прошёл оценку качества.
@@ -96,6 +96,8 @@ func tasksPrompt(docs []Doc, stories []StoryRef, existing []ExistingTask, notes 
 	b.WriteString(`, rationale — одной фразой, из чего получены часы, и чего в документах не хватает (TBD) для точной оценки.
 - storyId — id истории из списка ниже, куда задача относится по смыслу. Если подходящей истории нет, оставь storyId пустым и укажи newStory — название новой истории.
 - Задачи, которые уже есть в блоке «Существующие DS-задачи», не дублируй: чтобы изменить такую задачу, верни её с тем же id. Если задача больше не нужна, просто не возвращай её.
+- description — полное описание для исполнителя: что сделать, что на входе и что получится, из какого раздела документа; acceptanceCriteria — проверяемый критерий готовности. Задачи без описания система отбросит.
+- Не дублируй задачи из блока «Прочие задачи WBS»: если такая работа там уже есть, не возвращай её.
 - Не придумывай факты, которых нет в документах. Часы ставь по объёму работы из документов; если сведений мало, бери нижнюю разумную оценку и опиши это в rationale.
 - Ответ: только JSON {"tasks":[{"id":"","storyId":"","newStory":"","name":"","description":"","acceptanceCriteria":"","hours":0,"role":"","mlRef":"","rationale":""}]}, без пояснений.
 
@@ -110,6 +112,16 @@ func tasksPrompt(docs []Doc, stories []StoryRef, existing []ExistingTask, notes 
 	}
 	for _, e := range existing {
 		fmt.Fprintf(&b, "- %s | история %s | %s | %.1f ч | %s | %s\n", e.ID, e.StoryID, e.Name, e.Hours, e.Role, e.MLRef)
+	}
+	b.WriteString("\nПрочие задачи WBS (не дублируй):\n")
+	if len(others) == 0 {
+		b.WriteString("(нет)\n")
+	}
+	for i, e := range others {
+		if i >= 120 {
+			break
+		}
+		fmt.Fprintf(&b, "- история %s | %s\n", e.StoryID, e.Name)
 	}
 	if n := strings.TrimSpace(notes); n != "" {
 		b.WriteString("\nЗаметки DS:\n" + n + "\n")

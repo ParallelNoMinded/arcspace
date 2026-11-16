@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // DS-задачи WBS из документов ML Delivery. Модель предлагает задачи со ссылкой на документ
@@ -77,7 +78,55 @@ type Proposal struct {
 	DocsVersion int       `json:"docsVersion"`
 	Changes     []Change  `json:"changes"`
 	Warnings    []string  `json:"warnings,omitempty"`
+	Skipped     []Skipped `json:"skipped,omitempty"` // задачи, которые не добавлены, потому что такая уже есть в WBS
 	CreatedAt   time.Time `json:"createdAt"`
+}
+
+// Skipped — предложенная задача, совпавшая по названию с уже существующей.
+type Skipped struct {
+	Name        string `json:"name"`
+	DuplicateOf string `json:"duplicateOf"`
+}
+
+var titleStop = map[string]bool{"и": true, "в": true, "на": true, "по": true, "для": true, "с": true, "из": true, "к": true, "от": true, "до": true, "за": true, "при": true, "о": true, "об": true, "а": true, "или": true}
+
+func titleTokens(s string) map[string]bool {
+	out := map[string]bool{}
+	for _, w := range strings.FieldsFunc(strings.ToLower(strings.ReplaceAll(s, "ё", "е")), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+		if len([]rune(w)) > 5 { // грубая основа: «настройка»/«настройки» совпадают
+			w = string([]rune(w)[:5])
+		}
+		if !titleStop[w] {
+			out[w] = true
+		}
+	}
+	return out
+}
+
+// SimilarTitles — названия задач считаются дублем, если почти все значимые слова общие.
+func SimilarTitles(a, b string) bool {
+	ta, tb := titleTokens(a), titleTokens(b)
+	if len(ta) == 0 || len(tb) == 0 {
+		return false
+	}
+	common := 0
+	for w := range ta {
+		if tb[w] {
+			common++
+		}
+	}
+	minLen, union := len(ta), len(ta)+len(tb)-common
+	if len(tb) < minLen {
+		minLen = len(tb)
+	}
+	if common == union { // одинаковый набор слов
+		return true
+	}
+	// Короткое название целиком входит в длинное, либо наборы слов почти совпадают.
+	if minLen >= 2 && common == minLen {
+		return true
+	}
+	return minLen >= 3 && (float64(common)/float64(union) >= 0.7 || float64(common)/float64(minLen) >= 0.75)
 }
 
 // TaskHash — хеш полей задачи, которые правит человек; по нему видно ручные правки.
@@ -103,7 +152,11 @@ func ParseDSTasks(raw string) ([]DSTask, error) {
 
 // BuildProposal сводит предложенные задачи с существующими DS-задачами. Некорректные
 // предложения (нет названия, часов, ссылки на документ, истории) отбрасываются с предупреждением.
-func BuildProposal(proposed []DSTask, existing []ExistingTask, stories []StoryRef) Proposal {
+//
+// others — прочие задачи WBS (не DS): новая задача, похожая на любую из них или на уже принятую
+// выше, не добавляется, а попадает в Skipped. Задача без описания отбрасывается: DS получает
+// задачи с полным описанием.
+func BuildProposal(proposed []DSTask, existing, others []ExistingTask, stories []StoryRef) Proposal {
 	p := Proposal{Changes: []Change{}, CreatedAt: time.Now().UTC()}
 	storySet := map[string]bool{}
 	for _, s := range stories {
@@ -122,6 +175,9 @@ func BuildProposal(proposed []DSTask, existing []ExistingTask, stories []StoryRe
 			continue
 		case t.MLRef == "":
 			p.Warnings = append(p.Warnings, fmt.Sprintf("«%s»: нет ссылки на раздел документа", t.Name))
+			continue
+		case strings.TrimSpace(t.Description) == "":
+			p.Warnings = append(p.Warnings, fmt.Sprintf("«%s»: нет описания", t.Name))
 			continue
 		case t.Hours <= 0 || t.Hours > maxDSHours:
 			p.Warnings = append(p.Warnings, fmt.Sprintf("«%s»: часы вне диапазона (0; %d]", t.Name, maxDSHours))
@@ -148,6 +204,10 @@ func BuildProposal(proposed []DSTask, existing []ExistingTask, stories []StoryRe
 		tt := t
 		if !isUpdate {
 			tt.ID = ""
+			if dup := duplicateOf(t.Name, others, existing, p.Changes); dup != "" {
+				p.Skipped = append(p.Skipped, Skipped{Name: t.Name, DuplicateOf: dup})
+				continue
+			}
 			p.Changes = append(p.Changes, Change{Kind: "add", Key: fmt.Sprintf("add:%d", len(p.Changes)), Task: &tt})
 			continue
 		}
@@ -172,6 +232,26 @@ func BuildProposal(proposed []DSTask, existing []ExistingTask, stories []StoryRe
 	return p
 }
 
+// duplicateOf — название задачи, на которую похожа новая; пусто, если дубля нет.
+func duplicateOf(name string, others, existing []ExistingTask, accepted []Change) string {
+	for _, e := range others {
+		if SimilarTitles(name, e.Name) {
+			return e.Name
+		}
+	}
+	for _, e := range existing {
+		if SimilarTitles(name, e.Name) {
+			return e.Name
+		}
+	}
+	for _, c := range accepted {
+		if c.Kind == "add" && c.Task != nil && SimilarTitles(name, c.Task.Name) {
+			return c.Task.Name
+		}
+	}
+	return ""
+}
+
 func validRole(r string) bool {
 	for _, x := range DSRoles {
 		if x == r {
@@ -182,19 +262,19 @@ func validRole(r string) bool {
 }
 
 // ProposeTasks запрашивает у модели DS-задачи по документам и строит предложение.
-func ProposeTasks(ctx context.Context, llm LLM, docs []Doc, stories []StoryRef, existing []ExistingTask, notes string) (Proposal, error) {
-	raw, err := llm.Complete(ctx, "mldelivery.tasks", tasksPrompt(docs, stories, existing, notes), false)
+func ProposeTasks(ctx context.Context, llm LLM, docs []Doc, stories []StoryRef, existing, others []ExistingTask, notes string) (Proposal, error) {
+	raw, err := llm.Complete(ctx, "mldelivery.tasks", tasksPrompt(docs, stories, existing, others, notes), false)
 	if err != nil {
 		return Proposal{}, fmt.Errorf("mldelivery: DS-задачи: %w", err)
 	}
 	tasks, err := ParseDSTasks(raw)
 	if err != nil {
-		if raw, err = llm.Complete(ctx, "mldelivery.tasks", tasksPrompt(docs, stories, existing, notes), true); err != nil { // один повтор в обход кэша
+		if raw, err = llm.Complete(ctx, "mldelivery.tasks", tasksPrompt(docs, stories, existing, others, notes), true); err != nil { // один повтор в обход кэша
 			return Proposal{}, fmt.Errorf("mldelivery: DS-задачи: %w", err)
 		}
 		if tasks, err = ParseDSTasks(raw); err != nil {
 			return Proposal{}, err
 		}
 	}
-	return BuildProposal(tasks, existing, stories), nil
+	return BuildProposal(tasks, existing, others, stories), nil
 }

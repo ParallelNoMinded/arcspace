@@ -109,7 +109,7 @@ func TestMLDeliveryDSTasksFlow(t *testing.T) {
 	ctx := context.Background()
 	result := `{"wbsPhases":[{"id":"PH1","name":"MVP"}],"wbsEpics":[{"id":"E1","phaseId":"PH1","name":"Поиск"}],
 		"wbsStories":[{"id":"S1","epicId":"E1","name":"Ответы по ГОСТ"}],
-		"wbsTasks":[{"id":"TSK-0001","storyId":"S1","name":"Поиск","estimatedHours":40,"aiHours":10}]}`
+		"wbsTasks":[{"id":"TSK-0001","storyId":"S1","name":"Поиск по корпусу документов","estimatedHours":40,"aiHours":10}]}`
 	var id string
 	if err := pool.QueryRow(ctx, `INSERT INTO saved_projects (author, title, requirements, result) VALUES ('t@x','ds','prd',$1::jsonb) RETURNING id`, result).Scan(&id); err != nil {
 		t.Fatal(err)
@@ -122,15 +122,18 @@ func TestMLDeliveryDSTasksFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	fake := &tasksFake{answer: `{"tasks":[
-		{"storyId":"S1","name":"Guardrails","description":"фильтры","hours":12,"role":"ML-инженер","mlRef":"02 §5","rationale":"из 02"},
-		{"newStory":"Оценка качества","name":"Золотой набор","hours":16,"mlRef":"05 §2"}]}`}
-	set := &JobProcessorSet{Pool: pool, MLDeliveryLLM: func(context.Context, string, string, string) mldelivery.LLM { return fake }}
-	payload, _ := json.Marshal(mlDeliveryJobReq{ProjectID: id, Step: mlStepTasks})
-	if _, _, err := set.mlDeliveryProcessor(ctx, &jobs.Job{ID: "j", Author: "ds@x", Payload: payload}, func(string, interface{}) {}); err != nil {
-		t.Fatal(err)
+	runJob := func(answer string) map[string]any {
+		fake := &tasksFake{answer: answer}
+		set := &JobProcessorSet{Pool: pool, MLDeliveryLLM: func(context.Context, string, string, string) mldelivery.LLM { return fake }}
+		payload, _ := json.Marshal(mlDeliveryJobReq{ProjectID: id, Step: mlStepTasks})
+		raw, _, err := set.mlDeliveryProcessor(ctx, &jobs.Job{ID: "j", Author: "ds@x", Payload: payload}, func(string, interface{}) {})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out map[string]any
+		_ = json.Unmarshal(raw, &out)
+		return out
 	}
-
 	h := &ProjectHandler{Pool: pool}
 	do := func(method, sub, body string) (int, map[string]any) {
 		rec := httptest.NewRecorder()
@@ -139,13 +142,65 @@ func TestMLDeliveryDSTasksFlow(t *testing.T) {
 		_ = json.Unmarshal(rec.Body.Bytes(), &out)
 		return rec.Code, out
 	}
-	_, out := do(http.MethodGet, "tasks", "")
-	prop := out["proposal"].(map[string]any)
-	if len(prop["changes"].([]any)) != 2 || prop["basis"] != "draft" || out["proposalStale"] != false {
-		t.Fatalf("proposal: %v", out)
+
+	// Первый прогон: новые задачи попадают в WBS сами, дубль существующей и задача без описания — нет.
+	out := runJob(`{"tasks":[
+		{"storyId":"S1","name":"Guardrails","description":"фильтры ответа","hours":12,"role":"ML-инженер","mlRef":"02 §5","rationale":"из 02"},
+		{"newStory":"Оценка качества","name":"Золотой набор","description":"размеченный набор","hours":16,"mlRef":"05 §2"},
+		{"storyId":"S1","name":"Поиск по корпусу","description":"такая задача уже есть","hours":8,"mlRef":"02 §1"},
+		{"storyId":"S1","name":"Без описания","hours":3,"mlRef":"02 §2"}]}`)
+	if out["added"] != float64(2) || out["skipped"] != float64(1) || out["pending"] != float64(0) || out["warnings"] != float64(1) {
+		t.Fatalf("job result: %v", out)
 	}
-	if est := out["estimate"].(map[string]any); est["before"] != nil || est["after"].(map[string]any)["fullHours"].(float64) != 40 {
-		t.Fatalf("estimate before apply: %v", est)
+	_, got := do(http.MethodGet, "tasks", "")
+	prop := got["proposal"].(map[string]any)
+	if len(prop["changes"].([]any)) != 0 || len(prop["skipped"].([]any)) != 1 || prop["basis"] != "draft" || got["proposalStale"] != false {
+		t.Fatalf("proposal after auto-apply: %v", prop)
+	}
+	est := got["estimate"].(map[string]any)
+	if est["before"].(map[string]any)["fullHours"].(float64) != 40 || est["after"].(map[string]any)["fullHours"].(float64) != 68 {
+		t.Fatalf("before/after: %v", est)
+	}
+	res, _ := loadWBSResult(ctx, pool, id)
+	if len(res.WBSEpics) != 2 || len(res.WBSStories) != 2 || len(res.WBSTasks) != 3 {
+		t.Fatalf("wbs: %d epics %d stories %d tasks", len(res.WBSEpics), len(res.WBSStories), len(res.WBSTasks))
+	}
+	var guard WBSTask
+	for _, x := range res.WBSTasks {
+		if x.Name == "Guardrails" {
+			guard = x
+		}
+	}
+	if guard.MLRef != "02 §5" || guard.MLBasis != "draft" || guard.Description != "фильтры ответа" || guard.EstimateRationale != "из 02" {
+		t.Fatalf("DS task must carry the source, basis and full description: %+v", guard)
+	}
+
+	// DS правит задачу руками. Новый прогон: правка не перезаписывается молча (ждёт решения),
+	// а пропавшая из ответа DS-задача предлагается к удалению; ничего не применяется само.
+	for i := range res.WBSTasks {
+		if res.WBSTasks[i].ID == guard.ID {
+			res.WBSTasks[i].EstimatedHours = 99
+		}
+	}
+	if err := saveProjectResultKeys(ctx, pool, id, map[string]any{"wbsTasks": res.WBSTasks}); err != nil {
+		t.Fatal(err)
+	}
+	out = runJob(`{"tasks":[{"id":"` + guard.ID + `","storyId":"S1","name":"Guardrails","description":"фильтры ответа","hours":14,"mlRef":"02 §5"}]}`)
+	if out["added"] != float64(0) || out["changed"] != float64(0) || out["pending"] != float64(2) {
+		t.Fatalf("second job: %v", out)
+	}
+	_, got = do(http.MethodGet, "tasks", "")
+	changes := got["proposal"].(map[string]any)["changes"].([]any)
+	kinds := map[string]bool{}
+	for _, c := range changes {
+		m := c.(map[string]any)
+		kinds[m["kind"].(string)] = true
+		if m["kind"] == "change" && m["manual"] != true {
+			t.Errorf("manual edit must be flagged: %v", m)
+		}
+	}
+	if !kinds["change"] || !kinds["remove"] || len(changes) != 2 {
+		t.Fatalf("pending changes: %v", changes)
 	}
 
 	// Проверки входа.
@@ -155,36 +210,20 @@ func TestMLDeliveryDSTasksFlow(t *testing.T) {
 	if code, _ := do(http.MethodPost, "tasks/apply", `{"keys":["add:99"]}`); code != 400 {
 		t.Errorf("unknown key: %d", code)
 	}
-
-	// Применяем одно изменение: снимок «до» сохраняется, часы растут, второе остаётся на выбор.
-	code, out := do(http.MethodPost, "tasks/apply", `{"keys":["add:0"]}`)
-	if code != 200 || out["applied"].(float64) != 1 {
+	// DS решает: применить правку модели поверх своей.
+	code, out := do(http.MethodPost, "tasks/apply", `{"keys":["change:`+guard.ID+`"]}`)
+	if code != 200 || out["applied"] != float64(1) {
 		t.Fatalf("apply: %d %v", code, out)
 	}
-	est := out["estimate"].(map[string]any)
-	if est["before"].(map[string]any)["fullHours"].(float64) != 40 || est["after"].(map[string]any)["fullHours"].(float64) != 52 {
-		t.Fatalf("before/after: %v", est)
-	}
-	dsState := out["state"].(map[string]any)["dsTasks"].(map[string]any)
-	if dsState["basis"] != "draft" || dsState["appliedBy"] == "" {
-		t.Errorf("state: %v", dsState)
-	}
-	_, out = do(http.MethodGet, "tasks", "")
-	if len(out["proposal"].(map[string]any)["changes"].([]any)) != 1 {
-		t.Errorf("applied change must leave the proposal: %v", out["proposal"])
-	}
-
-	// Второе применение не затирает снимок «до».
-	if code, out = do(http.MethodPost, "tasks/apply", `{"keys":["add:1"]}`); code != 200 {
-		t.Fatalf("apply 2: %d %v", code, out)
+	res, _ = loadWBSResult(ctx, pool, id)
+	for _, x := range res.WBSTasks {
+		if x.ID == guard.ID && x.EstimatedHours != 14 {
+			t.Errorf("accepted change must set hours: %+v", x)
+		}
 	}
 	est = out["estimate"].(map[string]any)
-	if est["before"].(map[string]any)["fullHours"].(float64) != 40 || est["after"].(map[string]any)["fullHours"].(float64) != 68 {
-		t.Errorf("before must stay: %v", est)
-	}
-	res, _ := loadWBSResult(ctx, pool, id)
-	if len(res.WBSEpics) != 2 || len(res.WBSStories) != 2 || len(res.WBSTasks) != 3 {
-		t.Errorf("wbs after apply: %d epics %d stories %d tasks", len(res.WBSEpics), len(res.WBSStories), len(res.WBSTasks))
+	if est["before"].(map[string]any)["fullHours"].(float64) != 40 {
+		t.Errorf("before snapshot must not be overwritten: %v", est)
 	}
 
 	// Отметка DS «оценка проверена»: после применения можно, новое применение её сбрасывает.
@@ -195,23 +234,19 @@ func TestMLDeliveryDSTasksFlow(t *testing.T) {
 		t.Fatalf("unreview: %d %v", code, out)
 	}
 	do(http.MethodPost, "tasks/review", ``)
-	st2, _ := loadMLDelivery(ctx, pool, id)
-	if st2.EstimateReview == nil {
+	if st2, _ := loadMLDelivery(ctx, pool, id); st2.EstimateReview == nil {
 		t.Fatal("review not saved")
 	}
 	// Без применённых DS-задач отметку ставить не к чему.
-	if code, _ := (func() (int, map[string]any) {
-		var other string
-		_ = pool.QueryRow(ctx, `INSERT INTO saved_projects (author, title, requirements, result) VALUES ('t@x','o','p','{}') RETURNING id`).Scan(&other)
-		t.Cleanup(func() { _, _ = pool.Exec(ctx, `DELETE FROM saved_projects WHERE id=$1`, other) })
-		rec := httptest.NewRecorder()
-		h.handleMLDelivery(rec, httptest.NewRequest(http.MethodPost, "/x", strings.NewReader("")), other, []string{other, "ml-delivery", "tasks/review"})
-		return rec.Code, nil
-	})(); code != 400 {
-		t.Errorf("review without applied DS tasks: %d", code)
+	var other string
+	_ = pool.QueryRow(ctx, `INSERT INTO saved_projects (author, title, requirements, result) VALUES ('t@x','o','p','{}') RETURNING id`).Scan(&other)
+	t.Cleanup(func() { _, _ = pool.Exec(ctx, `DELETE FROM saved_projects WHERE id=$1`, other) })
+	rec := httptest.NewRecorder()
+	h.handleMLDelivery(rec, httptest.NewRequest(http.MethodPost, "/x", strings.NewReader("")), other, []string{other, "ml-delivery", "tasks/review"})
+	if rec.Code != 400 {
+		t.Errorf("review without applied DS tasks: %d", rec.Code)
 	}
-
-	// Без документов предложение не запускается; без очереди — 503.
+	// Без очереди постановка шага отвечает 503.
 	if code, _ := do(http.MethodPost, "tasks", `{}`); code != 503 {
 		t.Errorf("enqueue without job manager: %d", code)
 	}

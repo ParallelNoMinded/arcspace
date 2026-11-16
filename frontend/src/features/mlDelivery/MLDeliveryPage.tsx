@@ -42,6 +42,20 @@ export function MLDeliveryPage({ projectId }: { projectId: string }) {
   }, [projectId]);
 
   // Фоновая задача (факты или документы): ждём результат и перечитываем состояние и артефакты.
+  // «Обновить DS-задачи»: сервер сам добавляет новые задачи в WBS (без дублей); здесь — итог и свежий WBS.
+  const runDsJob = async () => {
+    setBusy(true); setError(""); setDsNote(""); setJob("Готовим и добавляем DS-задачи…");
+    try {
+      const r = await waitForJobResult<{ added: number; changed: number; skipped: number; pending: number; warnings: number }>((await mlDeliveryApi.startTasks(projectId)).jobId);
+      setDsNote(`Добавлено задач: ${r.added}, обновлено: ${r.changed}, пропущено дублей: ${r.skipped}, ждут вашего решения: ${r.pending}`);
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    try {
+      wbsStore.replace(projectId, await getWBSFlat(projectId));
+      setData(await mlDeliveryApi.get(projectId)); await loadDs(); setDsSel([]);
+    } catch { /* WBS подтянется при открытии редактора */ }
+    finally { setBusy(false); setJob(""); }
+  };
+
   const runJob = async (start: () => Promise<{ jobId: string }>, label: string) => {
     setBusy(true); setError(""); setJob(label);
     try {
@@ -192,17 +206,18 @@ export function MLDeliveryPage({ projectId }: { projectId: string }) {
             : <button type="button" disabled={busy || !st.docsVersion} onClick={() => void run(() => mlDeliveryApi.approve(projectId))}
                 className="h-9 px-3 rounded-md border border-[var(--border-color)] text-[12.5px] text-primary hover:bg-panel disabled:opacity-40 cursor-pointer">Утвердить документы</button>}
         </div>
-        {st.docsStatus === "approved" && (
+        {!!st.docsVersion && (
           <div className="space-y-1.5">
             <div className="flex gap-2 flex-wrap items-center">
               <input value={parentUrl} onChange={(e) => setParentUrl(e.target.value)} aria-label="Ссылка на родителя в SalesWiki"
                 placeholder={st.wiki ? "Родитель выбран; другая ссылка заменит его" : "Родитель в SalesWiki: найдём по названию треда или вставьте ссылку"}
                 className="flex-1 min-w-64 h-9 px-3 rounded-md border border-[var(--border-color)] bg-transparent text-[13px] text-primary" />
-              <button type="button" disabled={busy} onClick={() => void run(() => mlDeliveryApi.publish(projectId, parentUrl.trim()))}
+              <button type="button" disabled={busy || st.docsStatus !== "approved"} onClick={() => void run(() => mlDeliveryApi.publish(projectId, parentUrl.trim()))}
                 className="h-9 px-3 rounded-md border border-[var(--border-color)] text-[12.5px] text-primary hover:bg-panel disabled:opacity-40 cursor-pointer">
                 В SalesWiki
               </button>
             </div>
+            {st.docsStatus !== "approved" && <p className="text-[12.5px] text-secondary">В SalesWiki публикуются только утверждённые документы: сначала нажмите «Утвердить документы».</p>}
             {st.wiki?.publishedAt && (
               <p className="text-[12.5px] text-secondary">
                 В SalesWiki: версия {st.wiki.publishedVersion}, {fmt(st.wiki.publishedAt)}
@@ -253,11 +268,11 @@ export function MLDeliveryPage({ projectId }: { projectId: string }) {
           {st.dsTasks?.basis === "approved" && <span className="text-[12px] text-success">Основано на утверждённых документах</span>}
         </div>
         <p className="text-[12.5px] text-secondary">
-          Предлагает DS-задачи по документам (компоненты 02, контракт 04, оценка качества 05, план 06). В WBS попадает только то, что вы отметите.
+          Составляет DS-задачи по документам (компоненты 02, контракт 04, оценка качества 05, план 06) и сразу добавляет их в WBS с полным описанием и ссылкой на раздел документа. Задачи, похожие на уже существующие, не добавляются. Задачи помечены «ML Delivery Pipeline»; проверяет их DS. Обновление уже добавленных задач, которые вы правили вручную, и удаление устаревших — только по вашему решению ниже.
         </p>
         <div className="flex gap-2 flex-wrap">
           <button type="button" disabled={busy || !st.docsVersion}
-            onClick={() => void runJob(() => mlDeliveryApi.startTasks(projectId), "Готовим DS-задачи…")}
+            onClick={() => void runDsJob()}
             className="h-9 px-3 rounded-md border border-[var(--border-color)] text-[12.5px] text-primary hover:bg-panel disabled:opacity-40 cursor-pointer">
             Обновить DS-задачи по документам
           </button>
@@ -283,7 +298,14 @@ export function MLDeliveryPage({ projectId }: { projectId: string }) {
         )}
         {ds?.proposalStale && <p className="text-[12.5px] text-warning">Документы изменились после подготовки предложения: подготовьте его заново.</p>}
         {!!ds?.proposal?.warnings?.length && <p className="text-[12px] text-secondary">Отброшено моделью некорректных задач: {ds.proposal.warnings.length}</p>}
-        {ds?.proposal && ds.proposal.changes.length === 0 && <p className="text-[12.5px] text-secondary">Изменений нет: DS-задачи соответствуют документам.</p>}
+        {ds?.proposal && ds.proposal.changes.length === 0 && <p className="text-[12.5px] text-secondary">Решений не требуется: DS-задачи в WBS соответствуют документам.</p>}
+        {!!ds?.proposal?.skipped?.length && (
+          <details className="text-[12px] text-secondary">
+            <summary className="cursor-pointer">Не добавлено как дубли: {ds.proposal.skipped.length}</summary>
+            <ul className="mt-1 list-disc pl-5">{ds.proposal.skipped.map((k, i) => <li key={i}>«{k.name}» похожа на «{k.duplicateOf}»</li>)}</ul>
+          </details>
+        )}
+        {!!ds?.proposal?.changes.length && <p className="text-[12.5px] text-primary">Ждёт вашего решения:</p>}
         {!!ds?.proposal?.changes.length && (
           <ul className="divide-y divide-[var(--border-color)]">
             {ds.proposal.changes.map((c) => (

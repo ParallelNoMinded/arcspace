@@ -1,4 +1,4 @@
-// Флаг «ML Delivery не проверен DS» для проекта с DS-частью. Ничего не блокирует: это только подсказка
+// Флаг «ML Delivery Pipeline не проверен DS» для проекта с DS-частью. Ничего не блокирует: это только подсказка
 // рядом с «В Долю». Ошибки загрузки молча скрывают флаг.
 
 import { useEffect, useState } from "react";
@@ -6,9 +6,9 @@ import { AlertTriangle } from "lucide-react";
 import { mlDeliveryApi, type MLDeliveryState } from "./api";
 
 export const mlFlagText = (badge: string | undefined) =>
-  badge === "stale" ? "ML Delivery: PRD изменился, нужна повторная проверка DS"
+  badge === "stale" ? "ML Delivery Pipeline: PRD изменился, нужна повторная проверка DS"
     : badge === "estimate" ? "Оценка DS-части не проверена"
-    : badge === "unchecked" ? "ML Delivery не проверен DS" : "";
+    : badge === "unchecked" ? "ML Delivery Pipeline не проверен DS" : "";
 
 /** Значок состояния DS-части: тот же порядок проверок, что у сводки проекта на сервере. */
 export function mlBadge(state: MLDeliveryState): "stale" | "estimate" | "approved" | "unchecked" {

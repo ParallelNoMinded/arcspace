@@ -18,6 +18,20 @@ export function scopeOf(selected: ReadonlySet<string>): TaskScope {
   return { epics: pick("epic"), stories: pick("story"), tasks: pick("task") };
 }
 
+/** Сколько историй и задач заменит перегенерация выбранного (зеркало TaskScope.storyIDs на сервере). */
+export function scopeImpact(
+  selected: ReadonlySet<string>,
+  flat: { stories: { id: string; epicId: string }[]; tasks: { id: string; storyId: string; track?: string }[] },
+  track: "full" | "ai",
+): { stories: number; tasks: number } {
+  const sc = scopeOf(selected);
+  const ids = new Set<string>(sc.stories);
+  for (const st of flat.stories) if (sc.epics?.includes(st.epicId)) ids.add(st.id);
+  for (const t of flat.tasks) if (sc.tasks?.includes(t.id)) ids.add(t.storyId);
+  const inTrack = (t: { track?: string }) => (t.track === "ai") === (track === "ai");
+  return { stories: ids.size, tasks: flat.tasks.filter((t) => ids.has(t.storyId) && inTrack(t)).length };
+}
+
 export function SelectBox({ kind, id, name }: { kind: "epic" | "story" | "task"; id: string; name: string }) {
   const sel = useWBSSelection();
   if (!sel) return null;

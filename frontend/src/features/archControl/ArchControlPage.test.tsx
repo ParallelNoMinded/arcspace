@@ -100,7 +100,7 @@ describe("ArchControlPage", () => {
     ml.get.mockResolvedValue({ state: { version: 1, hasDS: true, docsStatus: "draft" }, rocketChatEnabled: true });
     const open = vi.fn();
     render(<ArchControlPage projectId="p1" onOpenMLDelivery={open} />);
-    expect(await screen.findByText("ML Delivery не проверен DS")).toBeTruthy();
+    expect(await screen.findByText("ML Delivery Pipeline не проверен DS")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "открыть" }));
     expect(open).toHaveBeenCalled();
   });

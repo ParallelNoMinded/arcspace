@@ -14,8 +14,7 @@ import { Label } from "./ui/label";
 import { plural, type EstimateMode } from "@/domain/wbs/estimate";
 import { TRACK_LABEL, taskTrack, type TaskTrack } from "@/domain/wbs/tracks";
 import type { GenerateTrack } from "../../services/wbsFlatApi";
-import { scopeOf, useWBSSelection } from "./selection";
-import { MLDeliveryFlag } from "../../features/mlDelivery/MLDeliveryFlag";
+import { scopeImpact, scopeOf, useWBSSelection } from "./selection";
 import { ModelPickerModal } from "../ModelPickerModal";
 import type { ModelChoice } from "../../domain/modelPick";
 
@@ -136,7 +135,9 @@ export function WBSArcspaceActions({ projectId, projectName, estimateMode = "ful
   const regenerateSelected = () => {
     if (!selection || selectedCount === 0) return;
     const track: GenerateTrack = estimateMode === "ai" ? "ai" : "full";
-    if (!window.confirm(`Задачи выбранных элементов (${selectedCount}) в наборе «${TRACK_LABEL[track]}» будут заменены новыми: ручные правки этих задач пропадут, остальные не тронем. Продолжить?`)) return;
+    const impact = scopeImpact(selection.selected, store.getFlat(projectId), track);
+    // Единица перегенерации — история: выбранная задача заменяет все задачи своей истории.
+    if (!window.confirm(`Будут заменены все задачи набора «${TRACK_LABEL[track]}» в ${impact.stories} ${plural(impact.stories, ["истории", "историях", "историях"])}: ${impact.tasks} ${plural(impact.tasks, ["задача", "задачи", "задач"])}. Ручные правки в них пропадут, остальные истории не тронем. Продолжить?`)) return;
     setScoped(true);
     setPickTrack(track);
   };
@@ -322,7 +323,6 @@ export function WBSArcspaceActions({ projectId, projectName, estimateMode = "ful
           <Hammer className="h-3.5 w-3.5" /> Пересоздать выбранное ({selectedCount})
         </Button>
       )}
-      <MLDeliveryFlag projectId={projectId} />
       <Button
         data-tour="wbs-export-dolya"
         size="sm"

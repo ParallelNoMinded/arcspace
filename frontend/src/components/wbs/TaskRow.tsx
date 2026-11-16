@@ -91,6 +91,12 @@ export function TaskRow({ task, taskIndex, storyIndex, epicIndex, phaseIndex, cu
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-1.5 flex-wrap">
           <span className="text-[13px] text-secondary truncate">{task.name}</span>
+          {task.mlRef && (
+            <span className="text-[10.5px] shrink-0 rounded bg-[var(--accent)]/15 px-1.5 py-0.5 text-[var(--accent)]"
+              title={`Из ML Delivery Pipeline: ${task.mlRef}${task.mlBasis === "draft" ? ". Основано на непроверенных документах" : ""}`}>
+              ML Delivery Pipeline{task.mlBasis === "draft" ? " · черновик" : ""}
+            </span>
+          )}
           {task.predecessor && (
             <span className="text-[11.25px] font-mono text-muted flex items-center gap-0.5 shrink-0">
               <ArrowRight className="h-3 w-3" />

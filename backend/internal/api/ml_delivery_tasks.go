@@ -109,7 +109,7 @@ func (s *JobProcessorSet) mlTasksStep(ctx context.Context, job *jobs.Job, req ml
 	}
 	emit("progress", map[string]any{"status": "tasks"})
 	p, err := mldelivery.ProposeTasks(ctx, s.mlLLM(ctx, job.Author, req.Provider, req.Model, nil), docs,
-		storyRefs(res.WBSEpics, res.WBSStories), existingDSTasks(res.WBSTasks), st.Notes)
+		storyRefs(res.WBSEpics, res.WBSStories), existingDSTasks(res.WBSTasks), otherTasks(res.WBSTasks), st.Notes)
 	if err != nil {
 		return nil, "", err
 	}
@@ -122,12 +122,46 @@ func (s *JobProcessorSet) mlTasksStep(ctx context.Context, job *jobs.Job, req ml
 		st.DSTasks = &mldelivery.DSTasksState{}
 	}
 	st.DSTasks.ProposalAt, st.DSTasks.ProposalVersion = &now, st.DocsVersion
+
+	// Новые задачи и обновления не правленных вручную задач попадают в WBS сразу; удаление и перезапись
+	// ручных правок остаются предложением до решения DS. Применённое помечено mlRef и базой (черновик/утверждено).
+	auto := map[string]bool{}
+	added, changed := 0, 0
+	for _, c := range p.Changes {
+		switch {
+		case c.Kind == "add":
+			auto[c.Key] = true
+			added++
+		case c.Kind == "change" && !c.Manual:
+			auto[c.Key] = true
+			changed++
+		}
+	}
+	pending := len(p.Changes) - len(auto)
+	var applyErr error
+	if len(auto) > 0 {
+		_, applyErr = applyDSProposal(ctx, s.Pool, req.ProjectID, job.Author, &st, &p, auto)
+	}
 	if err := s.saveMLState(ctx, req.ProjectID, &st, job.Author); err != nil {
 		return nil, "", err
 	}
-	emit("done", map[string]any{"changes": len(p.Changes)})
-	out, err := json.Marshal(map[string]any{"changes": len(p.Changes), "warnings": len(p.Warnings)})
+	if applyErr != nil {
+		return nil, "", fmt.Errorf("DS-задачи не применены: %w", applyErr)
+	}
+	emit("done", map[string]any{"added": added, "changed": changed})
+	out, err := json.Marshal(map[string]any{"added": added, "changed": changed, "skipped": len(p.Skipped), "pending": pending, "warnings": len(p.Warnings)})
 	return out, req.ProjectID, err
+}
+
+// otherTasks — задачи полного трека, которые не пришли из ML Delivery: новая DS-задача не должна их дублировать.
+func otherTasks(tasks []WBSTask) []mldelivery.ExistingTask {
+	var out []mldelivery.ExistingTask
+	for _, t := range tasks {
+		if t.MLRef == "" && !isAITask(t) {
+			out = append(out, mldelivery.ExistingTask{ID: t.ID, StoryID: t.StoryID, Name: t.Name})
+		}
+	}
+	return out
 }
 
 // estimateHours — часы WBS для «до/после»: полная разработка и AI-разработка (если AI-набора нет,
@@ -311,16 +345,56 @@ func (h *ProjectHandler) mlTasksGet(ctx context.Context, w http.ResponseWriter, 
 	})
 }
 
-// mlTasksApply применяет выбранные изменения. Снимок «до» делается один раз, перед первым применением.
+// dsConflictError — предложение не применимо к текущему WBS (задачу уже удалили или переименовали).
+type dsConflictError struct{ error }
+
+func (e dsConflictError) Unwrap() error { return e.error }
+
+// applyDSProposal применяет изменения из набора keys к WBS проекта, запоминает снимок «до» (только при
+// первом применении), обновляет состояние st и убирает применённое из предложения. Состояние в базу
+// пишет вызывающий. Возвращает число применённых изменений.
+func applyDSProposal(ctx context.Context, pool *pgxpool.Pool, projectID, user string, st *mldelivery.State, p *mldelivery.Proposal, set map[string]bool) (int, error) {
+	res, err := loadWBSResult(ctx, pool, projectID)
+	if err != nil {
+		return 0, err
+	}
+	before := snapshotOf(res.WBSTasks)
+	wb := dsWBS{Phases: res.WBSPhases, Epics: res.WBSEpics, Stories: res.WBSStories, Tasks: res.WBSTasks, Risks: res.WBSRisks}
+	basis := dsBasis(*st)
+	n, err := applyDSChanges(&wb, *p, set, basis)
+	if err != nil {
+		return n, dsConflictError{err}
+	}
+	if err := saveProjectResultKeys(ctx, pool, projectID, map[string]any{
+		"wbsEpics": wb.Epics, "wbsStories": wb.Stories, "wbsTasks": wb.Tasks, "wbsRisks": wb.Risks}); err != nil {
+		return n, err
+	}
+	snapshotProjectGraph(ctx, pool, projectID, user, "ml delivery ds tasks")
+	now := time.Now().UTC()
+	if st.EstimateBefore == nil {
+		st.EstimateBefore = &before
+	}
+	if st.DSTasks == nil {
+		st.DSTasks = &mldelivery.DSTasksState{}
+	}
+	st.DSTasks.Basis, st.DSTasks.AppliedAt, st.DSTasks.AppliedBy = basis, &now, user
+	st.EstimateReview = nil // оценка изменилась: прежняя отметка DS недействительна
+	rest := p.Changes[:0:0]
+	for _, c := range p.Changes {
+		if !set[c.Key] {
+			rest = append(rest, c)
+		}
+	}
+	p.Changes = rest
+	_ = saveMLProposal(ctx, pool, projectID, user, *p)
+	return n, nil
+}
+
+// mlTasksApply применяет выбранные пользователем изменения (то, что осталось после автоматического применения).
 func (h *ProjectHandler) mlTasksApply(ctx context.Context, w http.ResponseWriter, projectID, user string, st mldelivery.State, keys []string) {
 	p, err := loadMLProposal(ctx, h.Pool, projectID)
 	if err != nil || p == nil {
 		JSONError(w, "предложение не подготовлено", http.StatusBadRequest)
-		return
-	}
-	res, err := loadWBSResult(ctx, h.Pool, projectID)
-	if err != nil {
-		JSONError(w, "project not found", http.StatusNotFound)
 		return
 	}
 	set := map[string]bool{}
@@ -341,41 +415,20 @@ func (h *ProjectHandler) mlTasksApply(ctx context.Context, w http.ResponseWriter
 		JSONError(w, "не выбрано ни одного изменения", http.StatusBadRequest)
 		return
 	}
-	before := snapshotOf(res.WBSTasks)
-	wb := dsWBS{Phases: res.WBSPhases, Epics: res.WBSEpics, Stories: res.WBSStories, Tasks: res.WBSTasks, Risks: res.WBSRisks}
-	basis := dsBasis(st)
-	n, err := applyDSChanges(&wb, *p, set, basis)
-	if err != nil {
+	n, err := applyDSProposal(ctx, h.Pool, projectID, user, &st, p, set)
+	var conflict dsConflictError
+	switch {
+	case errors.As(err, &conflict):
 		JSONError(w, err.Error(), http.StatusConflict) // WBS изменился после подготовки предложения
 		return
-	}
-	if err := saveProjectResultKeys(ctx, h.Pool, projectID, map[string]any{
-		"wbsEpics": wb.Epics, "wbsStories": wb.Stories, "wbsTasks": wb.Tasks, "wbsRisks": wb.Risks}); err != nil {
-		slog.Error("ml-delivery: save DS tasks", "project", projectID, "error", err)
+	case err != nil:
+		slog.Error("ml-delivery: apply DS tasks", "project", projectID, "error", err)
 		JSONError(w, "database error", http.StatusInternalServerError)
 		return
 	}
-	snapshotProjectGraph(ctx, h.Pool, projectID, user, "ml delivery ds tasks")
-	now := time.Now().UTC()
-	if st.EstimateBefore == nil {
-		st.EstimateBefore = &before
-	}
-	if st.DSTasks == nil {
-		st.DSTasks = &mldelivery.DSTasksState{}
-	}
-	st.DSTasks.Basis, st.DSTasks.AppliedAt, st.DSTasks.AppliedBy = basis, &now, user
-	st.EstimateReview = nil // оценка изменилась: прежняя отметка DS недействительна
 	if !h.saveMLState(ctx, w, projectID, &st, user) {
 		return
 	}
-	// Применённые изменения из предложения убираем: остальные остаются на выбор.
-	rest := p.Changes[:0:0]
-	for _, c := range p.Changes {
-		if !set[c.Key] {
-			rest = append(rest, c)
-		}
-	}
-	p.Changes = rest
-	_ = saveMLProposal(ctx, h.Pool, projectID, user, *p)
-	writeJSON(w, http.StatusOK, map[string]any{"applied": n, "state": st, "estimate": mlEstimate{Before: st.EstimateBefore, After: snapshotOf(wb.Tasks)}})
+	res, _ := loadWBSResult(ctx, h.Pool, projectID)
+	writeJSON(w, http.StatusOK, map[string]any{"applied": n, "state": st, "estimate": mlEstimate{Before: st.EstimateBefore, After: snapshotOf(res.WBSTasks)}})
 }
