@@ -21,6 +21,7 @@ import { GpuCalcPage } from "./GpuCalcPage";
 import { CalibrationPage } from "./CalibrationPage";
 // Контроль архитектуры — отдельный модуль со своим бандлом (cytoscape).
 const ArchControlPage = lazy(() => import("../features/archControl").then((m) => ({ default: m.ArchControlPage })));
+import { DSRiskPanel } from "../features/mlDelivery/DSRiskPanel";
 const MLDeliveryPage = lazy(() => import("../features/mlDelivery").then((m) => ({ default: m.MLDeliveryPage })));
 import { AgentDialog } from "../components/AgentDialog";
 import { NormsPage } from "./NormsPage";
@@ -635,6 +636,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
           <div className="h-full overflow-y-auto flex flex-col">
             <div className="shrink-0">
               <NormRiskPanel projectId={s.projectId} norms={s.allNorms} />
+              <DSRiskPanel projectId={s.projectId} />
             </div>
             <div className="flex-1 min-h-[320px]">
               <RiskPanel
@@ -658,6 +660,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
           <div className="h-full overflow-y-auto flex flex-col">
             <div className="shrink-0">
               <NormRiskPanel projectId={s.projectId} norms={s.allNorms} />
+              <DSRiskPanel projectId={s.projectId} />
             </div>
             <div className="flex-1 min-h-[320px]">
               <RiskPanel

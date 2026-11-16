@@ -14,6 +14,7 @@ vi.mock("../../components/wbs/wbs-store", () => ({ replace: wbs.replace }));
 import { MLDeliveryPage } from "./MLDeliveryPage";
 import { stripFrontMatter } from "./MarkdownDoc";
 import { MLDeliveryFlag, mlFlagText } from "./MLDeliveryFlag";
+import { DSRiskPanel, hoursRange } from "./DSRiskPanel";
 
 beforeEach(() => {
   Object.values(api).forEach((f) => f.mockReset());
@@ -182,5 +183,27 @@ describe("MLDeliveryPage", () => {
     await waitFor(() => expect(api.applyTasks).toHaveBeenCalledWith("p1", ["add:0"]));
     await waitFor(() => expect(wbs.replace).toHaveBeenCalledWith("p1", expect.objectContaining({ tasks: [] })));
     expect(await screen.findByText(/разница: полная \+12, AI \+12/)).toBeTruthy();
+  });
+
+  it("risk panel: lists open TBD with a summed hours range, hidden without DS part or questions", async () => {
+    expect(hoursRange("сайзинг, +8–16 ч")).toEqual([8, 16]);
+    expect(hoursRange("20 ч на разметку")).toEqual([20, 20]);
+    expect(hoursRange("влияет на срок")).toBeNull();
+    const tbd = (question: string, impact: string) => ({ doc: "05", question, owner: "DS Lead", impact });
+    api.get.mockResolvedValue({ ...empty, state: { version: 1, hasDS: true, docsStatus: "draft" } });
+    api.artifacts.mockResolvedValue({ facts: [], docs: [
+      { num: "05", title: "Evaluation Plan", generatedAt: "", tbd: [tbd("Какой знаменатель?", "+8–16 ч"), tbd("Кто размечает?", "до 10 ч"), tbd("Где датасет?", "срок")] },
+      { num: "07", title: "Security", na: true, generatedAt: "", tbd: [tbd("не должен считаться", "99 ч")] },
+    ] });
+    const { unmount } = render(<DSRiskPanel projectId="p1" />);
+    expect(await screen.findByText("Какой знаменатель?")).toBeTruthy();
+    expect(screen.getByText(/Влияние на часы: 18–26 ч \(по 2 из 3\)/)).toBeTruthy();
+    expect(screen.getByText(/документы ML Delivery не утверждены DS/)).toBeTruthy();
+    expect(screen.queryByText("не должен считаться")).toBeNull();
+    unmount();
+    api.get.mockResolvedValue(empty);
+    const none = render(<DSRiskPanel projectId="p1" />);
+    await waitFor(() => expect(api.get).toHaveBeenCalled());
+    expect(none.container.textContent).toBe("");
   });
 });

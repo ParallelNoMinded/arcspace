@@ -30,6 +30,7 @@ func projectFindings(ctx context.Context, pool *pgxpool.Pool, projectID string, 
 	findings := append(archgraph.Validate(g), consistencyGraphFindings(ctx, pool, projectID)...)
 	findings = append(findings, controlGapFindings(g)...)
 	findings = append(findings, codeDriftFindings(ctx, pool, projectID, g)...)
+	findings = append(findings, mlDeliveryFindings(ctx, pool, projectID)...)
 	return append(findings, instabilityFindings(g)...)
 }
 

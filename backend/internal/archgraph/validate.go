@@ -32,6 +32,8 @@ const (
 	ClassInstability = "instability"
 	// ClassImplementation — дизайн расходится с кодом (internal/codegraph).
 	ClassImplementation = "implementation_drift"
+	// ClassDSReview — DS-часть не проверена или расходится с PRD (ML Delivery, правила без модели).
+	ClassDSReview = "ds_review"
 )
 
 // edgeRules: which node kinds an edge kind may connect. Missing entry — any.

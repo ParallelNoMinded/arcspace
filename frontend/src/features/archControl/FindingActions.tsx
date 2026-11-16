@@ -18,7 +18,7 @@ const TABS: FixTab[] = ["c1", "c2", "c3", "deploy", "sequence", "er", "api"];
 
 /** Схема, где чинится находка; null — чинится решением или планом работ. */
 export function fixTabOf(f: Pick<Finding, "tab" | "dim" | "class">): FixTab | null {
-  if (f.class === "control_gap" || f.class === "design_wbs_gap") return null;
+  if (f.class === "control_gap" || f.class === "design_wbs_gap" || f.class === "ds_review") return null;
   if (f.tab && (TABS as string[]).includes(f.tab)) return f.tab as FixTab;
   return TAB_BY_DIM[f.dim] ?? null;
 }
