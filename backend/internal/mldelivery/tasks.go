@@ -47,14 +47,15 @@ type DSTask struct {
 
 // ExistingTask — DS-задача, уже лежащая в WBS (MLRef не пуст).
 type ExistingTask struct {
-	ID          string  `json:"id"`
-	StoryID     string  `json:"storyId"`
-	Name        string  `json:"name"`
-	Description string  `json:"description,omitempty"`
-	Hours       float64 `json:"hours"`
-	Role        string  `json:"role,omitempty"`
-	MLRef       string  `json:"mlRef"`
-	MLHash      string  `json:"mlHash,omitempty"` // хеш полей на момент последней генерации
+	ID                 string  `json:"id"`
+	StoryID            string  `json:"storyId"`
+	Name               string  `json:"name"`
+	Description        string  `json:"description,omitempty"`
+	AcceptanceCriteria string  `json:"acceptanceCriteria,omitempty"`
+	Hours              float64 `json:"hours"`
+	Role               string  `json:"role,omitempty"`
+	MLRef              string  `json:"mlRef"`
+	MLHash             string  `json:"mlHash,omitempty"` // хеш полей на момент последней генерации
 }
 
 // StoryRef — история WBS, к которой можно привязать задачу.
@@ -136,13 +137,23 @@ func SimilarTitles(a, b string) bool {
 }
 
 // TaskHash — хеш полей задачи, которые правит человек; по нему видно ручные правки.
-func TaskHash(storyID, name, description string, hours float64, role string) string {
-	h := sha1.Sum([]byte(fmt.Sprintf("%s|%s|%s|%.2f|%s", storyID, name, description, hours, role)))
-	return hex.EncodeToString(h[:6])
+func TaskHash(storyID, name, description string, hours float64, role string, criteria ...string) string {
+	s := fmt.Sprintf("%s|%s|%s|%.2f|%s", storyID, name, description, hours, role)
+	prefix := ""
+	if len(criteria) > 0 {
+		s += "|" + criteria[0]
+		prefix = "v2:"
+	}
+	h := sha1.Sum([]byte(s))
+	return prefix + hex.EncodeToString(h[:6])
 }
 
 func (e ExistingTask) edited() bool {
-	return e.MLHash != "" && TaskHash(e.StoryID, e.Name, e.Description, e.Hours, e.Role) != e.MLHash
+	if strings.HasPrefix(e.MLHash, "v2:") {
+		return TaskHash(e.StoryID, e.Name, e.Description, e.Hours, e.Role, e.AcceptanceCriteria) != e.MLHash
+	}
+	// Старый хеш не хранил критерии: их происхождение неизвестно, сохраняем до решения DS.
+	return e.AcceptanceCriteria != "" || (e.MLHash != "" && TaskHash(e.StoryID, e.Name, e.Description, e.Hours, e.Role) != e.MLHash)
 }
 
 // ParseDSTasks разбирает ответ модели: {"tasks":[...]}.
@@ -227,7 +238,7 @@ func BuildProposal(proposed []DSTask, existing, others []ExistingTask, stories [
 			continue
 		}
 		matched[cur.ID] = true
-		if cur.Name == t.Name && cur.Description == t.Description && cur.Hours == t.Hours && cur.Role == t.Role && cur.StoryID == t.StoryID && cur.MLRef == t.MLRef {
+		if cur.Name == t.Name && cur.Description == t.Description && cur.AcceptanceCriteria == t.AcceptanceCriteria && cur.Hours == t.Hours && cur.Role == t.Role && cur.StoryID == t.StoryID && cur.MLRef == t.MLRef {
 			continue // без изменений
 		}
 		c := cur

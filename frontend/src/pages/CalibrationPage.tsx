@@ -267,6 +267,7 @@ function RunView({ run, progress, tab, setTab, onReanalyze, onDecided }: {
         <span>против «{run.expertProjectName || run.fileName}»</span>
         <span className="badge badge-neutral">{run.track === "ai" ? "AI-разработка" : "полная разработка"}</span>
         <span className={`badge ${STATUS[run.status].badge}`}>{STATUS[run.status].label}</span>
+        {c?.mlDelivery && <span className="badge badge-neutral">ML Delivery при загрузке CSV: {c.mlDelivery.hasDS ? c.mlDelivery.approved ? `утверждён, версия ${c.mlDelivery.docsVersion}` : "не утверждён" : "DS-части нет"}</span>}
         {usageLabel(run.usage) && (
           <span className="text-[12px] text-muted" title={usageDetails(run.usage)} data-testid="calibration-usage">Hermes: {usageLabel(run.usage)}</span>
         )}

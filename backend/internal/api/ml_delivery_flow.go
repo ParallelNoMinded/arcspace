@@ -22,6 +22,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -32,10 +33,11 @@ import (
 	"arcspace/backend/internal/jobs"
 	"arcspace/backend/internal/mldelivery"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func loadMLDelivery(ctx context.Context, pool *pgxpool.Pool, projectID string) (mldelivery.State, error) {
+func loadMLDelivery(ctx context.Context, pool mlDB, projectID string) (mldelivery.State, error) {
 	var raw []byte
 	if err := pool.QueryRow(ctx, `SELECT COALESCE(result->'mlDelivery', 'null'::jsonb) FROM saved_projects WHERE id=$1`, projectID).Scan(&raw); err != nil {
 		return mldelivery.State{}, err
@@ -49,7 +51,22 @@ func loadMLDelivery(ctx context.Context, pool *pgxpool.Pool, projectID string) (
 	return st, nil
 }
 
-func saveMLDelivery(ctx context.Context, pool *pgxpool.Pool, projectID string, st mldelivery.State) error {
+func saveMLDelivery(ctx context.Context, pool *pgxpool.Pool, projectID string, st mldelivery.State, expectedVersion ...int) error {
+	if len(expectedVersion) > 0 {
+		b, err := json.Marshal(st)
+		if err != nil {
+			return err
+		}
+		tag, err := pool.Exec(ctx, `UPDATE saved_projects SET result=COALESCE(result,'{}'::jsonb)||jsonb_build_object('mlDelivery',$2::jsonb),updated_at=NOW()
+		WHERE id=$1 AND COALESCE((result->'mlDelivery'->>'docsVersion')::int,0)=$3`, projectID, string(b), expectedVersion[0])
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return errMLRevision
+		}
+		return nil
+	}
 	return saveProjectResultKeys(ctx, pool, projectID, map[string]any{"mlDelivery": st})
 }
 
@@ -199,7 +216,12 @@ func (h *ProjectHandler) handleMLDelivery(w http.ResponseWriter, r *http.Request
 				if facts == nil {
 					facts = []mldelivery.Fact{}
 				}
-				writeJSON(w, http.StatusOK, map[string]any{"facts": facts, "docs": docs})
+				quality, qerr := mlQuality(ctx, h.Pool, projectID, st, facts, docs)
+				if qerr != nil {
+					JSONError(w, "database error", http.StatusInternalServerError)
+					return
+				}
+				writeJSON(w, http.StatusOK, map[string]any{"facts": facts, "docs": docs, "quality": quality})
 				return
 			}
 		}
@@ -216,16 +238,18 @@ func (h *ProjectHandler) handleMLDelivery(w http.ResponseWriter, r *http.Request
 			JSONError(w, "нужен существующий документ и непустой текст", http.StatusBadRequest)
 			return
 		}
-		tbd, _ := json.Marshal(mldelivery.ExtractTBD(dt.Num, body.Markdown))
-		tag, err := h.Pool.Exec(ctx, `UPDATE ml_delivery_docs SET markdown=$3, na=FALSE, na_reason='', tbd=$4::jsonb, edited_by=$5, edited_at=NOW() WHERE project_id=$1 AND num=$2`,
-			projectID, dt.Num, body.Markdown, string(tbd), user)
-		if err != nil || tag.RowsAffected() == 0 {
+		st, err = editMLDoc(ctx, h.Pool, projectID, dt.Num, body.Markdown, user)
+		if errors.Is(err, pgx.ErrNoRows) {
 			JSONError(w, "документ ещё не создан", http.StatusNotFound)
 			return
 		}
-		docs, _ := loadMLDocs(ctx, h.Pool, projectID)
-		st.DocsStatus, st.Approval, st.OpenTBD = mldelivery.StatusDraft, nil, countOpenTBD(docs) // правка снимает подтверждение
-		if !h.saveMLState(ctx, w, projectID, &st, user) {
+		if err != nil {
+			JSONError(w, "database error", http.StatusInternalServerError)
+			return
+		}
+		docs, err := loadMLDocs(ctx, h.Pool, projectID)
+		if err != nil {
+			JSONError(w, "database error", http.StatusInternalServerError)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"state": st, "docs": docs})
@@ -269,9 +293,52 @@ func (h *ProjectHandler) handleMLDelivery(w http.ResponseWriter, r *http.Request
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"state": st, "rocketChatEnabled": cfg.Enabled()})
 
+	case rest == "audit" && r.Method == http.MethodPost:
+		h.enqueueMLDelivery(w, r, mlDeliveryJobReq{ProjectID: projectID, Step: mlStepAudit}, user)
+	case rest == "gaps" && r.Method == http.MethodPost:
+		p, _, err := loadPassport(ctx, h.Pool, projectID)
+		if err != nil {
+			JSONError(w, "database error", http.StatusInternalServerError)
+			return
+		}
+		if p == nil || p.Runs == 0 {
+			JSONError(w, "Сначала постройте паспорт PRD в Контроле архитектуры", http.StatusConflict)
+			return
+		}
+		h.enqueueMLDelivery(w, r, mlDeliveryJobReq{ProjectID: projectID, Step: mlStepGaps}, user)
+
+	case rest == "review" && r.Method == http.MethodPost:
+		docs, err := loadMLDocs(ctx, h.Pool, projectID)
+		if err != nil {
+			JSONError(w, "database error", http.StatusInternalServerError)
+			return
+		}
+		if err := mldelivery.ValidateDocSet(docs); err != nil {
+			JSONError(w, err.Error(), http.StatusConflict)
+			return
+		}
+		now := time.Now().UTC()
+		st.DocsStatus, st.Approval = mldelivery.StatusInReview, nil
+		if st.ReviewStartedAt == nil {
+			st.ReviewStartedAt = &now
+		}
+		if !h.saveMLState(ctx, w, projectID, &st, user) {
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"state": st, "rocketChatEnabled": cfg.Enabled()})
+
 	case rest == "approve" && r.Method == http.MethodPost:
 		if st.DocsVersion == 0 {
 			JSONError(w, "документы ещё не созданы", http.StatusBadRequest)
+			return
+		}
+		docs, err := loadMLDocs(ctx, h.Pool, projectID)
+		if err != nil {
+			JSONError(w, "database error", http.StatusInternalServerError)
+			return
+		}
+		if err := mldelivery.ValidateDocSet(docs); err != nil {
+			JSONError(w, err.Error(), http.StatusConflict)
 			return
 		}
 		st.DocsStatus, st.Stale, st.Approval = mldelivery.StatusApproved, false, &mldelivery.Approval{By: user, At: time.Now().UTC(), Version: st.DocsVersion}
@@ -340,7 +407,11 @@ func (h *ProjectHandler) handleMLDelivery(w http.ResponseWriter, r *http.Request
 // saveMLState дописывает служебные поля и сохраняет; false — ответ с ошибкой уже отправлен.
 func (h *ProjectHandler) saveMLState(ctx context.Context, w http.ResponseWriter, projectID string, st *mldelivery.State, user string) bool {
 	st.Version, st.UpdatedBy, st.UpdatedAt = 1, user, time.Now().UTC()
-	if err := saveMLDelivery(ctx, h.Pool, projectID, *st); err != nil {
+	if err := saveMLDelivery(ctx, h.Pool, projectID, *st, st.DocsVersion); err != nil {
+		if errors.Is(err, errMLRevision) {
+			JSONError(w, err.Error(), http.StatusConflict)
+			return false
+		}
 		slog.Error("ml-delivery: save state", "project", projectID, "error", err)
 		JSONError(w, "database error", http.StatusInternalServerError)
 		return false

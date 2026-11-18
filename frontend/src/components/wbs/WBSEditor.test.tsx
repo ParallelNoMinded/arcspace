@@ -73,7 +73,7 @@ describe("WBSEditor", () => {
     expect(await screen.findByText("Без норматива", {}, { timeout: 5000 })).toBeTruthy();
     expect(headerHours()).toBe("14ч"); // 10 + 4, без 7ч pending
     expect(screen.getAllByText("Риск: нет норматива").length).toBeGreaterThan(0);
-    expect(screen.getByRole("status")).toHaveTextContent("1 задача без норматива ждёт решения во вкладке «Риски» — 7ч не входят в итоги");
+    expect(screen.getAllByRole("status").find((el) => el.textContent?.includes("без норматива"))).toHaveTextContent("1 задача без норматива ждёт решения во вкладке «Риски» — 7ч не входят в итоги");
   });
 
   it("переключатель «AI» пересчитывает итоги и запоминается в localStorage", async () => {

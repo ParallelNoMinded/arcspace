@@ -49,5 +49,13 @@ func dsFindings(st mldelivery.State, docs []mldelivery.Doc) []archgraph.Finding 
 			out = append(out, f("low", fmt.Sprintf("Документ %s: %s", d.Num, w)))
 		}
 	}
+	if st.Audit != nil && st.Audit.Version == st.DocsVersion {
+		for _, af := range st.Audit.Findings {
+			out = append(out, f("medium", "ML Delivery audit: "+af.Message))
+		}
+		if st.Audit.Status == "inconclusive" {
+			out = append(out, f("low", "ML Delivery: проверка согласованности не завершена"))
+		}
+	}
 	return out
 }

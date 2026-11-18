@@ -3,7 +3,7 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import type { MLDeliveryResponse } from "./api";
 
 const empty: MLDeliveryResponse = { state: { version: 1, hasDS: false }, rocketChatEnabled: true };
-const api = vi.hoisted(() => ({ get: vi.fn(), update: vi.fn(), fetchThread: vi.fn(), artifacts: vi.fn(), startFacts: vi.fn(), startDocs: vi.fn(), saveDoc: vi.fn(), approve: vi.fn(), reopen: vi.fn(), publish: vi.fn(), tasks: vi.fn(), startTasks: vi.fn(), applyTasks: vi.fn(), reviewEstimate: vi.fn() }));
+const api = vi.hoisted(() => ({ get: vi.fn(), update: vi.fn(), fetchThread: vi.fn(), artifacts: vi.fn(), startFacts: vi.fn(), startDocs: vi.fn(), saveDoc: vi.fn(), approve: vi.fn(), reopen: vi.fn(), publish: vi.fn(), tasks: vi.fn(), startTasks: vi.fn(), applyTasks: vi.fn(), reviewEstimate: vi.fn(), review: vi.fn(), startAudit: vi.fn(), startGaps: vi.fn() }));
 vi.mock("./api", () => ({ mlDeliveryApi: api }));
 const wait = vi.hoisted(() => vi.fn());
 vi.mock("../../services/api", () => ({ waitForJobResult: wait }));
@@ -22,6 +22,27 @@ beforeEach(() => {
 });
 
 describe("MLDeliveryPage", () => {
+  it("starts DS review, audit and gap suggestions and displays measured quality", async () => {
+    const state = { version: 1, hasDS: true, docsVersion: 1, docsStatus: "draft" as const, openTbd: 1,
+      audit: { version: 1, status: "fail" as const, at: "", findings: [{ check: "fact-support", message: "Уточнить утверждение", evidence: [{ doc: "04", quote: "Непроверенное утверждение" }] }] } };
+    api.get.mockResolvedValue({ ...empty, state });
+    api.artifacts.mockResolvedValue({ facts: [], docs: Array.from({ length: 8 }, (_, i) => ({ num: `0${i+1}`, title: "Документ", generatedAt: "" })),
+      quality: { facts: 2, quotedFacts: 2, quoteShare: 1, trackedDocs: 8, editedDocs: 1, addedWords: 5, removedWords: 2, openTbd: 1, closedTbd: 3, reviewSeconds: 120 } });
+    api.review.mockResolvedValue({ ...empty, state: { ...state, docsStatus: "in_review" } });
+    api.startAudit.mockResolvedValue({ jobId: "audit-1" }); api.startGaps.mockResolvedValue({ jobId: "gaps-1" }); wait.mockResolvedValue({});
+    render(<MLDeliveryPage projectId="p1" />);
+    expect(await screen.findByText(/Уточнить утверждение/)).toBeTruthy();
+    expect(screen.getByLabelText("Качество ML Delivery")).toHaveTextContent("Фактов с цитатой: 2/2 (100%)");
+    fireEvent.click(screen.getByText("Начать проверку DS"));
+    expect(await screen.findByText("На проверке DS")).toBeTruthy();
+    expect(api.review).toHaveBeenCalledWith("p1");
+    await waitFor(() => expect(screen.getByText("Проверить согласованность")).not.toBeDisabled());
+    fireEvent.click(screen.getByText("Проверить согласованность"));
+    await waitFor(() => expect(api.startAudit).toHaveBeenCalledWith("p1"));
+    await waitFor(() => expect(screen.getByText("Предложить решения TBD")).not.toBeDisabled());
+    fireEvent.click(screen.getByText("Предложить решения TBD"));
+    await waitFor(() => expect(api.startGaps).toHaveBeenCalledWith("p1"));
+  });
   it("sets the DS flag", async () => {
     api.update.mockResolvedValue({ ...empty, state: { version: 1, hasDS: true } });
     render(<MLDeliveryPage projectId="p1" />);

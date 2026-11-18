@@ -50,6 +50,7 @@ export function MLDeliveryPage({ projectId }: { projectId: string }) {
     setBusy(true); setError("");
     try {
       const d = await fn(); setData(d); setLink(d.state.threadUrl ?? "");
+      await loadArt();
       const notes: string[] = [];
       if (d.wikiError) notes.push(`Утверждено, но в SalesWiki не опубликовано: ${d.wikiError}`);
       else if (d.wikiPublished !== undefined) notes.push(`Опубликовано в SalesWiki: ${d.wikiPublished}`);
@@ -152,6 +153,7 @@ export function MLDeliveryPage({ projectId }: { projectId: string }) {
           <h3 className="text-[13px] text-primary font-medium">Документы 01–08</h3>
           {st.docsStatus === "approved"
             ? <span className="text-[12px] text-success">Утверждено: {st.approval?.by}, {fmt(st.approval?.at)} (версия {st.approval?.version})</span>
+            : st.docsStatus === "in_review" ? <span className="text-[12px] text-warning">На проверке DS</span>
             : st.docsVersion ? <span className="text-[12px] text-warning">Черновик, не проверено DS</span> : null}
           {!!st.openTbd && <span className="text-[12px] text-secondary">Открытых TBD: {st.openTbd}</span>}
         </div>
@@ -171,7 +173,27 @@ export function MLDeliveryPage({ projectId }: { projectId: string }) {
                 className="h-9 px-3 rounded-md border border-[var(--border-color)] text-[12.5px] text-secondary hover:text-primary cursor-pointer">Снять утверждение</button>
             : <button type="button" disabled={busy || !st.docsVersion} onClick={() => void run(() => mlDeliveryApi.approve(projectId))}
                 className="h-9 px-3 rounded-md border border-[var(--border-color)] text-[12.5px] text-primary hover:bg-panel disabled:opacity-40 cursor-pointer">Утвердить документы</button>}
+          <button type="button" disabled={busy || art.docs.length !== 8 || st.docsStatus === "in_review" || st.docsStatus === "approved"}
+            onClick={() => void run(() => mlDeliveryApi.review(projectId))}
+            className="h-9 px-3 rounded-md border border-panel text-[12.5px] disabled:opacity-40">Начать проверку DS</button>
+          <button type="button" disabled={busy || art.docs.length !== 8}
+            onClick={() => void runJob(() => mlDeliveryApi.startAudit(projectId), "Проверяем согласованность…")}
+            className="h-9 px-3 rounded-md border border-panel text-[12.5px] disabled:opacity-40">Проверить согласованность</button>
+          <button type="button" disabled={busy || !st.openTbd}
+            onClick={() => void runJob(() => mlDeliveryApi.startGaps(projectId), "Готовим варианты решений…")}
+            className="h-9 px-3 rounded-md border border-panel text-[12.5px] disabled:opacity-40">Предложить решения TBD</button>
         </div>
+        {!!st.openTbd && <p className="text-[12.5px] text-secondary">Варианты для TBD появятся в пробелах паспорта PRD. Выберите решение в «Контроле архитектуры», затем обновите документы и DS-задачи. Предлагаемые часы проверяет DS.</p>}
+        {st.audit && <div className="text-[12.5px] text-secondary" aria-label="Проверка согласованности">
+          <p>Проверка согласованности: {st.audit.status === "pass" ? "замечаний не найдено" : st.audit.status === "fail" ? "есть замечания" : "не завершена"} (версия {st.audit.version})</p>
+          {st.audit.error && <p>{st.audit.error}</p>}
+          <ul className="list-disc pl-5">{st.audit.findings?.map((f,i) => <li key={i}>{f.message}{f.evidence.map((e,j) => <blockquote key={j}>Документ {e.doc}: «{e.quote}»</blockquote>)}</li>)}</ul>
+        </div>}
+        {art.quality && <div className="text-[12.5px] text-secondary" aria-label="Качество ML Delivery">
+          <p>Фактов с цитатой: {art.quality.quotedFacts}/{art.quality.facts} ({Math.round(art.quality.quoteShare*100)}%). Открытых TBD: {art.quality.openTbd}.</p>
+          <p>Правки DS: {art.quality.editedDocs} документов из {art.quality.trackedDocs} с сохранённым черновиком; добавлено слов {art.quality.addedWords}, убрано {art.quality.removedWords} (перестановки не учитываются); закрыто TBD: {art.quality.closedTbd}.</p>
+          {art.quality.reviewSeconds !== undefined && <p>От начала проверки DS: {Math.round(art.quality.reviewSeconds/60)} мин календарного времени, включая перерывы.</p>}
+        </div>}
         {!!st.docsVersion && (
           <div className="space-y-1.5">
             <div className="flex gap-2 flex-wrap items-center">

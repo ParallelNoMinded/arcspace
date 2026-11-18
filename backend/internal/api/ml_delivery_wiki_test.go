@@ -72,6 +72,11 @@ func TestMLDeliveryWikiPublish(t *testing.T) {
 	docs := []mldelivery.Doc{
 		{Num: "01", Title: "PRD сервиса", Markdown: "---\ntags:\n  - ml\n---\n\n# 01 PRD: Сервис [F1]\n\nТекст", GeneratedAt: now},
 		{Num: "02", Title: "System Design", Markdown: "# 02\nДизайн", GeneratedAt: now},
+		{Num: "03", NA: true, NAReason: "неприменим", GeneratedAt: now},
+		{Num: "04", Markdown: "# 04\nКонтракт", GeneratedAt: now},
+		{Num: "05", Markdown: "# 05\nПроверка", GeneratedAt: now},
+		{Num: "06", Markdown: "# 06\nПоставка", GeneratedAt: now},
+		{Num: "08", NA: true, NAReason: "неприменим", GeneratedAt: now},
 		{Num: "07", Title: "Security Note", NA: true, NAReason: "нет ПДн", GeneratedAt: now},
 	}
 	if err := saveMLDocs(ctx, pool, id, 1, docs); err != nil {
@@ -105,14 +110,14 @@ func TestMLDeliveryWikiPublish(t *testing.T) {
 		t.Errorf("publish draft: %d", code)
 	}
 
-	// Утверждение публикует сразу: 2 документа (07 — N/A, пропущен) внутри пустого документа «ML Delivery Pipeline»
+	// Утверждение публикует сразу: 5 документов (03/07/08 — N/A) внутри пустого документа «ML Delivery Pipeline»
 	// под родителем; названия — первые заголовки документов, YAML-шапка убрана.
 	_, out := do("approve", ``)
-	if out["wikiPublished"].(float64) != 2 || out["wikiError"] != nil {
+	if out["wikiPublished"].(float64) != 5 || out["wikiError"] != nil {
 		t.Fatalf("approve publish: %v", out)
 	}
-	if n, _ := children(); n != 3 {
-		t.Fatalf("want folder + 2 docs, got %d", n)
+	if n, _ := children(); n != 6 {
+		t.Fatalf("want folder + 5 docs, got %d", n)
 	}
 	wst := out["state"].(map[string]any)["wiki"].(map[string]any)
 	// Outline ставит новый документ наверх: 02 создаётся раньше 01 (id в подставной вики растут по порядку создания).
@@ -139,7 +144,7 @@ func TestMLDeliveryWikiPublish(t *testing.T) {
 	if !titles["01 PRD: Сервис"] || !titles["02"] {
 		t.Errorf("titles: %v", titles)
 	}
-	if wst["parentId"] != "parent1" || len(wst["docs"].(map[string]any)) != 2 {
+	if wst["parentId"] != "parent1" || len(wst["docs"].(map[string]any)) != 5 {
 		t.Fatalf("wiki state: %v", wst)
 	}
 
@@ -150,10 +155,10 @@ func TestMLDeliveryWikiPublish(t *testing.T) {
 	}
 	do2(http.MethodPut, "docs/02", `{"markdown":"# 02\nИсправлено DS"}`)
 	_, out = do("approve", ``)
-	if out["wikiPublished"].(float64) != 2 {
+	if out["wikiPublished"].(float64) != 5 {
 		t.Fatalf("republish: %v", out)
 	}
-	if n, _ := children(); n != 3 {
+	if n, _ := children(); n != 6 {
 		t.Errorf("duplicates after republish: %d", n)
 	}
 	found := false
@@ -193,7 +198,7 @@ func TestMLDeliveryWikiPublish(t *testing.T) {
 	if st4.Wiki.FolderID == "" || wiki["old1"]["parentDocumentId"] != st4.Wiki.FolderID || wiki["old1"]["title"] != "01 PRD: Сервис" {
 		t.Errorf("old doc must move into the new folder and be renamed: %v folder=%q", wiki["old1"], st4.Wiki.FolderID)
 	}
-	if len(wiki) != before+1+1 { // контейнер и один новый документ 02; документ 01 переиспользован
+	if len(wiki) != before+1+4 { // контейнер и четыре новых документа; документ 01 переиспользован
 		t.Errorf("docs in wiki: %d -> %d", before, len(wiki))
 	}
 	// Родителя, папку и документы удалили в вики: ссылки в состоянии устарели. Родитель ищется заново по заголовку

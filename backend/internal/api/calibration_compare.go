@@ -194,13 +194,14 @@ type CalibMetrics struct {
 
 // CalibComparison — результат сравнения.
 type CalibComparison struct {
-	Track   string           `json:"track"`
-	Metrics CalibMetrics     `json:"metrics"`
-	ByEpic  []CalibGroupStat `json:"byEpic"`
-	ByRole  []CalibGroupStat `json:"byRole"`
-	Pairs   []CalibPair      `json:"pairs"`
-	Added   []CalibTaskRef   `json:"added" jsonschema:"работы, которые есть у экспертов и нет у ArcSpace"`
-	Removed []CalibTaskRef   `json:"removed" jsonschema:"работы ArcSpace, которых нет у экспертов"`
+	MLDelivery *MLCalibrationSnapshot `json:"mlDelivery,omitempty"`
+	Track      string                 `json:"track"`
+	Metrics    CalibMetrics           `json:"metrics"`
+	ByEpic     []CalibGroupStat       `json:"byEpic"`
+	ByRole     []CalibGroupStat       `json:"byRole"`
+	Pairs      []CalibPair            `json:"pairs"`
+	Added      []CalibTaskRef         `json:"added" jsonschema:"работы, которые есть у экспертов и нет у ArcSpace"`
+	Removed    []CalibTaskRef         `json:"removed" jsonschema:"работы ArcSpace, которых нет у экспертов"`
 }
 
 type arcStoryRef struct {

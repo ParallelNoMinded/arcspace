@@ -55,6 +55,7 @@ export interface CalibTaskRef {
 }
 
 export interface CalibComparison {
+  mlDelivery?: { hasDS: boolean; approved: boolean; docsVersion: number; estimateReviewed: boolean };
   track: "full" | "ai";
   metrics: CalibMetrics;
   byEpic?: CalibGroupStat[];

@@ -13,7 +13,9 @@ export interface MLDeliveryState {
   factsAt?: string;
   docsVersion?: number;
   docsAt?: string;
-  docsStatus?: "" | "draft" | "approved";
+  docsStatus?: "" | "draft" | "in_review" | "approved";
+  reviewStartedAt?: string;
+  audit?: { version: number; status: "pass" | "fail" | "inconclusive"; at: string; error?: string; findings: { check: string; message: string; evidence: { doc: string; quote: string }[] }[] };
   stale?: boolean;
   estimateReview?: { by: string; at: string; version: number };
   dsTasks?: { proposalAt?: string; proposalVersion?: number; basis?: "approved" | "draft"; appliedAt?: string; appliedBy?: string };
@@ -47,7 +49,7 @@ export interface DSTasksResponse { proposal: DSProposal | null; proposalStale: b
 export interface MLFact { id: string; topic: string; statement: string; source: "prd" | "thread"; msgId?: string; line?: number; quote: string }
 export interface MLTBD { doc: string; question: string; owner: string; impact: string }
 export interface MLDoc { num: string; title: string; na?: boolean; naReason?: string; markdown?: string; tbd?: MLTBD[]; warnings?: string[]; generatedAt: string }
-export interface MLArtifacts { facts: MLFact[]; docs: MLDoc[] }
+export interface MLArtifacts { facts: MLFact[]; docs: MLDoc[]; quality?: { facts: number; quotedFacts: number; quoteShare: number; trackedDocs: number; editedDocs: number; addedWords: number; removedWords: number; openTbd: number; closedTbd: number; reviewSeconds?: number } }
 
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { headers: { "Content-Type": "application/json" }, ...init });
@@ -74,6 +76,9 @@ export const mlDeliveryApi = {
   saveDoc: (projectId: string, num: string, markdown: string) =>
     call<{ state: MLDeliveryState; docs: MLDoc[] }>(`${base(projectId)}/docs/${num}`, { method: "PUT", body: JSON.stringify({ markdown }) }),
   approve: (projectId: string) => call<MLDeliveryResponse>(`${base(projectId)}/approve`, { method: "POST", body: "{}" }),
+  review: (projectId: string) => call<MLDeliveryResponse>(`${base(projectId)}/review`, { method: "POST", body: "{}" }),
+  startAudit: (projectId: string) => call<{ jobId: string }>(`${base(projectId)}/audit`, { method: "POST", body: "{}" }),
+  startGaps: (projectId: string) => call<{ jobId: string }>(`${base(projectId)}/gaps`, { method: "POST", body: "{}" }),
   publish: (projectId: string, parentUrl?: string) =>
     call<MLDeliveryResponse>(`${base(projectId)}/publish`, { method: "POST", body: JSON.stringify({ parentUrl: parentUrl ?? "" }) }),
   reopen: (projectId: string) => call<MLDeliveryResponse>(`${base(projectId)}/reopen`, { method: "POST", body: "{}" }),

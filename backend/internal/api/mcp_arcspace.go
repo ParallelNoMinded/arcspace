@@ -178,7 +178,7 @@ func (m *ArcspaceMCP) getWBSTask(ctx context.Context, _ *mcp.CallToolRequest, in
 	if summary != nil {
 		info.AnalysisSummary = *summary
 	}
-	info.Constraints = projectConstraints(ctx, m.Pool, projectID)
+	info.Constraints = wbsConstraints(ctx, m.Pool, projectID)
 	info.MLDelivery = mlDeliveryNote(ctx, m.Pool, projectID)
 	return nil, info, nil
 }

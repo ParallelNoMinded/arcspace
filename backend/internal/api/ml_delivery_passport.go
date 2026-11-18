@@ -11,6 +11,26 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+func approvedMLContext(ctx context.Context, pool *pgxpool.Pool, projectID string) string {
+	st, err := loadMLDelivery(ctx, pool, projectID)
+	if err != nil || !st.HasDS || st.Stale || st.DocsStatus != mldelivery.StatusApproved || st.Approval == nil || st.Approval.Version != st.DocsVersion {
+		return ""
+	}
+	docs, err := loadMLDocs(ctx, pool, projectID)
+	if err != nil {
+		return ""
+	}
+	return "## Утверждённые документы ML Delivery Pipeline\nСоблюдай решения и ограничения документов. Нерешённые TBD не считай утверждёнными фактами.\n" + mldelivery.DocsContext(docs)
+}
+
+// wbsConstraints добавляет документы только к генерации задач; схемы используют обычный паспорт.
+func wbsConstraints(ctx context.Context, pool *pgxpool.Pool, projectID string) string {
+	if pool == nil || projectID == "" {
+		return ""
+	}
+	return strings.TrimSpace(projectConstraints(ctx, pool, projectID) + "\n" + approvedMLContext(ctx, pool, projectID))
+}
+
 // Факты треда Opportunity из ML Delivery попадают в паспорт PRD как предложенные: архитектор
 // фиксирует нужные, и они становятся ограничениями генерации схем и задач. Факты самого PRD уже
 // в паспорте, их не дублируем. Модель не вызывается.

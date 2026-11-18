@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"arcspace/backend/internal/mldelivery"
 	"arcspace/backend/internal/passport"
@@ -37,7 +36,7 @@ func TestApproveSyncsPassport(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _, _ = pool.Exec(ctx, `DELETE FROM saved_projects WHERE id=$1`, id) })
-		_ = saveMLDocs(ctx, pool, id, 1, []mldelivery.Doc{{Num: "01", Title: "PRD сервиса", Markdown: "# 01", GeneratedAt: time.Now()}})
+		_ = saveMLDocs(ctx, pool, id, 1, completeMLTestDocs())
 		_ = saveMLFacts(ctx, pool, id, "t@x", []mldelivery.Fact{{ID: "F1", Topic: "security", Statement: "Данные в РФ", Source: "thread", MsgID: "m1", Quote: "в РФ"}})
 		_ = saveMLDelivery(ctx, pool, id, mldelivery.State{Version: 1, HasDS: true, DocsVersion: 1, DocsStatus: mldelivery.StatusDraft})
 		return id

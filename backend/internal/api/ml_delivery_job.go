@@ -35,6 +35,8 @@ const (
 	mlStepFacts = "facts"
 	mlStepDocs  = "docs"
 	mlStepTasks = "tasks"
+	mlStepAudit = "audit"
+	mlStepGaps  = "gaps"
 	mlSystem    = "Ты помощник DS-инженера на пресейле. Точно следуй инструкциям пользователя и формату ответа."
 )
 
@@ -67,7 +69,7 @@ func (l mlLLM) Complete(ctx context.Context, purpose, prompt string, fresh bool)
 		})
 	}
 	var rf *ai.ResponseFormat
-	if strings.HasPrefix(purpose, "mldelivery.facts") || strings.HasPrefix(purpose, "mldelivery.tasks") {
+	if strings.HasPrefix(purpose, "mldelivery.facts") || strings.HasPrefix(purpose, "mldelivery.tasks") || purpose == "mldelivery.audit" || purpose == "mldelivery.gaps" {
 		rf = &ai.ResponseFormat{Type: ai.ResponseFormatJSONObject}
 	}
 	resp, err := call(rf)
@@ -134,7 +136,7 @@ func loadMLThreads(ctx context.Context, pool *pgxpool.Pool, projectID string) ([
 	return out, rows.Err()
 }
 
-func loadMLDocs(ctx context.Context, pool *pgxpool.Pool, projectID string) ([]mldelivery.Doc, error) {
+func loadMLDocs(ctx context.Context, pool mlDB, projectID string) ([]mldelivery.Doc, error) {
 	rows, err := pool.Query(ctx, `SELECT num, title, na, na_reason, markdown, tbd, warnings, generated_at FROM ml_delivery_docs WHERE project_id=$1 ORDER BY num`, projectID)
 	if err != nil {
 		return nil, err
@@ -154,7 +156,7 @@ func loadMLDocs(ctx context.Context, pool *pgxpool.Pool, projectID string) ([]ml
 	return out, rows.Err()
 }
 
-func saveMLDocs(ctx context.Context, pool *pgxpool.Pool, projectID string, version int, docs []mldelivery.Doc) error {
+func saveMLDocs(ctx context.Context, pool mlDB, projectID string, version int, docs []mldelivery.Doc) error {
 	for _, d := range docs {
 		tbd, _ := json.Marshal(d.TBD)
 		warn, _ := json.Marshal(d.Warnings)
@@ -163,6 +165,14 @@ func saveMLDocs(ctx context.Context, pool *pgxpool.Pool, projectID string, versi
 			ON CONFLICT (project_id, num) DO UPDATE SET title=EXCLUDED.title, version=EXCLUDED.version, na=EXCLUDED.na, na_reason=EXCLUDED.na_reason,
 			  markdown=EXCLUDED.markdown, tbd=EXCLUDED.tbd, warnings=EXCLUDED.warnings, generated_at=EXCLUDED.generated_at, edited_by='', edited_at=NULL`,
 			projectID, d.Num, d.Title, version, d.NA, d.NAReason, d.Markdown, string(tbd), string(warn), d.GeneratedAt); err != nil {
+			return err
+		}
+		baseline, err := json.Marshal(d)
+		if err != nil {
+			return err
+		}
+		if _, err := pool.Exec(ctx, `INSERT INTO ml_delivery_sources (project_id,kind,ref,content) VALUES ($1,'draft',$2,$3)
+		ON CONFLICT (project_id,kind,ref) DO UPDATE SET content=EXCLUDED.content,fetched_at=NOW()`, projectID, d.Num, string(baseline)); err != nil {
 			return err
 		}
 	}
@@ -240,22 +250,32 @@ func (s *JobProcessorSet) mlDeliveryProcessor(ctx context.Context, job *jobs.Job
 			emit("progress", map[string]any{"status": "docs", "doc": strings.TrimPrefix(purpose, "mldelivery.doc."), "done": done})
 			done++
 		})
-		docs, genErr := mldelivery.GenerateDocs(ctx, llm, facts, st.Notes, req.Docs, prior)
+		notes := st.Notes
+		if p, _, err := loadPassport(ctx, s.Pool, req.ProjectID); err == nil && p != nil {
+			notes += "\n" + p.Constraints()
+		}
+		docs, genErr := mldelivery.GenerateDocs(ctx, llm, facts, notes, req.Docs, prior)
 		if genErr != nil && len(docs) == 0 {
 			return nil, "", genErr
 		}
 		// Документы, созданные до ошибки, сохраняются: повтор создаст только недостающие.
 		version := st.DocsVersion + 1
-		if err := saveMLDocs(ctx, s.Pool, req.ProjectID, version, docs); err != nil {
+		if err := saveGeneratedMLDocs(ctx, s.Pool, req.ProjectID, job.Author, &st, version, docs); err != nil {
 			return nil, "", err
 		}
 		all, err := loadMLDocs(ctx, s.Pool, req.ProjectID)
 		if err != nil {
 			return nil, "", err
 		}
-		st.DocsVersion, st.DocsAt, st.DocsStatus, st.Approval, st.OpenTBD, st.Stale = version, &now, mldelivery.StatusDraft, nil, countOpenTBD(all), false
-		if err := s.saveMLState(ctx, req.ProjectID, &st, job.Author); err != nil {
-			return nil, "", err
+		if genErr == nil && mldelivery.ValidateDocSet(all) == nil {
+			a, err := mldelivery.AuditDocs(ctx, s.mlLLM(ctx, job.Author, req.Provider, req.Model, nil), facts, all)
+			a.Version = version
+			if err != nil {
+				a.Error = err.Error()
+			}
+			if err := saveMLAudit(ctx, s.Pool, req.ProjectID, a); err != nil {
+				return nil, "", err
+			}
 		}
 		if genErr != nil {
 			return nil, "", fmt.Errorf("%w (сохранено документов: %d, повторите создание)", genErr, len(docs))
@@ -266,13 +286,57 @@ func (s *JobProcessorSet) mlDeliveryProcessor(ctx context.Context, job *jobs.Job
 
 	case mlStepTasks:
 		return s.mlTasksStep(ctx, job, req, st, emit)
+	case mlStepGaps:
+		p, _, err := loadPassport(ctx, s.Pool, req.ProjectID)
+		if err != nil {
+			return nil, "", err
+		}
+		if p == nil || p.Runs == 0 {
+			return nil, "", errors.New("сначала постройте паспорт PRD")
+		}
+		docs, err := loadMLDocs(ctx, s.Pool, req.ProjectID)
+		if err != nil {
+			return nil, "", err
+		}
+		gaps, err := mldelivery.SuggestGaps(ctx, s.mlLLM(ctx, job.Author, req.Provider, req.Model, nil), docs)
+		if err != nil {
+			return nil, "", err
+		}
+		if err := mergeMLGaps(ctx, s.Pool, req.ProjectID, st.DocsVersion, gaps); err != nil {
+			return nil, "", err
+		}
+		snapshotProjectGraph(ctx, s.Pool, req.ProjectID, job.Author, "ml delivery gaps")
+		out, err := json.Marshal(map[string]any{"gaps": len(gaps)})
+		return out, req.ProjectID, err
+	case mlStepAudit:
+		facts, err := loadMLFacts(ctx, s.Pool, req.ProjectID)
+		if err != nil {
+			return nil, "", err
+		}
+		docs, err := loadMLDocs(ctx, s.Pool, req.ProjectID)
+		if err != nil {
+			return nil, "", err
+		}
+		a, err := mldelivery.AuditDocs(ctx, s.mlLLM(ctx, job.Author, req.Provider, req.Model, nil), facts, docs)
+		a.Version = st.DocsVersion
+		if err != nil {
+			a.Error = err.Error()
+		}
+		if saveErr := saveMLAudit(ctx, s.Pool, req.ProjectID, a); saveErr != nil {
+			return nil, "", saveErr
+		}
+		if err != nil {
+			return nil, "", err
+		}
+		out, err := json.Marshal(a)
+		return out, req.ProjectID, err
 	}
 	return nil, "", fmt.Errorf("unknown step %q", req.Step)
 }
 
 func (s *JobProcessorSet) saveMLState(ctx context.Context, projectID string, st *mldelivery.State, user string) error {
 	st.Version, st.UpdatedBy, st.UpdatedAt = 1, user, time.Now().UTC()
-	return saveMLDelivery(ctx, s.Pool, projectID, *st)
+	return saveMLDelivery(ctx, s.Pool, projectID, *st, st.DocsVersion)
 }
 
 // carryMLDelivery переносит ML Delivery в новую версию проекта (новая версия PRD создаёт новый проект):
@@ -298,6 +362,7 @@ func carryMLDelivery(ctx context.Context, pool *pgxpool.Pool, baseID, newID stri
 	}
 	st := base
 	st.CarriedFrom = baseID
+	st.Audit, st.ReviewStartedAt, st.EstimateReview = nil, nil, nil
 	if st.DocsVersion > 0 || st.FactsCount > 0 {
 		st.Stale = true
 		st.Approval = nil

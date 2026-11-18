@@ -82,7 +82,7 @@ export function DSTasksAction({ projectId }: { projectId: string }) {
               {st.dsTasks?.appliedAt && (st.estimateReview
                 ? <button type="button" className={btn} disabled={busy} onClick={() => void review(false)}>Снять отметку «оценка проверена»</button>
                 : <button type="button" className={btn} disabled={busy} onClick={() => void review(true)}>Оценка DS-части проверена</button>)}
-              <button type="button" className={btn} disabled={busy || sel.length === 0} onClick={() => void apply()}>Применить выбранное ({sel.length})</button>
+              <button type="button" className={btn} disabled={busy || sel.length === 0 || ds?.proposalStale} onClick={() => void apply()}>Применить выбранное ({sel.length})</button>
             </div>
             {busy && <p className="text-[12.5px] text-secondary flex items-center gap-2"><Loader2 className="w-3.5 h-3.5 animate-spin" />Работаем с DS-задачами…</p>}
             {st.estimateReview

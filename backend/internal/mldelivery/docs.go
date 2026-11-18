@@ -84,6 +84,33 @@ func DocTypeByNum(num string) (DocType, bool) {
 	return DocType{}, false
 }
 
+// ValidateDocSet проверяет комплектность перед человеческим утверждением.
+func ValidateDocSet(docs []Doc) error {
+	have := map[string]Doc{}
+	for _, d := range docs {
+		have[d.Num] = d
+	}
+	var missing []string
+	for _, dt := range DocTypes {
+		d, ok := have[dt.Num]
+		if !ok {
+			missing = append(missing, dt.Num)
+			continue
+		}
+		if d.NA {
+			if !dt.MayBeNA || strings.TrimSpace(d.NAReason) == "" {
+				return fmt.Errorf("документ %s: N/A недопустим или не обоснован", dt.Num)
+			}
+		} else if strings.TrimSpace(d.Markdown) == "" {
+			return fmt.Errorf("документ %s пуст", dt.Num)
+		}
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("неполный комплект: создайте документы %s", strings.Join(missing, ", "))
+	}
+	return nil
+}
+
 // ExtractTBD находит в тексте документа открытые вопросы формата
 // «TBD: вопрос (владелец: …; влияние: …)»; влияние модель иногда опускает, это допустимо. Применяется и к тексту, исправленному DS.
 func ExtractTBD(num, markdown string) []TBD {

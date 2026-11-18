@@ -992,7 +992,7 @@ func generateTasksCore(ctx context.Context, pool *pgxpool.Pool, projectID string
 		projectContext += "\n\n" + arch
 	}
 	// Решения и зафиксированные факты паспорта PRD — те же, что у схем.
-	if c := projectConstraints(ctx, pool, projectID); c != "" {
+	if c := wbsConstraints(ctx, pool, projectID); c != "" {
 		projectContext = c + "\n\n" + projectContext
 	}
 

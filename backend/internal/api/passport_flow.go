@@ -51,7 +51,7 @@ func (l passportLLM) Complete(ctx context.Context, purpose, prompt string, fresh
 	return callArchModelAI(ctx, l.queue, l.router, prompt, purpose)
 }
 
-func loadPassport(ctx context.Context, pool *pgxpool.Pool, projectID string) (*passport.Passport, string, error) {
+func loadPassport(ctx context.Context, pool mlDB, projectID string) (*passport.Passport, string, error) {
 	var prd string
 	var raw []byte
 	if err := pool.QueryRow(ctx,
@@ -69,8 +69,19 @@ func loadPassport(ctx context.Context, pool *pgxpool.Pool, projectID string) (*p
 	return &p, prd, nil
 }
 
-func savePassport(ctx context.Context, pool *pgxpool.Pool, projectID string, p *passport.Passport) error {
-	return saveProjectResultKeys(ctx, pool, projectID, map[string]any{"passport": p})
+func savePassport(ctx context.Context, pool mlDB, projectID string, p *passport.Passport) error {
+	b, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	tag, err := pool.Exec(ctx, `UPDATE saved_projects SET result=COALESCE(result,'{}'::jsonb)||jsonb_build_object('passport',$2::jsonb),updated_at=NOW() WHERE id=$1`, projectID, string(b))
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("project %s not found", projectID)
+	}
+	return nil
 }
 
 // projectConstraints — зафиксированные факты и решения паспорта для промптов
@@ -228,7 +239,18 @@ func (h *ProjectHandler) mutatePassportOrNew(ctx context.Context, w http.Respons
 }
 
 func (h *ProjectHandler) mutatePassportWith(ctx context.Context, w http.ResponseWriter, projectID string, orNew bool, fn func(*passport.Passport) error) {
-	p, _, err := loadPassport(ctx, h.Pool, projectID)
+	tx, err := h.Pool.Begin(ctx)
+	if err != nil {
+		JSONError(w, "database error", http.StatusInternalServerError)
+		return
+	}
+	defer tx.Rollback(ctx)
+	var locked string
+	if err := tx.QueryRow(ctx, `SELECT id::text FROM saved_projects WHERE id=$1 FOR UPDATE`, projectID).Scan(&locked); err != nil {
+		JSONError(w, "project not found", http.StatusNotFound)
+		return
+	}
+	p, _, err := loadPassport(ctx, tx, projectID)
 	if err != nil {
 		JSONError(w, "project not found", http.StatusNotFound)
 		return
@@ -248,8 +270,12 @@ func (h *ProjectHandler) mutatePassportWith(ctx context.Context, w http.Response
 		JSONError(w, err.Error(), code)
 		return
 	}
-	if err := savePassport(ctx, h.Pool, projectID, p); err != nil {
+	if err := savePassport(ctx, tx, projectID, p); err != nil {
 		slog.Error("save passport", "project", projectID, "error", err)
+		JSONError(w, "database error", http.StatusInternalServerError)
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
 		JSONError(w, "database error", http.StatusInternalServerError)
 		return
 	}

@@ -72,9 +72,14 @@ func Carry(old, next Passport) Passport {
 			continue
 		}
 		g.Chosen, g.Status, g.DecisionID, g.DecidedBy, g.DecidedAt = alt, "decided", og.DecisionID, og.DecidedBy, og.DecidedAt
+		if og.Origin == OriginMLDelivery {
+			g.ID, g.Origin = og.ID, og.Origin
+		}
 	}
 	for i := range next.Gaps {
-		next.Gaps[i].ID = ""
+		if next.Gaps[i].Origin != OriginMLDelivery {
+			next.Gaps[i].ID = ""
+		}
 	}
 	for i := range next.Gaps {
 		if next.Gaps[i].ID == "" {

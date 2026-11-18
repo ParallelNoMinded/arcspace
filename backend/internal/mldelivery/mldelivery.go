@@ -21,6 +21,8 @@ type State struct {
 	DocsAt          *time.Time `json:"docsAt,omitempty"`
 	DocsStatus      string     `json:"docsStatus,omitempty"` // "", draft, approved
 	OpenTBD         int        `json:"openTbd,omitempty"`
+	Audit           *Audit     `json:"audit,omitempty"`
+	ReviewStartedAt *time.Time `json:"reviewStartedAt,omitempty"`
 	Approval        *Approval  `json:"approval,omitempty"`
 	Stale           bool       `json:"stale,omitempty"`       // перенесено из прошлой версии PRD: факты и документы надо перепроверить
 	CarriedFrom     string     `json:"carriedFrom,omitempty"` // id проекта, из которого перенесено
@@ -36,6 +38,7 @@ type State struct {
 // Статусы набора документов. Approved ставит только человек.
 const (
 	StatusDraft    = "draft"
+	StatusInReview = "in_review"
 	StatusApproved = "approved"
 )
 

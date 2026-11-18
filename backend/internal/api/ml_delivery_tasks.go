@@ -38,7 +38,7 @@ func loadMLProposal(ctx context.Context, pool *pgxpool.Pool, projectID string) (
 	return &p, json.Unmarshal([]byte(raw), &p)
 }
 
-func saveMLProposal(ctx context.Context, pool *pgxpool.Pool, projectID, user string, p mldelivery.Proposal) error {
+func saveMLProposal(ctx context.Context, pool mlDB, projectID, user string, p mldelivery.Proposal) error {
 	b, _ := json.Marshal(p)
 	_, err := pool.Exec(ctx, `INSERT INTO ml_delivery_sources (project_id, kind, ref, title, content, messages, fetched_by, fetched_at)
 		VALUES ($1,'tasks','proposal','DS-задачи',$2,$3,$4,NOW())
@@ -47,7 +47,7 @@ func saveMLProposal(ctx context.Context, pool *pgxpool.Pool, projectID, user str
 	return err
 }
 
-func loadWBSResult(ctx context.Context, pool *pgxpool.Pool, projectID string) (AnalysisResponse, error) {
+func loadWBSResult(ctx context.Context, pool mlDB, projectID string) (AnalysisResponse, error) {
 	var raw []byte
 	if err := pool.QueryRow(ctx, `SELECT result FROM saved_projects WHERE id=$1`, projectID).Scan(&raw); err != nil {
 		return AnalysisResponse{}, err
@@ -67,7 +67,8 @@ func existingDSTasks(tasks []WBSTask) []mldelivery.ExistingTask {
 			continue
 		}
 		out = append(out, mldelivery.ExistingTask{ID: t.ID, StoryID: t.StoryID, Name: t.Name, Description: t.Description,
-			Hours: t.EstimatedHours, Role: t.RoleName, MLRef: t.MLRef, MLHash: t.MLHash})
+			AcceptanceCriteria: t.AcceptanceCriteria,
+			Hours:              t.EstimatedHours, Role: t.RoleName, MLRef: t.MLRef, MLHash: t.MLHash})
 	}
 	return out
 }
@@ -145,8 +146,10 @@ func (s *JobProcessorSet) mlTasksStep(ctx context.Context, job *jobs.Job, req ml
 	if len(auto) > 0 {
 		_, applyErr = applyDSProposal(ctx, s.Pool, req.ProjectID, job.Author, &st, &p, auto)
 	}
-	if err := s.saveMLState(ctx, req.ProjectID, &st, job.Author); err != nil {
-		return nil, "", err
+	if len(auto) == 0 {
+		if err := s.saveMLState(ctx, req.ProjectID, &st, job.Author); err != nil {
+			return nil, "", err
+		}
 	}
 	if applyErr != nil {
 		return nil, "", fmt.Errorf("DS-задачи не применены: %w", applyErr)
@@ -242,7 +245,7 @@ func applyDSChanges(w *dsWBS, p mldelivery.Proposal, keys map[string]bool, basis
 		h := t.Hours
 		return WBSTask{StoryID: storyID, Name: t.Name, Description: t.Description, AcceptanceCriteria: t.AcceptanceCriteria,
 			EstimatedHours: h, AIHours: h, RoleName: t.Role, EstimateRationale: t.Rationale,
-			MLRef: t.MLRef, MLHash: mldelivery.TaskHash(storyID, t.Name, t.Description, h, t.Role), MLBasis: basis}
+			MLRef: t.MLRef, MLHash: mldelivery.TaskHash(storyID, t.Name, t.Description, h, t.Role, t.AcceptanceCriteria), MLBasis: basis}
 	}
 	for _, c := range p.Changes {
 		if !keys[c.Key] {
@@ -357,7 +360,19 @@ func (e dsConflictError) Unwrap() error { return e.error }
 // первом применении), обновляет состояние st и убирает применённое из предложения. Состояние в базу
 // пишет вызывающий. Возвращает число применённых изменений.
 func applyDSProposal(ctx context.Context, pool *pgxpool.Pool, projectID, user string, st *mldelivery.State, p *mldelivery.Proposal, set map[string]bool) (int, error) {
-	res, err := loadWBSResult(ctx, pool, projectID)
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback(ctx)
+	var current int
+	if err := tx.QueryRow(ctx, `SELECT COALESCE((result->'mlDelivery'->>'docsVersion')::int,0) FROM saved_projects WHERE id=$1 FOR UPDATE`, projectID).Scan(&current); err != nil {
+		return 0, err
+	}
+	if current != p.DocsVersion {
+		return 0, dsConflictError{errMLRevision}
+	}
+	res, err := loadWBSResult(ctx, tx, projectID)
 	if err != nil {
 		return 0, err
 	}
@@ -368,11 +383,10 @@ func applyDSProposal(ctx context.Context, pool *pgxpool.Pool, projectID, user st
 	if err != nil {
 		return n, dsConflictError{err}
 	}
-	if err := saveProjectResultKeys(ctx, pool, projectID, map[string]any{
+	if err := saveProjectResultKeys(ctx, tx, projectID, map[string]any{
 		"wbsEpics": wb.Epics, "wbsStories": wb.Stories, "wbsTasks": wb.Tasks, "wbsRisks": wb.Risks}); err != nil {
 		return n, err
 	}
-	snapshotProjectGraph(ctx, pool, projectID, user, "ml delivery ds tasks")
 	now := time.Now().UTC()
 	if st.EstimateBefore == nil {
 		st.EstimateBefore = &before
@@ -389,7 +403,16 @@ func applyDSProposal(ctx context.Context, pool *pgxpool.Pool, projectID, user st
 		}
 	}
 	p.Changes = rest
-	_ = saveMLProposal(ctx, pool, projectID, user, *p)
+	if err := saveMLProposal(ctx, tx, projectID, user, *p); err != nil {
+		return n, err
+	}
+	if err := writeMLState(ctx, tx, projectID, *st, user); err != nil {
+		return n, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return n, err
+	}
+	snapshotProjectGraph(ctx, pool, projectID, user, "ml delivery ds tasks")
 	return n, nil
 }
 
@@ -398,6 +421,10 @@ func (h *ProjectHandler) mlTasksApply(ctx context.Context, w http.ResponseWriter
 	p, err := loadMLProposal(ctx, h.Pool, projectID)
 	if err != nil || p == nil {
 		JSONError(w, "предложение не подготовлено", http.StatusBadRequest)
+		return
+	}
+	if p.DocsVersion != st.DocsVersion {
+		JSONError(w, "Документы изменились: подготовьте DS-задачи заново", http.StatusConflict)
 		return
 	}
 	set := map[string]bool{}
@@ -427,9 +454,6 @@ func (h *ProjectHandler) mlTasksApply(ctx context.Context, w http.ResponseWriter
 	case err != nil:
 		slog.Error("ml-delivery: apply DS tasks", "project", projectID, "error", err)
 		JSONError(w, "database error", http.StatusInternalServerError)
-		return
-	}
-	if !h.saveMLState(ctx, w, projectID, &st, user) {
 		return
 	}
 	res, _ := loadWBSResult(ctx, h.Pool, projectID)

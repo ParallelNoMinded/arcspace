@@ -141,7 +141,7 @@ func TestMLDeliveryPipeline(t *testing.T) {
 	if len(art["docs"].([]any)) != 8 {
 		t.Error("regenerating one document must keep the rest")
 	}
-	if s := state(); s["docsVersion"].(float64) != 2 || s["docsStatus"] != "draft" || s["approval"] != nil {
+	if s := state(); s["docsVersion"].(float64) != 3 || s["docsStatus"] != "draft" || s["approval"] != nil {
 		t.Errorf("state after partial regeneration: %v", s)
 	}
 	// Документ 01 с правкой DS остался как есть (его не создавали заново).

@@ -65,6 +65,7 @@ All architectural decisions for ArcSpace are recorded as ADR files in this direc
 | [059](059-deploy-topology-facts.md) | Топология Deploy из явных фактов PRD | Accepted | 2026-10-23 |
 | [060](060-deploy-topology-contract.md) | Единый контракт фактов Deploy | Accepted | 2026-10-23 |
 | [061](061-ml-delivery-pipeline.md) | ML Delivery Pipeline в проекте ArcSpace | Proposed | 2026-11-09 |
+| [062](062-ml-delivery-review-quality.md) | Проверка и метрики ML Delivery | Proposed | 2026-11-18 |
 
 ## Нумерация
 

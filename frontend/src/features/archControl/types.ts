@@ -115,6 +115,7 @@ export interface Alternative {
 }
 
 export interface Gap {
+  origin?: string;
   id: string;
   dim: string;
   title: string;

@@ -1,0 +1,20 @@
+{
+  "model": "gpt-6.1-sol",
+  "mode": "subagent-generated-replay",
+  "sourceCommit": "71a6b0273bbc50bb7081e3f37c4a17f1075e4b29",
+  "templateVersion": "1.4.0",
+  "synthetic": true,
+  "generatedAt": "2026-11-18T08:35:18.071715Z",
+  "costs": {
+    "money": null,
+    "tokens": null,
+    "status": "unavailable",
+    "reason": "Субагент в подписке; фактические денежные и token costs не предоставлены."
+  },
+  "scope": "Один синтетический smoke; не статистический eval; нет API вызовов или реальных данных.",
+  "review": {
+    "mode": "separate-sequential-llm-read",
+    "model": "gpt-6.1-sol",
+    "humanReviewed": false
+  }
+}

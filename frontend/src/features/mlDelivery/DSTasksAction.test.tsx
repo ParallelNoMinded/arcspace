@@ -22,6 +22,15 @@ beforeEach(() => {
 });
 
 describe("DSTasksAction", () => {
+  it("does not apply a proposal from an older document revision", async () => {
+    api.get.mockResolvedValue({ ...base, state: { version: 1, hasDS: true, docsVersion: 2, docsStatus: "approved" } });
+    api.tasks.mockResolvedValue({ ...noProposal, proposalStale: true, proposal: { changes: [{ kind: "remove", key: "remove:old", before: { name: "Старая задача", hours: 8 } }] } });
+    render(<DSTasksAction projectId="p1" />);
+    fireEvent.click((await screen.findByText("DS-задачи")).closest("button")!);
+    fireEvent.click(await screen.findByLabelText("Применить remove:old"));
+    expect(screen.getByText(/Применить выбранное/).closest("button")).toBeDisabled();
+    expect(api.applyTasks).not.toHaveBeenCalled();
+  });
   it("is hidden without a DS part and disabled until the documents are approved", async () => {
     api.get.mockResolvedValue(base);
     const none = render(<DSTasksAction projectId="p1" />);
