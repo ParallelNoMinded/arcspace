@@ -158,7 +158,7 @@ func TestMLDeliveryDSTasksFlow(t *testing.T) {
 		t.Fatalf("proposal after auto-apply: %v", prop)
 	}
 	est := got["estimate"].(map[string]any)
-	if est["before"].(map[string]any)["fullHours"].(float64) != 40 || est["after"].(map[string]any)["fullHours"].(float64) != 68 {
+	if est["before"].(map[string]any)["fullHours"].(float64) != 40 || est["after"].(map[string]any)["fullHours"].(float64) != 40 {
 		t.Fatalf("before/after: %v", est)
 	}
 	res, _ := loadWBSResult(ctx, pool, id)
@@ -227,6 +227,20 @@ func TestMLDeliveryDSTasksFlow(t *testing.T) {
 	}
 
 	// Отметка DS «оценка проверена»: после применения можно, новое применение её сбрасывает.
+	stReady, _ := loadMLDelivery(ctx, pool, id)
+	stReady.DocsStatus = mldelivery.StatusApproved
+	if err := saveMLDelivery(ctx, pool, id, stReady); err != nil {
+		t.Fatal(err)
+	}
+	res, _ = loadWBSResult(ctx, pool, id)
+	for i := range res.WBSTasks {
+		if res.WBSTasks[i].MLRef != "" {
+			res.WBSTasks[i].NormRisk = NormRiskConfirmed
+		}
+	}
+	if err := saveProjectResultKeys(ctx, pool, id, map[string]any{"wbsTasks": res.WBSTasks}); err != nil {
+		t.Fatal(err)
+	}
 	if code, out = do(http.MethodPost, "tasks/review", ``); code != 200 || out["state"].(map[string]any)["estimateReview"] == nil {
 		t.Fatalf("review: %d %v", code, out)
 	}
@@ -243,7 +257,7 @@ func TestMLDeliveryDSTasksFlow(t *testing.T) {
 	t.Cleanup(func() { _, _ = pool.Exec(ctx, `DELETE FROM saved_projects WHERE id=$1`, other) })
 	rec := httptest.NewRecorder()
 	h.handleMLDelivery(rec, httptest.NewRequest(http.MethodPost, "/x", strings.NewReader("")), other, []string{other, "ml-delivery", "tasks/review"})
-	if rec.Code != 400 {
+	if rec.Code != 409 {
 		t.Errorf("review without applied DS tasks: %d", rec.Code)
 	}
 	// Без очереди постановка шага отвечает 503.

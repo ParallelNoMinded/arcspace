@@ -155,7 +155,7 @@ func registerRoutes(
 	mux.HandleFunc("/api/generation-runs", gate(auth.RoleDeveloper, api.GenerationRunsHandler(pool)))
 
 	// Каталог нормативов: чтение — developer, изменение — developer
-	mux.HandleFunc("/api/normative-tasks", gateRW(auth.RoleDeveloper, auth.RoleDeveloper, api.NormativeTasksHandler()))
+	mux.HandleFunc("/api/normative-tasks", gateRW(auth.RoleDeveloper, auth.RoleDeveloper, api.NormativeTasksHandler(dbConn)))
 	mux.HandleFunc("/api/normative-tasks/create", gate(auth.RoleDeveloper, api.CreateNormativeTaskHandler(dbConn)))
 
 	// Документация API (developer+)

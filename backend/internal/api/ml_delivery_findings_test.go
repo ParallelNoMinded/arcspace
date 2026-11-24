@@ -37,8 +37,8 @@ func TestDSFindings(t *testing.T) {
 		t.Errorf("stale: %+v", fs)
 	}
 	ok := mldelivery.State{HasDS: true, DocsVersion: 1, DocsStatus: mldelivery.StatusApproved}
-	if m := msgs(ok, nil); len(m) != 0 {
-		t.Errorf("approved and clean must give no findings: %v", m)
+	if m := msgs(ok, nil); len(m) != 1 || !has(m, "Оценка DS-части не проверена") {
+		t.Errorf("approved docs still require estimate review: %v", m)
 	}
 	ok.OpenTBD = 2
 	ok.DSTasks = &mldelivery.DSTasksState{Basis: mldelivery.BasisDraft, AppliedAt: &now}

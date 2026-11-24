@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -110,11 +111,19 @@ func TestMLDeliveryWikiPublish(t *testing.T) {
 		t.Errorf("publish draft: %d", code)
 	}
 
-	// Утверждение публикует сразу: 5 документов (03/07/08 — N/A) внутри пустого документа «ML Delivery Pipeline»
-	// под родителем; названия — первые заголовки документов, YAML-шапка убрана.
+	// Утверждение в вики ничего не пишет: публикует только отдельное действие.
 	_, out := do("approve", ``)
-	if out["wikiPublished"].(float64) != 5 || out["wikiError"] != nil {
-		t.Fatalf("approve publish: %v", out)
+	if out["wikiPublished"] != nil || out["wikiError"] != nil {
+		t.Fatalf("approve must not publish: %v", out)
+	}
+	if n, _ := children(); n != 0 {
+		t.Fatalf("approve created %d wiki docs", n)
+	}
+	// Публикация: 5 документов (03/07/08 — N/A) внутри пустого документа «ML Delivery Pipeline»
+	// под родителем; названия — первые заголовки документов, YAML-шапка убрана.
+	_, out = do("publish", ``)
+	if out["wikiPublished"].(float64) != 5 {
+		t.Fatalf("publish: %v", out)
 	}
 	if n, _ := children(); n != 6 {
 		t.Fatalf("want folder + 5 docs, got %d", n)
@@ -154,7 +163,8 @@ func TestMLDeliveryWikiPublish(t *testing.T) {
 		h.handleMLDelivery(rec, httptest.NewRequest(method, "/x", strings.NewReader(body)), id, []string{id, "ml-delivery", sub})
 	}
 	do2(http.MethodPut, "docs/02", `{"markdown":"# 02\nИсправлено DS"}`)
-	_, out = do("approve", ``)
+	do("approve", ``)
+	_, out = do("publish", ``)
 	if out["wikiPublished"].(float64) != 5 {
 		t.Fatalf("republish: %v", out)
 	}
@@ -171,13 +181,16 @@ func TestMLDeliveryWikiPublish(t *testing.T) {
 		t.Error("edit was not published")
 	}
 
-	// Родитель не найден: утверждение остаётся, причина в wikiError, кнопка просит ссылку.
+	// Родитель не найден: утверждение остаётся, публикация возвращает причину, кнопка просит ссылку.
 	st2, _ := loadMLDelivery(ctx, pool, id)
 	st2.Wiki, st2.ThreadTitle, st2.DocsStatus = nil, "Нет такого", mldelivery.StatusDraft
 	_ = saveMLDelivery(ctx, pool, id, st2)
 	_, out = do("approve", ``)
-	if out["state"].(map[string]any)["docsStatus"] != "approved" || !strings.Contains(out["wikiError"].(string), "нет документа с заголовком") {
-		t.Fatalf("no parent: %v", out)
+	if out["state"].(map[string]any)["docsStatus"] != "approved" {
+		t.Fatalf("approve: %v", out)
+	}
+	if code, out := do("publish", ``); code != 502 || !strings.Contains(fmt.Sprint(out["error"]), "нет документа с заголовком") {
+		t.Fatalf("no parent: %d %v", code, out)
 	}
 	if code, _ := do("publish", `{"parentUrl":"https://x/doc/p-parent1"}`); code != 200 {
 		t.Errorf("publish with explicit parent: %d", code)

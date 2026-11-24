@@ -6,7 +6,7 @@ import { AlertTriangle } from "lucide-react";
 import { mlDeliveryApi, type MLDeliveryState } from "./api";
 
 export const mlFlagText = (badge: string | undefined) =>
-  badge === "stale" ? "ML Delivery Pipeline: PRD изменился, нужна повторная проверка DS"
+  badge === "stale" ? "ML Delivery Pipeline: исходные данные изменились, нужна повторная проверка DS"
     : badge === "estimate" ? "Оценка DS-части не проверена"
     : badge === "unchecked" ? "ML Delivery Pipeline не проверен DS" : "";
 
@@ -14,7 +14,7 @@ export const mlFlagText = (badge: string | undefined) =>
 export function mlBadge(state: MLDeliveryState): "stale" | "estimate" | "approved" | "unchecked" {
   if (state.stale) return "stale";
   if (state.docsStatus !== "approved") return "unchecked";
-  return state.dsTasks?.appliedAt && !state.estimateReview ? "estimate" : "approved";
+  return !state.estimateReview ? "estimate" : "approved";
 }
 
 export function MLDeliveryFlag({ projectId }: { projectId: string }) {

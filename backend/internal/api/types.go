@@ -302,6 +302,9 @@ type WBSTask struct {
 	MLHash  string `json:"mlHash,omitempty"`
 	MLBasis string `json:"mlBasis,omitempty"`
 	MLTwin  string `json:"mlTwin,omitempty"`
+	// GenHash — хеш правимых человеком полей на момент генерации (taskContentHash): расхождение с
+	// текущими полями значит, что задачу правили вручную, и перегенерация её не трогает.
+	GenHash string `json:"genHash,omitempty"`
 }
 
 type TechMappingItem struct {

@@ -32,7 +32,7 @@ func dsFindings(st mldelivery.State, docs []mldelivery.Doc) []archgraph.Finding 
 	case st.DocsVersion == 0:
 		return append(out, f("low", "В проекте отмечена DS-часть, но документы ML Delivery не созданы"))
 	case st.Stale:
-		out = append(out, f("high", "PRD изменился после документов ML Delivery: факты и документы нужно перепроверить"))
+		out = append(out, f("high", "Исходные данные изменились после документов ML Delivery: факты и документы нужно перепроверить"))
 	case st.DocsStatus != mldelivery.StatusApproved:
 		out = append(out, f("medium", fmt.Sprintf("Документы ML Delivery не утверждены DS (открытых вопросов TBD: %d)", st.OpenTBD)))
 	case st.OpenTBD > 0:
@@ -41,8 +41,8 @@ func dsFindings(st mldelivery.State, docs []mldelivery.Doc) []archgraph.Finding 
 	if st.DSTasks != nil && st.DSTasks.Basis == mldelivery.BasisDraft && st.DSTasks.AppliedAt != nil {
 		out = append(out, f("medium", "DS-задачи в WBS основаны на непроверенных документах ML Delivery"))
 	}
-	if st.DSTasks != nil && st.DSTasks.AppliedAt != nil && st.EstimateReview == nil {
-		out = append(out, f("medium", "Оценка DS-части не проверена DS: DS-задачи применены к WBS без отметки о проверке"))
+	if st.EstimateReview == nil && (st.DocsStatus == mldelivery.StatusApproved || st.DSTasks != nil && st.DSTasks.AppliedAt != nil) {
+		out = append(out, f("medium", "Оценка DS-части не проверена DS: проверьте существующие и добавленные задачи WBS"))
 	}
 	for _, d := range docs {
 		for _, w := range d.Warnings {

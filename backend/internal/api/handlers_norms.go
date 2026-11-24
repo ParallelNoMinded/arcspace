@@ -7,14 +7,15 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"os"
 	"strings"
 	"sync"
-	"time"
 
 	"arcspace/backend/internal/db"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -276,12 +277,15 @@ func fetchNormCatalog(ctx context.Context) ([]db.NormTask, error) {
 	return tasks, nil
 }
 
-func NormativeTasksHandler() http.HandlerFunc {
+func NormativeTasksHandler(connections ...*db.Client) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), NormsQueryTimeout)
 		defer cancel()
 
 		tasks, err := fetchNormCatalog(ctx)
+		if errors.Is(err, errNormCatalogNotConfigured) && len(connections) > 0 && connections[0] != nil {
+			tasks, err = fetchPostgresNormCatalog(ctx, connections[0].Pool)
+		}
 		if errors.Is(err, errNormCatalogNotConfigured) {
 			slog.Warn("supabase rest credentials empty")
 			JSONError(w, "server configuration error", http.StatusInternalServerError)
@@ -298,6 +302,27 @@ func NormativeTasksHandler() http.HandlerFunc {
 	}
 }
 
+// Локальная БД использует ту же схему каталога; удалённый REST остаётся приоритетным, если настроен.
+func fetchPostgresNormCatalog(ctx context.Context, pool mlDB) ([]db.NormTask, error) {
+	var raw []byte
+	err := pool.QueryRow(ctx, `SELECT COALESCE(jsonb_agg(jsonb_build_object(
+	'id',n.id,'title',n.title,'category',c.name,'difficultyLevel',d.name,'baseHours',n.base_hours,
+	'vibecodingHours',n.base_hours*$1,'dor',n.dor,'dod',n.dod,'risksBlockers',n.risks_blockers,
+	'scaleDescription',n.scale_description,'supportHoursMonthly',n.support_hours_monthly,'sheetName',n.sheet_name,
+	'dodItems',COALESCE((SELECT jsonb_agg(i.description ORDER BY i.item_number) FROM task_dod_items i WHERE i.task_id=n.id),'[]'::jsonb),
+	'dorItems',COALESCE((SELECT jsonb_agg(i.description ORDER BY i.item_number) FROM task_dor_items i WHERE i.task_id=n.id),'[]'::jsonb),
+	'scalingCoefficients',COALESCE((SELECT jsonb_agg(jsonb_build_object('multiplier',s.multiplier,'description',s.description,'sortOrder',s.sort_order) ORDER BY s.sort_order) FROM task_scaling_coefficients s WHERE s.task_id=n.id),'[]'::jsonb)
+	) ORDER BY n.id),'[]'::jsonb) FROM normative_tasks n LEFT JOIN categories c ON c.id=n.category_id LEFT JOIN difficulty_levels d ON d.id=n.difficulty_level_id`, VibecodingCoefficient).Scan(&raw)
+	if err != nil {
+		return nil, err
+	}
+	var tasks []db.NormTask
+	if err := json.Unmarshal(raw, &tasks); err != nil {
+		return nil, err
+	}
+	return tasks, nil
+}
+
 func CreateNormativeTaskHandler(dbConn *db.Client) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if dbConn == nil {
@@ -311,8 +336,9 @@ func CreateNormativeTaskHandler(dbConn *db.Client) http.HandlerFunc {
 			return
 		}
 
-		if req.Title == "" {
-			JSONError(w, "title required", http.StatusBadRequest)
+		req.Title, req.Category = strings.TrimSpace(req.Title), strings.TrimSpace(req.Category)
+		if req.Title == "" || req.Category == "" || req.BaseHours <= 0 || math.IsNaN(req.BaseHours) || math.IsInf(req.BaseHours, 0) {
+			JSONError(w, "нужны название, категория и положительные часы", http.StatusBadRequest)
 			return
 		}
 
@@ -356,8 +382,7 @@ func CreateNormativeTaskHandler(dbConn *db.Client) http.HandlerFunc {
 		}
 
 		if req.ID == "" {
-			req.ID = "NEW-" + strings.ToUpper(strings.ReplaceAll(req.Category[:3], " ", "")) + "-" +
-				fmt.Sprintf("%02d", time.Now().UnixMilli()%100)
+			req.ID = "NEW-" + uuid.NewString()
 		}
 
 		_, err = tx.Exec(ctx, `

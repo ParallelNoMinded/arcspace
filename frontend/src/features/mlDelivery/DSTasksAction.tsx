@@ -79,7 +79,7 @@ export function DSTasksAction({ projectId }: { projectId: string }) {
               <button type="button" className={btn} disabled={busy || !approved} onClick={() => void runJob()}>
                 {st.dsTasks?.appliedAt ? "Обновить DS-задачи по документам" : "Добавить DS-задачи по документам"}
               </button>
-              {st.dsTasks?.appliedAt && (st.estimateReview
+              {approved && (st.estimateReview
                 ? <button type="button" className={btn} disabled={busy} onClick={() => void review(false)}>Снять отметку «оценка проверена»</button>
                 : <button type="button" className={btn} disabled={busy} onClick={() => void review(true)}>Оценка DS-части проверена</button>)}
               <button type="button" className={btn} disabled={busy || sel.length === 0 || ds?.proposalStale} onClick={() => void apply()}>Применить выбранное ({sel.length})</button>
@@ -87,7 +87,8 @@ export function DSTasksAction({ projectId }: { projectId: string }) {
             {busy && <p className="text-[12.5px] text-secondary flex items-center gap-2"><Loader2 className="w-3.5 h-3.5 animate-spin" />Работаем с DS-задачами…</p>}
             {st.estimateReview
               ? <p className="text-[12.5px] text-success">Оценка DS-части проверена: {st.estimateReview.by}, {fmt(st.estimateReview.at)}</p>
-              : st.dsTasks?.appliedAt && <p className="text-[12.5px] text-warning">Оценка DS-части не проверена DS</p>}
+              : <p className="text-[12.5px] text-warning">Оценка DS-части не проверена DS</p>}
+            <p className="text-[12.5px] text-secondary">Задачи без норматива сначала подтвердите во вкладке «Риски». Они входят в итоги и сравнение «до/после» после подтверждения. Проверить существующую оценку можно и без добавления новых задач.</p>
             {note && <p className="text-[12.5px] text-success">{note}</p>}
             {error && <p className="text-[12.5px] text-danger">{error}</p>}
             {e?.before && (

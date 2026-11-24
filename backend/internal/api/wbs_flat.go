@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -165,47 +166,51 @@ func PutWBSFlat(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, proj
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		JSONError(w, "database error", http.StatusInternalServerError)
+		return
+	}
+	defer tx.Rollback(ctx)
 	var resultJSON []byte
-	err := pool.QueryRow(ctx,
-		`SELECT result FROM saved_projects WHERE id=$1`, projectID).Scan(&resultJSON)
-	if err == pgx.ErrNoRows {
-		JSONError(w, "project not found", http.StatusNotFound)
+	if err := tx.QueryRow(ctx, `SELECT result FROM saved_projects WHERE id=$1 FOR UPDATE`, projectID).Scan(&resultJSON); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			JSONError(w, "project not found", http.StatusNotFound)
+		} else {
+			JSONError(w, "database error", http.StatusInternalServerError)
+		}
 		return
 	}
-	if err != nil {
-		slog.Error("get project result", "error", err)
-		JSONError(w, "database error", http.StatusInternalServerError)
-		return
-	}
-
 	var resp AnalysisResponse
-	if len(resultJSON) > 0 {
-		json.Unmarshal(resultJSON, &resp)
-	}
-
-	resp.WBSPhases = payload.Phases
-	resp.WBSEpics = payload.Epics
-	resp.WBSStories = payload.Stories
-	resp.WBSTasks = payload.Tasks
-	resp.WBSRisks = payload.Risks
-	pruneWBSRisks(&resp)
-
-	updatedJSON, err := json.Marshal(resp)
-	if err != nil {
-		slog.Error("marshal updated result", "error", err)
-		JSONError(w, "serialization error", http.StatusInternalServerError)
+	if err := json.Unmarshal(resultJSON, &resp); err != nil {
+		JSONError(w, "invalid stored project", http.StatusInternalServerError)
 		return
 	}
-
-	_, err = pool.Exec(ctx,
-		`UPDATE saved_projects SET result=$1, updated_at=NOW() WHERE id=$2`,
-		string(updatedJSON), projectID)
-	if err != nil {
-		slog.Error("update project wbs", "error", err)
+	carryServerTaskFields(resp.WBSTasks, payload.Tasks)
+	before, _ := json.Marshal(resp.WBSTasks)
+	after, _ := json.Marshal(payload.Tasks)
+	resp.WBSPhases, resp.WBSEpics, resp.WBSStories, resp.WBSTasks, resp.WBSRisks = payload.Phases, payload.Epics, payload.Stories, payload.Tasks, payload.Risks
+	pruneWBSRisks(&resp)
+	patch := map[string]any{"wbsPhases": resp.WBSPhases, "wbsEpics": resp.WBSEpics, "wbsStories": resp.WBSStories, "wbsTasks": resp.WBSTasks, "wbsRisks": resp.WBSRisks}
+	if string(before) != string(after) {
+		st, err := loadMLDelivery(ctx, tx, projectID)
+		if err != nil {
+			JSONError(w, "database error", http.StatusInternalServerError)
+			return
+		}
+		if st.HasDS {
+			st.EstimateReview = nil
+			patch["mlDelivery"] = st
+		}
+	}
+	if err := saveProjectResultKeys(ctx, tx, projectID, patch); err != nil {
 		JSONError(w, "database error", http.StatusInternalServerError)
 		return
 	}
-
+	if err := tx.Commit(ctx); err != nil {
+		JSONError(w, "database error", http.StatusInternalServerError)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
 }
@@ -846,10 +851,13 @@ func synthesizeMissingWBS(ctx context.Context, pool *pgxpool.Pool, projectID str
 	}
 	// Сохраняем дозаполненную структуру в БД (ошибку записи логируем, но не прерываем
 	// генерацию задач — структура уже есть в памяти).
-	if updatedJSON, err := json.Marshal(resp); err == nil {
+	// Только WBS-ключи, слиянием (jsonb ||): целиком записанный AnalysisResponse стирает ключи вне
+	// структуры — паспорт PRD и состояние ML Delivery.
+	patch := map[string]any{"wbsPhases": resp.WBSPhases, "wbsEpics": resp.WBSEpics, "wbsStories": resp.WBSStories}
+	if patchJSON, err := json.Marshal(patch); err == nil {
 		if _, execErr := pool.Exec(ctx,
-			`UPDATE saved_projects SET result=$1, updated_at=NOW() WHERE id=$2`,
-			string(updatedJSON), projectID); execErr != nil {
+			`UPDATE saved_projects SET result=COALESCE(result,'{}'::jsonb) || $1::jsonb, updated_at=NOW() WHERE id=$2`,
+			string(patchJSON), projectID); execErr != nil {
 			slog.Warn("persist synthesized WBS failed", "projectID", projectID, "error", execErr)
 		}
 	}
@@ -1014,6 +1022,9 @@ func generateTasksCore(ctx context.Context, pool *pgxpool.Pool, projectID string
 			if err != nil {
 				warnings = append(warnings, fmt.Sprintf("%s: %v", trackLabel(tr), err))
 				return
+			}
+			for i := range tasks {
+				tasks[i].GenHash = taskContentHash(tasks[i])
 			}
 			generated[tr] = tasks
 		}(tr)

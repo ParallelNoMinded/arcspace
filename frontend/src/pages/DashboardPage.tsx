@@ -110,6 +110,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
   );
   const { slides: slideDeck, ensureSvg } = useSlidesWithDiagrams(presentationSlides, s.diagrams, theme, costSlide);
   const [isCodeCollapsed, setIsCodeCollapsed] = useState(false);
+  const [mlDoc, setMlDoc] = useState("");
   const [showRegenerateApi, setShowRegenerateApi] = useState(false);
   const [monitorTab, setMonitorTab] = useState<MonitorTab | null>(null);
   const isProjectMonitorTab = monitorTab === "consistency" || monitorTab === "stability";
@@ -695,7 +696,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
         {s.activeSection === "docs" && s.projectId && s.projectId !== "saving..." && <ProjectDocsPanel projectId={s.projectId} projectName={s.projectName || projectName || ""} />}
         {s.activeSection === "ml-delivery" && s.projectId && s.projectId !== "saving..." && (
           <Suspense fallback={<div className="flex-1 flex items-center justify-center text-secondary text-[13px]">Загрузка…</div>}>
-            <MLDeliveryPage projectId={s.projectId} />
+            <MLDeliveryPage projectId={s.projectId} onFocusDoc={setMlDoc} />
           </Suspense>
         )}
         {s.activeSection === "control" && s.projectId && s.projectId !== "saving..." && (
@@ -752,7 +753,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
         ensureSvg={ensureSvg}
       />
       <AgentDialog
-        scope={{ projectId: s.projectId, projectName: s.projectName || projectName || "", page: agentPage, diagramTab: s.activeSection === "architecture" && s.dashboardTab === "schema" && s.activeC4Tab !== "api" ? s.activeC4Tab : undefined, diagramView: s.activeSection === "architecture" && s.dashboardTab === "schema" && s.activeC4Tab === "deploy" ? deployView : undefined }}
+        scope={{ projectId: s.projectId, projectName: s.projectName || projectName || "", page: agentPage, diagramTab: s.activeSection === "architecture" && s.dashboardTab === "schema" && s.activeC4Tab !== "api" ? s.activeC4Tab : undefined, diagramView: s.activeSection === "architecture" && s.dashboardTab === "schema" && s.activeC4Tab === "deploy" ? deployView : undefined, mlDoc: s.activeSection === "ml-delivery" && mlDoc ? mlDoc : undefined }}
         activeProvider={s.activeProvider}
         activeModel={s.activeModel}
         onApplyDiagram={(tab, pumlCode) => {

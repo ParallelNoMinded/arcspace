@@ -1,11 +1,6 @@
 package api
 
-import (
-	"fmt"
-	"sort"
-	"strconv"
-	"strings"
-)
+import "fmt"
 
 // Точечная перегенерация задач WBS: пересоздаются задачи только выбранных эпиков, историй и
 // задач, остальные не трогаются. Единица перегенерации — история: выбранная задача означает
@@ -63,36 +58,16 @@ func (s TaskScope) storyIDs(epics []WBSEpic, stories []WBSStory, tasks []WBSTask
 
 // replaceScopedTasks заменяет задачи указанных историй в указанных треках. Остальные задачи
 // остаются с прежними id; новые получают id после наибольшего занятого номера трека.
-// Возвращает итог и id удалённых задач.
+// DS-задачи и правленные вручную задачи тоже остаются (isProtectedTask). Возвращает итог и id удалённых задач.
 func replaceScopedTasks(existing []WBSTask, generated map[string][]WBSTask, storyIDs map[string]bool) ([]WBSTask, map[string]bool) {
 	removed := map[string]bool{}
 	out := make([]WBSTask, 0, len(existing))
-	maxNum := map[string]int{}
 	for _, t := range existing {
-		tr := taskTrack(t)
-		if _, regen := generated[tr]; regen && storyIDs[t.StoryID] {
+		if _, regen := generated[taskTrack(t)]; regen && storyIDs[t.StoryID] && !isProtectedTask(t) {
 			removed[t.ID] = true
 			continue
 		}
 		out = append(out, t)
-		if i := strings.LastIndex(t.ID, "-"); i >= 0 {
-			if n, err := strconv.Atoi(t.ID[i+1:]); err == nil && n > maxNum[tr] {
-				maxNum[tr] = n
-			}
-		}
 	}
-	tracks := make([]string, 0, len(generated))
-	for tr := range generated {
-		tracks = append(tracks, tr)
-	}
-	sort.Strings(tracks)
-	for _, tr := range tracks {
-		next := maxNum[tr] + 1
-		for _, t := range generated[tr] {
-			t.ID = fmt.Sprintf("%s-%04d", taskIDPrefix(tr), next)
-			next++
-			out = append(out, t)
-		}
-	}
-	return out, removed
+	return appendGenerated(out, generated), removed
 }

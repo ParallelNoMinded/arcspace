@@ -107,7 +107,7 @@ func loadMLFacts(ctx context.Context, pool *pgxpool.Pool, projectID string) ([]m
 	return facts, json.Unmarshal([]byte(raw), &facts)
 }
 
-func saveMLFacts(ctx context.Context, pool *pgxpool.Pool, projectID, user string, facts []mldelivery.Fact) error {
+func saveMLFacts(ctx context.Context, pool mlDB, projectID, user string, facts []mldelivery.Fact) error {
 	b, err := json.Marshal(facts)
 	if err != nil {
 		return err
@@ -120,7 +120,7 @@ func saveMLFacts(ctx context.Context, pool *pgxpool.Pool, projectID, user string
 }
 
 func loadMLThreads(ctx context.Context, pool *pgxpool.Pool, projectID string) ([]mldelivery.Source, error) {
-	rows, err := pool.Query(ctx, `SELECT content FROM ml_delivery_sources WHERE project_id=$1 AND kind='rocketchat' ORDER BY fetched_at`, projectID)
+	rows, err := pool.Query(ctx, `SELECT content FROM ml_delivery_sources s WHERE project_id=$1 AND kind='rocketchat' AND (COALESCE((SELECT result->'mlDelivery'->>'threadId' FROM saved_projects WHERE id=$1),'')='' OR ref=(SELECT result->'mlDelivery'->>'threadId' FROM saved_projects WHERE id=$1)) ORDER BY fetched_at`, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -201,7 +201,6 @@ func (s *JobProcessorSet) mlDeliveryProcessor(ctx context.Context, job *jobs.Job
 	if err != nil {
 		return nil, "", fmt.Errorf("project: %w", err)
 	}
-	now := time.Now().UTC()
 	switch req.Step {
 	case mlStepFacts:
 		var prd string
@@ -225,11 +224,7 @@ func (s *JobProcessorSet) mlDeliveryProcessor(ctx context.Context, job *jobs.Job
 		if err != nil {
 			return nil, "", err
 		}
-		if err := saveMLFacts(ctx, s.Pool, req.ProjectID, job.Author, facts); err != nil {
-			return nil, "", err
-		}
-		st.FactsCount, st.FactsAt = len(facts), &now
-		if err := s.saveMLState(ctx, req.ProjectID, &st, job.Author); err != nil {
+		if _, err := storeMLFacts(ctx, s.Pool, req.ProjectID, job.Author, st.InputsVersion, facts); err != nil {
 			return nil, "", err
 		}
 		emit("done", map[string]any{"facts": len(facts)})

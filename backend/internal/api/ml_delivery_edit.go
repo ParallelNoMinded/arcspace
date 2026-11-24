@@ -102,6 +102,10 @@ func editMLDoc(ctx context.Context, pool *pgxpool.Pool, id, num, markdown, user 
 		return st, err
 	}
 	st.DocsVersion++
+	if st.ReviewStartedAt == nil { // метрика времени проверки DS стартует с первой правки, отдельной кнопки нет
+		now := time.Now().UTC()
+		st.ReviewStartedAt = &now
+	}
 	st.DocsStatus, st.Approval, st.EstimateReview, st.Audit, st.OpenTBD = mldelivery.StatusDraft, nil, nil, nil, countOpenTBD(docs)
 	if err := writeMLState(ctx, tx, id, st, user); err != nil {
 		return st, err
@@ -115,13 +119,18 @@ func saveGeneratedMLDocs(ctx context.Context, pool *pgxpool.Pool, id, user strin
 		return err
 	}
 	defer tx.Rollback(ctx)
-	var current int
-	if err := tx.QueryRow(ctx, `SELECT COALESCE((result->'mlDelivery'->>'docsVersion')::int,0) FROM saved_projects WHERE id=$1 FOR UPDATE`, id).Scan(&current); err != nil {
+	var locked string
+	if err := tx.QueryRow(ctx, `SELECT id::text FROM saved_projects WHERE id=$1 FOR UPDATE`, id).Scan(&locked); err != nil {
 		return err
 	}
-	if current != version-1 {
+	current, err := loadMLDelivery(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if current.DocsVersion != version-1 || current.InputsVersion != st.InputsVersion {
 		return errMLRevision
 	}
+	*st = current
 	if err := saveMLDocs(ctx, tx, id, version, docs); err != nil {
 		return err
 	}

@@ -57,7 +57,7 @@ func mlDeliveryBadge(resultJSON []byte) string {
 	switch {
 	case r.ML.Stale:
 		return "stale"
-	case r.ML.DocsStatus == mldelivery.StatusApproved && r.ML.DSTasks != nil && r.ML.DSTasks.AppliedAt != nil && r.ML.EstimateReview == nil:
+	case r.ML.DocsStatus == mldelivery.StatusApproved && r.ML.EstimateReview == nil:
 		return "estimate" // документы утверждены, но оценка DS-части не проверена
 	case r.ML.DocsStatus == mldelivery.StatusApproved:
 		return "approved"

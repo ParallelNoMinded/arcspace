@@ -130,7 +130,7 @@ func tasksPrompt(docs []Doc, stories []StoryRef, existing, others []ExistingTask
 		if d.NA || strings.TrimSpace(d.Markdown) == "" {
 			continue
 		}
-		fmt.Fprintf(&b, "\n=== Документ %s %s ===\n%s\n", d.Num, d.Title, truncateRunes(d.Markdown, 12000))
+		fmt.Fprintf(&b, "\n=== Документ %s %s ===\n%s\n", d.Num, d.Title, truncateRunes(d.Markdown, maxContextDoc))
 	}
 	return b.String()
 }

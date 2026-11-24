@@ -60,7 +60,7 @@ func (s *Store) Save(ctx context.Context, projectID string, g archgraph.Graph, a
 		err = s.pool.QueryRow(ctx,
 			`INSERT INTO arch_graph_revisions (project_id, rev, graph, author, reason, nodes, edges)
 			 VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT DO NOTHING RETURNING rev`,
-			projectID, last+1, raw, author, reason, len(g.Nodes), len(g.Edges)).Scan(&rev)
+			projectID, last+1, string(raw), author, reason, len(g.Nodes), len(g.Edges)).Scan(&rev) // string: the simple-protocol pool sends []byte as bytea
 		if err == nil {
 			return rev, nil
 		}

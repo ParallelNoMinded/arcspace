@@ -175,6 +175,9 @@ func otherTasks(tasks []WBSTask) []mldelivery.ExistingTask {
 func estimateHours(tasks []WBSTask) (full, ai float64) {
 	hasAI := hasAITrack(tasks)
 	for _, t := range tasks {
+		if !countableTask(t) {
+			continue
+		}
 		switch {
 		case isAITask(t):
 			ai += t.EstimatedHours
@@ -244,7 +247,7 @@ func applyDSChanges(w *dsWBS, p mldelivery.Proposal, keys map[string]bool, basis
 	build := func(t *mldelivery.DSTask, storyID string) WBSTask {
 		h := t.Hours
 		return WBSTask{StoryID: storyID, Name: t.Name, Description: t.Description, AcceptanceCriteria: t.AcceptanceCriteria,
-			EstimatedHours: h, AIHours: h, RoleName: t.Role, EstimateRationale: t.Rationale,
+			EstimatedHours: h, AIHours: h, RoleName: t.Role, EstimateRationale: t.Rationale, NormRisk: NormRiskPending,
 			MLRef: t.MLRef, MLHash: mldelivery.TaskHash(storyID, t.Name, t.Description, h, t.Role, t.AcceptanceCriteria), MLBasis: basis}
 	}
 	for _, c := range p.Changes {

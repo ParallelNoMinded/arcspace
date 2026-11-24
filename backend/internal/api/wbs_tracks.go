@@ -4,7 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
+
+	"arcspace/backend/internal/mldelivery"
 )
 
 // Треки задач WBS (ADR-029): у полной разработки и у AI-разработки (вайбкодинг)
@@ -76,21 +79,78 @@ func replaceTrackTasks(existing []WBSTask, generated map[string][]WBSTask) ([]WB
 	removed := make(map[string]bool)
 	out := make([]WBSTask, 0, len(existing))
 	for _, t := range existing {
-		if _, replaced := generated[taskTrack(t)]; replaced {
+		if _, replaced := generated[taskTrack(t)]; replaced && !isProtectedTask(t) {
 			removed[t.ID] = true
 			continue
 		}
 		out = append(out, t)
 	}
+	return appendGenerated(out, generated), removed
+}
+
+// taskContentHash — хеш полей, которые правит человек; Генерация кладёт его в GenHash.
+// Роль не входит: редактор сам дописывает roleId, и любое сохранение выглядело бы правкой.
+func taskContentHash(t WBSTask) string {
+	return mldelivery.TaskHash(t.StoryID, t.Name, t.Description, t.EstimatedHours, "", t.AcceptanceCriteria)
+}
+
+// isProtectedTask — DS-задача из документов ML Delivery или задача, которую правили после генерации
+// (у задач, созданных до появления GenHash, правки не видны: такие заменяются как раньше).
+func isProtectedTask(t WBSTask) bool {
+	return t.MLRef != "" || (t.GenHash != "" && t.GenHash != taskContentHash(t))
+}
+
+func taskNumber(id string) int {
+	if i := strings.LastIndex(id, "-"); i >= 0 {
+		if n, err := strconv.Atoi(id[i+1:]); err == nil {
+			return n
+		}
+	}
+	return 0
+}
+
+// appendGenerated добавляет новые задачи треков к сохранённым: дубли сохранённых (та же история,
+// почти те же слова названия) отбрасываются, а при наличии сохранённых задач трека id новых идут
+// после максимального, чтобы не совпасть с ними.
+func appendGenerated(out []WBSTask, generated map[string][]WBSTask) []WBSTask {
 	tracks := make([]string, 0, len(generated))
 	for tr := range generated {
 		tracks = append(tracks, tr)
 	}
 	sort.Strings(tracks) // full, затем ai — стабильный порядок
 	for _, tr := range tracks {
-		out = append(out, generated[tr]...)
+		var kept []WBSTask
+		maxNum := 0
+		for _, t := range out {
+			if taskTrack(t) == tr {
+				kept = append(kept, t)
+				if n := taskNumber(t.ID); n > maxNum {
+					maxNum = n
+				}
+			}
+		}
+		next := maxNum + 1
+		for _, t := range generated[tr] {
+			if duplicatesKept(t, kept) {
+				continue
+			}
+			if len(kept) > 0 {
+				t.ID = fmt.Sprintf("%s-%04d", taskIDPrefix(tr), next)
+				next++
+			}
+			out = append(out, t)
+		}
 	}
-	return out, removed
+	return out
+}
+
+func duplicatesKept(t WBSTask, kept []WBSTask) bool {
+	for _, k := range kept {
+		if k.StoryID == t.StoryID && mldelivery.SimilarTitles(k.Name, t.Name) {
+			return true
+		}
+	}
+	return false
 }
 
 // dropRisksOfTasks убирает риски уровня задачи, привязанные к удалённым
@@ -303,4 +363,34 @@ func applyTrackEstimates(track string, tasks []WBSTask, idx normIndex) []WBSTask
 		tasks[i].Track = ""
 	}
 	return applyNormEstimates(tasks, idx)
+}
+
+// carryServerTaskFields возвращает в задачи редактора поля, которые ведёт сервер (метки генерации и
+// ML Delivery): клиент их не обязан пересылать, а без них правка задачи осталась бы незамеченной.
+func carryServerTaskFields(old, tasks []WBSTask) {
+	byID := make(map[string]WBSTask, len(old))
+	for _, t := range old {
+		byID[t.ID] = t
+	}
+	for i := range tasks {
+		o, ok := byID[tasks[i].ID]
+		if !ok {
+			continue
+		}
+		if tasks[i].GenHash == "" {
+			tasks[i].GenHash = o.GenHash
+		}
+		if tasks[i].MLHash == "" {
+			tasks[i].MLHash = o.MLHash
+		}
+		if tasks[i].MLTwin == "" {
+			tasks[i].MLTwin = o.MLTwin
+		}
+		if tasks[i].MLRef == "" {
+			tasks[i].MLRef = o.MLRef
+		}
+		if tasks[i].MLBasis == "" {
+			tasks[i].MLBasis = o.MLBasis
+		}
+	}
 }

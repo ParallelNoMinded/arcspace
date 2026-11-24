@@ -10,7 +10,7 @@ import { mlDeliveryApi, type MLArtifacts, type MLDeliveryResponse } from "./api"
 
 const fmt = (iso?: string) => (iso ? new Date(iso).toLocaleString("ru-RU") : "");
 
-export function MLDeliveryPage({ projectId }: { projectId: string }) {
+export function MLDeliveryPage({ projectId, onFocusDoc }: { projectId: string; onFocusDoc?: (num: string) => void }) {
   const [data, setData] = useState<MLDeliveryResponse | null>(null);
   const [link, setLink] = useState("");
   const [busy, setBusy] = useState(false);
@@ -20,10 +20,22 @@ export function MLDeliveryPage({ projectId }: { projectId: string }) {
   const [job, setJob] = useState("");
   const [sel, setSel] = useState<string[]>([]);
   const [open, setOpen] = useState("");
+  const [rev, setRev] = useState(0);
   const [wikiNote, setWikiNote] = useState("");
   const [parentUrl, setParentUrl] = useState("");
 
   const loadArt = () => mlDeliveryApi.artifacts(projectId).then(setArt);
+
+  // Помощник в чате видит открытый документ и может заменить его текст (событие шлёт сам чат после сохранения).
+  useEffect(() => { onFocusDoc?.(open); return () => onFocusDoc?.(""); }, [open, onFocusDoc]);
+  useEffect(() => {
+    const changed = (e: Event) => {
+      if ((e as CustomEvent<{ projectId?: string }>).detail?.projectId !== projectId) return;
+      void mlDeliveryApi.get(projectId).then(setData).then(loadArt).then(() => setRev((r) => r + 1)).catch((err) => setError(err instanceof Error ? err.message : String(err)));
+    };
+    window.addEventListener("arcspace:ml-doc-changed", changed);
+    return () => window.removeEventListener("arcspace:ml-doc-changed", changed);
+  }, [projectId]);
 
   useEffect(() => {
     let alive = true;
@@ -46,14 +58,17 @@ export function MLDeliveryPage({ projectId }: { projectId: string }) {
     finally { setBusy(false); setJob(""); }
   };
 
+  // Замечания аудита к документу: каждая цитата-свидетельство — отдельная пометка в его тексте.
+  // shortcut: пересоздаётся на каждый рендер, число замечаний мало; мемоизировать, если потребуется.
+  const notesFor = (num: string) => (data?.state.audit?.findings ?? []).flatMap((f) => f.evidence.filter((e) => e.doc === num).map((e) => ({ message: f.message, quote: e.quote })));
+
   const run = async (fn: () => Promise<MLDeliveryResponse>) => {
     setBusy(true); setError("");
     try {
       const d = await fn(); setData(d); setLink(d.state.threadUrl ?? "");
       await loadArt();
       const notes: string[] = [];
-      if (d.wikiError) notes.push(`Утверждено, но в SalesWiki не опубликовано: ${d.wikiError}`);
-      else if (d.wikiPublished !== undefined) notes.push(`Опубликовано в SalesWiki: ${d.wikiPublished}`);
+      if (d.wikiPublished !== undefined) notes.push(`Опубликовано в SalesWiki: ${d.wikiPublished}`);
       if (d.passportNote) notes.push(d.passportNote);
       else if (d.passportFacts !== undefined) notes.push(`В паспорт PRD добавлено предложенных фактов из треда: ${d.passportFacts}`);
       if (notes.length) setWikiNote(notes.join(". "));
@@ -79,7 +94,7 @@ export function MLDeliveryPage({ projectId }: { projectId: string }) {
 
       {st.stale && (
         <p className="rounded-md border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-[12.5px] text-amber-300">
-          Перенесено из прошлой версии PRD. Пересоберите факты, перепроверьте и заново утвердите документы.
+          Исходные данные изменились. Пересоберите факты, перепроверьте и заново утвердите документы.
         </p>
       )}
 
@@ -153,7 +168,6 @@ export function MLDeliveryPage({ projectId }: { projectId: string }) {
           <h3 className="text-[13px] text-primary font-medium">Документы 01–08</h3>
           {st.docsStatus === "approved"
             ? <span className="text-[12px] text-success">Утверждено: {st.approval?.by}, {fmt(st.approval?.at)} (версия {st.approval?.version})</span>
-            : st.docsStatus === "in_review" ? <span className="text-[12px] text-warning">На проверке DS</span>
             : st.docsVersion ? <span className="text-[12px] text-warning">Черновик, не проверено DS</span> : null}
           {!!st.openTbd && <span className="text-[12px] text-secondary">Открытых TBD: {st.openTbd}</span>}
         </div>
@@ -173,9 +187,6 @@ export function MLDeliveryPage({ projectId }: { projectId: string }) {
                 className="h-9 px-3 rounded-md border border-[var(--border-color)] text-[12.5px] text-secondary hover:text-primary cursor-pointer">Снять утверждение</button>
             : <button type="button" disabled={busy || !st.docsVersion} onClick={() => void run(() => mlDeliveryApi.approve(projectId))}
                 className="h-9 px-3 rounded-md border border-[var(--border-color)] text-[12.5px] text-primary hover:bg-panel disabled:opacity-40 cursor-pointer">Утвердить документы</button>}
-          <button type="button" disabled={busy || art.docs.length !== 8 || st.docsStatus === "in_review" || st.docsStatus === "approved"}
-            onClick={() => void run(() => mlDeliveryApi.review(projectId))}
-            className="h-9 px-3 rounded-md border border-panel text-[12.5px] disabled:opacity-40">Начать проверку DS</button>
           <button type="button" disabled={busy || art.docs.length !== 8}
             onClick={() => void runJob(() => mlDeliveryApi.startAudit(projectId), "Проверяем согласованность…")}
             className="h-9 px-3 rounded-md border border-panel text-[12.5px] disabled:opacity-40">Проверить согласованность</button>
@@ -187,7 +198,7 @@ export function MLDeliveryPage({ projectId }: { projectId: string }) {
         {st.audit && <div className="text-[12.5px] text-secondary" aria-label="Проверка согласованности">
           <p>Проверка согласованности: {st.audit.status === "pass" ? "замечаний не найдено" : st.audit.status === "fail" ? "есть замечания" : "не завершена"} (версия {st.audit.version})</p>
           {st.audit.error && <p>{st.audit.error}</p>}
-          <ul className="list-disc pl-5">{st.audit.findings?.map((f,i) => <li key={i}>{f.message}{f.evidence.map((e,j) => <blockquote key={j}>Документ {e.doc}: «{e.quote}»</blockquote>)}</li>)}</ul>
+          {!!st.audit.findings?.length && <p>Замечания отмечены в текстах документов (счётчик рядом с названием).</p>}
         </div>}
         {art.quality && <div className="text-[12.5px] text-secondary" aria-label="Качество ML Delivery">
           <p>Фактов с цитатой: {art.quality.quotedFacts}/{art.quality.facts} ({Math.round(art.quality.quoteShare*100)}%). Открытых TBD: {art.quality.openTbd}.</p>
@@ -230,10 +241,11 @@ export function MLDeliveryPage({ projectId }: { projectId: string }) {
                 </button>
                 {d.na && <span className="text-[12px] text-secondary">N/A: {d.naReason}</span>}
                 {!!d.tbd?.length && <span className="text-[12px] text-warning">TBD: {d.tbd.length}</span>}
+                {!!notesFor(d.num).length && <span className="text-[12px] text-warning">замечаний: {notesFor(d.num).length}</span>}
               </div>
               {open === d.num && !d.na && (
                 <div className="mt-2 space-y-2">
-                  <MarkdownDoc markdown={d.markdown ?? ""} busy={busy} onSave={async (md) => {
+                  <MarkdownDoc key={`${d.num}:${rev}`} markdown={d.markdown ?? ""} notes={notesFor(d.num)} busy={busy} onSave={async (md) => {
                     setBusy(true); setError("");
                     try { await mlDeliveryApi.saveDoc(projectId, d.num, md); setData(await mlDeliveryApi.get(projectId)); await loadArt(); }
                     catch (e) { setError(e instanceof Error ? e.message : String(e)); throw e; }

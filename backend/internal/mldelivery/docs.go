@@ -72,7 +72,7 @@ var (
 )
 
 // maxContextDoc — сколько символов уже созданного документа попадает в запрос следующему.
-const maxContextDoc = 12000
+const maxContextDoc = 15000
 
 // DocTypeByNum — тип документа по номеру («01»–«08»).
 func DocTypeByNum(num string) (DocType, bool) {

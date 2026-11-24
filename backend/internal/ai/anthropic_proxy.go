@@ -374,6 +374,10 @@ func buildContextSystemPrompt(mcpHost *mcp.MCPHost, deps *AnthropicDeps, sess *d
 		}
 	}
 
+	if deps.Pool != nil && pageContext != nil && pageContext.MLDoc != "" && len(sess.ProjectIDs) > 0 {
+		sb.WriteString(loadMLDocContext(context.Background(), deps.Pool, sess.ProjectIDs[0], pageContext.MLDoc))
+	}
+
 	if deps.SkillStore != nil && len(sess.SkillNames) > 0 {
 		sb.WriteString("\n### Connected skills\n")
 		for _, name := range sess.SkillNames {

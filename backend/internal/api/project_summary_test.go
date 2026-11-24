@@ -23,7 +23,7 @@ func TestProjectSummaryMLDeliveryBadge(t *testing.T) {
 		"":          `{}`,
 		"unchecked": `{"mlDelivery":{"hasDS":true,"docsStatus":"draft"}}`,
 		"stale":     `{"mlDelivery":{"hasDS":true,"docsStatus":"draft","stale":true}}`,
-		"approved":  `{"mlDelivery":{"hasDS":true,"docsStatus":"approved"}}`,
+		"approved":  `{"mlDelivery":{"hasDS":true,"docsStatus":"approved","estimateReview":{"by":"ds@x"}}}`,
 		"estimate":  `{"mlDelivery":{"hasDS":true,"docsStatus":"approved","dsTasks":{"appliedAt":"2026-11-16T10:00:00Z"}}}`,
 	} {
 		if got := projectSummary("PRD", []byte(result), "", "").MLDelivery; got != want {

@@ -3,7 +3,7 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import type { MLDeliveryResponse } from "./api";
 
 const empty: MLDeliveryResponse = { state: { version: 1, hasDS: false }, rocketChatEnabled: true };
-const api = vi.hoisted(() => ({ get: vi.fn(), update: vi.fn(), fetchThread: vi.fn(), artifacts: vi.fn(), startFacts: vi.fn(), startDocs: vi.fn(), saveDoc: vi.fn(), approve: vi.fn(), reopen: vi.fn(), publish: vi.fn(), tasks: vi.fn(), startTasks: vi.fn(), applyTasks: vi.fn(), reviewEstimate: vi.fn(), review: vi.fn(), startAudit: vi.fn(), startGaps: vi.fn() }));
+const api = vi.hoisted(() => ({ get: vi.fn(), update: vi.fn(), fetchThread: vi.fn(), artifacts: vi.fn(), startFacts: vi.fn(), startDocs: vi.fn(), saveDoc: vi.fn(), approve: vi.fn(), reopen: vi.fn(), publish: vi.fn(), tasks: vi.fn(), startTasks: vi.fn(), applyTasks: vi.fn(), reviewEstimate: vi.fn(), startAudit: vi.fn(), startGaps: vi.fn() }));
 vi.mock("./api", () => ({ mlDeliveryApi: api }));
 const wait = vi.hoisted(() => vi.fn());
 vi.mock("../../services/api", () => ({ waitForJobResult: wait }));
@@ -22,26 +22,48 @@ beforeEach(() => {
 });
 
 describe("MLDeliveryPage", () => {
-  it("starts DS review, audit and gap suggestions and displays measured quality", async () => {
+  it("starts audit and gap suggestions and displays measured quality", async () => {
     const state = { version: 1, hasDS: true, docsVersion: 1, docsStatus: "draft" as const, openTbd: 1,
       audit: { version: 1, status: "fail" as const, at: "", findings: [{ check: "fact-support", message: "Уточнить утверждение", evidence: [{ doc: "04", quote: "Непроверенное утверждение" }] }] } };
     api.get.mockResolvedValue({ ...empty, state });
     api.artifacts.mockResolvedValue({ facts: [], docs: Array.from({ length: 8 }, (_, i) => ({ num: `0${i+1}`, title: "Документ", generatedAt: "" })),
       quality: { facts: 2, quotedFacts: 2, quoteShare: 1, trackedDocs: 8, editedDocs: 1, addedWords: 5, removedWords: 2, openTbd: 1, closedTbd: 3, reviewSeconds: 120 } });
-    api.review.mockResolvedValue({ ...empty, state: { ...state, docsStatus: "in_review" } });
     api.startAudit.mockResolvedValue({ jobId: "audit-1" }); api.startGaps.mockResolvedValue({ jobId: "gaps-1" }); wait.mockResolvedValue({});
     render(<MLDeliveryPage projectId="p1" />);
-    expect(await screen.findByText(/Уточнить утверждение/)).toBeTruthy();
+    expect(await screen.findByText(/Замечания отмечены в текстах документов/)).toBeTruthy();
     expect(screen.getByLabelText("Качество ML Delivery")).toHaveTextContent("Фактов с цитатой: 2/2 (100%)");
-    fireEvent.click(screen.getByText("Начать проверку DS"));
-    expect(await screen.findByText("На проверке DS")).toBeTruthy();
-    expect(api.review).toHaveBeenCalledWith("p1");
     await waitFor(() => expect(screen.getByText("Проверить согласованность")).not.toBeDisabled());
     fireEvent.click(screen.getByText("Проверить согласованность"));
     await waitFor(() => expect(api.startAudit).toHaveBeenCalledWith("p1"));
     await waitFor(() => expect(screen.getByText("Предложить решения TBD")).not.toBeDisabled());
     fireEvent.click(screen.getByText("Предложить решения TBD"));
     await waitFor(() => expect(api.startGaps).toHaveBeenCalledWith("p1"));
+  });
+  it("marks audit findings in the document text next to the quoted place", async () => {
+    const state = { version: 1, hasDS: true, docsVersion: 1, docsStatus: "draft" as const,
+      audit: { version: 1, status: "fail" as const, at: "", findings: [
+        { check: "fact-support", message: "Подтвердить фактом", evidence: [{ doc: "04", quote: "Непроверенное утверждение" }, { doc: "01", quote: "нет такой фразы" }] }] } };
+    api.get.mockResolvedValue({ ...empty, state });
+    api.artifacts.mockResolvedValue({ facts: [], docs: [{ num: "04", title: "Контракт", markdown: "# 04\n\nНачало. Непроверенное утверждение в тексте.\n\nДругой абзац.", generatedAt: "" }] });
+    render(<MLDeliveryPage projectId="p1" />);
+    fireEvent.click(await screen.findByText("04 Контракт"));
+    const note = await screen.findByRole("note");
+    expect(note).toHaveTextContent("Подтвердить фактом");
+    expect(note.previousElementSibling).toHaveTextContent("Непроверенное утверждение в тексте.");
+    expect(document.querySelectorAll("aside[data-audit-note]")).toHaveLength(1);
+  });
+  it("reports the open document to the assistant and reloads after the chat replaces its text", async () => {
+    const st = { version: 1, hasDS: true, docsVersion: 1, docsStatus: "draft" as const };
+    api.get.mockResolvedValue({ ...empty, state: st });
+    api.artifacts.mockResolvedValue({ facts: [], docs: [{ num: "01", title: "PRD сервиса", markdown: "# 01 старый", generatedAt: "" }] });
+    const focus = vi.fn();
+    render(<MLDeliveryPage projectId="p1" onFocusDoc={focus} />);
+    fireEvent.click(await screen.findByText("01 PRD сервиса"));
+    await waitFor(() => expect(focus).toHaveBeenLastCalledWith("01"));
+    api.artifacts.mockResolvedValue({ facts: [], docs: [{ num: "01", title: "PRD сервиса", markdown: "# 01 новый от помощника", generatedAt: "" }] });
+    window.dispatchEvent(new CustomEvent("arcspace:ml-doc-changed", { detail: { projectId: "other" } }));
+    window.dispatchEvent(new CustomEvent("arcspace:ml-doc-changed", { detail: { projectId: "p1" } }));
+    expect(await screen.findByText("01 новый от помощника")).toBeTruthy();
   });
   it("sets the DS flag", async () => {
     api.update.mockResolvedValue({ ...empty, state: { version: 1, hasDS: true } });
@@ -128,16 +150,16 @@ describe("MLDeliveryPage", () => {
     expect(stripFrontMatter("# Без шапки\n---\nтекст")).toBe("# Без шапки\n---\nтекст");
   });
 
-  it("reports a failed wiki publication after approval and republishes with a parent link", async () => {
+  it("approves without publishing; SalesWiki is written only by the button, with a parent link", async () => {
     const approved = { ...withFacts, state: { ...withFacts.state, docsStatus: "approved" as const, approval: { by: "a@b", at: "2026-11-09T11:00:00Z", version: 1 } } };
     api.get.mockResolvedValue(withFacts);
     api.artifacts.mockResolvedValue({ facts: [], docs: [doc] });
-    api.approve.mockResolvedValue({ ...approved, wikiError: "нет документа с заголовком треда", passportFacts: 3 });
+    api.approve.mockResolvedValue({ ...approved, passportFacts: 3 });
     api.publish.mockResolvedValue({ ...approved, wikiPublished: 2, state: { ...approved.state, wiki: { parentId: "p", parentTitle: "t", publishedAt: "2026-11-09T12:00:00Z", publishedVersion: 1 } } });
     render(<MLDeliveryPage projectId="p1" />);
     fireEvent.click(await screen.findByText("Утвердить документы"));
-    expect(await screen.findByText(/в SalesWiki не опубликовано: нет документа/)).toBeTruthy();
-    expect(screen.getByText(/В паспорт PRD добавлено предложенных фактов из треда: 3/)).toBeTruthy();
+    expect(await screen.findByText(/В паспорт PRD добавлено предложенных фактов из треда: 3/)).toBeTruthy();
+    expect(api.publish).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText("Ссылка на родителя в SalesWiki"), { target: { value: "https://w/doc/x-abc" } });
     fireEvent.click(screen.getByText("В SalesWiki"));
     await waitFor(() => expect(api.publish).toHaveBeenCalledWith("p1", "https://w/doc/x-abc"));
@@ -148,7 +170,7 @@ describe("MLDeliveryPage", () => {
   it("shows the stale banner for a project carried over from an older PRD", async () => {
     api.get.mockResolvedValue({ ...empty, state: { version: 1, hasDS: true, docsVersion: 2, docsStatus: "draft", stale: true } });
     render(<MLDeliveryPage projectId="p1" />);
-    expect(await screen.findByText(/Перенесено из прошлой версии PRD/)).toBeTruthy();
+    expect(await screen.findByText(/Исходные данные изменились/)).toBeTruthy();
   });
 
   it("flag: shown for unchecked and stale DS projects, hidden for approved, non-DS and API errors", async () => {
@@ -161,7 +183,7 @@ describe("MLDeliveryPage", () => {
     const second = render(<MLDeliveryFlag projectId="p1" />);
     expect(await screen.findByText(/нужна повторная проверка DS/)).toBeTruthy();
     second.unmount();
-    for (const res of [{ ...empty, state: { version: 1, hasDS: true, docsStatus: "approved" } }, empty]) {
+    for (const res of [{ ...empty, state: { version: 1, hasDS: true, docsStatus: "approved", estimateReview: { by: "ds@x", at: "", version: 1 } } }, empty]) {
       api.get.mockResolvedValue(res);
       const r = render(<MLDeliveryFlag projectId="p1" />);
       await waitFor(() => expect(api.get).toHaveBeenCalled());
@@ -175,7 +197,7 @@ describe("MLDeliveryPage", () => {
   });
 
   it("the ML page works only with documents: no DS tasks section, a hint after approval", async () => {
-    api.get.mockResolvedValue({ ...empty, state: { version: 1, hasDS: true, docsVersion: 1, docsStatus: "approved" } });
+    api.get.mockResolvedValue({ ...empty, state: { version: 1, hasDS: true, docsVersion: 1, docsStatus: "approved", estimateReview: { by: "ds@x", at: "", version: 1 } } });
     render(<MLDeliveryPage projectId="p1" />);
     expect(await screen.findByText(/добавляются на странице WBS/)).toBeTruthy();
     expect(screen.queryByText("Обновить DS-задачи по документам")).toBeNull();

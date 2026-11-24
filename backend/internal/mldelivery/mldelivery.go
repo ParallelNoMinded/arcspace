@@ -8,6 +8,7 @@ import "time"
 // State — состояние проекта. Нулевое значение: DS-части нет, тред не привязан.
 type State struct {
 	Version         int        `json:"version"`
+	InputsVersion   int        `json:"inputsVersion,omitempty"`
 	HasDS           bool       `json:"hasDS"`
 	ThreadURL       string     `json:"threadUrl,omitempty"`
 	ThreadID        string     `json:"threadId,omitempty"`

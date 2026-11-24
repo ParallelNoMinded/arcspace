@@ -199,6 +199,16 @@ func TestMLDeliverySubagentScenario(t *testing.T) {
 			t.Fatalf("incomplete DS task: %+v", task)
 		}
 	}
+	// DS подтверждает экспертные часы без норматива через тот же WBS API, что вкладка «Риски».
+	for i := range wbs.WBSTasks {
+		wbs.WBSTasks[i].NormRisk = NormRiskConfirmed
+	}
+	wbsBody, _ := json.Marshal(WBSFlatPayload{Phases: wbs.WBSPhases, Epics: wbs.WBSEpics, Stories: wbs.WBSStories, Tasks: wbs.WBSTasks, Risks: wbs.WBSRisks})
+	wbsRec := httptest.NewRecorder()
+	PutWBSFlat(wbsRec, httptest.NewRequest(http.MethodPut, "/x", strings.NewReader(string(wbsBody))), pool, id)
+	if wbsRec.Code != 200 {
+		t.Fatal(wbsRec.Body.String())
+	}
 	do(http.MethodPost, "tasks/review", "{}")
 	art := do(http.MethodGet, "artifacts", "")
 	t.Logf("gpt-6.1-sol synthetic replay: facts=%d docs=8 audit=fail→pass gaps=%d alternatives=%d wikiDocs=8 tasks=%d quality=%v", len(facts), gapCount, gapCount*3, len(wbs.WBSTasks), art["quality"])
