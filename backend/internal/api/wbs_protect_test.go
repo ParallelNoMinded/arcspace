@@ -1,6 +1,10 @@
 package api
 
-import "testing"
+import (
+	"testing"
+
+	"arcspace/backend/internal/wbsplan"
+)
 
 func genTask(id, story, name string, hours float64) WBSTask {
 	t := WBSTask{ID: id, StoryID: story, Name: name, EstimatedHours: hours}
@@ -106,5 +110,18 @@ func TestCarryServerTaskFields(t *testing.T) {
 	}
 	if !isProtectedTask(tasks[0]) || tasks[1].GenHash != "" {
 		t.Fatalf("carry must keep the edit visible and leave new tasks alone: %+v %+v", tasks[0], tasks[1])
+	}
+}
+
+func TestRegenerationKeepsWorkPlanTasks(t *testing.T) {
+	_, _, stories, tasks := addPlanTasks(nil, nil, []WBSStory{{ID: "S1", Name: "История"}}, nil, []wbsplan.Item{{Area: "Пайплайны", Work: "CI: сборка и проверки"}})
+	tasks = append(tasks, genTask("TSK-0001", "S1", "Обычная", 8))
+
+	got, removed := replaceTrackTasks(tasks, map[string][]WBSTask{TrackFull: {genTask("TSK-0001", "S1", "Новая", 6)}})
+	if len(removed) != 1 || !removed["TSK-0001"] || len(got) != 2 || got[0].ID != "T-PLAT-1" || got[1].Name != "Новая" {
+		t.Fatalf("plan task must survive full regeneration: %v, removed %v", ids(got), removed)
+	}
+	if left := withoutPlanStories(stories); len(left) != 1 || left[0].ID != "S1" {
+		t.Fatalf("plan stories must not be generated: %+v", left)
 	}
 }

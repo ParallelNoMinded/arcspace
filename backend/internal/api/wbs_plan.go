@@ -225,6 +225,23 @@ func applyWBSPlan(ctx context.Context, pool *pgxpool.Pool, projectID string, ids
 	return len(picked), err
 }
 
+// Префиксы id задач и историй, добавленных из «Плана работ»: перегенерация задач их не трогает.
+const (
+	planTaskPrefix  = "T-PLAT-"
+	planStoryPrefix = "ST-PLAT-"
+)
+
+// withoutPlanStories убирает истории «Плана работ» из генерации: их задачи уже есть, модель их задублировала бы.
+func withoutPlanStories(stories []WBSStory) []WBSStory {
+	out := make([]WBSStory, 0, len(stories))
+	for _, s := range stories {
+		if !strings.HasPrefix(s.ID, planStoryPrefix) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 // addPlanTasks — эпик платформы в первой фазе, история на область плана,
 // задача на работу с нормативом и ссылкой на элемент архитектуры.
 func addPlanTasks(phases []WBSPhase, epics []WBSEpic, stories []WBSStory, tasks []WBSTask, items []wbsplan.Item) ([]WBSPhase, []WBSEpic, []WBSStory, []WBSTask) {
@@ -254,7 +271,7 @@ func addPlanTasks(phases []WBSPhase, epics []WBSEpic, stories []WBSStory, tasks 
 	nextID := func() string {
 		for {
 			n++
-			id := fmt.Sprintf("T-PLAT-%d", n)
+			id := fmt.Sprintf("%s%d", planTaskPrefix, n)
 			if !used[id] {
 				used[id] = true
 				return id
@@ -265,7 +282,7 @@ func addPlanTasks(phases []WBSPhase, epics []WBSEpic, stories []WBSStory, tasks 
 		name := platformEpicName + ": " + strings.ToLower(it.Area)
 		sid, ok := storyOf[name]
 		if !ok {
-			sid = fmt.Sprintf("ST-PLAT-%d", len(storyOf)+1)
+			sid = fmt.Sprintf("%s%d", planStoryPrefix, len(storyOf)+1)
 			storyOf[name] = sid
 			stories = append(stories, WBSStory{ID: sid, EpicID: platformEpicID, Name: name, OrderIndex: len(stories)})
 		}

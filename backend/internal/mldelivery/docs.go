@@ -163,7 +163,8 @@ func parseDoc(dt DocType, raw string, facts []Fact) (Doc, error) {
 // only — номера нужных документов (пусто — все 01–08). Документ, от которого зависит нужный,
 // но которого нет в prior, не создаётся автоматически: опирается только на то, что передано.
 // Ошибка документа (после одного повтора) прерывает создание; возвращаются уже созданные документы.
-func GenerateDocs(ctx context.Context, llm LLM, facts []Fact, notes string, only []string, prior []Doc) ([]Doc, error) {
+// arch — схемы проекта; пусто, если не построены. Получают его только документы из archDocs.
+func GenerateDocs(ctx context.Context, llm LLM, facts []Fact, notes, arch string, only []string, prior []Doc) ([]Doc, error) {
 	if len(facts) == 0 && strings.TrimSpace(notes) == "" {
 		return nil, errors.New("mldelivery: нет фактов для документов: загрузите тред или добавьте заметки DS")
 	}
@@ -190,7 +191,11 @@ func GenerateDocs(ctx context.Context, llm LLM, facts []Fact, notes string, only
 				ctxDocs = append(ctxDocs, d)
 			}
 		}
-		prompt := docPrompt(dt, string(tpl), facts, notes, ctxDocs)
+		docArch := ""
+		if archDocs[dt.Num] {
+			docArch = arch
+		}
+		prompt := docPrompt(dt, string(tpl), facts, notes, docArch, ctxDocs)
 		d, err := generateOne(ctx, llm, dt, prompt, facts, false)
 		if err != nil && ctx.Err() == nil {
 			d, err = generateOne(ctx, llm, dt, prompt, facts, true) // один повтор в обход кэша

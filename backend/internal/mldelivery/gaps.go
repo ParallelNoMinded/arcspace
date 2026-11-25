@@ -16,6 +16,27 @@ type GapQuestion struct {
 	TBD
 }
 
+// gapKey связывает вопрос TBD с пробелом паспорта: одинаковый вопрос — один ключ.
+func gapKey(question string) string {
+	h := sha256.Sum256([]byte(normText(question)))
+	return "MLG-" + hex.EncodeToString(h[:6])
+}
+
+// ResolveTBD заменяет в тексте открытые вопросы, по которым в паспорте принято решение (decisions:
+// ключ пробела → текст решения). Остальной текст, включая ручные правки, не меняется.
+func ResolveTBD(markdown string, decisions map[string]string) (string, int) {
+	n := 0
+	out := tbdRe.ReplaceAllStringFunc(markdown, func(m string) string {
+		text, ok := decisions[gapKey(tbdRe.FindStringSubmatch(m)[1])]
+		if !ok {
+			return m
+		}
+		n++
+		return text
+	})
+	return out, n
+}
+
 func GapQuestions(docs []Doc) []GapQuestion {
 	var out []GapQuestion
 	seen := map[string]bool{}
@@ -29,8 +50,7 @@ func GapQuestions(docs []Doc) []GapQuestion {
 				continue
 			}
 			seen[q] = true
-			h := sha256.Sum256([]byte(q))
-			out = append(out, GapQuestion{Key: "MLG-" + hex.EncodeToString(h[:6]), TBD: t})
+			out = append(out, GapQuestion{Key: gapKey(t.Question), TBD: t})
 		}
 	}
 	return out

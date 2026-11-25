@@ -74,7 +74,7 @@ func TestParseDoc(t *testing.T) {
 func TestGenerateDocs(t *testing.T) {
 	prompts := map[string]string{}
 	gen := &docLLM{prompts: prompts}
-	got, err := GenerateDocs(context.Background(), gen, testFacts, "DS: клиент на on-prem", nil, nil)
+	got, err := GenerateDocs(context.Background(), gen, testFacts, "DS: клиент на on-prem", "", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ func TestGenerateDocs(t *testing.T) {
 
 	// Только 05: контекст берётся из prior.
 	prompts = map[string]string{}
-	one, err := GenerateDocs(context.Background(), &docLLM{prompts: prompts}, testFacts, "", []string{"05"}, []Doc{got[0], got[1], got[3]})
+	one, err := GenerateDocs(context.Background(), &docLLM{prompts: prompts}, testFacts, "", "", []string{"05"}, []Doc{got[0], got[1], got[3]})
 	if err != nil || len(one) != 1 || one[0].Num != "05" {
 		t.Fatalf("only 05: %+v %v", one, err)
 	}
@@ -126,20 +126,20 @@ func TestGenerateDocs(t *testing.T) {
 }
 
 func TestGenerateDocsErrors(t *testing.T) {
-	if _, err := GenerateDocs(context.Background(), &docLLM{}, nil, "  ", nil, nil); err == nil {
+	if _, err := GenerateDocs(context.Background(), &docLLM{}, nil, "  ", "", nil, nil); err == nil {
 		t.Error("no facts and no notes must fail")
 	}
 	boom := funcLLM(func(string, string) (string, error) { return "", errors.New("llm down") })
-	if _, err := GenerateDocs(context.Background(), boom, testFacts, "", []string{"01"}, nil); err == nil || !strings.Contains(err.Error(), "llm down") {
+	if _, err := GenerateDocs(context.Background(), boom, testFacts, "", "", []string{"01"}, nil); err == nil || !strings.Contains(err.Error(), "llm down") {
 		t.Errorf("llm error must propagate: %v", err)
 	}
 	bad := funcLLM(func(string, string) (string, error) { return "N/A: не нужен", nil })
-	if _, err := GenerateDocs(context.Background(), bad, testFacts, "", []string{"01"}, nil); err == nil {
+	if _, err := GenerateDocs(context.Background(), bad, testFacts, "", "", []string{"01"}, nil); err == nil {
 		t.Error("N/A for 01 must fail")
 	}
 	// Заметок DS достаточно, если фактов нет.
 	ok := &docLLM{prompts: map[string]string{}}
-	if _, err := GenerateDocs(context.Background(), ok, nil, "Только заметки", []string{"01"}, nil); err != nil {
+	if _, err := GenerateDocs(context.Background(), ok, nil, "Только заметки", "", []string{"01"}, nil); err != nil {
 		t.Errorf("notes alone must be enough: %v", err)
 	}
 }
@@ -174,7 +174,7 @@ func TestGenerateDocsRetryAndPartial(t *testing.T) {
 		}
 		return longDoc("PRD"), nil
 	})
-	got, err := GenerateDocs(context.Background(), flaky, testFacts, "", []string{"01"}, nil)
+	got, err := GenerateDocs(context.Background(), flaky, testFacts, "", "", []string{"01"}, nil)
 	if err != nil || len(got) != 1 || calls != 2 || !freshSeen {
 		t.Fatalf("retry: %v %d calls=%d fresh=%v", err, len(got), calls, freshSeen)
 	}
@@ -185,7 +185,7 @@ func TestGenerateDocsRetryAndPartial(t *testing.T) {
 		}
 		return longDoc("PRD"), nil
 	})
-	got, err = GenerateDocs(context.Background(), broken, testFacts, "", []string{"01", "02", "04"}, nil)
+	got, err = GenerateDocs(context.Background(), broken, testFacts, "", "", []string{"01", "02", "04"}, nil)
 	if err == nil || len(got) != 1 || got[0].Num != "01" || !strings.Contains(err.Error(), "02") {
 		t.Fatalf("partial: %v %+v", err, got)
 	}

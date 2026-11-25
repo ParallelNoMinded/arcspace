@@ -45,7 +45,10 @@ func truncateDoc(s string) string {
 }
 
 // docPrompt — запрос на создание одного документа по шаблону.
-func docPrompt(dt DocType, template string, facts []Fact, notes string, ctxDocs []Doc) string {
+// archDocs — документы, которым нужны схемы: System Design, ADR, Service Spec, Security Note.
+var archDocs = map[string]bool{"02": true, "03": true, "04": true, "07": true}
+
+func docPrompt(dt DocType, template string, facts []Fact, notes, arch string, ctxDocs []Doc) string {
 	var b strings.Builder
 	b.WriteString("Ты помогаешь DS-инженеру на пресейле подготовить документ «" + dt.Num + " " + dt.Title + "» по шаблону ML/LLM Delivery.\n\n")
 	b.WriteString(`Правила:
@@ -65,6 +68,9 @@ func docPrompt(dt DocType, template string, facts []Fact, notes string, ctxDocs 
 	if dt.MayBeNA {
 		b.WriteString("- Если документ не применим к этому проекту, верни одну строку «N/A: <причина>» и больше ничего.\n")
 	}
+	if arch = strings.TrimSpace(arch); arch != "" {
+		b.WriteString("- Блок «Архитектурное решение» (схемы проекта) тоже источник, но это проектное решение, а не факт клиента: каждое взятое из него утверждение помечай словами «(архитектурное решение)» и не ставь к нему ссылку [F<номер>]. При расхождении с фактами верны факты, расхождение запиши строкой TBD.\n")
+	}
 	b.WriteString("- Верни только Markdown документа, без пояснений до и после.\n\n## Факты\n")
 	for _, f := range facts {
 		ref := "тред " + f.MsgID
@@ -75,6 +81,9 @@ func docPrompt(dt DocType, template string, facts []Fact, notes string, ctxDocs 
 	}
 	if strings.TrimSpace(notes) != "" {
 		b.WriteString("\n## Заметки DS\n" + strings.TrimSpace(notes) + "\n")
+	}
+	if arch != "" {
+		b.WriteString("\n## Архитектурное решение\n" + arch + "\n")
 	}
 	for _, d := range ctxDocs {
 		b.WriteString("\n## Уже созданный документ " + d.Num + " " + d.Title + " (опирайся на него, не противоречь)\n" + truncateDoc(d.Markdown) + "\n")

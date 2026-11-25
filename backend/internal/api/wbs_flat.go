@@ -951,6 +951,10 @@ func generateTasksCore(ctx context.Context, pool *pgxpool.Pool, projectID string
 		epics = resp.WBSEpics
 	}
 
+	if stories = withoutPlanStories(stories); len(stories) == 0 {
+		return nil, fmt.Errorf("no stories to generate: tasks of the work plan are not regenerated")
+	}
+
 	storiesByEpic := make(map[string][]WBSStory)
 	for _, s := range stories {
 		storiesByEpic[s.EpicID] = append(storiesByEpic[s.EpicID], s)

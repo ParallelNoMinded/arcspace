@@ -49,9 +49,10 @@ export function MLDeliveryPage({ projectId, onFocusDoc }: { projectId: string; o
 
   // Фоновая задача (факты или документы): ждём результат и перечитываем состояние и артефакты.
   const runJob = async (start: () => Promise<{ jobId: string }>, label: string) => {
-    setBusy(true); setError(""); setJob(label);
+    setBusy(true); setError(""); setWikiNote(""); setJob(label);
     try {
-      await waitForJobResult((await start()).jobId);
+      const r = await waitForJobResult<{ resolved?: number; docs?: number }>((await start()).jobId);
+      if (r?.resolved) setWikiNote(`Решения из паспорта подставлены вместо TBD: ${r.resolved}. Документов пересоздано: ${r.docs ?? 0}.`);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     try { setData(await mlDeliveryApi.get(projectId)); await loadArt(); }
     catch (e) { setError((p) => p || (e instanceof Error ? e.message : String(e))); }
@@ -194,7 +195,7 @@ export function MLDeliveryPage({ projectId, onFocusDoc }: { projectId: string; o
             onClick={() => void runJob(() => mlDeliveryApi.startGaps(projectId), "Готовим варианты решений…")}
             className="h-9 px-3 rounded-md border border-panel text-[12.5px] disabled:opacity-40">Предложить решения TBD</button>
         </div>
-        {!!st.openTbd && <p className="text-[12.5px] text-secondary">Варианты для TBD появятся в пробелах паспорта PRD. Выберите решение в «Контроле архитектуры», затем обновите документы и DS-задачи. Предлагаемые часы проверяет DS.</p>}
+        {!!st.openTbd && <p className="text-[12.5px] text-secondary">Варианты для TBD появятся в пробелах паспорта PRD. Выберите решение в «Контроле архитектуры», отметьте документ и запустите пересоздание выбранных: решения подставятся вместо TBD без пересоздания текста. Затем обновите DS-задачи. Предлагаемые часы проверяет DS.</p>}
         {st.audit && <div className="text-[12.5px] text-secondary" aria-label="Проверка согласованности">
           <p>Проверка согласованности: {st.audit.status === "pass" ? "замечаний не найдено" : st.audit.status === "fail" ? "есть замечания" : "не завершена"} (версия {st.audit.version})</p>
           {st.audit.error && <p>{st.audit.error}</p>}

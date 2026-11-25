@@ -232,6 +232,23 @@ func (s *JobProcessorSet) mlDeliveryProcessor(ctx context.Context, job *jobs.Job
 		return out, req.ProjectID, err
 
 	case mlStepDocs:
+		generate, resolved := req.Docs, 0
+		// «Пересоздать выбранные»: документ с принятыми решениями по его TBD не пересоздаётся — решения подставляются в текст.
+		if len(req.Docs) > 0 {
+			if generate, resolved, err = applyMLDecisions(ctx, s.Pool, req.ProjectID, job.Author, req.Docs); err != nil {
+				return nil, "", err
+			}
+			if resolved > 0 {
+				if st, err = loadMLDelivery(ctx, s.Pool, req.ProjectID); err != nil {
+					return nil, "", err
+				}
+			}
+			if len(generate) == 0 {
+				emit("done", map[string]any{"docs": 0, "resolved": resolved, "tbd": st.OpenTBD})
+				out, err := json.Marshal(map[string]any{"docs": 0, "resolved": resolved, "tbd": st.OpenTBD, "version": st.DocsVersion})
+				return out, req.ProjectID, err
+			}
+		}
 		facts, err := loadMLFacts(ctx, s.Pool, req.ProjectID)
 		if err != nil {
 			return nil, "", err
@@ -249,7 +266,11 @@ func (s *JobProcessorSet) mlDeliveryProcessor(ctx context.Context, job *jobs.Job
 		if p, _, err := loadPassport(ctx, s.Pool, req.ProjectID); err == nil && p != nil {
 			notes += "\n" + p.Constraints()
 		}
-		docs, genErr := mldelivery.GenerateDocs(ctx, llm, facts, notes, req.Docs, prior)
+		_, resultJSON, err := loadProjectInputs(ctx, s.Pool, req.ProjectID)
+		if err != nil {
+			return nil, "", err
+		}
+		docs, genErr := mldelivery.GenerateDocs(ctx, llm, facts, notes, mlSchemes(resultJSON), generate, prior)
 		if genErr != nil && len(docs) == 0 {
 			return nil, "", genErr
 		}
@@ -263,7 +284,11 @@ func (s *JobProcessorSet) mlDeliveryProcessor(ctx context.Context, job *jobs.Job
 			return nil, "", err
 		}
 		if genErr == nil && mldelivery.ValidateDocSet(all) == nil {
-			a, err := mldelivery.AuditDocs(ctx, s.mlLLM(ctx, job.Author, req.Provider, req.Model, nil), facts, all)
+			refs, err := mlAuditRefs(ctx, s.Pool, req.ProjectID, false)
+			if err != nil {
+				return nil, "", err
+			}
+			a, err := mldelivery.AuditDocs(ctx, s.mlLLM(ctx, job.Author, req.Provider, req.Model, nil), facts, all, refs...)
 			a.Version = version
 			if err != nil {
 				a.Error = err.Error()
@@ -275,8 +300,8 @@ func (s *JobProcessorSet) mlDeliveryProcessor(ctx context.Context, job *jobs.Job
 		if genErr != nil {
 			return nil, "", fmt.Errorf("%w (сохранено документов: %d, повторите создание)", genErr, len(docs))
 		}
-		emit("done", map[string]any{"docs": len(docs), "tbd": st.OpenTBD})
-		out, err := json.Marshal(map[string]any{"docs": len(docs), "tbd": st.OpenTBD, "version": version})
+		emit("done", map[string]any{"docs": len(docs), "resolved": resolved, "tbd": st.OpenTBD})
+		out, err := json.Marshal(map[string]any{"docs": len(docs), "resolved": resolved, "tbd": st.OpenTBD, "version": version})
 		return out, req.ProjectID, err
 
 	case mlStepTasks:
@@ -312,7 +337,11 @@ func (s *JobProcessorSet) mlDeliveryProcessor(ctx context.Context, job *jobs.Job
 		if err != nil {
 			return nil, "", err
 		}
-		a, err := mldelivery.AuditDocs(ctx, s.mlLLM(ctx, job.Author, req.Provider, req.Model, nil), facts, docs)
+		refs, err := mlAuditRefs(ctx, s.Pool, req.ProjectID, true)
+		if err != nil {
+			return nil, "", err
+		}
+		a, err := mldelivery.AuditDocs(ctx, s.mlLLM(ctx, job.Author, req.Provider, req.Model, nil), facts, docs, refs...)
 		a.Version = st.DocsVersion
 		if err != nil {
 			a.Error = err.Error()

@@ -94,10 +94,10 @@ func taskContentHash(t WBSTask) string {
 	return mldelivery.TaskHash(t.StoryID, t.Name, t.Description, t.EstimatedHours, "", t.AcceptanceCriteria)
 }
 
-// isProtectedTask — DS-задача из документов ML Delivery или задача, которую правили после генерации
-// (у задач, созданных до появления GenHash, правки не видны: такие заменяются как раньше).
+// isProtectedTask — DS-задача из документов ML Delivery, задача из «Плана работ» или задача, которую
+// правили после генерации (у задач, созданных до появления GenHash, правки не видны: такие заменяются как раньше).
 func isProtectedTask(t WBSTask) bool {
-	return t.MLRef != "" || (t.GenHash != "" && t.GenHash != taskContentHash(t))
+	return t.MLRef != "" || strings.HasPrefix(t.ID, planTaskPrefix) || (t.GenHash != "" && t.GenHash != taskContentHash(t))
 }
 
 func taskNumber(id string) int {

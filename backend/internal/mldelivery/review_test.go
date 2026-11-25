@@ -82,3 +82,51 @@ func TestMeasureQuality(t *testing.T) {
 		t.Fatalf("legacy docs have no known baseline: %+v", q)
 	}
 }
+
+func TestAuditDocsChecksReferences(t *testing.T) {
+	llm := funcLLM(func(purpose, prompt string) (string, error) {
+		switch purpose {
+		case "mldelivery.audit":
+			return `{"findings":[]}`, nil
+		case "mldelivery.audit.schemes":
+			if !strings.Contains(prompt, "Container(core)") || strings.Contains(prompt, "=== Документ 05") {
+				t.Fatalf("schemes check gets its source and only its documents")
+			}
+			return `{"findings":[{"check":"schemes","message":"нет сервиса со схемы","evidence":[{"doc":"02","quote":"закрытый корпус PDF"}]}]}`, nil
+		case "mldelivery.audit.wbs":
+			return `{}`, nil
+		}
+		t.Fatalf("empty source must be skipped, got %s", purpose)
+		return "", nil
+	})
+	a, err := AuditDocs(context.Background(), llm, nil, reviewDocs(),
+		Reference{Check: "prd-passport", Title: "PRD", Docs: []string{"01"}},
+		Reference{Check: "schemes", Title: "схемы", Text: "Container(core)", Docs: []string{"02"}},
+		Reference{Check: "wbs", Title: "WBS", Text: "- задача", Docs: []string{"06"}})
+	if err == nil || a.Status != "fail" || len(a.Findings) != 1 || !strings.Contains(a.Error, "WBS") {
+		t.Fatalf("failed check must keep other findings: %+v %v", a, err)
+	}
+}
+
+func TestResolveTBDAndSchemesInPrompt(t *testing.T) {
+	md := "Ручная правка.\n- TBD: срок хранения истории сессий (владелец: Клиент; влияние: часы не оцениваются) [F97].\n- TBD: лимит запросов в минуту (владелец: DS; влияние: +4 ч)"
+	key := GapQuestions([]Doc{{Num: "02", TBD: ExtractTBD("02", md)}})[0].Key
+	got, n := ResolveTBD(md, map[string]string{key: "Решение: 90 дней (ADR-P1)"})
+	want := "Ручная правка.\n- Решение: 90 дней (ADR-P1) [F97].\n- TBD: лимит запросов в минуту (владелец: DS; влияние: +4 ч)"
+	if n != 1 || got != want {
+		t.Fatalf("%d %q", n, got)
+	}
+	for num, expect := range map[string]bool{"02": true, "05": false} {
+		prompts := map[string]string{}
+		llm := funcLLM(func(purpose, prompt string) (string, error) {
+			prompts[purpose] = prompt
+			return "# Документ\n\n## Раздел\n" + strings.Repeat("Описание сервиса и его частей. ", 20), nil
+		})
+		if _, err := GenerateDocs(context.Background(), llm, testFacts, "", "Container(core)", []string{num}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(prompts["mldelivery.doc."+num], "(архитектурное решение)") != expect {
+			t.Fatalf("schemes in %s: want %v", num, expect)
+		}
+	}
+}

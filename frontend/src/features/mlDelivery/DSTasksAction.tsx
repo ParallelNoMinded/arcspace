@@ -11,7 +11,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../../componen
 import { mlDeliveryApi, type DSTasksResponse, type MLDeliveryState } from "./api";
 
 const fmt = (iso?: string) => (iso ? new Date(iso).toLocaleString("ru-RU") : "");
-const sign = (n: number) => (n >= 0 ? "+" : "") + n;
+// Суммы часов приходят с хвостами двоичной арифметики (166.29999999999995).
+const hrs = (n: number) => Math.round(n * 10) / 10;
+const sign = (n: number) => (n >= 0 ? "+" : "") + hrs(n);
 const btn = "h-9 px-3 rounded-md border border-[var(--border-color)] text-[12.5px] text-primary hover:bg-panel disabled:opacity-40 cursor-pointer";
 
 export function DSTasksAction({ projectId }: { projectId: string }) {
@@ -82,7 +84,7 @@ export function DSTasksAction({ projectId }: { projectId: string }) {
               {approved && (st.estimateReview
                 ? <button type="button" className={btn} disabled={busy} onClick={() => void review(false)}>Снять отметку «оценка проверена»</button>
                 : <button type="button" className={btn} disabled={busy} onClick={() => void review(true)}>Оценка DS-части проверена</button>)}
-              <button type="button" className={btn} disabled={busy || sel.length === 0 || ds?.proposalStale} onClick={() => void apply()}>Применить выбранное ({sel.length})</button>
+              {!!ds?.proposal?.changes.length && <button type="button" className={btn} disabled={busy || sel.length === 0 || ds.proposalStale} onClick={() => void apply()}>Применить выбранное ({sel.length})</button>}
             </div>
             {busy && <p className="text-[12.5px] text-secondary flex items-center gap-2"><Loader2 className="w-3.5 h-3.5 animate-spin" />Работаем с DS-задачами…</p>}
             {st.estimateReview
@@ -93,7 +95,7 @@ export function DSTasksAction({ projectId }: { projectId: string }) {
             {error && <p className="text-[12.5px] text-danger">{error}</p>}
             {e?.before && (
               <p className="text-[12.5px] text-secondary">
-                Оценка WBS, часы: до — полная {e.before.fullHours}, AI {e.before.aiHours}; сейчас — полная {e.after.fullHours}, AI {e.after.aiHours}
+                Оценка WBS, часы: до — полная {hrs(e.before.fullHours)}, AI {hrs(e.before.aiHours)}; сейчас — полная {hrs(e.after.fullHours)}, AI {hrs(e.after.aiHours)}
                 {" "}(разница: полная {sign(e.after.fullHours - e.before.fullHours)}, AI {sign(e.after.aiHours - e.before.aiHours)})
               </p>
             )}

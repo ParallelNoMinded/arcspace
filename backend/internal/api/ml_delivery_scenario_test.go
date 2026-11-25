@@ -54,6 +54,8 @@ func (l *scenarioLLM) Complete(_ context.Context, purpose, prompt string, _ bool
 				return d.Markdown, nil
 			}
 		}
+	case strings.HasPrefix(purpose, "mldelivery.audit."):
+		return `{"findings":[]}`, nil
 	case purpose == "mldelivery.audit":
 		l.auditCalls++
 		name := "audit.json"
@@ -175,11 +177,32 @@ func TestMLDeliverySubagentScenario(t *testing.T) {
 	}
 	// Явный выбор человека проводится HTTP-эндпоинтом паспорта.
 	g := p.Gaps[0]
+	for _, candidate := range p.Gaps { // doc 04 is compared with the reviewed fixture below
+		if !strings.HasSuffix(candidate.Citation.Section, "04") {
+			g = candidate
+			break
+		}
+	}
 	choice, _ := json.Marshal(map[string]string{"alternative": g.Alternatives[0].ID, "rationale": "Решение DS в синтетическом тесте"})
 	rec := httptest.NewRecorder()
 	h.handlePassport(rec, httptest.NewRequest(http.MethodPost, "/x", strings.NewReader(string(choice))), id, []string{id, "passport", "gaps/" + g.ID + "/decide"})
 	if rec.Code != 200 {
 		t.Fatalf("decide: %d %s", rec.Code, rec.Body.String())
+	}
+	// «Пересоздать выбранные» по документу с решённым TBD подставляет решение в текст, не пересоздавая документ.
+	num := strings.TrimPrefix(g.Citation.Section, "ML Delivery ")
+	payload, _ := json.Marshal(mlDeliveryJobReq{ProjectID: id, Step: mlStepDocs, Docs: []string{num}})
+	if _, _, err := set.mlDeliveryProcessor(ctx, &jobs.Job{ID: "resolve", Author: "ds@test", Payload: payload}, func(string, interface{}) {}); err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	resolved, err := loadMLDocs(ctx, pool, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range resolved {
+		if d.Num == num && !strings.Contains(d.Markdown, "Решение: "+g.Alternatives[0].Name+" (ADR-P") {
+			t.Fatalf("decision must replace TBD in %s", num)
+		}
 	}
 	do(http.MethodPost, "approve", "{}")
 	published := do(http.MethodPost, "publish", `{"parentUrl":"https://wiki.invalid/doc/p-parent1"}`)

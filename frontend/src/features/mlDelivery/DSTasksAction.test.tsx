@@ -31,6 +31,15 @@ describe("DSTasksAction", () => {
     expect(screen.getByText(/Применить выбранное/).closest("button")).toBeDisabled();
     expect(api.applyTasks).not.toHaveBeenCalled();
   });
+  it("hides the apply button when there is nothing to choose and rounds hours", async () => {
+    api.get.mockResolvedValue({ state: { hasDS: true, docsStatus: "approved" } });
+    api.tasks.mockResolvedValue({ proposal: { changes: [] }, proposalStale: false,
+      estimate: { before: { at: "", fullHours: 0, aiHours: 0, tasks: 0 }, after: { at: "", fullHours: 532, aiHours: 166.29999999999995, tasks: 3 } } });
+    render(<DSTasksAction projectId="p1" />);
+    fireEvent.click((await screen.findByText("DS-задачи")).closest("button")!);
+    expect(await screen.findByText(/разница: полная \+532, AI \+166\.3\)/)).toBeTruthy();
+    expect(screen.queryByText(/Применить выбранное/)).toBeNull();
+  });
   it("is hidden without a DS part and disabled until the documents are approved", async () => {
     api.get.mockResolvedValue(base);
     const none = render(<DSTasksAction projectId="p1" />);
