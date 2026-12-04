@@ -50,6 +50,20 @@ func TestMLDeliveryInputChangesInvalidateDocuments(t *testing.T) {
 	if st.DocsStatus != mldelivery.StatusDraft || st.Approval != nil || !st.Stale || st.DocsVersion != 2 {
 		t.Fatalf("notes kept old approval: %+v", st)
 	}
+	if err := saveMLDelivery(ctx, pool, id, mldelivery.State{HasDS: true, ThreadID: st.ThreadID, ThreadURL: st.ThreadURL, FactsCount: 1, InputsVersion: st.InputsVersion,
+		DocsVersion: 3, DocsStatus: mldelivery.StatusApproved, Approval: &mldelivery.Approval{Version: 3}}); err != nil {
+		t.Fatal(err)
+	}
+	if st = put(`{"hasDS":true}`); st.Approval == nil {
+		t.Fatalf("same flag must keep approval: %+v", st)
+	}
+	inputs := st.InputsVersion
+	if st = put(`{"hasDS":false}`); st.Approval != nil || st.DocsStatus != mldelivery.StatusDraft || st.InputsVersion != inputs+1 {
+		t.Fatalf("turning DS off must drop approval: %+v", st)
+	}
+	if st = put(`{"hasDS":true}`); st.Approval != nil || st.DocsStatus == mldelivery.StatusApproved {
+		t.Fatalf("turning DS on again must not restore approval: %+v", st)
+	}
 	st = put(`{"threadUrl":"https://chat.invalid/group/demo?msg=abcdefghij1234567"}`)
 	if st.FactsCount != 0 || st.Wiki != nil || st.ThreadID != "abcdefghij1234567" {
 		t.Fatalf("thread kept old facts/wiki: %+v", st)

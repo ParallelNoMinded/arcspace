@@ -14,6 +14,7 @@ import (
 	"arcspace/backend/internal/jobs"
 	"arcspace/backend/internal/mldelivery"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -29,7 +30,7 @@ func loadMLProposal(ctx context.Context, pool *pgxpool.Pool, projectID string) (
 	var raw string
 	err := pool.QueryRow(ctx, `SELECT content FROM ml_delivery_sources WHERE project_id=$1 AND kind='tasks' AND ref='proposal'`, projectID).Scan(&raw)
 	if err != nil {
-		if strings.Contains(err.Error(), "no rows") {
+		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil
 		}
 		return nil, err

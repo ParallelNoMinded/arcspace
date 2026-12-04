@@ -89,8 +89,9 @@ func patchMLInputs(ctx context.Context, pool *pgxpool.Pool, id, user string, p m
 			st.Notes = strings.TrimSpace(*p.Notes)
 			changed = true
 		}
-		if p.HasDS != nil {
+		if p.HasDS != nil && *p.HasDS != st.HasDS {
 			st.HasDS = *p.HasDS
+			changed = true // смена DS-части — смена входов: утверждение и проверки снимаются
 		}
 		if changed {
 			st.InputsVersion++

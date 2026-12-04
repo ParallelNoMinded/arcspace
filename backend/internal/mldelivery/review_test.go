@@ -22,7 +22,8 @@ func TestAuditDocsValidatesEvidence(t *testing.T) {
 	}{
 		{"clean", `{"findings":[]}`, "pass", false},
 		{"missing findings", `{}`, "inconclusive", true},
-		{"invented evidence", `{"findings":[{"check":"fact-support","message":"ошибка","evidence":[{"doc":"01","quote":"Клиент предоставляет открытый корпус PDF."}]}]}`, "inconclusive", true},
+		{"invented evidence is dropped, not fatal", `{"findings":[{"check":"fact-support","message":"ошибка","evidence":[{"doc":"01","quote":"Клиент предоставляет открытый корпус PDF."}]}]}`, "inconclusive", false},
+		{"one bad finding keeps the good one", `{"findings":[{"check":"unknown","message":"x","evidence":[{"doc":"01","quote":"закрытый корпус PDF"}]},{"check":"data-security","message":"Доступ к данным","evidence":[{"doc":"01","quote":"закрытый\n  корпус   PDF"}]}]}`, "fail", false},
 		{"grounded finding", `{"findings":[{"check":"data-security","message":"Нужно уточнить доступ к закрытым данным","evidence":[{"doc":"01","quote":"закрытый корпус PDF"}]}]}`, "fail", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -35,6 +36,11 @@ func TestAuditDocsValidatesEvidence(t *testing.T) {
 			a, err := AuditDocs(context.Background(), llm, nil, reviewDocs())
 			if (err != nil) != tc.wantErr || a.Status != tc.status {
 				t.Fatalf("%+v %v", a, err)
+			}
+			if strings.Contains(tc.answer, "Клиент предоставляет открытый") || strings.Contains(tc.answer, "unknown") {
+				if !strings.Contains(a.Error, "отброшено") {
+					t.Fatalf("dropped findings must be reported: %q", a.Error)
+				}
 			}
 		})
 	}

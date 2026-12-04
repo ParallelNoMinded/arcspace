@@ -168,8 +168,9 @@ func publishToWiki(ctx context.Context, c *outlineClient, st *mldelivery.State, 
 			if err == nil && migrate {
 				err = c.moveDocument(ctx, prev.ID, st.Wiki.FolderID)
 			}
-			// Документ в корзине Outline обновить не даёт: 403, а не 404; настоящий отказ в правах повторится и при создании.
-			if err != nil && (strings.Contains(err.Error(), "HTTP 404") || strings.Contains(err.Error(), "HTTP 403")) {
+			// Удалённый документ пересоздаётся: 404 или 403 у документа в корзине Outline (info отдаёт deletedAt).
+			// 403 без deletedAt — нет прав у токена: ошибка, иначе в вики плодились бы дубли.
+			if err != nil && (strings.Contains(err.Error(), "HTTP 404") || (strings.Contains(err.Error(), "HTTP 403") && wikiDocTrashed(ctx, c, prev.ID))) {
 				out, err = c.createChildDocument(ctx, st.Wiki.FolderID, title, text, true)
 			}
 		} else {
@@ -184,4 +185,13 @@ func publishToWiki(ctx context.Context, c *outlineClient, st *mldelivery.State, 
 	now := time.Now().UTC()
 	st.Wiki.PublishedAt, st.Wiki.PublishedVersion, st.Wiki.PublishedBy = &now, st.Approval.Version, user
 	return n, nil
+}
+
+// wikiDocTrashed — документ удалён в вики: его нет или он в корзине.
+func wikiDocTrashed(ctx context.Context, c *outlineClient, id string) bool {
+	d, err := c.documentInfo(ctx, id)
+	if err != nil {
+		return strings.Contains(err.Error(), "HTTP 404")
+	}
+	return d.DeletedAt != nil
 }

@@ -253,6 +253,15 @@ func TestMLDeliveryWikiPublish(t *testing.T) {
 	if st9.Wiki.FolderID != st8.Wiki.FolderID || st9.Wiki.Docs["02"].ID == st8.Wiki.Docs["02"].ID || st9.Wiki.Docs["01"].ID != st8.Wiki.Docs["01"].ID {
 		t.Errorf("only the trashed doc must be recreated: %+v", st9.Wiki)
 	}
+	// 403 без корзины — нет прав у токена: ошибка, дубль не создаётся.
+	wiki[st9.Wiki.Docs["01"].ID]["readonly"] = true
+	docsBefore := len(wiki)
+	if code, _ := do("publish", `{}`); code == 200 {
+		t.Fatal("publish without rights on a document must fail")
+	}
+	if len(wiki) != docsBefore {
+		t.Errorf("no duplicate documents on 403: %d -> %d", docsBefore, len(wiki))
+	}
 }
 
 func TestCarryMLDelivery(t *testing.T) {

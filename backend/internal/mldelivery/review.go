@@ -70,12 +70,15 @@ func AuditDocs(ctx context.Context, llm LLM, facts []Fact, docs []Doc, refs ...R
 	if err != nil {
 		return a, err
 	}
-	findings, err := parseFindings(raw, auditChecks, docs)
+	findings, dropped, err := parseFindings(raw, auditChecks, docs)
 	if err != nil {
 		return a, err
 	}
 	a.Findings = findings
 	var problems []string
+	if dropped > 0 {
+		problems = append(problems, droppedNote(dropped, "между документами"))
+	}
 	var failed error
 	for _, d := range docs {
 		if len([]rune(d.Markdown)) > maxContextDoc {
@@ -92,7 +95,10 @@ func AuditDocs(ctx context.Context, llm LLM, facts []Fact, docs []Doc, refs ...R
 			text = text[:maxReferenceRunes]
 			problems = append(problems, "Источник «"+ref.Title+"» обрезан: сверка неполная")
 		}
-		found, err := auditReference(ctx, llm, ref, string(text), docs)
+		found, dropped, err := auditReference(ctx, llm, ref, string(text), docs)
+		if dropped > 0 {
+			problems = append(problems, droppedNote(dropped, "«"+ref.Title+"»"))
+		}
 		if err != nil {
 			problems = append(problems, "Сверка «"+ref.Title+"» не выполнена: "+err.Error())
 			failed = fmt.Errorf("audit %s: %w", ref.Check, err)
@@ -110,7 +116,11 @@ func AuditDocs(ctx context.Context, llm LLM, facts []Fact, docs []Doc, refs ...R
 	return a, failed
 }
 
-func auditReference(ctx context.Context, llm LLM, ref Reference, text string, docs []Doc) ([]AuditFinding, error) {
+func droppedNote(n int, where string) string {
+	return fmt.Sprintf("Сверка %s: отброшено находок модели без правила, описания или дословной цитаты: %d", where, n)
+}
+
+func auditReference(ctx context.Context, llm LLM, ref Reference, text string, docs []Doc) ([]AuditFinding, int, error) {
 	use := map[string]bool{}
 	for _, n := range ref.Docs {
 		use[n] = true
@@ -129,7 +139,7 @@ func auditReference(ctx context.Context, llm LLM, ref Reference, text string, do
 ` + text + "\nДокументы:\n" + DocsContext(subset)
 	raw, err := llm.Complete(ctx, "mldelivery.audit."+ref.Check, prompt, false)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	return parseFindings(raw, ref.Check, subset)
 }
@@ -139,37 +149,46 @@ func findingsFormat(checks string) string {
 Если нарушений нет, findings: []. Для каждого нарушения нужны точные цитаты документов; никогда не ставь Approved или go.`
 }
 
-// parseFindings принимает только находки с известной проверкой и дословными цитатами переданных документов.
-func parseFindings(raw, checks string, docs []Doc) ([]AuditFinding, error) {
+// parseFindings оставляет находки с известной проверкой, описанием и цитатами переданных документов.
+// Цитата сверяется без учёта пробелов и переносов. Невалидная находка отбрасывается и считается в dropped:
+// одна ошибка формата модели не роняет весь аудит. Ошибка — только если ответ не разобран целиком.
+func parseFindings(raw, checks string, docs []Doc) ([]AuditFinding, int, error) {
 	var result struct {
 		Findings *[]AuditFinding `json:"findings"`
 	}
 	if err := json.Unmarshal([]byte(cleanJSON(raw)), &result); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if result.Findings == nil {
-		return nil, errors.New("audit: ответ не содержит findings")
+		return nil, 0, errors.New("audit: ответ не содержит findings")
 	}
-	byNum := map[string]Doc{}
+	texts := map[string]string{}
 	for _, d := range docs {
-		byNum[d.Num] = d
+		texts[d.Num] = squash(d.Markdown + "\n" + d.NAReason)
 	}
+	known := map[string]bool{}
+	for _, c := range strings.Split(checks, ", ") {
+		known[c] = true
+	}
+	out := []AuditFinding{}
+	dropped := 0
 	for _, f := range *result.Findings {
-		valid := false
-		for _, check := range strings.Split(checks, ", ") {
-			if check == f.Check {
-				valid = true
-			}
-		}
-		if !valid || strings.TrimSpace(f.Message) == "" || len(f.Evidence) == 0 {
-			return nil, errors.New("audit: находка без правила, описания или цитаты")
-		}
+		ok := known[f.Check] && strings.TrimSpace(f.Message) != "" && len(f.Evidence) > 0
 		for _, e := range f.Evidence {
-			d, ok := byNum[e.Doc]
-			if !ok || len([]rune(e.Quote)) < 8 || !strings.Contains(d.Markdown+"\n"+d.NAReason, e.Quote) {
-				return nil, fmt.Errorf("audit: неподтверждённая цитата документа %s", e.Doc)
+			q := squash(e.Quote)
+			text, has := texts[e.Doc]
+			if !has || len([]rune(q)) < 8 || !strings.Contains(text, q) {
+				ok = false
 			}
 		}
+		if !ok {
+			dropped++
+			continue
+		}
+		out = append(out, f)
 	}
-	return *result.Findings, nil
+	return out, dropped, nil
 }
+
+// squash — текст без различий в пробелах и переносах строк.
+func squash(s string) string { return strings.Join(strings.Fields(s), " ") }
