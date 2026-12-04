@@ -39,4 +39,4 @@ ADR-061 фиксировал P0. Для завершения P1–P3 нужны 
 - `backend/internal/passport/{carry,external}.go`, `backend/internal/api/passport_flow.go`
 - `backend/internal/api/{wbs_flat,mcp_arcspace,calibration,calibration_compare}.go`
 - `frontend/src/features/mlDelivery/`, `frontend/src/pages/CalibrationPage.tsx`
-- `docs/manual/09-ml-delivery.md`, `docs/estimation-automation/`
+- `docs/manual/09-ml-delivery.md`

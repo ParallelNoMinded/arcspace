@@ -1,0 +1,40 @@
+# .mai-code/approval-policy.yaml — пилот MAI Ship: только наблюдение.
+# В observe Ship пишет решение комментарием и не апрувит. Переход в enforce — отдельным MR
+# по отчёту согласия (≥ 20 решений по правилу, согласие ≥ 95%).
+version: 1
+mode: observe
+enforce_classes: []
+gates:
+  pipeline: success
+  max_blocking_findings: 0
+  max_changed_lines: 400
+rules:
+  - name: secrets
+    match: { any_path: ["**/.env", "**/*.key", "**/*.pem", "**/*_ssh"] }
+    decision: block
+    reason: Файлы секретов в MR
+  - name: migrations
+    match: { any_path: ["backend/migrations/**", "scripts/initdb/**", "**/*.sql"] }
+    decision: require_human
+    reason: Миграция данных
+  - name: infra
+    match: { any_path: ["**/Dockerfile", "deploy/**", "docker-compose*.yml", ".gitlab-ci.yml"] }
+    decision: require_human
+    reason: Сборка и развёртывание
+  - name: docs
+    match: { paths: ["**/*.md", "docs/**"] }
+    decision: approve
+  - name: tests-only
+    match: { paths: ["**/*_test.go", "**/*.test.ts", "**/*.test.tsx", "**/*.spec.*", "loadtest/**"] }
+    decision: approve
+  - name: small-fix
+    match: { author: agent, max_changed_lines: 50 }
+    decision: approve
+classifiers:
+  - name: external-effect
+    question: Изменение отправляет данные во внешний сервис или меняет публичный API сервиса?
+    when_true: require_human
+  - name: auth
+    question: Изменение затрагивает вход, роли, права доступа или проверку токенов?
+    when_true: require_human
+default: require_human

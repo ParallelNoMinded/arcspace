@@ -17,7 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// DS-задачи WBS из документов ML Delivery (docs/estimation-automation, §4.4): шаг «подготовить
+// DS-задачи WBS из документов ML Delivery: шаг «подготовить
 // предложение» (задача очереди, модель) и шаг «применить выбранное» (без модели, по решению DS).
 
 const (

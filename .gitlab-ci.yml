@@ -136,6 +136,8 @@ mirror-observability-images:
       done
 
 include:
+  # MAI Ship — пилот в режиме observe (ADR-063).
+  - remote: https://raw.githubusercontent.com/crruton/MAI/42a12de5773c294aee6255c5d0bcbc0c5bb85c2c/ci/mai-ship.gitlab-ci.yml
   # Собрать и запушить образ, тег = SHA коммита. Харбор-креды берутся из
   # GitLab Harbor Integration (HARBOR_HOST/HARBOR_USERNAME/HARBOR_PASSWORD) —
   # registry_* inputs не передаём.
@@ -168,3 +170,14 @@ include:
           when: manual
         - when: never
 
+# MAI Ship — пилот в режиме observe (ADR-063). Ревью и решение
+# approver'а комментарием в MR; не апрувит, не пушит, не блокирует слияние.
+# Выключить: переменная MAI_SHIP_DISABLED=true в Settings → CI/CD → Variables.
+.mai-ship:
+  # Образ с движком внутри: без git clone и npm на раннере. Тег закреплён.
+  image: ghcr.io/crruton/mai-ship:sha-42a12de5773c
+  allow_failure: true
+  before_script:
+    - ln -sfn /opt/mai /tmp/mai
+    # Отдельный токен бота Ship: GITLAB_TOKEN проекта (если есть) не используется.
+    - export GITLAB_TOKEN="$MAI_SHIP_GITLAB_TOKEN"
