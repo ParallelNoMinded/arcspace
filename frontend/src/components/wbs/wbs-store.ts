@@ -278,6 +278,8 @@ export function buildTree(projectId: string, projectName: string, d: Flat, mode:
     // У задачи AI-трека её часы и есть AI-оценка.
     aiHours: isAiTask(t) ? (t.aiHours ?? t.estimatedHours ?? null) : (t.aiHours ?? null),
     track: t.track ?? null,
+    mlRef: nn(t.mlRef),
+    mlBasis: t.mlBasis ?? null,
     normScale: t.normScale ?? null,
     estimateRationale: nn(t.estimateRationale),
     normRisk: t.normRisk ?? null,

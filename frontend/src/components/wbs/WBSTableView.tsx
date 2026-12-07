@@ -115,6 +115,8 @@ interface WBSRow {
   aiHours: number | null;
   normId: string | null;
   normTitle: string | null;
+  /** Откуда задача: раздел документа ML Delivery Pipeline (только чтение). */
+  mlSource: string | null;
   normScale: number | null;
   estimateRationale: string | null;
   normRisk: "pending" | "confirmed" | null;
@@ -123,7 +125,7 @@ interface WBSRow {
 }
 
 const NO_ESTIMATE = {
-  aiHours: null, normId: null, normTitle: null, normScale: null, estimateRationale: null, normRisk: null, track: null,
+  aiHours: null, normId: null, normTitle: null, mlSource: null, normScale: null, estimateRationale: null, normRisk: null, track: null,
 } as const;
 
 interface Role {
@@ -195,6 +197,7 @@ function flattenWBS(phases: WBSPhase[]): WBSRow[] {
             aiHours: typeof task.aiHours === "number" ? task.aiHours : null,
             normId: task.normId ?? null,
             normTitle: task.normTitle ?? null,
+            mlSource: task.mlRef ? `ML Delivery Pipeline · ${task.mlRef}${task.mlBasis === "draft" ? " · черновик" : ""}` : null,
             normScale: typeof task.normScale === "number" ? task.normScale : null,
             estimateRationale: task.estimateRationale ?? null,
             normRisk: task.normRisk ?? null,
@@ -303,6 +306,7 @@ async function saveField(row: WBSRow, field: string, value: unknown) {
 //  Роль                │       │      │       │  ✓
 //  Часы (полная / AI)  │       │      │       │  ✓     (клик/наведение — обоснование)
 //  Норматив            │       │      │       │  ✓     (только чтение; «нет норматива» — риск)
+//  Источник            │       │      │       │  ✓     (только чтение; «ML Delivery Pipeline · 02 §3» у DS-задач)
 //  Обоснование         │       │      │       │  ✓
 //  Старт               │  ✓    │      │       │
 //  Конец               │  ✓    │      │       │
@@ -332,6 +336,7 @@ const SLOTS: ColSlot[] = [
   { header: "Полная, ч",       width: 100,                                                                           task: "estimatedHours",     editor: "agTextCellEditor" },
   { header: "AI, ч",           width: 90,                                                                            task: "aiHours",            editor: "agTextCellEditor" },
   { header: "Норматив",        width: 240,                                                                           task: "normTitle",          readOnly: true },
+  { header: "Источник",        width: 220,                                                                           task: "mlSource",           readOnly: true },
   { header: "Обоснование",     width: 300,                                                                           task: "estimateRationale",  editor: "agLargeTextCellEditor" },
   { header: "Старт",           width: 120, phase: "startDate",                                                                                   editor: "agTextCellEditor" },
   { header: "Конец",           width: 120, phase: "endDate",                                                                                     editor: "agTextCellEditor" },

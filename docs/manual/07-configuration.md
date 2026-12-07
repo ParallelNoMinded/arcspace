@@ -80,6 +80,15 @@
 |-----------|-------------|----------|
 | `ESTIMATOR_BASE_URL` | `http://localhost:3000` | URL внешнего estimator |
 | `ESTIMATOR_API_KEY` | — | API ключ estimator |
+| `SALESWIKI_URL` | `https://saleswiki.raftds.com` | URL SalesWiki (Outline): PRD из Сирин, публикация документов ML Delivery |
+| `SALESWIKI_API_TOKEN` | — | API-токен SalesWiki. Без него «Из Сирин» отвечает 503. Токен несёт права своего пользователя |
+| `SIRIN_SYNC_SINCE` | `2026-09-06` | Дата отсечки синхронизации PRD (YYYY-MM-DD) |
+| `SIRIN_TITLE_FILTER` | `(?i)\bPRD\b` | Регулярное выражение: какие документы считать PRD |
+| `ROCKETCHAT_BASE_URL` | — | URL Rocket Chat (тред Opportunity для ML Delivery) |
+| `ROCKETCHAT_API_KEY` | — | Токен личного доступа Rocket Chat (`X-Auth-Token`) |
+| `ROCKETCHAT_USER_ID` | — | id пользователя токена (`X-User-Id`) |
+
+В `docker-compose.yml` бэкенд получает окружение через `env_file: .env`, отдельные строки для этих переменных не нужны.
 
 ### Аутентификация и роли
 

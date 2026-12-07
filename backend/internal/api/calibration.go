@@ -132,6 +132,12 @@ func (h *CalibrationHandler) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cmp := compareWithExpert(resp, track, expert)
+	st, err := loadMLDelivery(ctx, h.Pool, projectID)
+	if err != nil {
+		JSONError(w, "database error", http.StatusInternalServerError)
+		return
+	}
+	cmp.MLDelivery = mlCalibrationSnapshot(st)
 	expertJSON, _ := json.Marshal(expert)
 	cmpJSON, _ := json.Marshal(cmp)
 	var id string
@@ -210,7 +216,7 @@ func (h *CalibrationHandler) list(w http.ResponseWriter, r *http.Request) {
 	projectID := strings.TrimSpace(r.URL.Query().Get("projectId"))
 	rows, err := h.Pool.Query(r.Context(),
 		`SELECT c.id, c.project_id, COALESCE(p.title, ''), c.author, c.file_name, c.expert_project_name, c.track,
-		        c.comparison->'metrics', c.status, c.job_id, c.error, c.created_at, c.updated_at,
+		        c.comparison->'metrics', c.comparison->'mlDelivery', c.status, c.job_id, c.error, c.created_at, c.updated_at,
 		        (SELECT count(*) FILTER (WHERE status='pending') FROM calibration_proposals WHERE run_id=c.id),
 		        (SELECT count(*) FILTER (WHERE status='accepted') FROM calibration_proposals WHERE run_id=c.id),
 		        (SELECT count(*) FILTER (WHERE status='rejected') FROM calibration_proposals WHERE run_id=c.id)
@@ -227,15 +233,17 @@ func (h *CalibrationHandler) list(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var run CalibrationRun
 		var metrics []byte
+		var ml []byte
 		ps := &run.ProposalStats
 		if err := rows.Scan(&run.ID, &run.ProjectID, &run.ProjectTitle, &run.Author, &run.FileName, &run.ExpertProjectName,
-			&run.Track, &metrics, &run.Status, &run.JobID, &run.Error, &run.CreatedAt, &run.UpdatedAt,
+			&run.Track, &metrics, &ml, &run.Status, &run.JobID, &run.Error, &run.CreatedAt, &run.UpdatedAt,
 			&ps.Pending, &ps.Accepted, &ps.Rejected); err != nil {
 			continue
 		}
 		var m CalibMetrics
 		if json.Unmarshal(metrics, &m) == nil {
 			run.Comparison = &CalibComparison{Track: run.Track, Metrics: m}
+			_ = json.Unmarshal(ml, &run.Comparison.MLDelivery)
 		}
 		out = append(out, run)
 	}

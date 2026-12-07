@@ -92,7 +92,7 @@ func findDigestByHash(ctx context.Context, pool *pgxpool.Pool, prd string) *requ
 
 // saveProjectResultKeys атомарно дописывает ключи в result проекта (JSONB ||),
 // без чтения: параллельные задачи схем не затирают друг друга.
-func saveProjectResultKeys(ctx context.Context, pool *pgxpool.Pool, projectID string, patch map[string]any) error {
+func saveProjectResultKeys(ctx context.Context, pool mlDB, projectID string, patch map[string]any) error {
 	b, err := json.Marshal(patch)
 	if err != nil {
 		return err

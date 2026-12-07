@@ -34,7 +34,7 @@ export interface Graph { nodes: GraphNode[]; edges: GraphEdge[] }
 
 export type FindingClass =
   | "hallucination" | "prd_violation" | "cross_view" | "business_design_gap" | "design_wbs_gap" | "integrity" | "control_gap" | "instability"
-  | "implementation_drift";
+  | "implementation_drift" | "ds_review";
 
 export type Severity = "critical" | "high" | "medium" | "low";
 
@@ -115,6 +115,7 @@ export interface Alternative {
 }
 
 export interface Gap {
+  origin?: string;
   id: string;
   dim: string;
   title: string;

@@ -211,6 +211,7 @@ func NewServer() (*Server, error) {
 			// Генерация WBS агентом Hermes идёт десятки минут (ADR-030).
 			jobs.WithJobTypeMaxDuration(jobs.JobWBSHermes, api.HermesJobMaxDuration()),
 			jobs.WithJobTypeMaxDuration(jobs.JobHermesCalibrate, api.HermesJobMaxDuration()),
+			jobs.WithJobTypeMaxDuration(jobs.JobMLDelivery, api.MLDeliveryJobMaxDuration()),
 		)
 		processorSet.Jobs = jobManager // цепочки job (Production: analyze → diagram_all)
 		jobManager.Start(context.Background(), cfg.GetIntEnv("AI_JOB_WORKERS", 4))

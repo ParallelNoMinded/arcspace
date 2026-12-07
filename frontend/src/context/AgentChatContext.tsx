@@ -2,8 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { addAgentMessage, createAgentThread, deleteAgentThread, fetchFCCHealth, fetchFCCModels, fetchFCCProviders, fetchMyVaultKeys, getAgentThread, listAgentThreads, sendFCCMessage, updateAgentThread, type AgentThread, type FCCModelEntry, type ProviderInfo } from "../services/api";
 import type { C4Tab } from "../types";
 
-export interface AgentScope { projectId: string; projectName: string; page: string; diagramTab?: C4Tab; diagramView?: string; }
-export interface ChatMsg { role: "user" | "assistant"; content: string; model?: string; tokens?: { in: number; out: number }; diagramTab?: C4Tab; }
+export interface AgentScope { projectId: string; projectName: string; page: string; diagramTab?: C4Tab; diagramView?: string; mlDoc?: string; }
+export interface ChatMsg { role: "user" | "assistant"; content: string; model?: string; tokens?: { in: number; out: number }; diagramTab?: C4Tab; mlDoc?: string; }
 interface Value { msgs: ChatMsg[]; input: string; setInput: (v: string) => void; busy: boolean; status: "checking" | "online" | "offline"; threads: AgentThread[]; thread: AgentThread | null; selectedModel: string; models: FCCModelEntry[]; selectModel: (model: string) => Promise<void>; send: () => Promise<void>; newThread: () => Promise<void>; switchThread: (id: string) => Promise<void>; deleteThread: (id: string) => Promise<void>; bottomRef: React.RefObject<HTMLDivElement | null>; }
 const Ctx = createContext<Value | null>(null);
 
@@ -59,9 +59,9 @@ export function AgentChatProvider({ scope, activeProvider, activeModel, children
       const model = t.model || activeModel || p?.effectiveModel || p?.model || models[0]?.id || "";
       if (!t.model && p && model) { t = await saveThread(t, { provider: p.name, model }); }
       await addAgentMessage(t.id, { role: "user", content: text }); setMsgs((v) => [...v, { role: "user", content: text }]);
-      const data = await sendFCCMessage(model, [...msgs.map((m) => ({ role: m.role, content: m.content })), { role: "user", content: text }], [], t.id, { page: scopeRef.current.page, projectName: scopeRef.current.projectName, diagramTab: scopeRef.current.diagramTab, diagramView: scopeRef.current.diagramView });
+      const data = await sendFCCMessage(model, [...msgs.map((m) => ({ role: m.role, content: m.content })), { role: "user", content: text }], [], t.id, { page: scopeRef.current.page, projectName: scopeRef.current.projectName, diagramTab: scopeRef.current.diagramTab, diagramView: scopeRef.current.diagramView, mlDoc: scopeRef.current.mlDoc });
       const reply = data.content?.[0]?.text?.trim() || "(инструменты вызваны — уточните вопрос, чтобы продолжить)";
-      setMsgs((v) => [...v, { role: "assistant", content: reply, model: data.model, tokens: { in: data.usage?.input_tokens || 0, out: data.usage?.output_tokens || 0 }, diagramTab: scopeRef.current.diagramTab }]);
+      setMsgs((v) => [...v, { role: "assistant", content: reply, model: data.model, tokens: { in: data.usage?.input_tokens || 0, out: data.usage?.output_tokens || 0 }, diagramTab: scopeRef.current.diagramTab, mlDoc: scopeRef.current.mlDoc }]);
       await addAgentMessage(t.id, { role: "assistant", content: reply, model: data.model, tokensIn: data.usage?.input_tokens, tokensOut: data.usage?.output_tokens });
     } catch (e) { setMsgs((v) => [...v, { role: "assistant", content: `Ошибка AI: ${e instanceof Error ? e.message : "Unknown error"}` }]); }
     finally { setBusy(false); }

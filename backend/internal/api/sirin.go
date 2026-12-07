@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
-	"errors"
 	"log/slog"
 	"net/http"
 	"os"
@@ -76,16 +76,18 @@ func (c SirinConfig) Enabled() bool { return c.URL != "" && c.Token != "" }
 // ─── Клиент Outline ──────────────────────────────────────────────────────────
 
 type outlineDoc struct {
-	ID           string     `json:"id"`
-	URL          string     `json:"url"`
-	Title        string     `json:"title"`
-	Text         string     `json:"text"`
-	Revision     int        `json:"revision"`
-	UpdatedAt    time.Time  `json:"updatedAt"`
-	PublishedAt  *time.Time `json:"publishedAt"`
-	ArchivedAt   *time.Time `json:"archivedAt"`
-	Template     bool       `json:"template"`
-	CollectionID string     `json:"collectionId"`
+	ID               string     `json:"id"`
+	URL              string     `json:"url"`
+	Title            string     `json:"title"`
+	Text             string     `json:"text"`
+	Revision         int        `json:"revision"`
+	UpdatedAt        time.Time  `json:"updatedAt"`
+	PublishedAt      *time.Time `json:"publishedAt"`
+	ArchivedAt       *time.Time `json:"archivedAt"`
+	DeletedAt        *time.Time `json:"deletedAt"`
+	Template         bool       `json:"template"`
+	CollectionID     string     `json:"collectionId"`
+	ParentDocumentID string     `json:"parentDocumentId"`
 }
 
 type outlineClient struct {
@@ -181,7 +183,8 @@ type SirinSyncResult struct {
 // опубликованные, не архивные и не шаблоны, с непустым текстом.
 func sirinSelect(cfg SirinConfig, d outlineDoc) bool {
 	return cfg.TitleFilter.MatchString(d.Title) && !d.Template && d.ArchivedAt == nil &&
-		d.PublishedAt != nil && len(strings.TrimSpace(d.Text)) >= 50
+		d.PublishedAt != nil && len(strings.TrimSpace(d.Text)) >= 50 &&
+		!strings.HasPrefix(strings.TrimSpace(d.Text), mlWikiMarker) // документы ML Delivery Pipeline из ArcSpace — не PRD, даже если в названии есть «PRD»
 }
 
 // syncSirin — PRD, изменённые с даты отсечки, в таблицу sirin_documents:

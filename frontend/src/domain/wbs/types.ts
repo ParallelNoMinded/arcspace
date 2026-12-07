@@ -85,6 +85,9 @@ export interface Task {
   normRisk?: "pending" | "confirmed" | null;
   /** arcspace: трек задачи — "ai" (AI-разработка, свой набор задач) или полная разработка. */
   track?: "ai" | null;
+  /** Задача пришла из ML Delivery Pipeline: раздел документа-источника и основа (черновик или утверждённые документы). */
+  mlRef?: string | null;
+  mlBasis?: "approved" | "draft" | null;
   /** arcspace: структурированное обоснование оценки (декомпозиция, факторы, допущения, AI-часть). */
   estimateDetails?: TaskEstimateDetails | null;
   role?: Role;

@@ -1,4 +1,5 @@
 ﻿import { useState, useEffect, useMemo } from "react";
+import { mlFlagText } from "../features/mlDelivery/MLDeliveryFlag";
 import { AlertTriangle, Archive, ArrowDownAZ, CalendarArrowDown, CheckCircle2, ClockArrowDown, Copy, FolderOpen, Loader2, MoreHorizontal, RotateCw, Search, Star, Trash2, User, X } from "lucide-react";
 import { listProjects, deleteProject, copyProject, setProjectArchived, setProjectFavorite, type ProjectListItem } from "../services/api";
 
@@ -233,6 +234,7 @@ export function ProjectList({ onOpenProject, onRefresh }: ProjectListProps) {
             {p.summary && <div className="flex flex-wrap gap-1.5 mb-1.5 text-[10px] font-mono">
               {p.summary.backgroundJob ? <span className="inline-flex items-center gap-1 rounded bg-cyan-950/50 px-1.5 py-0.5 text-cyan-300"><Loader2 className="w-3 h-3 animate-spin" />Генерация</span> : <span className="inline-flex items-center gap-1 rounded bg-elevated px-1.5 py-0.5 text-muted"><CheckCircle2 className="w-3 h-3 text-emerald-400" />PRD {p.summary.prdReady ? "готов" : "—"} · схемы {p.summary.diagramsReady}/{p.summary.diagramsTotal} · WBS {p.summary.wbsReady ? "готова" : "—"}</span>}
               {p.summary.openRisks > 0 && <span className="inline-flex items-center gap-1 rounded bg-amber-950/40 px-1.5 py-0.5 text-amber-300"><AlertTriangle className="w-3 h-3" />Рисков: {p.summary.openRisks}</span>}
+              {mlFlagText(p.summary.mlDelivery) && <span className="inline-flex items-center gap-1 rounded bg-amber-950/40 px-1.5 py-0.5 text-amber-300"><AlertTriangle className="w-3 h-3" />{mlFlagText(p.summary.mlDelivery)}</span>}
             </div>}
             {files.length > 0 && (
               <div className="flex flex-wrap gap-1 mb-1">

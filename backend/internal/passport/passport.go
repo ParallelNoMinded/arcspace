@@ -51,6 +51,7 @@ type Alternative struct {
 
 // Gap is something the PRD does not decide that the architecture needs.
 type Gap struct {
+	Origin       string        `json:"origin,omitempty"`
 	ID           string        `json:"id"`
 	Dim          string        `json:"dim"`
 	Title        string        `json:"title"`

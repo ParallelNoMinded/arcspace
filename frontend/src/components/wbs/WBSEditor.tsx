@@ -26,6 +26,7 @@ import { EstimateModeContext, readEstimateMode, writeEstimateMode } from "./esti
 import { estimateStats, formatHours, plural, summarizeForEstimate, type EstimateMode } from "@/domain/wbs/estimate";
 import { hasAiTrack, trackForMode } from "@/domain/wbs/tracks";
 import { WBSReadOnlyContext } from "./readonly";
+import { WBSSelectionContext, type WBSSelection } from "./selection";
 import { HermesGenerationNote } from "./HermesGenerationNote";
 import { getWBSConfig, type WBSConfig } from "../../services/wbsConfig";
 
@@ -81,6 +82,13 @@ export function WBSEditor({ projectId, projectName, currency = "RUB", canViewFin
   const [data, setData] = useState<WBSTree | null>(null);
   const [loading, setLoading] = useState(true);
   const [phaseDialogOpen, setPhaseDialogOpen] = useState(false);
+  // Выбор строк для точечной перегенерации задач (wbs_scope.go на сервере).
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const selection = useMemo<WBSSelection>(() => ({
+    selected,
+    toggle: (key) => setSelected((prev) => { const next = new Set(prev); if (!next.delete(key)) next.add(key); return next; }),
+    clear: () => setSelected(new Set()),
+  }), [selected]);
   const [viewMode, setViewMode] = useState<ViewMode>(readViewMode);
   const [estimateMode, setEstimateMode] = useState<EstimateMode>(readEstimateMode);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -370,6 +378,7 @@ export function WBSEditor({ projectId, projectName, currency = "RUB", canViewFin
   return (
     // Все виды на полную ширину: в шапке arcspace больше кнопок, при сужении она переносится.
     <WBSReadOnlyContext.Provider value={readOnly}>
+    <WBSSelectionContext.Provider value={readOnly ? null : selection}>
     <EstimateModeContext.Provider value={estimateMode}>
     <div className="wbs-ui min-h-full bg-page">
     <div className="px-6 py-5">
@@ -590,6 +599,7 @@ export function WBSEditor({ projectId, projectName, currency = "RUB", canViewFin
     </div>
     </div>
     </EstimateModeContext.Provider>
+    </WBSSelectionContext.Provider>
     </WBSReadOnlyContext.Provider>
   );
 }

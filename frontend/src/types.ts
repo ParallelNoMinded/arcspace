@@ -262,6 +262,12 @@ export interface WBSTask {
 
   track?: "ai";
 
+  // Задача из документов ML Delivery Pipeline: раздел-источник и основа (черновик или утверждённые документы).
+
+  mlRef?: string;
+
+  mlBasis?: "approved" | "draft";
+
   // Структурированное обоснование оценки: декомпозиция, факторы, допущения, AI-часть.
 
   estimateDetails?: {
@@ -439,7 +445,7 @@ export interface PrdPatch {
 
 
 
-export type SectionTab = "architecture" | "gpucalc" | "norms" | "skills" | "mcp" | "providers" | "claude-md" | "monitoring" | "calibration" | "wbs" | "risks" | "control" | "docs";
+export type SectionTab = "architecture" | "gpucalc" | "norms" | "skills" | "mcp" | "providers" | "claude-md" | "monitoring" | "calibration" | "wbs" | "risks" | "control" | "docs" | "ml-delivery";
 
 
 

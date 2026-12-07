@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"arcspace/backend/internal/auth"
+	"arcspace/backend/internal/mldelivery"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -40,10 +41,33 @@ type ProjectSummary struct {
 	OpenRisks      int    `json:"openRisks"`
 	BackgroundJob  string `json:"backgroundJob,omitempty"`
 	BackgroundType string `json:"backgroundType,omitempty"`
+	// MLDelivery — "" (в проекте нет DS-части), "unchecked" (документы не утверждены DS),
+	// "stale" (перенесено из прошлой версии PRD, нужна повторная проверка), "estimate" (оценка DS-части не проверена),
+	// "approved".
+	MLDelivery string `json:"mlDelivery,omitempty"`
+}
+
+func mlDeliveryBadge(resultJSON []byte) string {
+	var r struct {
+		ML *mldelivery.State `json:"mlDelivery"`
+	}
+	if json.Unmarshal(resultJSON, &r) != nil || r.ML == nil || !r.ML.HasDS {
+		return ""
+	}
+	switch {
+	case r.ML.Stale:
+		return "stale"
+	case r.ML.DocsStatus == mldelivery.StatusApproved && r.ML.EstimateReview == nil:
+		return "estimate" // документы утверждены, но оценка DS-части не проверена
+	case r.ML.DocsStatus == mldelivery.StatusApproved:
+		return "approved"
+	}
+	return "unchecked"
 }
 
 func projectSummary(requirements string, resultJSON []byte, jobStatus, jobType string) ProjectSummary {
 	s := ProjectSummary{PRDReady: strings.TrimSpace(requirements) != "", DiagramsTotal: 7, BackgroundJob: jobStatus, BackgroundType: jobType}
+	s.MLDelivery = mlDeliveryBadge(resultJSON)
 	var result AnalysisResponse
 	if err := json.Unmarshal(resultJSON, &result); err != nil {
 		return s
@@ -108,8 +132,8 @@ var wbsResultKeys = []string{"wbsPhases", "wbsEpics", "wbsStories", "wbsTasks", 
 // serverOwnedResultKeys — ключи result, которые меняет только своё API:
 // паспорт PRD (passport_flow.go) — копия из браузера могла устареть и
 // затёрла бы решения архитектора; эталонный WBS (wbs_plan.go); модель кода
-// (code_drift.go).
-var serverOwnedResultKeys = []string{"passport", "wbsReference", "codeModel", "modelProposal"}
+// (code_drift.go); состояние ML Delivery (ml_delivery_flow.go).
+var serverOwnedResultKeys = []string{"passport", "wbsReference", "codeModel", "modelProposal", "mlDelivery"}
 
 // withoutWBSKeys убирает из входящего патча result ключи WBS.
 func withoutWBSKeys(incoming json.RawMessage) (json.RawMessage, error) {

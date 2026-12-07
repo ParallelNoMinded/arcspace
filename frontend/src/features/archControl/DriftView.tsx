@@ -124,7 +124,7 @@ export function DriftView({ findings, changes, baselineRev, nodeLabel, busy = fa
                   <span className="badge badge-neutral">{f.dim}</span>
                 </div>
                 <p className="text-[13px] text-primary">{f.message}</p>
-                {onDecide && (
+                {onDecide && f.class !== "ds_review" && ( // DS-находки закрывает DS в ML Delivery, не решение архитектора
                   <FindingActions draft={findingDraft(f, nodeLabel)} fixTab={fixTabOf(f)} fixMessage={f.message} toPlan={f.class === "design_wbs_gap" || f.class === "control_gap"}
                     busy={busy} onFix={onFix} onDecide={onDecide} onPlan={onPlan} />
                 )}

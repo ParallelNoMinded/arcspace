@@ -27,11 +27,15 @@ const api = vi.hoisted(() => ({
   recordDecision: vi.fn(), revokeDecision: vi.fn(),
 }));
 vi.mock("./api", () => ({ archControlApi: api }));
+const ml = vi.hoisted(() => ({ get: vi.fn() }));
+vi.mock("../mlDelivery/api", () => ({ mlDeliveryApi: ml }));
 vi.mock("../../components/ModelPickerModal", () => ({ ModelPickerModal: () => null }));
 
 import { ArchControlPage } from "./ArchControlPage";
 
 beforeEach(() => {
+  ml.get.mockReset();
+  ml.get.mockResolvedValue({ state: { version: 1, hasDS: false }, rocketChatEnabled: true });
   Object.values(api).forEach((f) => f.mockReset());
   api.graph.mockResolvedValue(graph);
   api.passport.mockResolvedValue(passport);
@@ -90,5 +94,20 @@ describe("ArchControlPage", () => {
     api.passport.mockResolvedValue(null);
     render(<ArchControlPage projectId="p1" />);
     expect(await screen.findByText(/Паспорт PRD ещё не построен/)).toBeTruthy();
+  });
+
+  it("reminds about unchecked ML Delivery and opens its section", async () => {
+    ml.get.mockResolvedValue({ state: { version: 1, hasDS: true, docsStatus: "draft" }, rocketChatEnabled: true });
+    const open = vi.fn();
+    render(<ArchControlPage projectId="p1" onOpenMLDelivery={open} />);
+    expect(await screen.findByText("ML Delivery Pipeline не проверен DS")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "открыть" }));
+    expect(open).toHaveBeenCalled();
+  });
+
+  it("shows no ML Delivery reminder for projects without a DS part", async () => {
+    render(<ArchControlPage projectId="p1" />);
+    await screen.findByText(/Ждёт вашего решения/);
+    expect(screen.queryByText(/ML Delivery/)).toBeNull();
   });
 });

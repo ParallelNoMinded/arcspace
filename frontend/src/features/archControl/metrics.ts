@@ -5,10 +5,10 @@ import type { Change, Finding, FindingClass, Graph, GraphNode, Passport, Severit
 
 export const MATRIX_ROWS = [
   "Платформа", "Среды", "Контуры", "Стек", "Контейнеры", "Хранилища", "Протоколы", "Сущности",
-  "Операции API", "Сценарии", "Безопасность", "Наблюдаемость", "Пайплайны", "WBS", "Контекст",
+  "Операции API", "Сценарии", "Безопасность", "Наблюдаемость", "Пайплайны", "WBS", "Контекст", "DS-часть",
 ] as const;
 
-export type MatrixColumn = "prd" | "source" | "controls" | "cross" | "business" | "wbs" | "code" | "stability" | "baseline";
+export type MatrixColumn = "prd" | "source" | "controls" | "cross" | "business" | "wbs" | "code" | "ds" | "stability" | "baseline";
 
 export const MATRIX_COLUMNS: { id: MatrixColumn; label: string; hint: string }[] = [
   { id: "prd", label: "Соответствие PRD", hint: "Схемы противоречат зафиксированным фактам PRD" },
@@ -18,6 +18,7 @@ export const MATRIX_COLUMNS: { id: MatrixColumn; label: string; hint: string }[]
   { id: "business", label: "Бизнес → дизайн", hint: "Истории без операций и элементов системы" },
   { id: "wbs", label: "Дизайн → WBS", hint: "Элементы системы без задач, задачи без элементов" },
   { id: "code", label: "Дизайн ↔ код", hint: "Контейнеры, связи и операции API, которые расходятся с моделью кода (repowise или другой экспортёр)" },
+  { id: "ds", label: "DS-документы", hint: "ML Delivery Pipeline не проверен DS, устарел относительно PRD или содержит открытые вопросы" },
   { id: "stability", label: "Стабильность", hint: "Элементы, которые строит меньшинство прогонов генерации" },
   { id: "baseline", label: "К базе", hint: "Изменения после зафиксированной базы: без решения — ненормальные" },
 ];
@@ -32,6 +33,7 @@ const CLASS_COLUMN: Record<FindingClass, MatrixColumn> = {
   control_gap: "controls",
   instability: "stability",
   implementation_drift: "code",
+  ds_review: "ds",
 };
 
 export function columnOf(f: Finding): MatrixColumn {
@@ -165,6 +167,7 @@ export const CLASS_LABEL: Record<FindingClass, string> = {
   control_gap: "Мера не задана",
   instability: "Нестабильно",
   implementation_drift: "Дизайн ↔ код",
+  ds_review: "DS-часть",
 };
 
 export const SEVERITY_LABEL: Record<Severity, string> = { critical: "критично", high: "высокий", medium: "средний", low: "низкий" };

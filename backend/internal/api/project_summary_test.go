@@ -17,3 +17,24 @@ func TestProjectSummaryCountsArtifactsRisksAndBackgroundJob(t *testing.T) {
 		t.Fatalf("unexpected risks/job summary: %+v", summary)
 	}
 }
+
+func TestProjectSummaryMLDeliveryBadge(t *testing.T) {
+	for want, result := range map[string]string{
+		"":          `{}`,
+		"unchecked": `{"mlDelivery":{"hasDS":true,"docsStatus":"draft"}}`,
+		"stale":     `{"mlDelivery":{"hasDS":true,"docsStatus":"draft","stale":true}}`,
+		"approved":  `{"mlDelivery":{"hasDS":true,"docsStatus":"approved","estimateReview":{"by":"ds@x"}}}`,
+		"estimate":  `{"mlDelivery":{"hasDS":true,"docsStatus":"approved","dsTasks":{"appliedAt":"2026-11-16T10:00:00Z"}}}`,
+	} {
+		if got := projectSummary("PRD", []byte(result), "", "").MLDelivery; got != want {
+			t.Errorf("%s: got %q", result, got)
+		}
+	}
+	reviewed := `{"mlDelivery":{"hasDS":true,"docsStatus":"approved","dsTasks":{"appliedAt":"2026-11-16T10:00:00Z"},"estimateReview":{"by":"ds@x"}}}`
+	if got := projectSummary("PRD", []byte(reviewed), "", "").MLDelivery; got != "approved" {
+		t.Errorf("reviewed estimate: %q", got)
+	}
+	if projectSummary("PRD", []byte(`{"mlDelivery":{"hasDS":false,"docsStatus":"draft"}}`), "", "").MLDelivery != "" {
+		t.Error("project without a DS part must have no badge")
+	}
+}

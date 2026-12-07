@@ -191,6 +191,8 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		{"053_llm_calls_attribution", llmlogstore.AttributionSchema},
 		{"054_finops_projects_view", finopsProjectsViewSQL},
 		{"055_model_prices", modelPricesSQL},
+		{"056_ml_delivery_sources", mlDeliverySourcesSQL},
+		{"057_ml_delivery_docs", mlDeliveryDocsSQL},
 	}
 
 	for _, m := range migrations {
@@ -766,6 +768,41 @@ CREATE TABLE IF NOT EXISTS project_docs_integrations (
     last_error TEXT NOT NULL DEFAULT '',
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+`
+
+// mlDeliverySourcesSQL — тексты источников ML Delivery (тред Rocket Chat). Отдельно от
+// saved_projects.result, чтобы длинные треды не раздували список проектов.
+const mlDeliverySourcesSQL = `
+CREATE TABLE IF NOT EXISTS ml_delivery_sources (
+    project_id UUID NOT NULL REFERENCES saved_projects(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    ref TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    content TEXT NOT NULL DEFAULT '',
+    messages INT NOT NULL DEFAULT 0,
+    fetched_by TEXT NOT NULL DEFAULT '',
+    fetched_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (project_id, kind, ref)
+);
+`
+
+// mlDeliveryDocsSQL — документы ML Delivery проекта (01–08): по строке на документ.
+const mlDeliveryDocsSQL = `
+CREATE TABLE IF NOT EXISTS ml_delivery_docs (
+    project_id UUID NOT NULL REFERENCES saved_projects(id) ON DELETE CASCADE,
+    num TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    version INT NOT NULL DEFAULT 1,
+    na BOOLEAN NOT NULL DEFAULT FALSE,
+    na_reason TEXT NOT NULL DEFAULT '',
+    markdown TEXT NOT NULL DEFAULT '',
+    tbd JSONB NOT NULL DEFAULT '[]'::jsonb,
+    warnings JSONB NOT NULL DEFAULT '[]'::jsonb,
+    generated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    edited_by TEXT NOT NULL DEFAULT '',
+    edited_at TIMESTAMPTZ,
+    PRIMARY KEY (project_id, num)
 );
 `
 

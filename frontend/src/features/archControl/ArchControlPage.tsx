@@ -8,6 +8,8 @@ import { AlertTriangle, Code2, FileSearch, GitCompare, ListChecks, Loader2, Netw
 import { ModelPickerModal } from "../../components/ModelPickerModal";
 import type { ModelChoice } from "../../domain/modelPick";
 import { archControlApi } from "./api";
+import { mlDeliveryApi } from "../mlDelivery/api";
+import { mlBadge, mlFlagText } from "../mlDelivery/MLDeliveryFlag";
 import { trustIndex } from "./metrics";
 import type { DecisionDraft, GraphResponse, Passport, Revision } from "./types";
 import type { FixTab } from "./FindingActions";
@@ -43,7 +45,7 @@ function Gauge({ score }: { score: number }) {
   );
 }
 
-export function ArchControlPage({ projectId, onFix }: { projectId: string; onFix?: (tab: FixTab, feedback: string) => void }) {
+export function ArchControlPage({ projectId, onFix, onOpenMLDelivery, onOpenWBS }: { projectId: string; onFix?: (tab: FixTab, feedback: string) => void; onOpenMLDelivery?: () => void; onOpenWBS?: () => void }) {
   const [tab, setTab] = useState<Tab>("overview");
   const [data, setData] = useState<GraphResponse | null>(null);
   const [passport, setPassport] = useState<Passport | null>(null);
@@ -54,6 +56,8 @@ export function ArchControlPage({ projectId, onFix }: { projectId: string; onFix
   const [picker, setPicker] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [mlFlag, setMlFlag] = useState("");
+  const [mlEstimate, setMlEstimate] = useState(false); // документы утверждены, ждёт проверки оценка: это делается на странице WBS
 
   const load = useCallback(async () => {
     setError("");
@@ -68,6 +72,16 @@ export function ArchControlPage({ projectId, onFix }: { projectId: string; onFix
   }, [projectId]);
 
   useEffect(() => { setLoading(true); load(); }, [load]);
+
+  // Флаг ML Delivery: не блокирует ничего, только напоминает; ошибка загрузки его просто скрывает.
+  useEffect(() => {
+    let alive = true;
+    setMlFlag(""); setMlEstimate(false);
+    mlDeliveryApi.get(projectId).then(({ state }) => {
+      if (alive && state.hasDS) { setMlFlag(mlFlagText(mlBadge(state))); setMlEstimate(mlBadge(state) === "estimate"); }
+    }).catch(() => undefined);
+    return () => { alive = false; };
+  }, [projectId]);
 
   const run = async (fn: () => Promise<Passport | void>, done?: string) => {
     setBusy(true); setError("");
@@ -112,7 +126,8 @@ export function ArchControlPage({ projectId, onFix }: { projectId: string; onFix
   const recordDecision = (d: DecisionDraft) => run(() => archControlApi.recordDecision(projectId, d),
     "Решение записано в паспорт: стало ограничением для генерации, граф пересчитан.");
 
-  const queue = [
+  const queue: { text: string; go: Tab | "ml" | "wbs"; action: string }[] = [
+    ...(mlFlag ? [{ text: mlFlag, go: (mlEstimate ? "wbs" : "ml") as "wbs" | "ml", action: "открыть" }] : []),
     ...(built ? [] : [{ text: "Паспорт PRD ещё не построен: схемам не на что опереться", go: "passport" as Tab, action: "построить" }]),
     ...(passport?.gaps.filter((g) => g.status === "open" && g.escalate).map((g) => ({ text: `Пробел ${g.id}: ${g.title}`, go: "passport" as Tab, action: "выбрать альтернативу" })) ?? []),
     ...findings.filter((f) => f.severity === "critical").map((f) => ({ text: f.message, go: "drift" as Tab, action: "критичный дрейф" })),
@@ -172,7 +187,7 @@ export function ArchControlPage({ projectId, onFix }: { projectId: string; onFix
                 <ul>{queue.map((q, i) => (
                   <li key={i} className="flex items-center justify-between gap-3 px-4 py-2.5 border-t border-[var(--border-subtle)] first:border-t-0 text-[12.5px]">
                     <span className="text-primary">{q.text}</span>
-                    <button type="button" onClick={() => (q.go === "overview" ? fixBaseline() : q.go === "passport" && !built ? setPicker(true) : setTab(q.go))} className="shrink-0 h-7 px-2.5 rounded-md border border-[var(--border-color)] text-secondary hover:text-primary cursor-pointer">{q.action}</button>
+                    <button type="button" onClick={() => (q.go === "ml" ? onOpenMLDelivery?.() : q.go === "wbs" ? onOpenWBS?.() : q.go === "overview" ? fixBaseline() : q.go === "passport" && !built ? setPicker(true) : setTab(q.go))} className="shrink-0 h-7 px-2.5 rounded-md border border-[var(--border-color)] text-secondary hover:text-primary cursor-pointer">{q.action}</button>
                   </li>
                 ))}</ul>
               )}

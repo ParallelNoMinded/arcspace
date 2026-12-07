@@ -2,8 +2,8 @@ package api
 
 import (
 	"context"
-	"errors"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -13,6 +13,7 @@ import (
 	"arcspace/backend/internal/artifacts"
 	"arcspace/backend/internal/db"
 	"arcspace/backend/internal/jobs"
+	"arcspace/backend/internal/mldelivery"
 	"arcspace/backend/internal/passport"
 	"arcspace/backend/internal/vault"
 
@@ -31,6 +32,8 @@ type JobProcessorSet struct {
 	// Jobs — менеджер очереди для цепочек job (Production: analyze → diagram_all).
 	// Задаётся после создания менеджера: процессоры передаются в его конструктор.
 	Jobs *jobs.Manager
+	// MLDeliveryLLM подменяет модель для ML Delivery (тесты); по умолчанию — роутер ArcSpace.
+	MLDeliveryLLM func(ctx context.Context, author, provider, model string) mldelivery.LLM
 }
 
 // jobRouter возвращает роутер с персональными ключами автора job (если в vault
@@ -90,6 +93,7 @@ func (s *JobProcessorSet) Processors() map[jobs.JobType]jobs.Processor {
 		jobs.JobWBSHermes:       s.wbsHermesProcessor,
 		jobs.JobHermesCalibrate: s.hermesCalibrateProcessor,
 		jobs.JobPassport:        s.passportProcessor,
+		jobs.JobMLDelivery:      s.mlDeliveryProcessor,
 	}
 }
 
@@ -205,6 +209,11 @@ func (s *JobProcessorSet) analyzeProcessor(ctx context.Context, job *jobs.Job, e
 				// обновятся с Carry при следующем построении паспорта по новому PRD.
 				if err := savePassport(ctx, s.Pool, pid, basePassport); err != nil {
 					slog.Warn("carry base passport failed", "project", pid, "error", err)
+				}
+			}
+			if baseline != nil {
+				if err := carryMLDelivery(ctx, s.Pool, baseline.ProjectID, pid); err != nil {
+					slog.Warn("carry ml delivery failed", "project", pid, "error", err)
 				}
 			}
 		} else {
@@ -1014,6 +1023,8 @@ func (s *JobProcessorSet) wbsProcessor(ctx context.Context, job *jobs.Job, emit 
 		ProjectID string `json:"projectId"`
 		Track     string `json:"track"`
 		Fresh     bool   `json:"fresh"`
+		// Scope — точечная перегенерация выбранных эпиков, историй и задач (пусто — все).
+		Scope TaskScope `json:"scope"`
 		// Provider/Model — модель из окна выбора при генерации задач WBS.
 		Provider string `json:"provider"`
 		Model    string `json:"model"`
@@ -1030,7 +1041,7 @@ func (s *JobProcessorSet) wbsProcessor(ctx context.Context, job *jobs.Job, emit 
 
 	// GenerateTasks обновляет saved_projects сам и возвращает payload.
 	router := s.jobRouterWithModel(ctx, job.Author, payload.Provider, payload.Model)
-	resultJSON, err := generateTasksCore(ctx, s.Pool, payload.ProjectID, s.Queue, router, payload.Track)
+	resultJSON, err := generateTasksCore(ctx, s.Pool, payload.ProjectID, s.Queue, router, payload.Track, payload.Scope)
 	if err != nil {
 		return nil, "", err
 	}

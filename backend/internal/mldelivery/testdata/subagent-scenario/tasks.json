@@ -1,0 +1,124 @@
+{
+  "tasks": [
+    {
+      "id": "",
+      "storyId": "S1",
+      "newStory": "",
+      "name": "Уточнить конфликты PDF и собрать версии набора",
+      "description": "По 04 §6 и 05 §4 уточнить актуальность PDF и права; подготовить 200 PDF с page/docId/ACL, manifest corpus-v1 и отдельные dev/eval manifests.",
+      "acceptanceCriteria": "Manifest содержит hashes, подразделение, страницы и права; конфликты разрешены владельцем; dev 30 и eval 100+20+20 не пересекаются.",
+      "hours": 24,
+      "role": "Аналитик",
+      "mlRef": "05 §4",
+      "rationale": "24 ч на структуру и первичную сборку; разметка отдельно, доступность PDF и конфликты TBD."
+    },
+    {
+      "id": "",
+      "storyId": "S1",
+      "newStory": "",
+      "name": "Собрать локальный ingestion и ACL retrieval",
+      "description": "По 02 §8/§9 внедрить абзацы с page/docId/версией, готовые embedding и top-5 по доступной группе; атомарно обновлять индекс и отзывать удалённый PDF.",
+      "acceptanceCriteria": "Для синтетического корпуса индекс сохраняет page/ACL/версию; выдача не пересекает A/B; удаление отзывает PDF; обновление атомарное.",
+      "hours": 32,
+      "role": "ML-инженер",
+      "mlRef": "02 §8",
+      "rationale": "32 ч на минимальный pipeline; модель, ресурсы и обновления TBD."
+    },
+    {
+      "id": "",
+      "storyId": "S1",
+      "newStory": "",
+      "name": "Выбрать готовую локальную LLM и закрепить p1",
+      "description": "По 02 §9.2 и 08 §2–6 выбрать готовую модель без обучения, определить model revision/config, лимиты контекста, сериализацию двух переменных и хранение p1.",
+      "acceptanceCriteria": "Manifest содержит model/prompt/config revisions; контекст ограничен детерминированно; policy и task p1 versioned; инструменты отключены.",
+      "hours": 16,
+      "role": "ML-инженер",
+      "mlRef": "08 §2",
+      "rationale": "16 ч на выбор и wiring; не включает API eval, сервер и модель TBD."
+    },
+    {
+      "id": "",
+      "storyId": "S1",
+      "newStory": "",
+      "name": "Реализовать API со схемой и отказами",
+      "description": "По 04 §3–10 связать SSO, ACL retrieval, LLM и validator; доверять группе middleware; валидировать question и JSON, проверять ACL перед цитатами.",
+      "acceptanceCriteria": "400/401/403/503/504 и 200 answered/refused соответствуют 04; empty не вызывает LLM; invalid_output обрабатывается; повторов нет.",
+      "hours": 24,
+      "role": "Бэкенд-разработчик",
+      "mlRef": "04 §3",
+      "rationale": "24 ч на API и адаптеры; протокол SSO и пределы схемы TBD."
+    },
+    {
+      "id": "",
+      "storyId": "S1",
+      "newStory": "",
+      "name": "Подготовить unit и contract coverage",
+      "description": "По 05 §3.1 покрыть границы входа, prompt assembly, output parsing, routing/ACL и serialization versions; проверить v1 с настоящим потребителем на стенде.",
+      "acceptanceCriteria": "AC-03/04/05/06 имеют unit evidence; AC-04/05 contract evidence на закреплённый commit/config; fixtures отдельно от eval.",
+      "hours": 20,
+      "role": "QA-инженер",
+      "mlRef": "05 §3.1",
+      "rationale": "20 ч на значимые тесты и contract harness; команды, consumer и стенд TBD."
+    },
+    {
+      "id": "",
+      "storyId": "S1",
+      "newStory": "",
+      "name": "Проверить интеграции и закрытые данные",
+      "description": "По 05 AC-03–AC-06 и 07 §3–8 проверить SSO, ACL race, unavailable index/timeout, отсутствие содержимого в логах, отзыв PDF и security controls.",
+      "acceptanceCriteria": "Все назначенные integration-test имеют версии/evidence; нет текстов в логах; отзыв доступа блокирует ответ; security review фиксирует нерешённые ограничения.",
+      "hours": 20,
+      "role": "QA-инженер",
+      "mlRef": "07 §8",
+      "rationale": "20 ч на стендовые проверки; secrets/encryption и среда TBD."
+    },
+    {
+      "id": "",
+      "storyId": "S1",
+      "newStory": "",
+      "name": "Разметить dev и закрытый eval",
+      "description": "По 05 §4/§6 подготовить эталоны для 30 dev и 140 eval вопросов; QA и эксперт независимо проверяют, эксперт решает расхождения; eval скрыть от настройки.",
+      "acceptanceCriteria": "Сохранены допустимые ответы/отказы и разрешённые страницы; срезы A/B/противоречий, происхождение и adjudication; отсутствие пересечения dev/test проверено.",
+      "hours": 32,
+      "role": "Аналитик",
+      "mlRef": "05 §4",
+      "rationale": "32 ч — предварительная оценка 170 вопросов и review; сложность PDF и доступность эксперта TBD."
+    },
+    {
+      "id": "",
+      "storyId": "S1",
+      "newStory": "",
+      "name": "Измерить baseline и качество кандидата",
+      "description": "По 05 §5–8 измерить ручной baseline и кандидат на одном закрытом eval; проверить AC-01–AC-04 без настройки по test, сохранить outputs и ошибки.",
+      "acceptanceCriteria": "Отчёт содержит версии, 100/20/20 знаменатели, Recall@5, ошибки, неопределённость и отдельные методы; реальные затраты доступны либо явно unavailable, без заявления готовности.",
+      "hours": 16,
+      "role": "ML-инженер",
+      "mlRef": "05 §5",
+      "rationale": "16 ч на harness и один прогон; стоимость и provider не согласованы, запуск только после отдельного допуска к данным/ресурсам."
+    },
+    {
+      "id": "",
+      "storyId": "S1",
+      "newStory": "",
+      "name": "Измерить latency под согласованной нагрузкой",
+      "description": "По 05 AC-06 измерить end-to-end при пяти параллельных запросах на закреплённом стенде, без подмены LLM mock для итогового результата.",
+      "acceptanceCriteria": "Performance evidence содержит p95, concurrency=5, версии, длительность/число запросов и ограничения; сопоставлен порог AC-06.",
+      "hours": 8,
+      "role": "QA-инженер",
+      "mlRef": "05 §3",
+      "rationale": "8 ч на один baseline нагрузки; hardware и профиль длительности TBD."
+    },
+    {
+      "id": "",
+      "storyId": "",
+      "newStory": "Эксплуатационная готовность RAG-пилота",
+      "name": "Подготовить безопасную остановку и handoff",
+      "description": "По 06 §9–11 назначить людей/контакты, описать команду остановки API, ручной процесс, проверку восстановления и rehearsal; собрать evidence для решения человека.",
+      "acceptanceCriteria": "Rehearsal подтверждён отчётом; известная исправная версия либо ручной fallback указаны; human release decision отдельная, без автоматического утверждения.",
+      "hours": 12,
+      "role": "Тим лид",
+      "mlRef": "06 §10",
+      "rationale": "12 ч на процедуру и rehearsal; эксплуатационные контакты/команды TBD."
+    }
+  ]
+}

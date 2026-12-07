@@ -35,6 +35,7 @@ type chatContext struct {
 	ProjectName string `json:"projectName,omitempty"`
 	DiagramTab  string `json:"diagramTab,omitempty"`
 	DiagramView string `json:"diagramView,omitempty"`
+	MLDoc       string `json:"mlDoc,omitempty"` // номер открытого документа ML Delivery («01»–«08»)
 }
 
 type anthropicMsg struct {
