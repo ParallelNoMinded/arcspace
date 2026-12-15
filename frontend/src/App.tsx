@@ -231,20 +231,23 @@ export default function App() {
   } = derived;
 
   // Debounced auto-backend render on pumlCode changes
-  const cancelRef = useRef(false);
   useEffect(() => {
-    if (!currentPumlCode) return;
-    cancelRef.current = false;
+    if (!currentPumlCode.trim()) {
+      setBackendSvg("");
+      setIsRendering(false);
+      return;
+    }
+    let cancelled = false;
     const timer = setTimeout(async () => {
       setIsRendering(true);
       const svg = await renderPuml(currentPumlCode, theme);
-      if (!cancelRef.current) {
+      if (!cancelled) {
         setBackendSvg(svg);
         setIsRendering(false);
       }
     }, 500);
     return () => {
-      cancelRef.current = true;
+      cancelled = true;
       clearTimeout(timer);
     };
   }, [currentPumlCode, theme, renderPuml, setBackendSvg]);
@@ -442,7 +445,7 @@ setActiveC4Tab("c1");
     // выполняется асинхронно в React 18+, поэтому находим запись здесь, а не внутри setState).
     setOpenProjects(prev =>
       prev.map(p =>
-        p.id === activeTabProjectId ? { ...p, data } : p
+        p.id === activeTabProjectId ? { ...p, data: { ...p.data, ...data } } : p
       )
     );
     const savedEntry = openProjects.find(p => p.id === activeTabProjectId);
@@ -849,7 +852,7 @@ setActiveC4Tab("c1");
     // первый проход анализа мог их не отдать (ошибка или неразборчивый ответ модели).
     const existing = diagrams[tab];
     const hasContent = !!existing && (!!existing.pumlCode || !!existing.openapiSpec);
-    if (hasContent || generatingTabs.has(tab)) return;
+    if (hasContent || dirtyTabsRef.current.has(tab) || generatingTabs.has(tab)) return;
     // Production-job ещё досоздаёт схемы этого проекта — не дублируем генерацию.
     if (productionJob && productionJob.projectId === activeTabProjectId) return;
     // Схему мог уже сохранить сервер (генерация, начатая раньше) — тогда
@@ -857,13 +860,13 @@ setActiveC4Tab("c1");
     const projectId = activeTabProjectId;
     if (projectId && projectId !== "saving...") {
       const fresh = await getProject(projectId).catch(() => null);
+      if (activeProjectRef.current !== projectId || activeC4TabRef.current !== tab || dirtyTabsRef.current.has(tab)) return;
       const raw = (fresh?.result as Record<string, unknown> | null | undefined)?.[DIAGRAM_RESULT_KEYS[tab]] as C4Diagram | undefined;
       const stored = raw ? normalizeStoredDiagram(raw) : undefined;
       if (stored && (tab === "api" ? !isApiPlaceholder(stored) : !!stored.pumlCode)) {
         applyGeneratedDiagram(projectId, tab, stored, false);
         return;
       }
-      if (activeProjectRef.current !== projectId || activeC4TabRef.current !== tab) return;
     }
     setModelPrompt({
       title: `Генерация ${C4_TAB_LABELS[tab]}`,
@@ -936,16 +939,10 @@ setActiveC4Tab("c1");
       setPrevDiagrams({});
       setRenderErrors({});
       failedResults.current = {};
-      setIsRendering(true);
-      if (project.result.pumlCode) {
-        const svg = await renderPuml(project.result.pumlCode, theme);
-        setBackendSvg(svg);
-      }
-      setIsRendering(false);
     } catch (e) {
       console.error("open project", e);
     }
-  }, [openProjects, updateFromAnalysis, setState, setDiagram, renderPuml, theme, setBackendSvg]);
+  }, [openProjects, updateFromAnalysis, setState, setDiagram]);
 
   const handleSwitchProject = useCallback((id: string) => {
     saveCurrentProjectData();
@@ -966,20 +963,11 @@ setActiveC4Tab("c1");
       setDiagram(tab, stored);
     }
     setActiveTabProjectId(id);
-    setIsRendering(true);
     // Новый проект — чужие откаты/ошибки не переносим.
     setPrevDiagrams({});
     setRenderErrors({});
     failedResults.current = {};
-    if (entry.data.pumlCode) {
-      renderPuml(entry.data.pumlCode, theme).then(svg => {
-        setBackendSvg(svg);
-        setIsRendering(false);
-      }).catch(() => setIsRendering(false));
-    } else {
-      setIsRendering(false);
-    }
-  }, [openProjects, saveCurrentProjectData, updateFromAnalysis, setState, setDiagram, renderPuml, theme, setBackendSvg]);
+  }, [openProjects, saveCurrentProjectData, updateFromAnalysis, setState, setDiagram]);
 
   // Название открытого проекта (поле стартовой страницы — для нового анализа).
   const activeProjectName = useMemo(
