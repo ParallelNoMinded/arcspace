@@ -144,7 +144,12 @@ func generateArchModel(ctx context.Context, queue *ai.RequestQueue, router *ai.R
 			return m, nil
 		}
 		lastErr = err
-		slog.Warn("arch model: bad response", "attempt", attempt+1, "error", err, "raw_preview", truncate(raw, 300))
+		// Даже текст ошибки декодера может содержать часть ответа провайдера.
+		reason := "invalid_model"
+		if !json.Valid([]byte(cleanAIJSON(raw))) {
+			reason = "invalid_json"
+		}
+		slog.Warn("arch model: bad response", "job", ai.SessionIDFromContext(ctx), "attempt", attempt+1, "reason", reason)
 	}
 	return nil, lastErr
 }

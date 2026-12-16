@@ -154,3 +154,54 @@ func TestCheckConsistency_RollupMultipartJDBC(t *testing.T) {
 		t.Error("missing estimate/major frontend-hours finding")
 	}
 }
+
+func TestPRDSandboxStorage(t *testing.T) {
+	const deploy = `Deployment_Node(dn_sandbox_pool, "Изолированный пул", "Без доступа в сеть") {
+ Container(runner, "Исполнитель", "gVisor")
+}
+ContainerDb(db, "Данные", "PostgreSQL")
+Container(api, "API", "Go")
+`
+	for _, tc := range []struct {
+		rel     string
+		blocked bool
+	}{
+		{"Rel_D(runner, db, \"Запись\", \"SQL\")", true},
+		{"Rel_D(api, db, \"Запись\", \"SQL\")", false},
+		{"Rel_D(api, runner, \"Запуск\", \"\")", false},
+	} {
+		in := CheckInput{PRD: "Код студента выполняется в изолированной среде без доступа в сеть.", Diagrams: map[string]string{"deploy": deploy + tc.rel}}
+		rep := CheckConsistency(in)
+		if (rep.Verdict == "fail") != tc.blocked {
+			t.Errorf("%s: %+v", tc.rel, rep.Findings)
+		}
+	}
+}
+
+func TestPRDOperations(t *testing.T) {
+	const spec = "openapi: 3.0.3\npaths:\n  /items/{itemId}:\n    get:\n      summary: Read\n  /jobs/{id}:cancel:\n    post: {summary: Cancel}\n"
+	for _, tc := range []struct {
+		prd      string
+		mismatch bool
+	}{
+		{"Получить GET /api/v1/items/{id}.", false},
+		{"GET /other, GET /items/{id}", false},
+		{"POST /items/{id}", true},
+		{"GET /orders", true},
+		{"POST /jobs/{id}:cancel", false},
+		{"Каталог", false},
+	} {
+		findings := prdConformanceFindings(CheckInput{PRD: tc.prd, Spec: spec})
+		if (len(findings) > 0) != tc.mismatch {
+			t.Errorf("%s: %+v", tc.prd, findings)
+		}
+	}
+}
+
+func TestPRDPartnerAPIDoesNotTriggerRepair(t *testing.T) {
+	findings := prdConformanceFindings(CheckInput{PRD: "Вызвать у партнёра POST /notify", Spec: "paths:\n  /items:\n    get: {}"})
+	tabs, _, _, _ := consistencyFeedback(nil, ConsistencyReport{Findings: findings})
+	if len(findings) != 1 || len(tabs) != 0 {
+		t.Fatalf("findings=%v repair=%v", findings, tabs)
+	}
+}
