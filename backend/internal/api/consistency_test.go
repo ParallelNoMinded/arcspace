@@ -205,3 +205,27 @@ func TestPRDPartnerAPIDoesNotTriggerRepair(t *testing.T) {
 		t.Fatalf("findings=%v repair=%v", findings, tabs)
 	}
 }
+
+func TestCheckConsistency_C1ExternalSystems(t *testing.T) {
+	const c1 = `System_Ext(crm, "CRM")`
+	const c2 = `Container(api, "API", "Go")`
+	const deploy = `Deployment_Node(runtime, "Runtime", "VM")`
+	for _, tc := range []struct {
+		name, c2, deploy string
+		missing          bool
+	}{
+		{"C1 only", "", "", false},
+		{"empty lower levels", " ", "\n", false},
+		{"missing in C2", c2, "", true},
+		{"missing in Deploy", "", deploy, true},
+		{"present in C2", consC2, deploy, false},
+		{"present in Deploy", c2, deploy + "\n" + c1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rep := CheckConsistency(CheckInput{Diagrams: map[string]string{"c1": c1, "c2": tc.c2, "deploy": tc.deploy}})
+			if hasFinding(rep, "structure", "major", "c1: crm") != tc.missing {
+				t.Errorf("findings: %+v", rep.Findings)
+			}
+		})
+	}
+}
