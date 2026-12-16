@@ -199,7 +199,8 @@ func (s *service) get(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *service) run(id string, q request) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	deadline := time.Now().Add(10 * time.Minute)
+	ctx, cancel := context.WithDeadline(context.Background(), deadline)
 	defer cancel()
 	var data []byte
 	defer func() {
@@ -207,9 +208,7 @@ func (s *service) run(id string, q request) {
 			log.Printf("diagram job %s panicked", id)
 			data = nil
 		}
-		if ctx.Err() != nil {
-			data = []byte(`{"status":"failed","error":"timeout"}`)
-		}
+
 		if len(data) == 0 {
 			data = []byte(`{"status":"failed","error":"generation_failed"}`)
 		}
@@ -222,8 +221,15 @@ func (s *service) run(id string, q request) {
 		s.mu.Unlock()
 		time.AfterFunc(10*time.Minute, func() { s.mu.Lock(); delete(s.jobs, id); s.mu.Unlock() })
 	}()
-	batch, err := s.generate(ctx, id, q.Requirements, q.Types, q.Production)
-	if err != nil {
+	// Оставляем минуту на SVG, даже если доработка модели исчерпала свой срок.
+	modelCtx, stopModel := context.WithDeadline(ctx, deadline.Add(-time.Minute))
+	defer stopModel()
+	batch, err := s.generate(modelCtx, id, q.Requirements, q.Types, q.Production)
+	if (err != nil || batch == nil || len(batch.Tabs) == 0) && errors.Is(modelCtx.Err(), context.DeadlineExceeded) {
+		data = []byte(`{"status":"failed","error":"timeout"}`)
+		return
+	}
+	if err != nil || batch == nil {
 		slog.Warn("diagram generation failed", "job", id)
 		return
 	}
