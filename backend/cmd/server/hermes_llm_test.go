@@ -30,6 +30,9 @@ func TestDiagramUpstreamUsesOpenRouterProvider(t *testing.T) {
 	if up.Key != "shared" || up.Model != "provider/model" || up.BaseURL != "https://openrouter.ai/api/v1" {
 		t.Fatal("provider configuration not applied")
 	}
+	if hermesUpstream(context.Background(), nil, ps, nil).Model != "" {
+		t.Fatal("model override leaked into Hermes")
+	}
 	ps.Providers = ps.Providers[:1]
 	if diagramUpstream(context.Background(), nil, ps, nil).Key != "" {
 		t.Fatal("unexpected fallback to another provider")

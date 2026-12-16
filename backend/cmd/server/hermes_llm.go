@@ -24,7 +24,9 @@ func hermesUpstream(ctx context.Context, routing *ai.TaskRouting, providers *mcp
 		}
 		return api.HermesUpstream{BaseURL: rr.BaseURL, Key: rr.Key, Source: rr.KeySource, Model: rr.Model}
 	}
-	return openRouterUpstream(ctx, providers, vlt)
+	up := openRouterUpstream(ctx, providers, vlt)
+	up.Model = "" // Без назначения модель выбирает сам Hermes.
+	return up
 }
 
 // Для внешних схем разрешён только общий OpenRouter, без личных ключей и назначения Hermes.
@@ -38,9 +40,13 @@ func openRouterUpstream(ctx context.Context, providers *mcp.ProviderStore, vlt *
 		up.BaseURL = strings.TrimSpace(p.BaseURL)
 	}
 	if vlt != nil {
-		if k, _ := vlt.Resolve(ctx, vault.GlobalOwner, "openrouter"); k != "" {
+		if k, model := vlt.Resolve(ctx, vault.GlobalOwner, "openrouter"); k != "" {
 			up.Key, up.Source = k, "глобальный ключ: openrouter"
+			up.Model = strings.TrimSpace(model)
 		}
+	}
+	if up.Model == "" && p != nil {
+		up.Model = strings.TrimSpace(p.Model)
 	}
 	if up.Key == "" && p != nil && strings.TrimSpace(p.APIKey) != "" {
 		up.Key, up.Source = strings.TrimSpace(p.APIKey), "провайдер: openrouter"
@@ -71,11 +77,6 @@ func diagramUpstream(ctx context.Context, routing *ai.TaskRouting, providers *mc
 		return api.HermesUpstream{BaseURL: rr.BaseURL, Key: rr.Key, Model: rr.Model, Source: "diagrams: openrouter"}
 	}
 	up := openRouterUpstream(ctx, providers, vlt)
-	if providers != nil {
-		if p := providers.Get("openrouter"); p != nil {
-			up.Model = strings.TrimSpace(p.Model)
-		}
-	}
 	if up.Key == "" && vlt != nil {
 		_, key, model := vlt.ResolveShared(ctx, "openrouter", "")
 		if key != "" {
