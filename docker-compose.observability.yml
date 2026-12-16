@@ -236,6 +236,8 @@ services:
     logging: *default-logging
     labels:
       - arcspace.config-hash=${OBS_HASH_ENVOY:-}
+    ports:
+      - "4180:4180"
     command: ["-c", "/etc/envoy/envoy.yaml", "--service-cluster", "arcspace"]
     volumes:
       - ./deploy/observability/envoy.yaml:/etc/envoy/envoy.yaml:ro
@@ -245,12 +247,21 @@ services:
       - otel-collector
     restart: unless-stopped
 
+  # Публичный порт занимает внешний listener Envoy. OAuth доступен только в сети Compose.
   oauth2-proxy:
+    ports: !reset []
     environment:
       - OAUTH2_PROXY_UPSTREAMS=http://envoy:8080
 
+  arcspace-diagrams:
+    environment:
+      OPENROUTER_BASE_URL: http://arcspace:8080/diagrams-llm/v1
+      OPENROUTER_API_KEY: ${DIAGRAMS_LLM_TOKEN:-}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-anthropic/claude-opus-5}
+
   arcspace:
     environment:
+      - DIAGRAMS_LLM_TOKEN=${DIAGRAMS_LLM_TOKEN:-}
       - OTEL_EXPORTER_OTLP_ENDPOINT=otel-collector:4318
       - OTEL_EXPORTER_OTLP_INSECURE=true
       - METRICS_ADDR=:9090

@@ -68,6 +68,7 @@ All architectural decisions for ArcSpace are recorded as ADR files in this direc
 | [062](062-ml-delivery-review-quality.md) | Проверка и метрики ML Delivery | Proposed | 2026-11-18 |
 | [063](063-mai-ship-pilot.md) | Пилот MAI Ship в режиме observe | Proposed | 2026-12-02 |
 | [064](064-diagram-service.md) | Генерация схем для внешних сервисов | Proposed | 2026-12-15 |
+| [065](065-diagrams-https.md) | HTTPS-доступ к сервису диаграмм | Proposed | 2026-12-16 |
 
 ## Нумерация
 

@@ -87,3 +87,35 @@ func TestHermesLLMProxy(t *testing.T) {
 		}
 	}
 }
+
+func TestDiagramLLMProxy(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/chat/completions" || r.Header.Get("Authorization") != "Bearer shared" || r.Header.Get("X-Title") != "ArcSpace Diagrams" {
+			t.Error("unexpected upstream path or credentials")
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer upstream.Close()
+	proxy := HermesLLMProxy{Token: "internal", Upstream: func(context.Context) HermesUpstream {
+		return HermesUpstream{BaseURL: upstream.URL + "/api/v1", Key: "shared"}
+	}}
+	mux := http.NewServeMux()
+	proxy.RegisterDiagrams(mux)
+	for _, tc := range []struct {
+		path, token string
+		want        int
+	}{
+		{"/chat/completions", "Bearer external", 401},
+		{"/chat/completions", "internal", 401},
+		{"/chat/completions", "Bearer internal", 204},
+		{"/models", "Bearer internal", 404},
+	} {
+		req := httptest.NewRequest(http.MethodPost, DiagramsLLMPrefix+tc.path, strings.NewReader(`{"model":"test"}`))
+		req.Header.Set("Authorization", tc.token)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		if w.Code != tc.want {
+			t.Errorf("%s: got %d want %d", tc.path, w.Code, tc.want)
+		}
+	}
+}
