@@ -365,8 +365,8 @@ func CheckConsistency(in CheckInput) ConsistencyReport {
 			}
 		}
 	}
-	// Экстерналы C1 должны встречаться ниже по уровням.
-	if strings.TrimSpace(c1) != "" {
+	// Внешние системы C1 сверяем только при наличии C2 или Deploy.
+	if strings.TrimSpace(c1) != "" && (strings.TrimSpace(c2) != "" || strings.TrimSpace(deploy) != "") {
 		ext1 := namesOf(c1, c4ExtRe)
 		low := namesOf(c2, c4ExtRe)
 		for k, v := range namesOf(deploy, c4ExtRe) {
