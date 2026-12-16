@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"arcspace/backend/internal/ai"
@@ -303,5 +304,51 @@ func TestBadModelLogOmitsResponse(t *testing.T) {
 	got := logs.String()
 	if strings.Contains(got, "private_service") || !strings.Contains(got, "dropped") || strings.Contains(got, marker) || !strings.Contains(got, "fixture-job") || !strings.Contains(got, "invalid_json") {
 		t.Error("expected job and reason without raw response")
+	}
+}
+
+func TestDiagramDeadlines(t *testing.T) {
+	for _, stage := range []string{"model", "repair", "render"} {
+		t.Run(stage, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				generate := func(ctx context.Context, _ string, _ string, _ []string, _ bool) (*api.DiagramBatch, error) {
+					if stage != "render" {
+						<-ctx.Done()
+					}
+					if stage == "model" {
+						return nil, ctx.Err()
+					}
+					return &api.DiagramBatch{Tabs: map[string]*api.C4Diagram{"c1": {PumlCode: "source"}}}, nil
+				}
+				render := func(ctx context.Context, _ string) (string, error) {
+					if stage == "render" {
+						<-ctx.Done()
+					}
+					return "<svg/>", ctx.Err()
+				}
+				h := newHandler("test", generate, render)
+				w := call(h, "POST", "/v1/diagrams", `{"requirements":"test","types":["c1"]}`)
+				time.Sleep(10*time.Minute + time.Second)
+				raw := call(h, "GET", w.Header().Get("Location"), "").Body.Bytes()
+				var out result
+				if err := json.Unmarshal(raw, &out); err != nil {
+					t.Fatal(err)
+				}
+				switch stage {
+				case "model":
+					if out.Status != "failed" || !bytes.Contains(raw, []byte(`"timeout"`)) {
+						t.Fatal(string(raw))
+					}
+				case "repair":
+					if out.Diagrams["c1"].SVG == "" {
+						t.Fatal(string(raw))
+					}
+				case "render":
+					if out.Status != "partial" || out.Diagrams["c1"].PumlCode != "source" || out.Errors["c1"] != "render_failed" {
+						t.Fatal(string(raw))
+					}
+				}
+			})
+		})
 	}
 }
