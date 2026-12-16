@@ -18,3 +18,20 @@ func TestHermesUpstreamDefault(t *testing.T) {
 		t.Errorf("default openrouter: %+v", up)
 	}
 }
+
+func TestDiagramUpstreamUsesOpenRouterProvider(t *testing.T) {
+	t.Setenv("OPENROUTER_BASE_URL", "")
+	t.Setenv("OPENROUTER_API_KEY", "")
+	ps := &mcp.ProviderStore{Providers: []mcp.AIProvider{
+		{Name: "other", APIKey: "different"},
+		{Name: "openrouter", APIKey: "shared", Model: "provider/model", BaseURL: "https://openrouter.ai/api/v1"},
+	}}
+	up := diagramUpstream(context.Background(), nil, ps, nil)
+	if up.Key != "shared" || up.Model != "provider/model" || up.BaseURL != "https://openrouter.ai/api/v1" {
+		t.Fatal("provider configuration not applied")
+	}
+	ps.Providers = ps.Providers[:1]
+	if diagramUpstream(context.Background(), nil, ps, nil).Key != "" {
+		t.Fatal("unexpected fallback to another provider")
+	}
+}

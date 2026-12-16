@@ -24,6 +24,11 @@ func hermesUpstream(ctx context.Context, routing *ai.TaskRouting, providers *mcp
 		}
 		return api.HermesUpstream{BaseURL: rr.BaseURL, Key: rr.Key, Source: rr.KeySource, Model: rr.Model}
 	}
+	return openRouterUpstream(ctx, providers, vlt)
+}
+
+// Для внешних схем разрешён только общий OpenRouter, без личных ключей и назначения Hermes.
+func openRouterUpstream(ctx context.Context, providers *mcp.ProviderStore, vlt *vault.Vault) api.HermesUpstream {
 	up := api.HermesUpstream{BaseURL: strings.TrimSpace(os.Getenv("OPENROUTER_BASE_URL"))}
 	var p *mcp.AIProvider
 	if providers != nil {
@@ -47,6 +52,38 @@ func hermesUpstream(ctx context.Context, routing *ai.TaskRouting, providers *mcp
 	}
 	if up.BaseURL == "" {
 		up.BaseURL = "https://openrouter.ai/api/v1"
+	}
+	return up
+}
+
+// diagramUpstream учитывает назначение администратором группы схем только
+// для OpenRouter. Закрытые персональные ключи здесь недоступны.
+func diagramUpstream(ctx context.Context, routing *ai.TaskRouting, providers *mcp.ProviderStore, vlt *vault.Vault) api.HermesUpstream {
+	routes, err := routing.All(ctx)
+	if err != nil {
+		return api.HermesUpstream{}
+	}
+	if route := routes[ai.GroupDiagrams]; route.Provider == "openrouter" {
+		rr, err := routing.ResolveRoute(ctx, route)
+		if err != nil {
+			return api.HermesUpstream{}
+		}
+		return api.HermesUpstream{BaseURL: rr.BaseURL, Key: rr.Key, Model: rr.Model, Source: "diagrams: openrouter"}
+	}
+	up := openRouterUpstream(ctx, providers, vlt)
+	if providers != nil {
+		if p := providers.Get("openrouter"); p != nil {
+			up.Model = strings.TrimSpace(p.Model)
+		}
+	}
+	if up.Key == "" && vlt != nil {
+		_, key, model := vlt.ResolveShared(ctx, "openrouter", "")
+		if key != "" {
+			up.Key, up.Source = key, "shared: openrouter"
+			if model != "" {
+				up.Model = model
+			}
+		}
 	}
 	return up
 }

@@ -23,6 +23,7 @@ import (
 // Ключ в Hermes не попадает, смена ключа в ArcSpace действует сразу.
 
 const HermesLLMPrefix = "/hermes-llm/v1"
+const DiagramsLLMPrefix = "/diagrams-llm/v1"
 
 type hermesUpstreamKey struct{}
 
@@ -48,14 +49,6 @@ func hermesModel(ctx context.Context) string {
 		}
 	}
 	return HermesConfigFromEnv().Model
-}
-
-// keyHint — последние символы ключа для логов (сам ключ не пишем).
-func keyHint(key string) string {
-	if len(key) <= 4 {
-		return "…"
-	}
-	return "…" + key[len(key)-4:]
 }
 
 // withModel — тело запроса с моделью провайдера вместо модели Hermes.
@@ -90,6 +83,15 @@ type HermesLLMProxy struct {
 
 // Handler — HTTP-обработчик; без токена прокси выключен (404).
 func (p *HermesLLMProxy) Handler() http.Handler {
+	return p.handler(HermesLLMPrefix, "ArcSpace Hermes")
+}
+
+// RegisterDiagrams регистрирует только внутренний POST chat/completions (ADR-065).
+func (p *HermesLLMProxy) RegisterDiagrams(mux *http.ServeMux) {
+	mux.Handle("POST "+DiagramsLLMPrefix+"/chat/completions", p.handler(DiagramsLLMPrefix, "ArcSpace Diagrams"))
+}
+
+func (p *HermesLLMProxy) handler(prefix, title string) http.Handler {
 	if p.Token == "" || p.Upstream == nil {
 		return http.NotFoundHandler()
 	}
@@ -99,44 +101,38 @@ func (p *HermesLLMProxy) Handler() http.Handler {
 		Rewrite: func(r *httputil.ProxyRequest) {
 			up := r.In.Context().Value(hermesUpstreamKey{}).(hermesUpstream)
 			r.SetURL(up.base)
-			r.Out.URL.Path = strings.TrimRight(up.base.Path, "/") + strings.TrimPrefix(r.In.URL.Path, HermesLLMPrefix)
+			r.Out.URL.Path = strings.TrimRight(up.base.Path, "/") + strings.TrimPrefix(r.In.URL.Path, prefix)
 			r.Out.URL.RawPath = ""
 			r.Out.Header.Set("Authorization", "Bearer "+up.key)
-			r.Out.Header.Set("X-Title", "ArcSpace Hermes")
+			r.Out.Header.Set("X-Title", title)
 		},
-		// Отказы OpenRouter — в лог с началом тела ответа (тело клиенту не меняется).
+		// Тело ответа может содержать PRD. В журнал пишем только статус и источник.
 		ModifyResponse: func(resp *http.Response) error {
 			if resp.StatusCode >= 400 {
-				head, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-				resp.Body = struct {
-					io.Reader
-					io.Closer
-				}{io.MultiReader(bytes.NewReader(head), resp.Body), resp.Body}
 				up, _ := resp.Request.Context().Value(hermesUpstreamKey{}).(hermesUpstream)
-				slog.Warn("hermes llm upstream error", "path", resp.Request.URL.Path, "status", resp.StatusCode,
-					"key_source", up.source, "key", keyHint(up.key), "body", strings.TrimSpace(string(head)))
+				slog.Warn("llm upstream error", "client", title, "status", resp.StatusCode, "key_source", up.source)
 			}
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			slog.Warn("hermes llm proxy", "path", r.URL.Path, "error", err)
+			slog.Warn("llm proxy unavailable", "client", title)
 			JSONError(w, "upstream unavailable", http.StatusBadGateway)
 		},
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if subtle.ConstantTimeCompare([]byte(got), []byte(p.Token)) != 1 {
+		got := r.Header.Get("Authorization")
+		if subtle.ConstantTimeCompare([]byte(got), []byte("Bearer "+p.Token)) != 1 {
 			JSONError(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
-		if !strings.HasPrefix(r.URL.Path, HermesLLMPrefix+"/") {
+		if !strings.HasPrefix(r.URL.Path, prefix+"/") {
 			JSONError(w, "not found", http.StatusNotFound)
 			return
 		}
 		up := p.Upstream(r.Context())
 		base, err := url.Parse(up.BaseURL)
 		if err != nil || base.Host == "" || up.Key == "" {
-			JSONError(w, "ключ модели для Hermes не настроен в ArcSpace (Администрирование → Модели для задач, хранилище ключей или OPENROUTER_API_KEY)", http.StatusServiceUnavailable)
+			JSONError(w, "ключ модели не настроен в ArcSpace (Администрирование → Модели для задач, хранилище ключей или OPENROUTER_API_KEY)", http.StatusServiceUnavailable)
 			return
 		}
 		if r.Body != nil && r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/chat/completions") {
