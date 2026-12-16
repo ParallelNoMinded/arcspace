@@ -12,7 +12,6 @@ import (
 	"os"
 	"sort"
 	"strconv"
-	"strings"
 
 	"arcspace/backend/internal/ai"
 )
@@ -287,7 +286,7 @@ func generateArchModelConsensus(ctx context.Context, queue *ai.RequestQueue, rou
 	m, unstable := consensusModel(models)
 	attachPlatform(m, requirements)
 	if len(unstable) > 0 {
-		slog.Info("arch model consensus: unstable elements dropped", "runs", len(models), "unstable", strings.Join(unstable, "; "))
+		slog.Info("arch model consensus: unstable elements dropped", "runs", len(models), "count", len(unstable), "job", ai.SessionIDFromContext(ctx))
 	}
 	return m, nil
 }

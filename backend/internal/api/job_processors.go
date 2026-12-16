@@ -759,33 +759,22 @@ func (s *JobProcessorSet) diagramAllProcessor(ctx context.Context, job *jobs.Job
 	return resultJSON, projectID, nil
 }
 
-// consistencyAutofix — bounded auto-fix после batch-генерации: один круг
-// repair по вкладкам с находками (максимум один вызов модели на вкладку,
-// без циклов). Возвращает число применённых починок.
-func (s *JobProcessorSet) consistencyAutofix(ctx context.Context, router *ai.Router, req DiagramAllReq, results map[string]interface{}) int {
-	in := checkInputFromResults(results)
-	rep := CheckConsistency(in)
-	tabs := []string{}
-	seen := map[string]bool{}
-	msgsByTab := map[string][]string{}
+// consistencyFeedback группирует замечания по вкладкам и собирает одну
+// правку общей модели для генерации как в проекте, так и без проекта.
+func consistencyFeedback(results map[string]any, rep ConsistencyReport) (tabs []string, msgsByTab map[string][]string, modelTabsHit, modelMsgs []string) {
+	msgsByTab = map[string][]string{}
 	for _, f := range rep.Findings {
 		tab := findingTab(f.Location)
-		if tab == "" || seen[tab] {
+		if tab == "" {
 			continue
 		}
-		seen[tab] = true
-		tabs = append(tabs, tab)
-	}
-	for _, f := range rep.Findings {
-		if tab := findingTab(f.Location); tab != "" {
-			msgsByTab[tab] = append(msgsByTab[tab], f.Message)
+		if len(msgsByTab[tab]) == 0 {
+			tabs = append(tabs, tab)
 		}
+		msgsByTab[tab] = append(msgsByTab[tab], f.Message)
 	}
-	fixed := 0
 	// Схемы из модели не чинятся LLM поштучно (правка разошлась бы с моделью):
 	// их находки — один адресный фидбек к модели, все её схемы перерисовываются.
-	var modelMsgs []string
-	var modelTabsHit []string
 	for _, tab := range tabs {
 		if d, ok := results["_"+tab].(*C4Diagram); ok && d != nil && d.Source == diagramSourceModel {
 			modelTabsHit = append(modelTabsHit, tab)
@@ -794,8 +783,21 @@ func (s *JobProcessorSet) consistencyAutofix(ctx context.Context, router *ai.Rou
 			}
 		}
 	}
+	return
+}
+
+func modelRepairPrompt(modelMsgs []string) string {
+	return "Исправь расхождения, найденные проверкой консистентности схем (остальное не меняй):\n- " + strings.Join(modelMsgs, "\n- ")
+}
+
+// consistencyAutofix — bounded auto-fix после batch-генерации: один круг
+// repair по вкладкам с находками (максимум один вызов модели на вкладку,
+// без циклов). Возвращает число применённых починок.
+func (s *JobProcessorSet) consistencyAutofix(ctx context.Context, router *ai.Router, req DiagramAllReq, results map[string]interface{}) int {
+	tabs, msgsByTab, modelTabsHit, modelMsgs := consistencyFeedback(results, CheckConsistency(checkInputFromResults(results)))
+	fixed := 0
 	if len(modelMsgs) > 0 && req.ProjectID != "" {
-		feedback := "Исправь расхождения, найденные проверкой консистентности схем (остальное не меняй):\n- " + strings.Join(modelMsgs, "\n- ")
+		feedback := modelRepairPrompt(modelMsgs)
 		var types []string
 		for tab := range results {
 			if t := strings.TrimPrefix(tab, "_"); isModelTab(t) {
