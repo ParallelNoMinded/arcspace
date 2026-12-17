@@ -328,7 +328,11 @@ func TestDiagramDeadlines(t *testing.T) {
 				}
 				h := newHandler("test", generate, render)
 				w := call(h, "POST", "/v1/diagrams", `{"requirements":"test","types":["c1"]}`)
-				time.Sleep(10*time.Minute + time.Second)
+				time.Sleep(28*time.Minute + 59*time.Second)
+				if !strings.Contains(call(h, "GET", w.Header().Get("Location"), "").Body.String(), `"running"`) {
+					t.Fatal("job must still be running before minute 29")
+				}
+				time.Sleep(time.Minute + 2*time.Second)
 				raw := call(h, "GET", w.Header().Get("Location"), "").Body.Bytes()
 				var out result
 				if err := json.Unmarshal(raw, &out); err != nil {

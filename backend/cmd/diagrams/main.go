@@ -199,7 +199,7 @@ func (s *service) get(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *service) run(id string, q request) {
-	deadline := time.Now().Add(10 * time.Minute)
+	deadline := time.Now().Add(30 * time.Minute)
 	ctx, cancel := context.WithDeadline(context.Background(), deadline)
 	defer cancel()
 	var data []byte
