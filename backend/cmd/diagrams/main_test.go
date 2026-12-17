@@ -352,3 +352,29 @@ func TestDiagramDeadlines(t *testing.T) {
 		})
 	}
 }
+
+func TestWrappedArchModel(t *testing.T) {
+	out := generate(t, `["c2"]`, `{"archModel":`+simpleModel+`}`)
+	if !strings.Contains(out.Diagrams["c2"].PumlCode, "catalog_api") {
+		t.Fatalf("wrapped model lost: %s", out.Status)
+	}
+}
+
+func TestModelFailureCodes(t *testing.T) {
+	p := pipeline(t, `{"archModel":{"system":{"name":"private"}}}`)
+	for code, generate := range map[string]generator{
+		"invalid_model": p.GenerateDiagrams,
+		"provider_failed": func(context.Context, string, string, []string, bool) (*api.DiagramBatch, error) {
+			return nil, errors.Join(ai.ErrAllProvidersFailed, errors.New("private"))
+		},
+	} {
+		h := newHandler("test", generate, nil)
+		w := call(h, "POST", "/v1/diagrams", `{"requirements":"test","types":["c2"]}`)
+		path := w.Header().Get("Location")
+		out := waitResult(t, h, path)
+		raw := call(h, "GET", path, "").Body.String()
+		if out.Status != "failed" || !strings.Contains(raw, `"error":"`+code+`"`) || strings.Contains(raw, "private") {
+			t.Errorf("%s: %s", code, raw)
+		}
+	}
+}

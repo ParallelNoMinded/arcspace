@@ -9,6 +9,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -125,6 +126,9 @@ func callArchModelAI(ctx context.Context, queue *ai.RequestQueue, router *ai.Rou
 	return resp.Content, nil
 }
 
+// ErrInvalidArchModel означает, что повторный ответ не прошёл разбор или проверку модели.
+var ErrInvalidArchModel = errors.New("некорректная модель архитектуры")
+
 // generateArchModel — модель по PRD (один повтор при битом ответе).
 func generateArchModel(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, requirements, registry string, providerName ...string) (*ArchModel, error) {
 	prompt := buildArchModelPrompt(requirements, registry)
@@ -151,7 +155,7 @@ func generateArchModel(ctx context.Context, queue *ai.RequestQueue, router *ai.R
 		}
 		slog.Warn("arch model: bad response", "job", ai.SessionIDFromContext(ctx), "attempt", attempt+1, "reason", reason)
 	}
-	return nil, lastErr
+	return nil, fmt.Errorf("%w: %w", ErrInvalidArchModel, lastErr)
 }
 
 // updateArchModel — модель с учётом фидбека; компоненты, о которых модель
