@@ -230,7 +230,15 @@ func (s *service) run(id string, q request) {
 		return
 	}
 	if err != nil || batch == nil {
-		slog.Warn("diagram generation failed", "job", id)
+		code := "generation_failed"
+		switch {
+		case errors.Is(err, api.ErrInvalidArchModel):
+			code = "invalid_model"
+		case errors.Is(err, ai.ErrAllProvidersFailed), errors.Is(err, ai.ErrProviderRequestFailed), errors.Is(err, ai.ErrNoProviderConfigured):
+			code = "provider_failed"
+		}
+		slog.Warn("diagram generation failed", "job", id, "reason", code)
+		data, _ = json.Marshal(map[string]string{"status": "failed", "error": code})
 		return
 	}
 	data, _ = json.Marshal(s.result(ctx, batch))
