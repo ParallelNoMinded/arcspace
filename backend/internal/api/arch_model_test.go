@@ -3,11 +3,15 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"arcspace/backend/internal/ai"
 	plantumlLib "arcspace/backend/internal/plantuml"
 )
 
@@ -248,5 +252,50 @@ func TestC3SkippedWhenTargetHasNoComponents(t *testing.T) {
 	}
 	if p := modelResultPatch(m, renderAllModelTabs(m)); p["_c3"] != nil {
 		t.Fatal("stale C3 must be cleared")
+	}
+}
+
+func TestModelScalarDefaults(t *testing.T) {
+	const prefix = `{"system":{"name":"Склад"},"containers":[{"id":"api"}],"tables":[{"id":"item","fields":[{"name":"amount","default":`
+	for _, value := range []string{"0", "false", "9007199254740993"} {
+		m, err := parseArchModel(prefix + value + `}]}]}`)
+		if err != nil || m.Tables[0].Fields[0].Default != value {
+			t.Fatalf("default %s: %v", value, err)
+		}
+	}
+	if _, err := parseArchModel(prefix + `{}}]}]}`); err == nil {
+		t.Fatal("object is not a scalar default")
+	}
+}
+
+func TestModelRetryCorrectsResponse(t *testing.T) {
+	const valid = `{"system":{"name":"Каталог"},"containers":[{"id":"catalog_api"}]}`
+	for _, tc := range []struct{ first, hint string }{
+		{`{"system":{"name":"PRIVATE"},"containers":[]}`, "непустой массив containers"},
+		{`{"system":{"name":"PRIVATE"`, "заверши JSON"},
+		{`{"containers":"PRIVATE"}`, "типы полей"},
+	} {
+		t.Run(tc.hint, func(t *testing.T) {
+			var calls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var req struct{ Messages []ai.Message }
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Messages) < 2 {
+					t.Error("missing messages")
+					w.WriteHeader(400)
+					return
+				}
+				prompt := req.Messages[1].Content
+				reply := tc.first
+				if calls.Add(1) == 2 && strings.Contains(prompt, tc.hint) && strings.Contains(prompt, "Книги") && !strings.Contains(prompt, "PRIVATE") {
+					reply = valid
+				}
+				json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"role": "assistant", "content": reply}}}})
+			}))
+			defer srv.Close()
+			_, err := generateArchModel(context.Background(), ai.NewRequestQueue(1, time.Second), newFakeRouter(t, srv.URL), "Книги", "", "fake")
+			if err != nil || calls.Load() != 2 {
+				t.Fatalf("calls=%d err=%v", calls.Load(), err)
+			}
+		})
 	}
 }

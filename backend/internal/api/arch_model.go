@@ -39,7 +39,7 @@ const archModelRules = `Правила модели:
 - relations — между actors, externals и containers (не с system): у каждого контейнера хотя бы одна связь; интерфейс ходит в БД только через сервис; label — бизнес-действие, protocol — HTTPS, gRPC, SQL, AMQP и т.п.
 - tables — таблицы основной БД для сущностей PRD (до 12): поля с SQL-типами, первичный ключ, внешние ключи (fk — id таблицы; поле <таблица>_id), enum — значения статусов.
 - Облако, регион и среды в модель не пиши: их берёт из PRD код.
-- Не придумывай того, чего нет в PRD; пустые массивы допустимы.`
+- Опирайся на PRD. Обязательно заполни system.name и опиши хотя бы один контейнер системы. Назначь каждому контейнеру уникальный id. Остальные массивы могут быть пустыми.`
 
 func buildArchModelPrompt(requirements, registry string) string {
 	var b strings.Builder
@@ -129,6 +129,20 @@ func callArchModelAI(ctx context.Context, queue *ai.RequestQueue, router *ai.Rou
 // ErrInvalidArchModel означает, что повторный ответ не прошёл разбор или проверку модели.
 var ErrInvalidArchModel = errors.New("некорректная модель архитектуры")
 
+// Используем только фиксированные подсказки: ошибка декодера может содержать ответ модели.
+func modelRetryHint(err error) (string, string) {
+	var syntax *json.SyntaxError
+	var mismatch *json.UnmarshalTypeError
+	switch {
+	case errors.As(err, &syntax):
+		return "invalid_json", "Верни один компактный объект без Markdown и пояснений. Сократи описания, оставь ключевые поля таблиц и заверши JSON."
+	case errors.As(err, &mismatch):
+		return "invalid_type", "Проверь типы полей по образцу. system — объект, containers и tables — массивы объектов. fk — строка, enum — массив строк, pk и notNull — логические значения."
+	default:
+		return "invalid_model", "Укажи название системы в system.name и непустой массив containers. У каждого контейнера должен быть свой уникальный латинский id, отличный от id ролей и внешних систем."
+	}
+}
+
 // generateArchModel — модель по PRD (один повтор при битом ответе).
 func generateArchModel(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, requirements, registry string, providerName ...string) (*ArchModel, error) {
 	prompt := buildArchModelPrompt(requirements, registry)
@@ -148,10 +162,9 @@ func generateArchModel(ctx context.Context, queue *ai.RequestQueue, router *ai.R
 			return m, nil
 		}
 		lastErr = err
-		// Даже текст ошибки декодера может содержать часть ответа провайдера.
-		reason := "invalid_model"
-		if !json.Valid([]byte(cleanAIJSON(raw))) {
-			reason = "invalid_json"
+		reason, hint := modelRetryHint(err)
+		if attempt == 0 {
+			prompt += "\nПредыдущий ответ не прошёл проверку. " + hint
 		}
 		slog.Warn("arch model: bad response", "job", ai.SessionIDFromContext(ctx), "attempt", attempt+1, "reason", reason)
 	}
