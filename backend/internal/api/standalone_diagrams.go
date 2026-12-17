@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"log/slog"
+	"time"
 
 	"arcspace/backend/internal/ai"
 )
@@ -14,6 +15,10 @@ type DiagramBatch struct {
 	Quality ConsistencyReport
 }
 
+// firstModelDeadlineKey ограничивает только первую попытку одиночной модели.
+// Проектный генератор и режим консенсуса используют собственные сроки.
+type firstModelDeadlineKey struct{}
+
 // GenerateDiagrams запускает модельную часть diagram_all без проекта и его БД.
 // types уже проверены по archmodel.Tabs. Отсутствие вкладки означает,
 // что модель не содержит необходимых данных (например, таблиц для ER).
@@ -23,7 +28,11 @@ func (s *JobProcessorSet) GenerateDiagrams(ctx context.Context, id, prd string, 
 		ctx = WithModelConsensus(ctx, 3)
 	}
 	feedback := modelFeedback(prd)
-	requirements := s.diagramRequirements(ctx, s.Router, "", prd)
+	requirements := s.standaloneRequirements(ctx, prd)
+	if deadline, ok := ctx.Deadline(); ok && modelConsensusRuns(ctx) == 1 {
+		// Резервируем последнюю треть для короткого повтора.
+		ctx = context.WithValue(ctx, firstModelDeadlineKey{}, deadline.Add(-time.Until(deadline)/3))
+	}
 	need := needsFor(types...)
 	need.stageErrors = make(map[string]string)
 	model, tabs, err := s.projectModelTabs(ctx, s.Router, "", requirements, feedback, need)
@@ -54,6 +63,16 @@ func (s *JobProcessorSet) GenerateDiagrams(ctx context.Context, id, prd string, 
 		return batch, nil
 	}
 	return repaired, nil
+}
+
+// При таймауте сжатия diagramRequirements возвращает исходные требования.
+func (s *JobProcessorSet) standaloneRequirements(ctx context.Context, prd string) string {
+	if deadline, ok := ctx.Deadline(); ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, min(90*time.Second, time.Until(deadline)/6))
+		defer cancel()
+	}
+	return s.diagramRequirements(ctx, s.Router, "", prd)
 }
 
 func checkBatch(prd string, types []string, tabs map[string]*C4Diagram, failures map[string]string) (*DiagramBatch, []string) {

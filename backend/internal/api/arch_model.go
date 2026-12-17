@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 
 	"arcspace/backend/internal/ai"
 )
@@ -150,10 +151,19 @@ func generateArchModel(ctx context.Context, queue *ai.RequestQueue, router *ai.R
 	for attempt := 0; attempt < 2; attempt++ {
 		actx := ctx
 		if attempt > 0 {
-			actx = WithFreshGeneration(ctx) // повтор в обход кэша: там тот же битый ответ
+			actx = WithFreshGeneration(ctx)
+		} else if deadline, ok := ctx.Value(firstModelDeadlineKey{}).(time.Time); ok {
+			var cancel context.CancelFunc
+			actx, cancel = context.WithDeadline(ctx, deadline)
+			defer cancel()
 		}
 		raw, err := callArchModelAI(actx, queue, router, prompt, "arch.model", providerName...)
 		if err != nil {
+			if attempt == 0 && actx.Err() == context.DeadlineExceeded && ctx.Err() == nil {
+				slog.Warn("arch model: retry after timeout", "job", ai.SessionIDFromContext(ctx))
+				prompt += "\nВерни компактную модель. Сохрани систему, роли, внешние интеграции, контейнеры и связи из PRD. Сократи описания до одной фразы, у таблиц оставь только ключевые поля. Заверши JSON."
+				continue
+			}
 			return nil, err
 		}
 		m, err := parseArchModel(raw)
