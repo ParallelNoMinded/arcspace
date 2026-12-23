@@ -39,6 +39,16 @@ static_resources:
                             headers: [{ name: ":method", string_match: { exact: GET } }]
                           route: { cluster: diagrams, timeout: 15s }
                           request_headers_to_remove: ["cookie"]
+                        - match:
+                            path: "/v1/radar"
+                            headers: [{ name: ":method", string_match: { exact: POST } }]
+                          route: { cluster: radar, timeout: 15s }
+                          request_headers_to_remove: ["cookie"]
+                        - match:
+                            safe_regex: { regex: "/v1/radar/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}" }
+                            headers: [{ name: ":method", string_match: { exact: GET } }]
+                          route: { cluster: radar, timeout: 15s }
+                          request_headers_to_remove: ["cookie"]
                         - match: { prefix: "/" }
                           route: { cluster: oauth, timeout: 0s }
                 http_filters:
@@ -161,6 +171,17 @@ static_resources:
               - endpoint:
                   address:
                     socket_address: { address: arcspace-diagrams, port_value: 8080 }
+
+    - name: radar
+      connect_timeout: 2s
+      type: STRICT_DNS
+      load_assignment:
+        cluster_name: radar
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address: { address: arcspace-radar, port_value: 8080 }
 
     - name: oauth
       connect_timeout: 2s

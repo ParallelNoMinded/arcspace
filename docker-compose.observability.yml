@@ -254,10 +254,13 @@ services:
       - OAUTH2_PROXY_UPSTREAMS=http://envoy:8080
 
   arcspace-diagrams:
-    environment:
+    environment: &service-llm
       OPENROUTER_BASE_URL: http://arcspace:8080/diagrams-llm/v1
       OPENROUTER_API_KEY: ${DIAGRAMS_LLM_TOKEN:-}
       OPENROUTER_MODEL: ${OPENROUTER_MODEL:-anthropic/claude-opus-5}
+
+  arcspace-radar:
+    environment: *service-llm
 
   arcspace:
     environment:

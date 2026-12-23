@@ -1,12 +1,11 @@
-// Command diagrams exposes only the project-free architecture pipeline.
+// Command diagrams serves either diagrams or Radar in separate processes.
 package main
 
 import (
-	"bytes"
 	"context"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"flag"
 	"io"
 	"log"
 	"log/slog"
@@ -15,7 +14,6 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"arcspace/backend/internal/ai"
@@ -23,7 +21,6 @@ import (
 	"arcspace/backend/internal/archmodel"
 	"arcspace/backend/internal/mcp"
 	"arcspace/backend/internal/plantuml"
-	"github.com/google/uuid"
 )
 
 func validProviderURL(base string) bool {
@@ -66,9 +63,15 @@ func diagramLogger(w io.Writer) *slog.Logger {
 
 func main() {
 	slog.SetDefault(diagramLogger(os.Stderr))
-	token := strings.TrimSpace(os.Getenv("DIAGRAMS_TOKEN"))
+	radar := flag.Bool("radar", false, "serve only DS estimation")
+	flag.Parse()
+	key := "DIAGRAMS_TOKEN"
+	if *radar {
+		key = "RADAR_TOKEN"
+	}
+	token := strings.TrimSpace(os.Getenv(key))
 	if token == "" {
-		log.Fatal("DIAGRAMS_TOKEN required")
+		log.Fatal(key + " required")
 	}
 	// PlantUML may use the bundled C4 macros but must not access the network or local files.
 	if err := os.Setenv("PLANTUML_SECURITY_PROFILE", "SANDBOX"); err != nil {
@@ -79,9 +82,15 @@ func main() {
 		log.Fatal(err)
 	}
 	processors := &api.JobProcessorSet{Router: router, Queue: ai.NewRequestQueueFromEnv()}
+	var handler http.Handler
+	if *radar {
+		handler = radarHandler(token, processors)
+	} else {
+		handler = newHandler(token, processors.GenerateDiagrams, plantuml.Render)
+	}
 	srv := http.Server{
 		Addr:              ":8080",
-		Handler:           newHandler(token, processors.GenerateDiagrams, plantuml.Render),
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -102,28 +111,11 @@ type renderer func(context.Context, string) (string, error)
 type service struct {
 	generate generator
 	render   renderer
-	slots    chan struct{}
-	mu       sync.Mutex
-	jobs     map[string][]byte
 }
 
 func newHandler(token string, generate generator, render renderer) http.Handler {
-	s := &service{generate: generate, render: render, slots: make(chan struct{}, 2), jobs: make(map[string][]byte)}
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
-	routes := http.NewServeMux()
-	routes.HandleFunc("POST /v1/diagrams", s.submit)
-	routes.HandleFunc("GET /v1/diagrams/{id}", s.get)
-	mux.HandleFunc("/v1/", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
-		if token == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+token)) != 1 {
-			w.Header().Set("WWW-Authenticate", "Bearer")
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
-		routes.ServeHTTP(w, r)
-	})
-	return mux
+	s := &service{generate: generate, render: render}
+	return asyncHandler(token, "/v1/diagrams", (*request).valid, s.diagrams)
 }
 
 func (q *request) valid() bool {
@@ -144,83 +136,8 @@ func (q *request) valid() bool {
 	return true
 }
 
-func (s *service) submit(w http.ResponseWriter, r *http.Request) {
-	var q request
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
-	var tooBig *http.MaxBytesError
-	if errors.As(err, &tooBig) {
-		http.Error(w, "request too large", 413)
-		return
-	}
-	dec := json.NewDecoder(bytes.NewReader(body))
-	dec.DisallowUnknownFields()
-	if err != nil || dec.Decode(&q) != nil || dec.Decode(new(any)) != io.EOF || !q.valid() {
-		http.Error(w, "invalid requirements or types", 400)
-		return
-	}
-	id := uuid.NewString()
-	if !s.reserve(id) {
-		w.Header().Set("Retry-After", "30")
-		http.Error(w, "busy", 429)
-		return
-	}
-	go s.run(id, q)
-	w.Header().Set("Location", "/v1/diagrams/"+id)
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusAccepted)
-	json.NewEncoder(w).Encode(map[string]string{"id": id, "status": "running"})
-}
-
-func (s *service) reserve(id string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if len(s.jobs) >= 32 {
-		return false
-	}
-	select {
-	case s.slots <- struct{}{}:
-		s.jobs[id] = []byte(`{"status":"running"}`)
-		return true
-	default:
-		return false
-	}
-}
-
-func (s *service) get(w http.ResponseWriter, r *http.Request) {
-	s.mu.Lock()
-	data, ok := s.jobs[r.PathValue("id")]
-	s.mu.Unlock()
-	if !ok {
-		http.NotFound(w, r)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Write(data)
-}
-
-func (s *service) run(id string, q request) {
-	deadline := time.Now().Add(30 * time.Minute)
-	ctx, cancel := context.WithDeadline(context.Background(), deadline)
-	defer cancel()
-	var data []byte
-	defer func() {
-		if recover() != nil {
-			log.Printf("diagram job %s panicked", id)
-			data = nil
-		}
-
-		if len(data) == 0 {
-			data = []byte(`{"status":"failed","error":"generation_failed"}`)
-		}
-		if len(data) > 4<<20 {
-			data = []byte(`{"status":"failed","error":"result_too_large"}`)
-		}
-		s.mu.Lock()
-		s.jobs[id] = data
-		<-s.slots
-		s.mu.Unlock()
-		time.AfterFunc(10*time.Minute, func() { s.mu.Lock(); delete(s.jobs, id); s.mu.Unlock() })
-	}()
+func (s *service) diagrams(ctx context.Context, id string, q request) (data []byte) {
+	deadline, _ := ctx.Deadline()
 	// Оставляем минуту на SVG, даже если доработка модели исчерпала свой срок.
 	modelCtx, stopModel := context.WithDeadline(ctx, deadline.Add(-time.Minute))
 	defer stopModel()
@@ -242,4 +159,5 @@ func (s *service) run(id string, q request) {
 		return
 	}
 	data, _ = json.Marshal(s.result(ctx, batch))
+	return
 }
