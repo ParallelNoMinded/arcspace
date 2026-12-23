@@ -45,6 +45,24 @@ services:
       retries: 3
     restart: unless-stopped
 
+  arcspace-radar:
+    profiles: ["radar"]
+    image: ${IMAGE_NAME}:${IMAGE_TAG:-latest}
+    command: ["arcspace-diagrams", "-radar"]
+    logging: *default-logging
+    expose: ["8080"]
+    environment:
+      RADAR_TOKEN: ${RADAR_TOKEN:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-}
+      OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
   arcspace:
     image: ${IMAGE_NAME}:${IMAGE_TAG:-latest}
     logging: *default-logging
