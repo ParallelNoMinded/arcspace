@@ -222,6 +222,44 @@ func TestCapacityAndFailures(t *testing.T) {
 	}
 }
 
+func TestDiagramLayout(t *testing.T) {
+	// Echo the actual renderer input to check both the SVG path and the download.
+	s := service{render: func(_ context.Context, code string) (string, error) { return code, nil }}
+	const deploy = `@startuml
+!include <C4/C4_Deployment>
+Deployment_Node(app, "App", "VM")
+System_Ext(ext, "External")
+Rel(app, ext, "HTTPS")
+@enduml`
+	out := s.result(context.Background(), &api.DiagramBatch{Tabs: map[string]*api.C4Diagram{
+		"c2":       {PumlCode: "@startuml\nrectangle A\n@enduml"},
+		"deploy":   {PumlCode: deploy, DeployViews: map[string]string{"network": deploy, "delivery": deploy, "operations": deploy}},
+		"sequence": {PumlCode: "@startuml\nLAYOUT_TOP_DOWN()\nparticipant A\n@enduml"},
+	}})
+	check := func(name string, a artifact) {
+		t.Helper()
+		if strings.Count(a.SVG, "skinparam linetype ortho") != 1 || a.PumlCode != a.SVG {
+			t.Errorf("%s: expected one orthogonal layout in render input and matching download", name)
+		}
+	}
+	check("c2", out.Diagrams["c2"])
+	check("sequence", out.Diagrams["sequence"])
+	if strings.Contains(out.Diagrams["sequence"].PumlCode, "LAYOUT_TOP_DOWN()") {
+		t.Error("sequence retained C4 layout")
+	}
+	runtime := out.Diagrams["deploy"]
+	for _, name := range []string{"runtime", "network", "delivery", "operations"} {
+		a := runtime
+		if name != "runtime" {
+			a = runtime.DeployViews[name]
+		}
+		check(name, a)
+		if !strings.Contains(a.PumlCode, "Rel_R(app, ext,") {
+			t.Errorf("%s: missing direction for external system", name)
+		}
+	}
+}
+
 func TestPartialRender(t *testing.T) {
 	s := service{render: func(context.Context, string) (string, error) { return "", errors.New("bad diagram") }}
 	out := s.result(context.Background(), &api.DiagramBatch{Tabs: map[string]*api.C4Diagram{"c1": {PumlCode: "source"}, "api": {OpenAPISpec: "spec"}}})
