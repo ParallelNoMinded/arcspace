@@ -29,10 +29,12 @@ func (s *service) result(ctx context.Context, batch *api.DiagramBatch) result {
 	draw := func(key, code string) artifact {
 		a := artifact{PumlCode: code}
 		if code != "" {
-			svg, err := s.render(ctx, code)
+			prepared := api.PreparePumlForRender(code)
+			svg, err := s.render(ctx, prepared)
 			if err != nil {
 				out.Errors[key] = "render_failed"
 			} else {
+				a.PumlCode = prepared
 				a.SVG = svg
 			}
 		}

@@ -17,11 +17,7 @@ func RenderHandler() http.HandlerFunc {
 			JSONError(w, "code required", http.StatusBadRequest)
 			return
 		}
-		code := req.Code
-		if !strings.Contains(code, "@startuml") {
-			code = "@startuml\n" + code + "\n@enduml"
-		}
-		code = postProcessPuml(code)
+		code := PreparePumlForRender(req.Code)
 		svg, err := plantumlLib.Render(r.Context(), code)
 		if err != nil {
 			json.NewEncoder(w).Encode(RenderResp{Error: err.Error()})
@@ -31,7 +27,11 @@ func RenderHandler() http.HandlerFunc {
 	}
 }
 
-func postProcessPuml(code string) string {
+// PreparePumlForRender applies the same layout to ArcSpace previews and external diagrams.
+func PreparePumlForRender(code string) string {
+	if !strings.Contains(code, "@startuml") {
+		code = "@startuml\n" + code + "\n@enduml"
+	}
 	code = injectAfterStartuml(code, "\nskinparam linetype ortho\n")
 
 	if isSequenceDiagram(code) {

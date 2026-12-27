@@ -68,6 +68,7 @@ curl "$base/v1/diagrams/$id" -H "Authorization: Bearer $DIAGRAMS_TOKEN"
 
 - Обязательное поле `requirements` — непустой текст PRD. Если `types` пуст или отсутствует, запрашиваются все типы. Поддерживаются `c1`, `c2`, `c3`, `deploy`, `er`, `sequence`, `api`. Флаг `production: true` включает консенсус из трёх прогонов.
 - `deploy` содержит Runtime. В `deploy.deployViews` появляются только подтверждённые PRD срезы `network`, `delivery`, `operations` с полями `pumlCode` и `svg`. Для `api` возвращается `openapiSpec` в формате YAML.
+- При успешном рендере `pumlCode` содержит исходник, из которого получен `svg`. Для связей используется ортогональная трассировка (`skinparam linetype ortho`), как в предпросмотре ArcSpace.
 
 ## Как обрабатывать результат
 
