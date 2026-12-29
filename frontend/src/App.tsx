@@ -12,12 +12,13 @@ import type { PresetSlot } from "./services/analysisPresetsApi";
 import { FrictionPage } from "./pages/FrictionPage";
 import { ProviderSelectPage } from "./pages/ProviderSelectPage";
 import { ModelTilesPage } from "./pages/ModelTilesPage";
-import type { ModelChoice, ModelPick } from "./domain/modelPick";
+import type { ModelChoice } from "./domain/modelPick";
 import { useAIStatus } from "./hooks/useAIStatus";
 import { useGoBack } from "./hooks/useGoBack";
 import { useNorms } from "./hooks/useNorms";
 import { useAnalyze } from "./hooks/useAnalyze";
 import { useDerivedData } from "./hooks/useDerivedData";
+import { useAnalysisState } from "./hooks/useAnalysisState";
 import { useTheme } from "./context/ThemeContext";
 import { UIProvider } from "./context/DashboardContext";
 import { DiagramProvider } from "./context/DiagramContext";
@@ -36,37 +37,38 @@ import { AdminFeedbackPage } from "./pages/AdminFeedbackPage";
 import { MyFeedbackPage } from "./pages/MyFeedbackPage";
 import { ProjectRoute } from "./components/ProjectRoute";
 
-interface OpenProjectEntry {
-  id: string;
-  projectName: string;
-  requirements: string;
-  data: AnalysisData;
-}
-
 export default function App() {
   const navigate = useNavigate();
-  const [analysisActive, setAnalysisActive] = useState(false);
-  const [requirementsInput, setRequirementsInput] = useState("");
-  // Имя файла PRD, загруженного на стартовой странице (уходит в анализ).
-  const [prdFileName, setPrdFileName] = useState<string | null>(null);
-  // PRD выбран из Сирин: документ и ревизия фиксируются в проекте при анализе (ADR-035).
-  const [prdSirinSource, setPrdSirinSource] = useState<PrdSource | null>(null);
-  // Базовый проект для новой версии PRD: анализ патчит его, а не строит с нуля (ADR-043).
-  const [prdBaseProjectId, setPrdBaseProjectId] = useState<string | null>(null);
-  // Модель для анализа — общий выбор «Подбора модели» и «Моих моделей».
-  const [modelPick, setModelPick] = useState<ModelPick | null>(null);
-  const [projectName, setProjectName] = useState(() => localStorage.getItem("arcspace_project_name") ?? "");
-  const [architectName, setArchitectName] = useState(() => localStorage.getItem("arcspace_architect_name") ?? "");
-  // Анализ запущен без названия/архитектора — стартовая форма подсвечивает поля.
-  const [requireProjectFields, setRequireProjectFields] = useState(false);
-  // Окно выбора модели перед генерацией схемы по клику.
-  // Проект с предложенной ревизией модели (окно принятия изменений).
-  const [pendingProposal, setPendingProposal] = useState<string | null>(null);
-  const [modelPrompt, setModelPrompt] = useState<{ title: string; description?: string; onConfirm: (choice: ModelChoice) => void } | null>(null);
-  // Production: фоновая job досоздаёт остальные схемы проекта.
-  const [productionJob, setProductionJob] = useState<{ jobId: string; projectId: string } | null>(null);
-  const [openProjects, setOpenProjects] = useState<OpenProjectEntry[]>([]);
-  const [activeTabProjectId, setActiveTabProjectId] = useState<string | null>(null);
+  const {
+    analysisActive,
+    setAnalysisActive,
+    requirementsInput,
+    setRequirementsInput,
+    prdFileName,
+    setPrdFileName,
+    prdSirinSource,
+    setPrdSirinSource,
+    prdBaseProjectId,
+    setPrdBaseProjectId,
+    modelPick,
+    setModelPick,
+    projectName,
+    setProjectName,
+    architectName,
+    setArchitectName,
+    requireProjectFields,
+    setRequireProjectFields,
+    pendingProposal,
+    setPendingProposal,
+    modelPrompt,
+    setModelPrompt,
+    productionJob,
+    setProductionJob,
+    openProjects,
+    setOpenProjects,
+    activeTabProjectId,
+    setActiveTabProjectId,
+  } = useAnalysisState();
   // Остановка анализа (кнопка на /analyzing): id job для DELETE /api/jobs,
   // флаг отмены (глушит ошибку оборванного стрима), таймер прогресса,
   // временный id вкладки проекта (убирается из списка без записи в БД).
