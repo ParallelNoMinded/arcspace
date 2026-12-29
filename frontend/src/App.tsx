@@ -1,6 +1,5 @@
 import { lazy, Suspense, useState, useCallback, useEffect, useMemo, useRef } from "react";
-import type { ReactNode } from "react";
-import { Routes, Route, Navigate, useNavigate, useParams } from "react-router-dom";
+import { Routes, Route, Navigate, useNavigate } from "react-router-dom";
 
 import { LandingPage } from "./pages/LandingPage";
 import { AnalyzingPage } from "./pages/AnalyzingPage";
@@ -35,22 +34,13 @@ import { FeedbackHost } from "./components/FeedbackHost";
 import { OnboardingHost } from "./features/onboarding";
 import { AdminFeedbackPage } from "./pages/AdminFeedbackPage";
 import { MyFeedbackPage } from "./pages/MyFeedbackPage";
+import { ProjectRoute } from "./components/ProjectRoute";
 
 interface OpenProjectEntry {
   id: string;
   projectName: string;
   requirements: string;
   data: AnalysisData;
-}
-
-// Роут проекта: по прямой ссылке /p/:id (deep link, обновление страницы, шаринг)
-// подгружает или переключает проект, затем рендерит дашборд.
-function ProjectRoute({ ensure, children }: { ensure: (id: string) => void; children: ReactNode }) {
-  const { id } = useParams<{ id: string }>();
-  useEffect(() => {
-    if (id) ensure(id);
-  }, [id, ensure]);
-  return <>{children}</>;
 }
 
 export default function App() {
