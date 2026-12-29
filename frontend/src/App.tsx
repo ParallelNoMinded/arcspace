@@ -19,6 +19,7 @@ import { useNorms } from "./hooks/useNorms";
 import { useAnalyze } from "./hooks/useAnalyze";
 import { useDerivedData } from "./hooks/useDerivedData";
 import { useAnalysisState } from "./hooks/useAnalysisState";
+import { useNavigationState } from "./hooks/useNavigationState";
 import { useTheme } from "./context/ThemeContext";
 import { UIProvider } from "./context/DashboardContext";
 import { DiagramProvider } from "./context/DiagramContext";
@@ -147,28 +148,37 @@ export default function App() {
   const { loading: aiLoading, activeProvider } = useAIStatus();
   const [activeModel, setActiveModel] = useState<string | null>(null);
 
-  // Navigation state
-  const [activeSection, setActiveSection] = useState<SectionTab>("architecture");
-  const [activeC4Tab, setActiveC4Tab] = useState<C4Tab>("c2");
-  const activeC4TabRef = useRef(activeC4Tab);
-  activeC4TabRef.current = activeC4Tab;
-  const [dashboardTab, setDashboardTab] = useState<"schema" | "wbs" | "risks">("schema");
+  const {
+    activeSection,
+    setActiveSection,
+    activeC4Tab,
+    setActiveC4Tab,
+    activeC4TabRef,
+    dashboardTab,
+    setDashboardTab,
+    selectedNormId,
+    setSelectedNormId,
+    copiedRecipe,
+    setCopiedRecipe,
+    showHelp,
+    setShowHelp,
+    backendSvg,
+    setBackendSvg,
+    isRendering,
+    setIsRendering,
+    isSlidesOpen,
+    setIsSlidesOpen,
+    currentSlideIdx,
+    setCurrentSlideIdx,
+    generatingTabs,
+    setGeneratingTabs,
+    renderErrors,
+    setRenderErrors,
+    prevDiagrams,
+    setPrevDiagrams,
+    failedResults,
+  } = useNavigationState();
   const { theme, isProductView, toggleTheme } = useTheme();
-  const [selectedNormId, setSelectedNormId] = useState<string>("SEC-OP-01");
-  const [copiedRecipe, setCopiedRecipe] = useState(false);
-  const [showHelp, setShowHelp] = useState(false);
-  const [backendSvg, setBackendSvg] = useState<string>("");
-  const [isRendering, setIsRendering] = useState(false);
-
-  const [isSlidesOpen, setIsSlidesOpen] = useState(false);
-  const [currentSlideIdx, setCurrentSlideIdx] = useState(0);
-  const [generatingTabs, setGeneratingTabs] = useState<Set<C4Tab>>(new Set());
-  // Repair-режим: per-tab ошибки рендера (вместо одной глобальной),
-  // одна предыдущая версия для отката, последний неупавший результат
-  // (для ручного «Исправить» нужен именно битый код, а не старый).
-  const [renderErrors, setRenderErrors] = useState<Partial<Record<C4Tab, string | null>>>({});
-  const [prevDiagrams, setPrevDiagrams] = useState<Partial<Record<C4Tab, C4Diagram>>>({});
-  const failedResults = useRef<Partial<Record<C4Tab, C4Diagram>>>({});
 
   const derived = useDerivedData({
     activeC4Tab, diagrams, pumlCode,
