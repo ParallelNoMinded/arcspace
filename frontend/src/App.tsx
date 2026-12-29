@@ -29,7 +29,7 @@ import { reAnalyze as apiReAnalyze, fetchDiagram, renderPuml as renderPumlStrict
 import { ProjectTabs } from "./components/ProjectTabs";
 import { MAX_PROJECT_TITLE } from "./components/EditableProjectTitle";
 import type { PrdSource } from "./domain/prd";
-import { DIAGRAM_RESULT_KEYS, C4_TAB_LABELS, MODEL_TABS } from "./domain/diagrams";
+import { DIAGRAM_RESULT_KEYS, C4_TAB_LABELS, MODEL_TABS, isApiPlaceholder, extractOpenApiSpec, normalizeStoredDiagram } from "./domain/diagrams";
 import { ProjectList } from "./components/ProjectList";
 import { FeedbackHost } from "./components/FeedbackHost";
 import { OnboardingHost } from "./features/onboarding";
@@ -41,39 +41,6 @@ interface OpenProjectEntry {
   projectName: string;
   requirements: string;
   data: AnalysisData;
-}
-
-// Заглушки OpenAPI: если в сохранённом проекте поле _api не похоже на OpenAPI (пустое,
-// содержит дефолтную заглушку вида «юридический переводчик» и т.п.) — трактуем его
-// как отсутствующее, чтобы вкладка генерировалась заново.
-function isApiPlaceholder(d: C4Diagram | undefined): boolean {
-  if (!d) return true;
-  const spec = (d.openapiSpec ?? "").trim();
-  if (!spec) return true;
-  if (spec.length < 40) return true;
-  if (!/^openapi:/im.test(spec)) return true;
-  if (/юридическ|переводчик|юрист/i.test(spec)) return true;
-  return false;
-}
-
-// Извлекает OpenAPI YAML из результата генерации API-диаграммы.
-// Нормальный путь — result.openapiSpec; защитный — YAML в pumlCode,
-// возможно завёрнутый моделью в ```-фенсы или @startuml/@enduml.
-function extractOpenApiSpec(result: C4Diagram): string {
-  if (result.openapiSpec && result.openapiSpec.trim()) return result.openapiSpec.trim();
-  let code = (result.pumlCode || "").trim();
-  code = code.replace(/^```[a-z]*\n?/i, "").replace(/\n?```\s*$/i, "").trim();
-  code = code.replace(/^@startuml\s*\n?/i, "").replace(/\n?@enduml\s*$/i, "").trim();
-  const first = code.split("\n").map(l => l.trim()).find(l => l && !l.startsWith("#")) || "";
-  return /^openapi:/i.test(first) ? code : "";
-}
-
-// Нормализация диаграммы из сохранённого проекта: в старых версиях OpenAPI YAML
-// попадал в pumlCode (иногда завёрнутым в @startuml) — переносим его в openapiSpec.
-function normalizeStoredDiagram(d: C4Diagram): C4Diagram {
-  if (d.openapiSpec && d.openapiSpec.trim()) return d;
-  const spec = extractOpenApiSpec(d);
-  return spec ? { ...d, openapiSpec: spec, pumlCode: "" } : d;
 }
 
 // Роут проекта: по прямой ссылке /p/:id (deep link, обновление страницы, шаринг)
