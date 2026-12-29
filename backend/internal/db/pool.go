@@ -37,6 +37,9 @@ func RetryOnce(ctx context.Context, pool *pgxpool.Pool, fn func(context.Context)
 }
 
 func isConnError(err error) bool {
+	if err == nil {
+		return false
+	}
 	s := err.Error()
 	return strings.Contains(s, "EOF") ||
 		strings.Contains(s, "broken pipe") ||
