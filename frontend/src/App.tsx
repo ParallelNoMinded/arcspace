@@ -4,7 +4,7 @@ import { Routes, Route, Navigate, useNavigate, useParams } from "react-router-do
 
 import { LandingPage } from "./pages/LandingPage";
 import { AnalyzingPage } from "./pages/AnalyzingPage";
-import { DashboardPage, C4_TABS } from "./pages/DashboardPage";
+import { DashboardPage } from "./pages/DashboardPage";
 import { ModelPickerModal } from "./components/ModelPickerModal";
 import { ProposalModal } from "./features/proposal";
 // Руководство — отдельный чанк: статьи и рендер Markdown грузятся только по запросу.
@@ -29,6 +29,7 @@ import { reAnalyze as apiReAnalyze, fetchDiagram, renderPuml as renderPumlStrict
 import { ProjectTabs } from "./components/ProjectTabs";
 import { MAX_PROJECT_TITLE } from "./components/EditableProjectTitle";
 import type { PrdSource } from "./domain/prd";
+import { DIAGRAM_RESULT_KEYS, C4_TAB_LABELS, MODEL_TABS } from "./domain/diagrams";
 import { ProjectList } from "./components/ProjectList";
 import { FeedbackHost } from "./components/FeedbackHost";
 import { OnboardingHost } from "./features/onboarding";
@@ -41,17 +42,6 @@ interface OpenProjectEntry {
   requirements: string;
   data: AnalysisData;
 }
-
-// Ключи диаграмм в saved_projects.result.
-const DIAGRAM_RESULT_KEYS: Record<C4Tab, string> = {
-  c1: "c1Context", c2: "c2Containers", c3: "_c3", deploy: "_deploy",
-  sequence: "_sequence", er: "_er", api: "_api",
-};
-
-const C4_TAB_LABELS = Object.fromEntries(C4_TABS.map((t) => [t.id, `${t.label} — ${t.description}`])) as Record<C4Tab, string>;
-
-// Вкладки, которые сервер рисует из модели архитектуры (ADR-041).
-const MODEL_TABS: C4Tab[] = ["c1", "c2", "c3", "deploy", "er", "api", "sequence"];
 
 // Заглушки OpenAPI: если в сохранённом проекте поле _api не похоже на OpenAPI (пустое,
 // содержит дефолтную заглушку вида «юридический переводчик» и т.п.) — трактуем его
