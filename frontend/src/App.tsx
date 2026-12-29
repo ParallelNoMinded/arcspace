@@ -19,6 +19,7 @@ import { useGoBack } from "./hooks/useGoBack";
 import { useNorms } from "./hooks/useNorms";
 import { useAnalyze } from "./hooks/useAnalyze";
 import { useDerivedData } from "./hooks/useDerivedData";
+import { useProjectNames } from "./hooks/useProjectNames";
 import { useTheme } from "./context/ThemeContext";
 import { UIProvider } from "./context/DashboardContext";
 import { DiagramProvider } from "./context/DiagramContext";
@@ -51,8 +52,7 @@ export default function App() {
   const [prdSirinSource, setPrdSirinSource] = useState<PrdSource | null>(null);
   const [prdBaseProjectId, setPrdBaseProjectId] = useState<string | null>(null);
   const [modelPick, setModelPick] = useState<ModelPick | null>(null);
-  const [projectName, setProjectName] = useState(() => localStorage.getItem("arcspace_project_name") ?? "");
-  const [architectName, setArchitectName] = useState(() => localStorage.getItem("arcspace_architect_name") ?? "");
+  const { projectName, architectName, storeProjectName, storeArchitectName } = useProjectNames();
   const [requireProjectFields, setRequireProjectFields] = useState(false);
   const [pendingProposal, setPendingProposal] = useState<string | null>(null);
   const [modelPrompt, setModelPrompt] = useState<{ title: string; description?: string; onConfirm: (choice: ModelChoice) => void } | null>(null);
@@ -81,16 +81,6 @@ export default function App() {
   openProjectsRef.current = openProjects;
   const activeProjectRef = useRef(activeTabProjectId);
   activeProjectRef.current = activeTabProjectId;
-
-  const storeProjectName = useCallback((name: string) => {
-    setProjectName(name);
-    localStorage.setItem("arcspace_project_name", name);
-  }, []);
-
-  const storeArchitectName = useCallback((name: string) => {
-    setArchitectName(name);
-    localStorage.setItem("arcspace_architect_name", name);
-  }, []);
 
   const { allNorms, isDbLoading } = useNorms();
 
