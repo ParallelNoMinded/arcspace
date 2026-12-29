@@ -12,8 +12,11 @@ import {
 import { gpuCalcApi as api } from "../services/gpuCalcApi";
 import type { LLMModel, GpuHardware, SizingResult, ModelInput, GpuInput } from "../types";
 import { EstimateTab } from "./EstimateTab";
+import { CompareModesTab } from "./CompareModesTab";
+import { ReserveN1Tab } from "./ReserveN1Tab";
+import { SensitivityTab } from "./SensitivityTab";
 
-type CalcTab = "calc" | "models" | "gpus" | "hf" | "estimate";
+type CalcTab = "calc" | "models" | "gpus" | "hf" | "estimate" | "compare" | "reserve" | "sensitivity";
 
 export function GpuCalcPage() {
   const [tab, setTab] = useState<CalcTab>("calc");
@@ -22,7 +25,7 @@ export function GpuCalcPage() {
     <div className="p-6 w-full">
       <h2 className="text-sm font-bold text-primary font-mono mb-4">GPU Калькулятор</h2>
       <div className="flex gap-2 mb-4 flex-wrap">
-        {(["calc", "models", "gpus", "hf", "estimate"] as CalcTab[]).map((t) => (
+        {(["calc", "models", "gpus", "hf", "estimate", "compare", "reserve", "sensitivity"] as CalcTab[]).map((t) => (
           <button
             key={t}
             onClick={() => setTab(t)}
@@ -32,7 +35,7 @@ export function GpuCalcPage() {
                 : "border-subtle text-secondary hover:text-primary"
             }`}
           >
-            {t === "calc" ? "Расчёт" : t === "models" ? "Модели" : t === "gpus" ? "GPU" : t === "hf" ? "HF Import" : "Смета"}
+            {t === "calc" ? "Расчёт" : t === "models" ? "Модели" : t === "gpus" ? "GPU" : t === "hf" ? "HF Import" : t === "estimate" ? "Смета" : t === "compare" ? "Режимы" : t === "reserve" ? "Резерв" : "Чувствительность"}
           </button>
         ))}
       </div>
@@ -41,6 +44,9 @@ export function GpuCalcPage() {
       {tab === "gpus" && <GPUsTab />}
       {tab === "hf" && <HFImportTab />}
       {tab === "estimate" && <EstimateTab />}
+      {tab === "compare" && <CompareModesTab />}
+      {tab === "reserve" && <ReserveN1Tab />}
+      {tab === "sensitivity" && <SensitivityTab />}
     </div>
   );
 }
