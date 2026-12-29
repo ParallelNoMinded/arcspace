@@ -12,14 +12,13 @@ import type { PresetSlot } from "./services/analysisPresetsApi";
 import { FrictionPage } from "./pages/FrictionPage";
 import { ProviderSelectPage } from "./pages/ProviderSelectPage";
 import { ModelTilesPage } from "./pages/ModelTilesPage";
-import type { ModelChoice } from "./domain/modelPick";
+import type { ModelChoice, ModelPick } from "./domain/modelPick";
+import type { PrdSource } from "./domain/prd";
 import { useAIStatus } from "./hooks/useAIStatus";
 import { useGoBack } from "./hooks/useGoBack";
 import { useNorms } from "./hooks/useNorms";
 import { useAnalyze } from "./hooks/useAnalyze";
 import { useDerivedData } from "./hooks/useDerivedData";
-import { useAnalysisState } from "./hooks/useAnalysisState";
-import { useNavigationState } from "./hooks/useNavigationState";
 import { useTheme } from "./context/ThemeContext";
 import { UIProvider } from "./context/DashboardContext";
 import { DiagramProvider } from "./context/DiagramContext";
@@ -29,7 +28,6 @@ import { reAnalyze as apiReAnalyze, fetchDiagram, renderPuml as renderPumlStrict
 
 import { ProjectTabs } from "./components/ProjectTabs";
 import { MAX_PROJECT_TITLE } from "./components/EditableProjectTitle";
-import type { PrdSource } from "./domain/prd";
 import { DIAGRAM_RESULT_KEYS, C4_TAB_LABELS, MODEL_TABS, isApiPlaceholder, extractOpenApiSpec, normalizeStoredDiagram } from "./domain/diagrams";
 import { ProjectList } from "./components/ProjectList";
 import { FeedbackHost } from "./components/FeedbackHost";
@@ -38,38 +36,29 @@ import { AdminFeedbackPage } from "./pages/AdminFeedbackPage";
 import { MyFeedbackPage } from "./pages/MyFeedbackPage";
 import { ProjectRoute } from "./components/ProjectRoute";
 
+interface OpenProjectEntry {
+  id: string;
+  projectName: string;
+  requirements: string;
+  data: AnalysisData;
+}
+
 export default function App() {
   const navigate = useNavigate();
-  const {
-    analysisActive,
-    setAnalysisActive,
-    requirementsInput,
-    setRequirementsInput,
-    prdFileName,
-    setPrdFileName,
-    prdSirinSource,
-    setPrdSirinSource,
-    prdBaseProjectId,
-    setPrdBaseProjectId,
-    modelPick,
-    setModelPick,
-    projectName,
-    setProjectName,
-    architectName,
-    setArchitectName,
-    requireProjectFields,
-    setRequireProjectFields,
-    pendingProposal,
-    setPendingProposal,
-    modelPrompt,
-    setModelPrompt,
-    productionJob,
-    setProductionJob,
-    openProjects,
-    setOpenProjects,
-    activeTabProjectId,
-    setActiveTabProjectId,
-  } = useAnalysisState();
+  const [analysisActive, setAnalysisActive] = useState(false);
+  const [requirementsInput, setRequirementsInput] = useState("");
+  const [prdFileName, setPrdFileName] = useState<string | null>(null);
+  const [prdSirinSource, setPrdSirinSource] = useState<PrdSource | null>(null);
+  const [prdBaseProjectId, setPrdBaseProjectId] = useState<string | null>(null);
+  const [modelPick, setModelPick] = useState<ModelPick | null>(null);
+  const [projectName, setProjectName] = useState(() => localStorage.getItem("arcspace_project_name") ?? "");
+  const [architectName, setArchitectName] = useState(() => localStorage.getItem("arcspace_architect_name") ?? "");
+  const [requireProjectFields, setRequireProjectFields] = useState(false);
+  const [pendingProposal, setPendingProposal] = useState<string | null>(null);
+  const [modelPrompt, setModelPrompt] = useState<{ title: string; description?: string; onConfirm: (choice: ModelChoice) => void } | null>(null);
+  const [productionJob, setProductionJob] = useState<{ jobId: string; projectId: string } | null>(null);
+  const [openProjects, setOpenProjects] = useState<OpenProjectEntry[]>([]);
+  const [activeTabProjectId, setActiveTabProjectId] = useState<string | null>(null);
   // Остановка анализа (кнопка на /analyzing): id job для DELETE /api/jobs,
   // флаг отмены (глушит ошибку оборванного стрима), таймер прогресса,
   // временный id вкладки проекта (убирается из списка без записи в БД).
@@ -148,37 +137,24 @@ export default function App() {
   const { loading: aiLoading, activeProvider } = useAIStatus();
   const [activeModel, setActiveModel] = useState<string | null>(null);
 
-  const {
-    activeSection,
-    setActiveSection,
-    activeC4Tab,
-    setActiveC4Tab,
-    activeC4TabRef,
-    dashboardTab,
-    setDashboardTab,
-    selectedNormId,
-    setSelectedNormId,
-    copiedRecipe,
-    setCopiedRecipe,
-    showHelp,
-    setShowHelp,
-    backendSvg,
-    setBackendSvg,
-    isRendering,
-    setIsRendering,
-    isSlidesOpen,
-    setIsSlidesOpen,
-    currentSlideIdx,
-    setCurrentSlideIdx,
-    generatingTabs,
-    setGeneratingTabs,
-    renderErrors,
-    setRenderErrors,
-    prevDiagrams,
-    setPrevDiagrams,
-    failedResults,
-  } = useNavigationState();
+  const [activeSection, setActiveSection] = useState<SectionTab>("architecture");
+  const [activeC4Tab, setActiveC4Tab] = useState<C4Tab>("c2");
+  const activeC4TabRef = useRef(activeC4Tab);
+  activeC4TabRef.current = activeC4Tab;
+  const [dashboardTab, setDashboardTab] = useState<"schema" | "wbs" | "risks">("schema");
   const { theme, isProductView, toggleTheme } = useTheme();
+  const [selectedNormId, setSelectedNormId] = useState<string>("SEC-OP-01");
+  const [copiedRecipe, setCopiedRecipe] = useState(false);
+  const [showHelp, setShowHelp] = useState(false);
+  const [backendSvg, setBackendSvg] = useState<string>("");
+  const [isRendering, setIsRendering] = useState(false);
+
+  const [isSlidesOpen, setIsSlidesOpen] = useState(false);
+  const [currentSlideIdx, setCurrentSlideIdx] = useState(0);
+  const [generatingTabs, setGeneratingTabs] = useState<Set<C4Tab>>(new Set());
+  const [renderErrors, setRenderErrors] = useState<Partial<Record<C4Tab, string | null>>>({});
+  const [prevDiagrams, setPrevDiagrams] = useState<Partial<Record<C4Tab, C4Diagram>>>({});
+  const failedResults = useRef<Partial<Record<C4Tab, C4Diagram>>>({});
 
   const derived = useDerivedData({
     activeC4Tab, diagrams, pumlCode,
