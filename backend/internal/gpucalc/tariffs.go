@@ -1,0 +1,132 @@
+package gpucalc
+
+import (
+	"fmt"
+	"time"
+)
+
+// VmOffer — тарифное предложение на виртуальную машину с GPU.
+// Используется для расчёта сметы в ₽/мес и ₽ за 1000 запросов.
+type VmOffer struct {
+	ID          string    `json:"id"`          // уникальный идентификатор
+	Provider    string    `json:"provider"`    // Cloud.ru, Yandex Cloud, on-prem
+	Platform    string    `json:"platform"`    // CI2, CI4, CA2, Y1, Y2 и т.п.
+	GPUModel    string    `json:"gpuModel"`    // A100, H100, L40S и т.п.
+	GPUCount    int       `json:"gpuCount"`    // количество GPU
+	GPUVRAMGB   int       `json:"gpuVramGb"`   // объём VRAM на GPU (GB)
+	vCPU        int       `json:"vcpu"`        // количество vCPU
+	RAMGB       int       `json:"ramGb"`       // объём RAM (GB)
+	PricePerHour float64  `json:"pricePerHour"` // цена за час в ₽
+	Currency    string    `json:"currency"`    // RUB, USD
+	ValidFrom   time.Time `json:"validFrom"`   // дата начала действия тарифа
+	ValidTo     time.Time `json:"validTo"`     // дата окончания действия тарифа
+	IsActive    bool      `json:"isActive"`    // активен ли тариф
+}
+
+// Estimate — результат расчёта сметы.
+type Estimate struct {
+	ModelName         string  `json:"modelName"`
+	Configuration     string  `json:"configuration"`      // например "2 × A100 80GB, INT4"
+	Replicas          int     `json:"replicas"`           // количество реплик
+	TotalGPUs         int     `json:"totalGpus"`          // общее количество GPU
+	PricePerMonth     float64 `json:"pricePerMonth"`      // ₽/мес
+	PricePer1000Reqs  float64 `json:"pricePer1000Reqs"`   // ₽ за 1000 запросов
+	RequestsPerMonth  int64   `json:"requestsPerMonth"`   // запросов в месяц
+	Currency          string  `json:"currency"`
+	Provider          string  `json:"provider"`
+	Platform          string  `json:"platform"`
+}
+
+// EstimateSizing рассчитывает смету для результата сайзинга.
+// reqsPerMonth — количество запросов в месяц (например, 1000 запросов/мин × 60 мин × 24 ч × 30 дн = 43 200 000).
+func EstimateSizing(result SizingResult, offer VmOffer, reqsPerMonth int64) Estimate {
+	if result.Replicas <= 0 {
+		return Estimate{
+			ModelName: result.ModelName,
+		}
+	}
+
+	// Общее количество GPU из результата
+	totalGPUs := result.TotalGPUs
+
+	// Цена в час = цена за час × количество GPU
+	pricePerHour := offer.PricePerHour * float64(totalGPUs)
+
+	// Часов в месяце (среднее): 365.25 × 24 / 12 = 730.5
+	hoursPerMonth := 730.5
+
+	// Цена в месяц
+	pricePerMonth := pricePerHour * hoursPerMonth
+
+	// Цена за 1000 запросов
+	var pricePer1000Reqs float64
+	if reqsPerMonth > 0 {
+		pricePer1000Reqs = pricePerMonth / (float64(reqsPerMonth) / 1000.0)
+	}
+
+	return Estimate{
+		ModelName:        result.ModelName,
+		Configuration:    fmt.Sprintf("%d × %s", totalGPUs, result.GPUType),
+		Replicas:         result.Replicas,
+		TotalGPUs:        totalGPUs,
+		PricePerMonth:    pricePerMonth,
+		PricePer1000Reqs: pricePer1000Reqs,
+		RequestsPerMonth: reqsPerMonth,
+		Currency:         offer.Currency,
+		Provider:         offer.Provider,
+		Platform:         offer.Platform,
+	}
+}
+
+// DefaultOffers возвращает набор тарифных предложений по умолчанию.
+// В реальном приложении тарифы должны загружаться из БД с датой действия.
+func DefaultOffers() []VmOffer {
+	now := time.Now()
+	return []VmOffer{
+		{
+			ID:           "cloudru-ci2-a100",
+			Provider:     "Cloud.ru",
+			Platform:     "CI2",
+			GPUModel:     "A100",
+			GPUCount:     2,
+			GPUVRAMGB:    80,
+			vCPU:         16,
+			RAMGB:        128,
+			PricePerHour: 450.0, // ₽/час (пример)
+			Currency:     "RUB",
+			ValidFrom:    now.Add(-30 * 24 * time.Hour),
+			ValidTo:      now.Add(365 * 24 * time.Hour),
+			IsActive:     true,
+		},
+		{
+			ID:           "yandexcloud-y1-a100",
+			Provider:     "Yandex Cloud",
+			Platform:     "Y1",
+			GPUModel:     "A100",
+			GPUCount:     1,
+			GPUVRAMGB:    80,
+			vCPU:         8,
+			RAMGB:        64,
+			PricePerHour: 250.0, // ₽/час (пример)
+			Currency:     "RUB",
+			ValidFrom:    now.Add(-30 * 24 * time.Hour),
+			ValidTo:      now.Add(365 * 24 * time.Hour),
+			IsActive:     true,
+		},
+		{
+			ID:           "onprem-a100",
+			Provider:     "on-prem",
+			Platform:     "own",
+			GPUModel:     "A100",
+			GPUCount:     2,
+			GPUVRAMGB:    80,
+			vCPU:         16,
+			RAMGB:        128,
+			PricePerHour: 0.0, // свои ВМ без НДС облаков
+			Currency:     "RUB",
+			ValidFrom:    now.Add(-30 * 24 * time.Hour),
+			ValidTo:      now.Add(365 * 24 * time.Hour),
+			IsActive:     true,
+		},
+	}
+}
