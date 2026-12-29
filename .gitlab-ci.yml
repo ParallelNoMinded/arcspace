@@ -4,6 +4,21 @@ stages:
   - build
   - deploy
 
+# Правило 3 (SRE-практики): Draft-MR не гоняют тесты — код ещё не готов.
+# Пайплайн на push в dev/main и на не-Draft MR; на Draft MR — skipped.
+workflow:
+  rules:
+    - if: '$CI_MERGE_REQUEST_DRAFT == "true"'
+      when: never
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "dev"'
+
+# Правило 2 (SRE-практики): новый пуш отменяет незавершённые джобы старого
+# пайплайна — агенты пушат часто, гонять два пайплайна на одну ветку бессмысленно.
+default:
+  interruptible: true
+
 # Docker Hub, proxy.golang.org и registry.npmjs.org с раннеров нестабильны —
 # образы и пакеты тянем через кэширующий прокси mirrors.raftds.com. Зеркало
 # тоже бывает отдаёт 502/обрывы на холодном кэше, поэтому ретраи остаются.
@@ -60,7 +75,9 @@ test-backend:
   extends: .go-job
   stage: test
   script:
-    - go test -v -count=1 ./...
+    # Правило 2: остановка на первом падении — агент чинит ошибку, а не ждёт
+    # прогона всех пакетов на заведомо красном дереве.
+    - go test -v -count=1 -failfast ./...
 
 test-frontend:
   stage: test
@@ -74,7 +91,8 @@ test-frontend:
   before_script:
     - cd frontend && npm ci
   script:
-    - (find src -name '*.test.*' -quit 2>/dev/null | grep -q . && npx vitest run || echo "No tests, skipping vitest")
+    # Правило 2: --bail — остановка на первом падении vitest.
+    - (find src -name '*.test.*' -quit 2>/dev/null | grep -q . && npx vitest run --bail || echo "No tests, skipping vitest")
 
 # ==============================================================================
 # Mirror: образ Hermes в Harbor (с сервера Docker Hub нестабилен). Запускается
