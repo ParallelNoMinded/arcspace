@@ -11,8 +11,9 @@ import {
 } from "lucide-react";
 import { gpuCalcApi as api } from "../services/gpuCalcApi";
 import type { LLMModel, GpuHardware, SizingResult, ModelInput, GpuInput } from "../types";
+import { EstimateTab } from "./EstimateTab";
 
-type CalcTab = "calc" | "models" | "gpus" | "hf";
+type CalcTab = "calc" | "models" | "gpus" | "hf" | "estimate";
 
 export function GpuCalcPage() {
   const [tab, setTab] = useState<CalcTab>("calc");
@@ -21,7 +22,7 @@ export function GpuCalcPage() {
     <div className="p-6 w-full">
       <h2 className="text-sm font-bold text-primary font-mono mb-4">GPU Калькулятор</h2>
       <div className="flex gap-2 mb-4 flex-wrap">
-        {(["calc", "models", "gpus", "hf"] as CalcTab[]).map((t) => (
+        {(["calc", "models", "gpus", "hf", "estimate"] as CalcTab[]).map((t) => (
           <button
             key={t}
             onClick={() => setTab(t)}
@@ -31,7 +32,7 @@ export function GpuCalcPage() {
                 : "border-subtle text-secondary hover:text-primary"
             }`}
           >
-            {t === "calc" ? "Расчёт" : t === "models" ? "Модели" : t === "gpus" ? "GPU" : "HF Import"}
+            {t === "calc" ? "Расчёт" : t === "models" ? "Модели" : t === "gpus" ? "GPU" : t === "hf" ? "HF Import" : "Смета"}
           </button>
         ))}
       </div>
@@ -39,6 +40,7 @@ export function GpuCalcPage() {
       {tab === "models" && <ModelsTab />}
       {tab === "gpus" && <GPUsTab />}
       {tab === "hf" && <HFImportTab />}
+      {tab === "estimate" && <EstimateTab />}
     </div>
   );
 }
