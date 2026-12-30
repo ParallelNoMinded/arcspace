@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { GpuCalcPage } from "./GpuCalcPage";
-import type { LLMModel, GpuHardware, SizingResult } from "../types";
+import type { LLMModel, GpuHardware, SizingResult } from "../../types";
 
 // Гибридная модель: 16 full-attention слоёв из 64 (как Qwen3-Next) — сценарий,
 // в котором прежний калькулятор завышал KV-кэш вчетверо.
@@ -40,7 +40,7 @@ const { apiMock } = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("../services/gpuCalcApi", () => ({ gpuCalcApi: apiMock }));
+vi.mock("../../services/gpuCalcApi", () => ({ gpuCalcApi: apiMock }));
 
 const calcButton = () =>
   screen.findByRole("button", { name: /Рассчитать конфигурацию/i });

@@ -17,7 +17,7 @@ import { useNormsState, useNormsActions } from "../context/NormsContext";
 import type { C4Tab, SchemaProvenance } from "../types";
 import type { Slide } from "../types";
 import { WBSEditor } from "../components/wbs/WBSEditor";
-import { GpuCalcPage } from "./GpuCalcPage";
+import { GpuCalcPage } from "../features/gpuCalc";
 import { CalibrationPage } from "./CalibrationPage";
 // Контроль архитектуры — отдельный модуль со своим бандлом (cytoscape).
 const ArchControlPage = lazy(() => import("../features/archControl").then((m) => ({ default: m.ArchControlPage })));

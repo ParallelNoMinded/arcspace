@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Activity } from "lucide-react";
-import { gpuCalcApi as api } from "../services/gpuCalcApi";
+import { gpuCalcApi as api } from "../../services/gpuCalcApi";
 
 export function SensitivityTab() {
   const [baseRps, setBaseRps] = useState(10);

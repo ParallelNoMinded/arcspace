@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Shield } from "lucide-react";
-import { gpuCalcApi as api } from "../services/gpuCalcApi";
+import { gpuCalcApi as api } from "../../services/gpuCalcApi";
 
 export function ReserveN1Tab() {
   const [baseReplicas, setBaseReplicas] = useState(2);

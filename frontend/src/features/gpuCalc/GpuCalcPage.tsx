@@ -9,8 +9,8 @@ import {
   Sparkles,
   HardDrive,
 } from "lucide-react";
-import { gpuCalcApi as api } from "../services/gpuCalcApi";
-import type { LLMModel, GpuHardware, SizingResult, ModelInput, GpuInput } from "../types";
+import { gpuCalcApi as api } from "../../services/gpuCalcApi";
+import type { LLMModel, GpuHardware, SizingResult, ModelInput, GpuInput } from "../../types";
 import { EstimateTab } from "./EstimateTab";
 import { CompareModesTab } from "./CompareModesTab";
 import { ReserveN1Tab } from "./ReserveN1Tab";

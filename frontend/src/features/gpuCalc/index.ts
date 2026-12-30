@@ -1,4 +1,8 @@
-// Re-export GpuCalcPage from pages for gradual migration.
-// Eventually, GpuCalcPage will be moved here and pages/GpuCalcPage will be removed.
+// Модуль GPU-калькулятора: расчёт сайзинга, смета, режимы, резерв N+1,
+// анализ чувствительности и каталоги моделей/GPU.
 
-export { GpuCalcPage } from "../../pages/GpuCalcPage";
+export { GpuCalcPage } from "./GpuCalcPage";
+export { EstimateTab } from "./EstimateTab";
+export { CompareModesTab } from "./CompareModesTab";
+export { ReserveN1Tab } from "./ReserveN1Tab";
+export { SensitivityTab } from "./SensitivityTab";

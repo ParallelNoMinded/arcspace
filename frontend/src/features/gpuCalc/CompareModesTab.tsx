@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Layers } from "lucide-react";
-import { gpuCalcApi as api } from "../services/gpuCalcApi";
+import { gpuCalcApi as api } from "../../services/gpuCalcApi";
 
 export function CompareModesTab() {
   const [modelName, setModelName] = useState("Llama 3 70B");
