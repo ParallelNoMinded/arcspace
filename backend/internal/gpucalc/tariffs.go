@@ -61,8 +61,14 @@ func EstimateSizing(result SizingResult, offer VmOffer, reqsPerMonth int64) Esti
 	// Общее количество GPU из результата
 	totalGPUs := result.TotalGPUs
 
-	// Цена в час = цена за час × количество GPU
+	// Цена за час. В эталоне ДЗ7 тариф — ₽/ч за всю ВМ (GPU+vCPU+RAM),
+	// поэтому считаем число ВМ: ceil(GPU / GPU на ВМ). Если GPUCount не задан
+	// (старые тарифы) — цена трактуется как за один GPU.
 	pricePerHour := offer.PricePerHour * float64(totalGPUs)
+	if offer.GPUCount > 0 {
+		vms := (totalGPUs + offer.GPUCount - 1) / offer.GPUCount
+		pricePerHour = offer.PricePerHour * float64(vms)
+	}
 
 	// Часов в месяце (среднее): 365.25 × 24 / 12 = 730.5
 	hoursPerMonth := 730.5
@@ -118,7 +124,7 @@ func DefaultOffers() []VmOffer {
 			GPUVRAMGB:    80,
 			VCPUCount:    16,
 			RAMGB:        128,
-			PricePerHour: 450.0, // ₽/час (пример)
+			PricePerHour: 2645.0, // ₽/час за ВМ CI2 (2×A100), эталон ДЗ7
 			Currency:     "RUB",
 			ValidFrom:    now.Add(-30 * 24 * time.Hour),
 			ValidTo:      now.Add(365 * 24 * time.Hour),
