@@ -178,3 +178,54 @@ func TestContextHelpers(t *testing.T) {
 		t.Error("empty context should yield zero values")
 	}
 }
+
+func TestRoleString(t *testing.T) {
+	if RoleDeveloper.String() != "developer" {
+		t.Errorf("RoleDeveloper.String() = %q", RoleDeveloper.String())
+	}
+	if RoleAdmin.String() != "admin" {
+		t.Errorf("RoleAdmin.String() = %q", RoleAdmin.String())
+	}
+}
+
+func TestModeValid(t *testing.T) {
+	if !ModeOIDC.Valid() {
+		t.Error("oidc must be valid")
+	}
+	if !ModeDev.Valid() {
+		t.Error("dev must be valid")
+	}
+	if Mode("unknown").Valid() {
+		t.Error("unknown mode must be invalid")
+	}
+	if Mode("").Valid() {
+		t.Error("empty mode must be invalid")
+	}
+}
+
+// WithIdentity кладёт email и роль в контекст.
+func TestWithIdentity(t *testing.T) {
+	ctx := WithIdentity(context.Background(), "user@x.com", RoleAdmin)
+	if ContextEmail(ctx) != "user@x.com" {
+		t.Errorf("email = %q, want user@x.com", ContextEmail(ctx))
+	}
+	if ContextRole(ctx) != RoleAdmin {
+		t.Errorf("role = %q, want admin", ContextRole(ctx))
+	}
+}
+
+// RoleOf без БД возвращает пустую роль: источник правды — БД, а не fallback.
+func TestRoleOfWithoutDB(t *testing.T) {
+	s := NewStore(nil, []string{"boss@x.com"})
+	if got := s.RoleOf(context.Background(), "boss@x.com"); got != "" {
+		t.Errorf("RoleOf without DB = %q, want empty", got)
+	}
+}
+
+// Journal без БД возвращает явную ошибку, а не пустой список.
+func TestJournalWithoutDB(t *testing.T) {
+	s := NewStore(nil, nil)
+	if _, err := s.Journal(context.Background(), 10); err == nil {
+		t.Error("Journal without DB must return an error")
+	}
+}
