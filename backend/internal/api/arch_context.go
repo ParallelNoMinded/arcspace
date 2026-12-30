@@ -33,11 +33,6 @@ func orderDiagramTypes(types []string) []string {
 	return out
 }
 
-const registryHeader = `## Реестр архитектуры (ОБЯЗАТЕЛЕН)
-Элементы ниже уже есть на других схемах проекта. Для них используй ТОЛЬКО эти id — 1-в-1, без переименований,
-и те же названия и технологии. Новые элементы — только там, где это прямо разрешено правилами схемы.
-`
-
 func registryLine(e archElem) string {
 	s := "- " + e.ID
 	if e.Label != "" {
