@@ -18,6 +18,8 @@ interface SVGCanvasProps {
   activeC4Tab?: C4Tab;
   isRegenerating?: boolean;
   isRendering?: boolean;
+  /** projectId — для загрузки Mermaid и alt-text с сервера. */
+  projectId?: string;
 }
 
 export function SVGCanvas({
@@ -31,6 +33,7 @@ export function SVGCanvas({
   activeC4Tab,
   isRegenerating = false,
   isRendering = false,
+  projectId,
 }: SVGCanvasProps) {
   const [zoom, setZoom] = useState(1);
   const [showHelp, setShowHelp] = useState(false);
@@ -41,6 +44,9 @@ export function SVGCanvas({
   const [editingNode, setEditingNode] = useState<{ id: string; label: string; technology: string } | null>(null);
   const [edgeEdits, setEdgeEdits] = useState<Record<string, string>>({});
   const [editingEdge, setEditingEdge] = useState<{ id: string; label: string } | null>(null);
+  const [mermaidText, setMermaidText] = useState<string | null>(null);
+  const [altText, setAltText] = useState<string | null>(null);
+  const [textLoading, setTextLoading] = useState(false);
   const backendContainerRef = useRef<HTMLDivElement>(null);
 
   const hasSvg = !!backendSvg && backendSvg.trim().length > 0;
@@ -259,6 +265,30 @@ export function SVGCanvas({
     setEditingEdge(null);
   }, []);
 
+  // Загрузка Mermaid-кода и alt-text активной вкладки с сервера.
+  const loadTabText = useCallback(async (kind: "mermaid" | "alttext") => {
+    if (!projectId || !activeC4Tab) return;
+    setTextLoading(true);
+    try {
+      const res = await fetch(`/api/projects/${projectId}/${kind}/${activeC4Tab}`);
+      if (!res.ok) {
+        const msg = `Схема недоступна (${res.status})`;
+        if (kind === "mermaid") setMermaidText(msg);
+        else setAltText(msg);
+        return;
+      }
+      const text = await res.text();
+      if (kind === "mermaid") setMermaidText(text);
+      else setAltText(text);
+    } catch {
+      const msg = "Не удалось загрузить";
+      if (kind === "mermaid") setMermaidText(msg);
+      else setAltText(msg);
+    } finally {
+      setTextLoading(false);
+    }
+  }, [projectId, activeC4Tab]);
+
   return (
     <div className="flex-1 flex flex-col relative bg-[var(--svg-global-bg)] min-h-[300px]">
       <div
@@ -319,6 +349,26 @@ export function SVGCanvas({
            >
              PNG
            </button>
+          {projectId && activeC4Tab && (
+            <>
+              <button
+                onClick={() => loadTabText("mermaid")}
+                disabled={textLoading}
+                title="Mermaid-код схемы"
+                className="text-[12.5px] text-muted hover:text-accent font-mono transition-colors px-2 py-1 border border-subtle rounded disabled:opacity-50"
+              >
+                Mermaid
+              </button>
+              <button
+                onClick={() => loadTabText("alttext")}
+                disabled={textLoading}
+                title="Словесное описание схемы (alt-text)"
+                className="text-[12.5px] text-muted hover:text-accent font-mono transition-colors px-2 py-1 border border-subtle rounded disabled:opacity-50"
+              >
+                Alt
+              </button>
+            </>
+          )}
             {(onRegenerateTab || onRegenerateFeedback) && (
               <button
                 onClick={() => setShowRegenerate(true)}
@@ -421,6 +471,26 @@ export function SVGCanvas({
 {`Container(pg, "PostgreSQL", "PostgreSQL 16", "Хранилище данных") { 
   /' technology: "SEC-OP-08" '/
 }`}
+          </pre>
+        </div>
+      )}
+
+      {(mermaidText !== null || altText !== null) && (
+        <div className="absolute inset-x-0 bottom-0 bg-[var(--svg-help-bg)] border-t border-panel p-4 z-20 font-mono text-xs text-secondary max-h-[50%] overflow-auto">
+          <div className="flex justify-between items-center mb-2">
+            <span className="text-cyan-400 font-bold">
+              {mermaidText !== null ? "Mermaid-код схемы" : "Словесное описание схемы"}
+            </span>
+            <button
+              onClick={() => { setMermaidText(null); setAltText(null); }}
+              className="hover:text-white"
+              aria-label="Закрыть"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <pre className="p-2 bg-[var(--svg-help-bg)] rounded border border-panel text-[12.5px] leading-relaxed whitespace-pre-wrap break-words">
+            {mermaidText !== null ? mermaidText : altText}
           </pre>
         </div>
       )}

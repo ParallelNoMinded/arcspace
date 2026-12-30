@@ -670,6 +670,7 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 canRollback={!!s.canRollback}
                 isRegenerating={s.isRegenerating}
                 isRendering={s.isRendering || (s.activeC4Tab === "deploy" && deployView !== "runtime" && !deployViewSvg)}
+                projectId={s.projectId}
               />
             )}
           </div>
