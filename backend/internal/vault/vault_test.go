@@ -3,6 +3,7 @@ package vault
 import (
 	"bytes"
 	"context"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -116,5 +117,42 @@ func TestDisabledVaultIsSafe(t *testing.T) {
 	}
 	if k, _ := v.Resolve(context.Background(), "a@x.com", "groq"); k != "" {
 		t.Fatal("disabled vault must resolve empty")
+	}
+}
+
+func TestTruncate(t *testing.T) {
+	if got := truncate("abcdef", 3); got != "abc" {
+		t.Errorf("truncate(abcdef,3) = %q, want abc", got)
+	}
+	if got := truncate("abc", 10); got != "abc" {
+		t.Errorf("truncate(abc,10) = %q, want abc", got)
+	}
+	if got := truncate("", 5); got != "" {
+		t.Errorf("truncate('',5) = %q, want empty", got)
+	}
+}
+
+// VerifyRoundTrip: шифрование обратимо, а подмена AAD ломает расшифровку.
+func TestVerifyRoundTrip(t *testing.T) {
+	kek := make([]byte, 32)
+	for i := range kek {
+		kek[i] = byte(i + 1)
+	}
+	ok, err := VerifyRoundTrip(kek, "owner@x.com", "openrouter", "sk-secret-key-12345")
+	if err != nil {
+		t.Fatalf("VerifyRoundTrip: %v", err)
+	}
+	if !ok {
+		t.Error("roundtrip must succeed and tampering must be rejected")
+	}
+}
+
+// isUniqueViolation не паникует на nil и на посторонней ошибке.
+func TestIsUniqueViolation(t *testing.T) {
+	if isUniqueViolation(nil) {
+		t.Error("nil error must not be a unique violation")
+	}
+	if isUniqueViolation(errors.New("some other error")) {
+		t.Error("plain error must not be a unique violation")
 	}
 }
