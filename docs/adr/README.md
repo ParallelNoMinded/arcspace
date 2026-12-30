@@ -67,6 +67,7 @@ All architectural decisions for ArcSpace are recorded as ADR files in this direc
 | [061](061-ml-delivery-pipeline.md) | ML Delivery Pipeline в проекте ArcSpace | Proposed | 2026-11-09 |
 | [062](062-ml-delivery-review-quality.md) | Проверка и метрики ML Delivery | Proposed | 2026-11-18 |
 | [063](063-mai-ship-pilot.md) | Пилот MAI Ship в режиме observe | Proposed | 2026-12-02 |
+| [064](064-gpu-calc-tariffs.md) | Тарифы, сметы и режимы обработки в GPU-калькуляторе | Accepted | 2026-08-08 |
 
 ## Нумерация
 
