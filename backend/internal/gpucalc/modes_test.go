@@ -49,6 +49,57 @@ func TestCompareModes(t *testing.T) {
 		getModeName(result.BestMode), result.SavingsPercent, result.SavingsRub)
 }
 
+// Эффективный режим берёт меньше реплик — экономия ненулевая.
+func TestCompareModesSavingsNonZero(t *testing.T) {
+	baseResult := SizingResult{
+		ModelName:     "Llama 3 70B",
+		Replicas:      2,
+		TotalGPUs:     4,
+		GPUType:       "A100",
+		RPSCapacity:   10.0,
+		AvgLatencySec: 2.5,
+	}
+	offers := []VmOffer{{
+		ID: "test-offer", Provider: "Cloud.ru", Platform: "CI2",
+		PricePerHour: 450.0, Currency: "RUB", IsActive: true,
+	}}
+	result := CompareModes(baseResult, 43200000, offers)
+
+	if result.SavingsPercent <= 0 {
+		t.Errorf("savingsPercent = %.2f, want > 0 (эффективный режим дешевле)", result.SavingsPercent)
+	}
+	if result.SavingsRub <= 0 {
+		t.Errorf("savingsRub = %.2f, want > 0", result.SavingsRub)
+	}
+	if result.BestMode != ModeContinuousBatching {
+		t.Errorf("bestMode = %s, want C (continuous batching)", result.BestMode)
+	}
+
+	// Реплик у C меньше, чем у A; GPU на реплику сохраняется.
+	var modeA, modeC ModeComparison
+	for _, m := range result.ComparisonModes {
+		switch m.Mode {
+		case ModeNoBatching:
+			modeA = m
+		case ModeContinuousBatching:
+			modeC = m
+		}
+	}
+	if modeC.Replicas >= modeA.Replicas {
+		t.Errorf("C replicas = %d, want < A replicas = %d", modeC.Replicas, modeA.Replicas)
+	}
+	if modeC.TotalGPUs >= modeA.TotalGPUs {
+		t.Errorf("C GPUs = %d, want < A GPUs = %d", modeC.TotalGPUs, modeA.TotalGPUs)
+	}
+	if modeC.PricePerMonth >= modeA.PricePerMonth {
+		t.Errorf("C price = %.2f, want < A price = %.2f", modeC.PricePerMonth, modeA.PricePerMonth)
+	}
+	// Поток запросов покрывается: throughput не падает ниже базового.
+	if modeC.ThroughputRPS < modeA.ThroughputRPS {
+		t.Errorf("C throughput = %.2f, want >= A throughput = %.2f", modeC.ThroughputRPS, modeA.ThroughputRPS)
+	}
+}
+
 func TestCompareModesNoOffers(t *testing.T) {
 	baseResult := SizingResult{
 		ModelName: "Test",

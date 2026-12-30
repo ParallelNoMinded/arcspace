@@ -2,6 +2,7 @@ package gpucalc
 
 import (
 	"fmt"
+	"math"
 )
 
 // ProcessingMode — режим обработки запросов.
@@ -105,26 +106,44 @@ func CompareModes(baseResult SizingResult, reqsPerMonth int64, offers []VmOffer)
 }
 
 // calculateMode рассчитывает параметры режима с учётом эффективности.
-// efficiency — множитель эффективности относительно базового режима (A=1.0).
+// efficiency — во сколько раз одна реплика обрабатывает больше запросов
+// относительно базового режима (A=1.0). Поэтому для того же потока запросов
+// нужно меньше реплик — и платить меньше.
 func calculateMode(result SizingResult, offer VmOffer, reqsPerMonth int64, mode ProcessingMode, efficiency float64) ModeComparison {
-	// При высокой эффективности нужно меньше реплик для того же RPS
-	// Но для упрощения считаем, что количество реплик остаётся тем же,
-	// а эффективность влияет на throughput и цену за запрос.
+	if efficiency <= 0 {
+		efficiency = 1.0
+	}
 
+	// Реплики: эффективный режим обрабатывает тот же поток меньшим числом
+	// реплик. Округление вверх — реплика неделима, поток должен быть покрыт.
+	replicas := result.Replicas
 	totalGPUs := result.TotalGPUs
+	if replicas > 0 && efficiency > 1 {
+		need := int(math.Ceil(float64(replicas) / efficiency))
+		if need < 1 {
+			need = 1
+		}
+		// Топология реплики сохраняется: режим меняет утилизацию, не GPU на реплику.
+		gpusPerReplica := totalGPUs / replicas
+		totalGPUs = gpusPerReplica * need
+		replicas = need
+	}
+
 	pricePerHour := offer.PricePerHour * float64(totalGPUs)
 	hoursPerMonth := 730.5
 	pricePerMonth := pricePerHour * hoursPerMonth
 
-	// Throughput увеличивается с эффективностью
-	throughputRPS := result.RPSCapacity * efficiency
+	// Пропускная способность: реплик меньше, но каждая эффективнее.
+	rpsPerReplica := result.RPSCapacity
+	if result.Replicas > 0 {
+		rpsPerReplica = result.RPSCapacity / float64(result.Replicas)
+	}
+	throughputRPS := rpsPerReplica * float64(replicas) * efficiency
 
-	// Цена за 1000 запросов уменьшается с эффективностью
+	// Цена за 1000 запросов — из уже уменьшенной цены за месяц.
 	var pricePer1000Reqs float64
-	if reqsPerMonth > 0 && throughputRPS > 0 {
-		// При том же количестве запросов в месяц, но более высоком throughput,
-		// можно использовать меньше времени → ниже цена
-		pricePer1000Reqs = pricePerMonth / (float64(reqsPerMonth) / 1000.0) / efficiency
+	if reqsPerMonth > 0 {
+		pricePer1000Reqs = pricePerMonth / (float64(reqsPerMonth) / 1000.0)
 	}
 
 	modeName := getModeName(mode)
@@ -132,7 +151,7 @@ func calculateMode(result SizingResult, offer VmOffer, reqsPerMonth int64, mode 
 	return ModeComparison{
 		Mode:             mode,
 		ModeName:         modeName,
-		Replicas:         result.Replicas,
+		Replicas:         replicas,
 		TotalGPUs:        totalGPUs,
 		PricePerMonth:    pricePerMonth,
 		PricePer1000Reqs: pricePer1000Reqs,
