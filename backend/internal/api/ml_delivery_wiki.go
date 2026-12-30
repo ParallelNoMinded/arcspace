@@ -78,14 +78,14 @@ func wikiDocRef(ref string) string {
 // resolveWikiParent: уже выбранный родитель, иначе ссылка от пользователя, иначе поиск по заголовку треда.
 func resolveWikiParent(ctx context.Context, c *outlineClient, st mldelivery.State, parentRef string) (mldelivery.Wiki, error) {
 	if ref := wikiDocRef(parentRef); ref != "" {
-		d, err := c.documentInfo(ctx, ref)
+		d, err := c.DocumentInfo(ctx, ref)
 		if err != nil {
 			return mldelivery.Wiki{}, fmt.Errorf("документ-родитель по ссылке не найден: %w", err)
 		}
-		return mldelivery.Wiki{ParentID: d.ID, ParentTitle: d.Title, ParentURL: c.cfg.URL + d.URL}, nil
+		return mldelivery.Wiki{ParentID: d.ID, ParentTitle: d.Title, ParentURL: c.Cfg.URL + d.URL}, nil
 	}
 	if st.Wiki != nil && st.Wiki.ParentID != "" {
-		d, err := c.documentInfo(ctx, st.Wiki.ParentID)
+		d, err := c.DocumentInfo(ctx, st.Wiki.ParentID)
 		if err == nil && d.DeletedAt == nil {
 			return *st.Wiki, nil
 		}
@@ -97,18 +97,18 @@ func resolveWikiParent(ctx context.Context, c *outlineClient, st mldelivery.Stat
 	if st.ThreadTitle == "" {
 		return mldelivery.Wiki{}, fmt.Errorf("родитель не определён: не загружен тред, укажите ссылку на документ-родитель в SalesWiki")
 	}
-	col, err := c.collectionIDByName(ctx, wikiPresaleCollection)
+	col, err := c.CollectionIDByName(ctx, wikiPresaleCollection)
 	if err != nil {
 		return mldelivery.Wiki{}, err
 	}
-	n, ok, err := c.rootDocByTitle(ctx, col, st.ThreadTitle)
+	n, ok, err := c.RootDocByTitle(ctx, col, st.ThreadTitle)
 	if err != nil {
 		return mldelivery.Wiki{}, err
 	}
 	if !ok {
 		return mldelivery.Wiki{}, fmt.Errorf("в «%s» нет документа с заголовком треда «%s»: укажите ссылку на документ-родитель", wikiPresaleCollection, st.ThreadTitle)
 	}
-	return mldelivery.Wiki{ParentID: n.ID, ParentTitle: n.Title, ParentURL: c.cfg.URL + n.URL}, nil
+	return mldelivery.Wiki{ParentID: n.ID, ParentTitle: n.Title, ParentURL: c.Cfg.URL + n.URL}, nil
 }
 
 // publishToWiki создаёт или обновляет документы. st.Wiki обновляется по ходу, чтобы при сбое
@@ -137,7 +137,7 @@ func publishToWiki(ctx context.Context, c *outlineClient, st *mldelivery.State, 
 	// создаётся заново; если контейнера ещё не было (прежняя публикация клала документы прямо под родителя),
 	// существующие документы переносятся в него.
 	if st.Wiki.FolderID != "" && prevParent == w.ParentID {
-		f, err := c.documentInfo(ctx, st.Wiki.FolderID)
+		f, err := c.DocumentInfo(ctx, st.Wiki.FolderID)
 		if err != nil && !strings.Contains(err.Error(), "HTTP 404") {
 			return 0, err
 		}
@@ -146,11 +146,11 @@ func publishToWiki(ctx context.Context, c *outlineClient, st *mldelivery.State, 
 		}
 	}
 	if st.Wiki.FolderID == "" || (prevParent != "" && prevParent != w.ParentID) {
-		folder, err := c.createChildDocument(ctx, w.ParentID, wikiFolderTitle, "", true)
+		folder, err := c.CreateChildDocument(ctx, w.ParentID, wikiFolderTitle, "", true)
 		if err != nil {
 			return 0, fmt.Errorf("документ «%s»: %w", wikiFolderTitle, err)
 		}
-		st.Wiki.FolderID, st.Wiki.FolderURL = folder.ID, c.cfg.URL+folder.URL
+		st.Wiki.FolderID, st.Wiki.FolderURL = folder.ID, c.Cfg.URL+folder.URL
 		migrate = true
 	}
 	n := 0
@@ -164,21 +164,21 @@ func publishToWiki(ctx context.Context, c *outlineClient, st *mldelivery.State, 
 		var out outlineDoc
 		var err error
 		if prev, ok := w.Docs[d.Num]; ok {
-			out, err = c.updateDocument(ctx, prev.ID, title, text, true)
+			out, err = c.UpdateDocument(ctx, prev.ID, title, text, true)
 			if err == nil && migrate {
-				err = c.moveDocument(ctx, prev.ID, st.Wiki.FolderID)
+				err = c.MoveDocument(ctx, prev.ID, st.Wiki.FolderID)
 			}
 			// Документ в корзине Outline обновить не даёт: 403, а не 404; настоящий отказ в правах повторится и при создании.
 			if err != nil && (strings.Contains(err.Error(), "HTTP 404") || strings.Contains(err.Error(), "HTTP 403")) {
-				out, err = c.createChildDocument(ctx, st.Wiki.FolderID, title, text, true)
+				out, err = c.CreateChildDocument(ctx, st.Wiki.FolderID, title, text, true)
 			}
 		} else {
-			out, err = c.createChildDocument(ctx, st.Wiki.FolderID, title, text, true)
+			out, err = c.CreateChildDocument(ctx, st.Wiki.FolderID, title, text, true)
 		}
 		if err != nil {
 			return n, fmt.Errorf("документ %s: %w", d.Num, err)
 		}
-		st.Wiki.Docs[d.Num] = mldelivery.WikiDoc{ID: out.ID, URL: c.cfg.URL + out.URL}
+		st.Wiki.Docs[d.Num] = mldelivery.WikiDoc{ID: out.ID, URL: c.Cfg.URL + out.URL}
 		n++
 	}
 	now := time.Now().UTC()

@@ -83,39 +83,39 @@ func TestOutlineWrite(t *testing.T) {
 	c := newOutlineClient(SirinConfig{URL: srv.URL, Token: "ol_test"})
 	ctx := context.Background()
 
-	col, err := c.collectionIDByName(ctx, "presale materials")
+	col, err := c.CollectionIDByName(ctx, "presale materials")
 	if err != nil || col != "col1" {
 		t.Fatalf("collection: %q %v", col, err)
 	}
-	if _, err := c.collectionIDByName(ctx, "нет такой"); err == nil {
+	if _, err := c.CollectionIDByName(ctx, "нет такой"); err == nil {
 		t.Error("missing collection must fail")
 	}
-	node, ok, err := c.rootDocByTitle(ctx, col, "  [raft] урал-цинк - rag ")
+	node, ok, err := c.RootDocByTitle(ctx, col, "  [raft] урал-цинк - rag ")
 	if err != nil || !ok || node.ID != "parent1" {
 		t.Fatalf("root doc: %+v %v %v", node, ok, err)
 	}
-	if _, ok, _ := c.rootDocByTitle(ctx, col, "другой"); ok {
+	if _, ok, _ := c.RootDocByTitle(ctx, col, "другой"); ok {
 		t.Error("unexpected match")
 	}
 
-	d, err := c.createChildDocument(ctx, "parent1", "ML Delivery 01", "# Текст", false)
+	d, err := c.CreateChildDocument(ctx, "parent1", "ML Delivery 01", "# Текст", false)
 	if err != nil || d.ID == "" || docs[d.ID]["parentDocumentId"] != "parent1" {
 		t.Fatalf("create: %+v %v", d, err)
 	}
-	if _, err := c.createChildDocument(ctx, "missing", "x", "y", false); err == nil || !strings.Contains(err.Error(), "parent document") {
+	if _, err := c.CreateChildDocument(ctx, "missing", "x", "y", false); err == nil || !strings.Contains(err.Error(), "parent document") {
 		t.Errorf("missing parent: %v", err)
 	}
-	if _, err := c.updateDocument(ctx, d.ID, "ML Delivery 01", "# Новый", true); err != nil || docs[d.ID]["text"] != "# Новый" {
+	if _, err := c.UpdateDocument(ctx, d.ID, "ML Delivery 01", "# Новый", true); err != nil || docs[d.ID]["text"] != "# Новый" {
 		t.Fatalf("update: %v %v", err, docs[d.ID])
 	}
-	if err := c.deleteDocument(ctx, d.ID, false); err != nil {
+	if err := c.DeleteDocument(ctx, d.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, still := docs[d.ID]; still {
 		t.Error("document not deleted")
 	}
 	bad := newOutlineClient(SirinConfig{URL: srv.URL, Token: "wrong"})
-	if _, err := bad.documentInfo(ctx, "parent1"); err == nil || !strings.Contains(err.Error(), "HTTP 401") {
+	if _, err := bad.DocumentInfo(ctx, "parent1"); err == nil || !strings.Contains(err.Error(), "HTTP 401") {
 		t.Errorf("auth error: %v", err)
 	}
 }

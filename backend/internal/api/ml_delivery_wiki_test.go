@@ -1,6 +1,7 @@
 package api
 
 import (
+	"arcspace/backend/internal/sirin"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -47,11 +48,11 @@ func TestWikiDocRefAndTitle(t *testing.T) {
 	cfg := SirinConfigFromEnv()
 	now := time.Now()
 	doc := outlineDoc{Title: wikiTitle(d), Text: txt + strings.Repeat(" текст", 20), PublishedAt: &now}
-	if sirinSelect(cfg, doc) {
+	if sirin.Select(cfg, doc) {
 		t.Error("Sirin must skip ML Delivery Pipeline documents")
 	}
 	doc.Text = "# PRD\n" + strings.Repeat("настоящий документ ", 10)
-	if !sirinSelect(cfg, doc) {
+	if !sirin.Select(cfg, doc) {
 		t.Error("a real PRD must still be selected")
 	}
 }

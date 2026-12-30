@@ -9,15 +9,16 @@ import (
 	"time"
 
 	"arcspace/backend/internal/auth"
+	"arcspace/backend/internal/sirin"
 )
 
 func TestParseSirinSince(t *testing.T) {
 	now := time.Date(2026, 10, 14, 9, 0, 0, 0, time.UTC)
-	if d, err := parseSirinSince(" 2026-08-01 ", now); err != nil || d.Format("2006-01-02") != "2026-08-01" {
+	if d, err := sirin.ParseSince(" 2026-08-01 ", now); err != nil || d.Format("2006-01-02") != "2026-08-01" {
 		t.Fatalf("valid: %v %v", d, err)
 	}
 	for _, bad := range []string{"01.08.2026", "2019-12-31", "2026-10-15", ""} {
-		if _, err := parseSirinSince(bad, now); err == nil {
+		if _, err := sirin.ParseSince(bad, now); err == nil {
 			t.Errorf("%q: expected error", bad)
 		}
 	}
