@@ -18,9 +18,6 @@ import (
 //   - [Container: Technology], [Component: Technology] (C4 markdown in label)
 var techTagRe = regexp.MustCompile(`(?:technology:\s*["']([A-Za-z0-9_-]+)["']|\[(?:Container|Component):\s*([A-Za-z0-9_/-]+)\s*\])`)
 
-// normCommentRe matches existing normative comments to avoid double-annotation.
-var normCommentRe = regexp.MustCompile(`# norm: \S+`)
-
 const enrichQuery = `
 	SELECT nt.id, nt.title, c.name AS category,
 	       dl.name AS difficulty_level,

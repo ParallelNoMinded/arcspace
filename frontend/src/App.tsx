@@ -1,10 +1,9 @@
 import { lazy, Suspense, useState, useCallback, useEffect, useMemo, useRef } from "react";
-import type { ReactNode } from "react";
-import { Routes, Route, Navigate, useNavigate, useParams } from "react-router-dom";
+import { Routes, Route, Navigate, useNavigate } from "react-router-dom";
 
 import { LandingPage } from "./pages/LandingPage";
 import { AnalyzingPage } from "./pages/AnalyzingPage";
-import { DashboardPage, C4_TABS } from "./pages/DashboardPage";
+import { DashboardPage } from "./pages/DashboardPage";
 import { ModelPickerModal } from "./components/ModelPickerModal";
 import { ProposalModal } from "./features/proposal";
 // Руководство — отдельный чанк: статьи и рендер Markdown грузятся только по запросу.
@@ -14,11 +13,14 @@ import { FrictionPage } from "./pages/FrictionPage";
 import { ProviderSelectPage } from "./pages/ProviderSelectPage";
 import { ModelTilesPage } from "./pages/ModelTilesPage";
 import type { ModelChoice, ModelPick } from "./domain/modelPick";
+import type { PrdSource } from "./domain/prd";
 import { useAIStatus } from "./hooks/useAIStatus";
 import { useGoBack } from "./hooks/useGoBack";
 import { useNorms } from "./hooks/useNorms";
 import { useAnalyze } from "./hooks/useAnalyze";
 import { useDerivedData } from "./hooks/useDerivedData";
+import { useProjectNames } from "./hooks/useProjectNames";
+import { useSectionNavigation } from "./hooks/useSectionNavigation";
 import { useTheme } from "./context/ThemeContext";
 import { UIProvider } from "./context/DashboardContext";
 import { DiagramProvider } from "./context/DiagramContext";
@@ -28,12 +30,13 @@ import { reAnalyze as apiReAnalyze, fetchDiagram, renderPuml as renderPumlStrict
 
 import { ProjectTabs } from "./components/ProjectTabs";
 import { MAX_PROJECT_TITLE } from "./components/EditableProjectTitle";
-import type { PrdSource } from "./domain/prd";
+import { DIAGRAM_RESULT_KEYS, C4_TAB_LABELS, MODEL_TABS, isApiPlaceholder, extractOpenApiSpec, normalizeStoredDiagram } from "./domain/diagrams";
 import { ProjectList } from "./components/ProjectList";
 import { FeedbackHost } from "./components/FeedbackHost";
 import { OnboardingHost } from "./features/onboarding";
 import { AdminFeedbackPage } from "./pages/AdminFeedbackPage";
 import { MyFeedbackPage } from "./pages/MyFeedbackPage";
+import { ProjectRoute } from "./components/ProjectRoute";
 
 interface OpenProjectEntry {
   id: string;
@@ -42,81 +45,18 @@ interface OpenProjectEntry {
   data: AnalysisData;
 }
 
-// Ключи диаграмм в saved_projects.result.
-const DIAGRAM_RESULT_KEYS: Record<C4Tab, string> = {
-  c1: "c1Context", c2: "c2Containers", c3: "_c3", deploy: "_deploy",
-  sequence: "_sequence", er: "_er", api: "_api",
-};
-
-const C4_TAB_LABELS = Object.fromEntries(C4_TABS.map((t) => [t.id, `${t.label} — ${t.description}`])) as Record<C4Tab, string>;
-
-// Вкладки, которые сервер рисует из модели архитектуры (ADR-041).
-const MODEL_TABS: C4Tab[] = ["c1", "c2", "c3", "deploy", "er", "api", "sequence"];
-
-// Заглушки OpenAPI: если в сохранённом проекте поле _api не похоже на OpenAPI (пустое,
-// содержит дефолтную заглушку вида «юридический переводчик» и т.п.) — трактуем его
-// как отсутствующее, чтобы вкладка генерировалась заново.
-function isApiPlaceholder(d: C4Diagram | undefined): boolean {
-  if (!d) return true;
-  const spec = (d.openapiSpec ?? "").trim();
-  if (!spec) return true;
-  if (spec.length < 40) return true;
-  if (!/^openapi:/im.test(spec)) return true;
-  if (/юридическ|переводчик|юрист/i.test(spec)) return true;
-  return false;
-}
-
-// Извлекает OpenAPI YAML из результата генерации API-диаграммы.
-// Нормальный путь — result.openapiSpec; защитный — YAML в pumlCode,
-// возможно завёрнутый моделью в ```-фенсы или @startuml/@enduml.
-function extractOpenApiSpec(result: C4Diagram): string {
-  if (result.openapiSpec && result.openapiSpec.trim()) return result.openapiSpec.trim();
-  let code = (result.pumlCode || "").trim();
-  code = code.replace(/^```[a-z]*\n?/i, "").replace(/\n?```\s*$/i, "").trim();
-  code = code.replace(/^@startuml\s*\n?/i, "").replace(/\n?@enduml\s*$/i, "").trim();
-  const first = code.split("\n").map(l => l.trim()).find(l => l && !l.startsWith("#")) || "";
-  return /^openapi:/i.test(first) ? code : "";
-}
-
-// Нормализация диаграммы из сохранённого проекта: в старых версиях OpenAPI YAML
-// попадал в pumlCode (иногда завёрнутым в @startuml) — переносим его в openapiSpec.
-function normalizeStoredDiagram(d: C4Diagram): C4Diagram {
-  if (d.openapiSpec && d.openapiSpec.trim()) return d;
-  const spec = extractOpenApiSpec(d);
-  return spec ? { ...d, openapiSpec: spec, pumlCode: "" } : d;
-}
-
-// Роут проекта: по прямой ссылке /p/:id (deep link, обновление страницы, шаринг)
-// подгружает или переключает проект, затем рендерит дашборд.
-function ProjectRoute({ ensure, children }: { ensure: (id: string) => void; children: ReactNode }) {
-  const { id } = useParams<{ id: string }>();
-  useEffect(() => {
-    if (id) ensure(id);
-  }, [id, ensure]);
-  return <>{children}</>;
-}
-
 export default function App() {
   const navigate = useNavigate();
   const [analysisActive, setAnalysisActive] = useState(false);
   const [requirementsInput, setRequirementsInput] = useState("");
-  // Имя файла PRD, загруженного на стартовой странице (уходит в анализ).
   const [prdFileName, setPrdFileName] = useState<string | null>(null);
-  // PRD выбран из Сирин: документ и ревизия фиксируются в проекте при анализе (ADR-035).
   const [prdSirinSource, setPrdSirinSource] = useState<PrdSource | null>(null);
-  // Базовый проект для новой версии PRD: анализ патчит его, а не строит с нуля (ADR-043).
   const [prdBaseProjectId, setPrdBaseProjectId] = useState<string | null>(null);
-  // Модель для анализа — общий выбор «Подбора модели» и «Моих моделей».
   const [modelPick, setModelPick] = useState<ModelPick | null>(null);
-  const [projectName, setProjectName] = useState(() => localStorage.getItem("arcspace_project_name") ?? "");
-  const [architectName, setArchitectName] = useState(() => localStorage.getItem("arcspace_architect_name") ?? "");
-  // Анализ запущен без названия/архитектора — стартовая форма подсвечивает поля.
+  const { projectName, architectName, storeProjectName, storeArchitectName } = useProjectNames();
   const [requireProjectFields, setRequireProjectFields] = useState(false);
-  // Окно выбора модели перед генерацией схемы по клику.
-  // Проект с предложенной ревизией модели (окно принятия изменений).
   const [pendingProposal, setPendingProposal] = useState<string | null>(null);
   const [modelPrompt, setModelPrompt] = useState<{ title: string; description?: string; onConfirm: (choice: ModelChoice) => void } | null>(null);
-  // Production: фоновая job досоздаёт остальные схемы проекта.
   const [productionJob, setProductionJob] = useState<{ jobId: string; projectId: string } | null>(null);
   const [openProjects, setOpenProjects] = useState<OpenProjectEntry[]>([]);
   const [activeTabProjectId, setActiveTabProjectId] = useState<string | null>(null);
@@ -142,16 +82,6 @@ export default function App() {
   openProjectsRef.current = openProjects;
   const activeProjectRef = useRef(activeTabProjectId);
   activeProjectRef.current = activeTabProjectId;
-
-  const storeProjectName = useCallback((name: string) => {
-    setProjectName(name);
-    localStorage.setItem("arcspace_project_name", name);
-  }, []);
-
-  const storeArchitectName = useCallback((name: string) => {
-    setArchitectName(name);
-    localStorage.setItem("arcspace_architect_name", name);
-  }, []);
 
   const { allNorms, isDbLoading } = useNorms();
 
@@ -198,7 +128,6 @@ export default function App() {
   const { loading: aiLoading, activeProvider } = useAIStatus();
   const [activeModel, setActiveModel] = useState<string | null>(null);
 
-  // Navigation state
   const [activeSection, setActiveSection] = useState<SectionTab>("architecture");
   const [activeC4Tab, setActiveC4Tab] = useState<C4Tab>("c2");
   const activeC4TabRef = useRef(activeC4Tab);
@@ -214,9 +143,6 @@ export default function App() {
   const [isSlidesOpen, setIsSlidesOpen] = useState(false);
   const [currentSlideIdx, setCurrentSlideIdx] = useState(0);
   const [generatingTabs, setGeneratingTabs] = useState<Set<C4Tab>>(new Set());
-  // Repair-режим: per-tab ошибки рендера (вместо одной глобальной),
-  // одна предыдущая версия для отката, последний неупавший результат
-  // (для ручного «Исправить» нужен именно битый код, а не старый).
   const [renderErrors, setRenderErrors] = useState<Partial<Record<C4Tab, string | null>>>({});
   const [prevDiagrams, setPrevDiagrams] = useState<Partial<Record<C4Tab, C4Diagram>>>({});
   const failedResults = useRef<Partial<Record<C4Tab, C4Diagram>>>({});
@@ -1052,29 +978,9 @@ setActiveC4Tab("c1");
   // «Назад» — на предыдущую страницу; при прямом заходе — на старт.
   const goBack = useGoBack();
 
-  // Разделы рабочей области не меняют URL: «Назад» внутри неё возвращает в
-  // предыдущий открытый раздел, а из первого — на предыдущую страницу.
-  const sectionStackRef = useRef<SectionTab[]>([]);
-  const activeSectionRef = useRef(activeSection);
-  activeSectionRef.current = activeSection;
-  const openSection = useCallback((next: SectionTab) => {
-    if (next !== activeSectionRef.current) sectionStackRef.current.push(activeSectionRef.current);
-    setActiveSection(next);
-  }, []);
-  const sectionBack = useCallback(() => {
-    const prev = sectionStackRef.current.pop();
-    if (prev) setActiveSection(prev);
-    else goBack();
-  }, [goBack]);
-
-  // Переход из меню лендинга в дашборд: секция + опционально таб/подвкладка.
-  const handleLandingNavigate = useCallback((section: SectionTab, opts?: { dashboardTab?: "schema" | "wbs" | "risks"; c4Tab?: C4Tab }) => {
-    sectionStackRef.current = [];
-    setActiveSection(section);
-    if (opts?.dashboardTab) setDashboardTab(opts.dashboardTab);
-    if (opts?.c4Tab) setActiveC4Tab(opts.c4Tab);
-    navigate("/workspace");
-  }, [navigate]);
+  const { openSection, sectionBack, handleLandingNavigate } = useSectionNavigation({
+    activeSection, setActiveSection, setDashboardTab, setActiveC4Tab, navigate, goBack,
+  });
 
   const dashboard = (
     <DiagramProvider

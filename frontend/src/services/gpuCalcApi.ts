@@ -75,4 +75,85 @@ export const gpuCalcApi = {
 
   hfImport: (url: string): Promise<ModelInput> =>
     request(`${BASE}/hf-import?url=${encodeURIComponent(url)}`),
+
+  // Новые API для сметы, режимов, резерва и чувствительности.
+  estimate: (req: {
+    modelName: string;
+    totalGpus: number;
+    replicas: number;
+    provider: string;
+    platform: string;
+    pricePerHour: number;
+    requestsPerMonth: number;
+  }): Promise<{
+    modelName: string;
+    configuration: string;
+    replicas: number;
+    totalGpus: number;
+    pricePerMonth: number;
+    pricePer1000Reqs: number;
+    requestsPerMonth: number;
+    currency: string;
+    provider: string;
+    platform: string;
+  }> =>
+    request(`${BASE}/estimate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(req),
+    }),
+
+  compareModes: (req: {
+    modelName: string;
+    totalGpus: number;
+    replicas: number;
+    requestsPerMonth: number;
+    offers: any[];
+  }): Promise<{
+    modelName: string;
+    baselineMode: string;
+    comparisonModes: any[];
+    bestMode: string;
+    savingsPercent: number;
+    savingsRub: number;
+  }> =>
+    request(`${BASE}/compare-modes`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(req),
+    }),
+
+  reserveN1: (req: {
+    baseReplicas: number;
+    gpuPerReplica: number;
+    pricePerGPUHour: number;
+  }): Promise<{
+    baseReplicas: number;
+    reserveReplicas: number;
+    totalReplicas: number;
+    additionalGpus: number;
+    additionalCost: number;
+    verdict: string;
+  }> =>
+    request(`${BASE}/reserve-n1`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(req),
+    }),
+
+  sensitivity: (req: {
+    baseRps: number;
+    baseReplicas: number;
+    pricePerMonth: number;
+  }): Promise<{
+    baseRps: number;
+    scenarios: any[];
+    maxLoadRps: number;
+    bottleneck: string;
+  }> =>
+    request(`${BASE}/sensitivity`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(req),
+    }),
 };

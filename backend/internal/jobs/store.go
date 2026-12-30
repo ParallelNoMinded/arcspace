@@ -42,8 +42,6 @@ const (
 var (
 	ErrNoJobs      = fmt.Errorf("no claimable jobs")
 	ErrJobNotFound = fmt.Errorf("job not found")
-	createdAtField = "created_at"
-	updatedAtField = "updated_at"
 )
 
 // Job — задача в очереди AI-операций.

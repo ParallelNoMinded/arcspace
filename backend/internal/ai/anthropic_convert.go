@@ -60,11 +60,12 @@ func (mr *ModelRouter) convertMessages(areq *anthropicMsgReq) []openaiMsg {
 			case []interface{}:
 				for _, block := range v {
 					if b, ok := block.(map[string]interface{}); ok {
-						if b["type"] == "text" {
+						switch b["type"] {
+						case "text":
 							if t, ok := b["text"].(string); ok {
 								content += t
 							}
-						} else if b["type"] == "tool_result" {
+						case "tool_result":
 							msgs = append(msgs, openaiMsg{
 								Role:       "tool",
 								ToolCallID: getString(b, "tool_use_id"),

@@ -72,11 +72,9 @@ type Entry struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
-type cacheEntry struct {
-	key     string
-	model   string
-	expires time.Time
-}
+// cacheEntry — запись кэша ключей. Поля не читаются: кэш используется
+// только для инвалидации по ключу (cKey), значения — заглушка.
+type cacheEntry struct{}
 
 // cKey включает модель: с миграцией 028 запись ключа стала (owner, provider, model),
 // один владелец может хранить несколько моделей одного провайдера.

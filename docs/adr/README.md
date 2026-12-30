@@ -70,6 +70,8 @@ All architectural decisions for ArcSpace are recorded as ADR files in this direc
 | [064](064-diagram-service.md) | Генерация схем для внешних сервисов | Proposed | 2026-12-15 |
 | [065](065-diagrams-https.md) | HTTPS-доступ к сервису диаграмм | Proposed | 2026-12-16 |
 | [066](066-radar.md) | Оценка DS-задач через Radar | Proposed | 2026-12-23 |
+| [067](067-gpu-calc-tariffs.md) | Тарифы, сметы и режимы обработки в GPU-калькуляторе | Accepted | 2026-08-08 |
+| [068](068-api-split-gitlabx.md) | Разделение `internal/api` — вынос GitLab-клиента в `internal/gitlabx` | Accepted | 2026-12-30 |
 
 ## Нумерация
 

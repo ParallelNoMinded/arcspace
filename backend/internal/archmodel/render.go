@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"arcspace/backend/internal/c4puml"
+	"arcspace/backend/internal/platforms"
 )
 
 // Tabs — схемы, которые рисуются из модели.
@@ -363,12 +364,18 @@ func renderDeploy(m *Model) (string, string) {
 			app = append(app, c)
 		}
 	}
-	cloud, cloudType := p.Provider, "Облачный провайдер"
-	if cloud == "" {
-		cloud, cloudType = "Размещение не задано в PRD", "Требует решения"
+	// Платформа — из единого справочника (platforms): вендоры ArchFlow
+	// (AWS, Azure, GCP) в продукт не входят и становятся явным пробелом.
+	plat := platforms.ResolveOrUnknown(p.Provider)
+	cloud, cloudType := plat.Name, "Облачный провайдер"
+	if plat.ID == platforms.KindUnknown {
+		cloud, cloudType = platforms.Unknown.Name, "Требует решения"
 	}
 	if p.Region != "" {
 		cloudType = "Регион " + p.Region
+	}
+	if plat.ID != platforms.KindUnknown {
+		cloudType += ", " + plat.CostNote()
 	}
 
 	var b strings.Builder
@@ -444,8 +451,21 @@ func renderDeploy(m *Model) (string, string) {
 				spec += ", сайзинг не задан в PRD"
 			}
 			b.WriteString(fmt.Sprintf("%s    Deployment_Node(%s, %s, %s) {\n", ind, id, q(name), q(spec)))
-			for _, c := range cs {
-				b.WriteString(fmt.Sprintf("%s        Container(%s, %s, %s)\n", ind, c.ID, q(c.Name), q(c.Tech)))
+			// Группировка по площадкам: контейнеры с разными Platform
+			// раскладываются по своим узлам, остальные — в общий.
+			for _, g := range groupByPlatform(cs) {
+				if g.ID == "" {
+					for _, c := range g.Containers {
+						b.WriteString(fmt.Sprintf("%s        Container(%s, %s, %s)\n", ind, c.ID, q(c.Name), q(c.Tech)))
+					}
+					continue
+				}
+				b.WriteString(fmt.Sprintf("%s        Deployment_Node(%s_%s, %s, %s) {\n",
+					ind, id, g.ID, q(g.Name), q(g.Note)))
+				for _, c := range g.Containers {
+					b.WriteString(fmt.Sprintf("%s            Container(%s, %s, %s)\n", ind, c.ID, q(c.Name), q(c.Tech)))
+				}
+				b.WriteString(ind + "        }\n")
 			}
 			b.WriteString(ind + "    }\n")
 		}

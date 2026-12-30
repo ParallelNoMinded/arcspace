@@ -10,19 +10,18 @@ import (
 	"log/slog"
 	"os"
 	"strings"
-	"sync"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
-	"go.opentelemetry.io/otel/log/global"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/sdk/log"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
 	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/prometheus/client_golang/prometheus"
 )
@@ -60,7 +59,6 @@ type Runtime struct {
 	Metrics  *Metrics
 	shutdown []func(context.Context) error
 	otlpOn   bool
-	mu       sync.Mutex
 }
 
 var globalRuntime *Runtime
@@ -71,7 +69,7 @@ func Init(ctx context.Context, cfg Config) (*Runtime, error) {
 	rt := &Runtime{cfg: cfg}
 	rt.Registry = newPrometheusRegistry()
 	rt.Metrics = NewMetrics(rt.Registry)
-	rt.Tracer = trace.NewNoopTracerProvider().Tracer("noop")
+	rt.Tracer = noop.NewTracerProvider().Tracer("noop")
 
 	if cfg.OTLPEndpoint == "" {
 		slog.Info("observability: OTLP endpoint not set, running in no-op mode (stdout logs only)")
@@ -127,7 +125,7 @@ func Init(ctx context.Context, cfg Config) (*Runtime, error) {
 			log.WithResource(res),
 			log.WithProcessor(log.NewBatchProcessor(logExp)),
 		)
-		global.SetLoggerProvider(lp)
+		otel.SetLoggerProvider(lp)
 		rt.shutdown = append(rt.shutdown, lp.Shutdown)
 		// Мультиплекс: существующий stdout-хендлер (настройки main.go сохраняются)
 		// + OTLP-мост. Все slog-вызовы кодовой базы автоматически летят в Loki.

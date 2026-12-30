@@ -1,4 +1,29 @@
-import type { FrictionConfig } from "../types";
+// Типы матрицы трения (friction matrix) и расчёт ICoRP по категориям.
+
+export interface FrictionOption {
+  label: string;
+  value: number;
+  impact: string;
+}
+
+export interface FrictionParam {
+  code: string;
+  name: string;
+  options: FrictionOption[];
+  selectedIdx: number;
+}
+
+export interface DomainConfig {
+  domainCode: string;
+  domainName: string;
+  params: FrictionParam[];
+  relevance: Record<string, number>;
+}
+
+export interface FrictionConfig {
+  domains: DomainConfig[];
+  updatedAt?: string;
+}
 
 export const FRICTION_CATEGORIES = ["Backend", "Frontend", "DevOps", "Data", "Security", "Integration"] as const;
 

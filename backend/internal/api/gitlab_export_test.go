@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -31,102 +30,6 @@ func TestSlugify(t *testing.T) {
 		if got := slugify(in); got != want {
 			t.Errorf("slugify(%q) = %q, want %q", in, got, want)
 		}
-	}
-}
-
-func TestGitlabCreateProject(t *testing.T) {
-	var captured gitlabNewProject
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/v4/projects" || r.Method != http.MethodPost {
-			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
-			w.WriteHeader(http.StatusNotFound)
-			return
-		}
-		if got := r.Header.Get("PRIVATE-TOKEN"); got != "glpat-test" {
-			t.Errorf("PRIVATE-TOKEN = %q", got)
-		}
-		json.NewDecoder(r.Body).Decode(&captured)
-		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"id":42,"web_url":"https://gitlab.test/architects/foo-architecture"}`))
-	}))
-	defer srv.Close()
-
-	p, err := gitlabCreateProject(context.Background(), srv.Client(), srv.URL, "glpat-test", "foo-architecture", "foo", 0)
-	if err != nil {
-		t.Fatalf("gitlabCreateProject: %v", err)
-	}
-	if p.ID != 42 || p.WebURL != "https://gitlab.test/architects/foo-architecture" {
-		t.Fatalf("unexpected project: %+v", p)
-	}
-	if captured.Name != "foo-architecture" || captured.Path != "foo" || captured.Visibility != "internal" || captured.DefaultBranch != "main" {
-		t.Fatalf("unexpected create payload: %+v", captured)
-	}
-}
-
-func TestGitlabCreateProjectNamespace(t *testing.T) {
-	var namespaceID int
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/api/v4/namespaces":
-			w.Header().Set("Content-Type", "application/json")
-			w.Write([]byte(`[{"id":7,"path":"architects","full_path":"architects","kind":"group"},{"id":8,"path":"architects2","full_path":"architects2","kind":"group"}]`))
-		case "/api/v4/projects":
-			var req gitlabNewProject
-			json.NewDecoder(r.Body).Decode(&req)
-			namespaceID = req.NamespaceID
-			w.Header().Set("Content-Type", "application/json")
-			w.Write([]byte(`{"id":43,"web_url":"https://gitlab.test/architects/x"}`))
-		default:
-			w.WriteHeader(http.StatusNotFound)
-		}
-	}))
-	defer srv.Close()
-
-	ns, err := gitlabResolveNamespace(context.Background(), srv.Client(), srv.URL, "glpat-test", "architects")
-	if err != nil || ns != 7 {
-		t.Fatalf("gitlabResolveNamespace = %d, %v; want 7, nil", ns, err)
-	}
-	if _, err := gitlabCreateProject(context.Background(), srv.Client(), srv.URL, "glpat-test", "x-architecture", "x", ns); err != nil {
-		t.Fatalf("gitlabCreateProject: %v", err)
-	}
-	if namespaceID != 7 {
-		t.Fatalf("namespace_id = %d, want 7", namespaceID)
-	}
-}
-
-func TestGitlabCommitFiles(t *testing.T) {
-	var captured gitlabCommitReq
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/v4/projects/42/repository/commits" || r.Method != http.MethodPost {
-			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
-			w.WriteHeader(http.StatusNotFound)
-			return
-		}
-		json.NewDecoder(r.Body).Decode(&captured)
-		w.WriteHeader(http.StatusCreated)
-		w.Write([]byte(`{}`))
-	}))
-	defer srv.Close()
-
-	files := []gitlabFile{
-		{Path: "architecture/README.md", Content: "# Hi"},
-		{Path: "architecture/docs/images/c1.png", Content: "aGVsbG8=", Binary: true},
-	}
-	n, err := gitlabCommitFiles(context.Background(), srv.Client(), srv.URL, "glpat-test", 42, "Тест", files)
-	if err != nil {
-		t.Fatalf("gitlabCommitFiles: %v", err)
-	}
-	if n != 2 {
-		t.Fatalf("filesCount = %d, want 2", n)
-	}
-	if captured.Branch != "main" || !strings.Contains(captured.CommitMessage, "Тест") {
-		t.Fatalf("unexpected commit payload: %+v", captured)
-	}
-	if len(captured.Actions) != 2 {
-		t.Fatalf("actions = %d, want 2", len(captured.Actions))
-	}
-	if captured.Actions[0].Encoding != "" || captured.Actions[1].Encoding != "base64" {
-		t.Fatalf("unexpected encodings: %+v", captured.Actions)
 	}
 }
 

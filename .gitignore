@@ -26,6 +26,8 @@ backend/stdout.txt
 backend/server.log
 backend/*.exe
 backend/*.exe~
+backend/test_*
+backend/arcspace-std*.txt
 
 # Python
 __pycache__/

@@ -54,7 +54,7 @@ func TestRepairWBSHierarchyMakesOrphansVisible(t *testing.T) {
 	epics := []WBSEpic{{ID: "EP-1", PhaseID: "missing", Name: "Э"}}
 	stories := []WBSStory{{ID: "ST-1", EpicID: "gone", Name: "И"}}
 	tasks := []WBSTask{{ID: "T-1", StoryID: "nope", Name: "З"}}
-	phases, stories, tasks = repairWBSHierarchy(phases, epics, stories, tasks)
+	_, stories, tasks = repairWBSHierarchy(phases, epics, stories, tasks)
 	if epics[0].PhaseID != "PH-1" || stories[0].EpicID != "EP-1" || tasks[0].StoryID != "ST-1" {
 		t.Fatalf("not repaired: epics=%+v stories=%+v tasks=%+v", epics, stories, tasks)
 	}

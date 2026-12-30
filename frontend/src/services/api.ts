@@ -1,6 +1,7 @@
-import { AnalysisData, TechMapping, C4Diagram, FrictionConfig, MonitoringStatus, RecentJob } from "../types";
+import { AnalysisData, TechMapping, C4Diagram, FrictionConfig } from "../types";
 import type { ModelChoice } from "../domain/modelPick";
 import type { PrdSource } from "../domain/prd";
+import { request } from "./http";
 
 export interface FCCMessageResponse {
   id?: string;
@@ -64,35 +65,6 @@ export interface ProviderInfo {
   hasPersonal?: boolean;
   keyHint?: string;
   apiKind?: string;
-}
-
-async function request<T>(url: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    headers: { "Content-Type": "application/json" },
-    ...options,
-  });
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    let msg: string = body.error || `HTTP ${res.status}`;
-    // Диагностика AI-провайдера (ТЗ п.2): фактические модель/провайдер/ключ
-    // и короткая причина от upstream — чтобы 402 больше не был загадкой.
-    const parts: string[] = [];
-    if (body.model) parts.push(`модель: ${body.model}`);
-    if (body.provider) parts.push(`провайдер: ${body.provider}`);
-    if (body.keySource) parts.push(`ключ: ${body.keySource}`);
-    if (body.hint) parts.push(String(body.hint));
-    if (parts.length > 0) msg += ` — ${parts.join("; ")}`;
-    const err = new Error(msg) as Error & { status?: number };
-    err.status = res.status;
-    throw err;
-  }
-  const text = await res.text();
-  if (!text) return {} as T;
-  try {
-    return JSON.parse(text) as T;
-  } catch (parseErr) {
-    throw new Error(`invalid JSON response: ${text.slice(0, 200)}`);
-  }
 }
 
 function toStr(v: unknown): string {
@@ -676,15 +648,9 @@ export async function testProvider(name: string): Promise<ProviderTestResult> {
 }
 
 // ===== Vault: per-user API-ключи (плейнтекст наружу не возвращается) =====
+// Тип и функции вынесены в vaultApi.ts — реэкспорт для совместимости.
 
-export interface VaultEntry {
-  owner?: string;
-  provider: string;
-  model?: string;
-  last4: string;
-  shared?: boolean;
-  updated_at?: string;
-}
+export type { VaultEntry } from "./vaultApi";
 
 export interface AdminUserInfo {
   email: string;
@@ -729,53 +695,11 @@ export async function fetchRoleJournal(): Promise<RoleJournalEntry[]> {
   return request<RoleJournalEntry[]>("/api/admin/roles/journal");
 }
 
-export async function fetchMyVaultKeys(): Promise<VaultEntry[]> {
-  return request<VaultEntry[]>("/api/vault/keys");
-}
-
-// Общие (shared) модели — открыто любому viewer+ (GET открыт в routes.go).
-export async function fetchVaultShared(): Promise<VaultEntry[]> {
-  return request<VaultEntry[]>("/api/vault/shared/list");
-}
-
-export async function saveVaultKey(provider: string, apiKey: string, model?: string): Promise<void> {
-  await request(`/api/vault/keys/${encodeURIComponent(provider)}`, {
-    method: "PUT",
-    body: JSON.stringify({ apiKey, model }),
-  });
-}
-
-export async function deleteVaultKey(provider: string): Promise<void> {
-  await request(`/api/vault/keys/${encodeURIComponent(provider)}`, { method: "DELETE" });
-}
-
-export async function fetchAdminVault(): Promise<{ entries: VaultEntry[] }> {
-  return request<{ entries: VaultEntry[] }>("/api/admin/vault");
-}
-
-// owner="" (глобальный владелец) нельзя передать сегментом пути URL:
-// "/api/admin/vault//provider" не парсится — backend ждёт сентинел "global".
-const vaultOwnerParam = (owner: string) => (owner === "" ? "global" : owner);
-
-export async function adminSetVaultKey(owner: string, provider: string, apiKey: string, model?: string): Promise<{ status: string; last4: string }> {
-  return request<{ status: string; last4: string }>(`/api/admin/vault/${encodeURIComponent(vaultOwnerParam(owner))}/${encodeURIComponent(provider)}`, {
-    method: "PUT",
-    body: JSON.stringify({ apiKey, model }),
-  });
-}
-
-export async function adminDeleteVaultKey(owner: string, provider: string): Promise<void> {
-  await request(`/api/admin/vault/${encodeURIComponent(vaultOwnerParam(owner))}/${encodeURIComponent(provider)}`, { method: "DELETE" });
-}
-
-// PATCH /api/admin/vault/{owner}/{provider} — сменить shared-флаг у любой модели
-// (любой владелец, в т.ч. глобальный owner=""). Тело: {model, shared}.
-export async function adminSetVaultShared(owner: string, provider: string, model: string, shared: boolean): Promise<void> {
-  await request(`/api/admin/vault/${encodeURIComponent(vaultOwnerParam(owner))}/${encodeURIComponent(provider)}`, {
-    method: "PATCH",
-    body: JSON.stringify({ model, shared }),
-  });
-}
+// Vault-функции вынесены в vaultApi.ts — реэкспорт для совместимости.
+export {
+  fetchMyVaultKeys, fetchVaultShared, saveVaultKey, deleteVaultKey,
+  fetchAdminVault, adminSetVaultKey, adminDeleteVaultKey, adminSetVaultShared,
+} from "./vaultApi";
 
 export async function toggleSkill(name: string, enabled: boolean): Promise<void> {
   await request(`/api/fcc/skills/${name}`, {
@@ -857,103 +781,17 @@ export async function sendFCCMessage(model: string, messages: { role: string; co
 }
 
 // --- Agent threads ---
+// Треды агента и CLAUDE.md вынесены в agentApi.ts — реэкспорт для совместимости.
 
-export interface AgentThreadConfig {
-  provider: string;
-  model: string;
-  modelOwner?: string;
-  skillNames: string[];
-  mcpNames: string[];
-  claudeMdPaths: string[];
-  projectIds: string[];
-}
+export type {
+  AgentThreadConfig, AgentThread, AgentMessageDB, AgentThreadDetail, ClaudeMdFile,
+} from "./agentApi";
+export {
+  listAgentThreads, createAgentThread, getAgentThread, updateAgentThread,
+  deleteAgentThread, addAgentMessage,
+  listClaudeMdFiles, getClaudeMdFile, saveClaudeMdFile, deleteClaudeMdFile,
+} from "./agentApi";
 
-export interface AgentThread {
-  id: string;
-  title: string;
-  provider: string;
-  model: string;
-  modelOwner?: string;
-  skillNames: string[];
-  mcpNames: string[];
-  claudeMdPaths: string[];
-  projectIds: string[];
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface AgentMessageDB {
-  id: number;
-  sessionId: string;
-  role: "user" | "assistant" | "tool";
-  content: string;
-  model?: string;
-  tokensIn?: number;
-  tokensOut?: number;
-  createdAt: string;
-}
-
-export interface AgentThreadDetail {
-  session: AgentThread;
-  messages: AgentMessageDB[];
-}
-
-export interface ClaudeMdFile {
-  name: string;
-  size: number;
-}
-
-export async function listAgentThreads(): Promise<AgentThread[]> {
-  return request<AgentThread[]>("/api/agent/sessions");
-}
-
-export async function createAgentThread(title?: string): Promise<AgentThread> {
-  return request<AgentThread>("/api/agent/sessions", {
-    method: "POST",
-    body: JSON.stringify({ title: title || "" }),
-  });
-}
-
-export async function getAgentThread(id: string): Promise<AgentThreadDetail> {
-  return request<AgentThreadDetail>(`/api/agent/sessions/${id}`);
-}
-
-export async function updateAgentThread(id: string, patch: Partial<AgentThreadConfig> & { title?: string }): Promise<AgentThread> {
-  return request<AgentThread>(`/api/agent/sessions/${id}`, {
-    method: "PATCH",
-    body: JSON.stringify(patch),
-  });
-}
-
-export async function deleteAgentThread(id: string): Promise<void> {
-  await request(`/api/agent/sessions/${id}`, { method: "DELETE" });
-}
-
-export async function addAgentMessage(id: string, msg: { role: "user" | "assistant"; content: string; model?: string; tokensIn?: number; tokensOut?: number }): Promise<AgentMessageDB> {
-  return request<AgentMessageDB>(`/api/agent/sessions/${id}`, {
-    method: "POST",
-    body: JSON.stringify(msg),
-  });
-}
-
-export async function listClaudeMdFiles(): Promise<ClaudeMdFile[]> {
-  return request<ClaudeMdFile[]>("/api/agent/claude-md");
-}
-
-export async function getClaudeMdFile(path: string): Promise<{ name: string; body: string }> {
-  return request<{ name: string; body: string }>(`/api/agent/claude-md/${encodeURIComponent(path)}`);
-}
-
-export async function saveClaudeMdFile(path: string, body: string): Promise<void> {
-  await request(`/api/agent/claude-md/${encodeURIComponent(path)}`, {
-    method: "PUT",
-    body: JSON.stringify({ body }),
-  });
-}
-
-export async function deleteClaudeMdFile(path: string): Promise<void> {
-  await request(`/api/agent/claude-md/${encodeURIComponent(path)}`, { method: "DELETE" });
-}
 
 export async function fetchFrictionConfig(): Promise<FrictionConfig> {
   return request<FrictionConfig>("/api/friction-config");
@@ -967,264 +805,35 @@ export async function saveFrictionConfig(cfg: FrictionConfig): Promise<void> {
 }
 
 // --- Monitoring ---
+// Мониторинг и консистентность вынесены в monitoringApi.ts — реэкспорт.
 
-/** Статус observability-стека (какие iframe-дашборды доступны). */
-export async function fetchMonitoringStatus(): Promise<MonitoringStatus> {
-  return request<MonitoringStatus>("/api/monitoring/status");
-}
-
-/** Последние AI-job из БД (для панели Jobs во вкладке «Мониторинг»). */
-export async function fetchRecentJobs(limit = 50): Promise<RecentJob[]> {
-  return request<RecentJob[]>(`/api/admin/jobs/recent?limit=${limit}`);
-}
-
-export interface ConsistencyFinding {
-  category: string;
-  severity: string;
-  message: string;
-  location?: string;
-  suggestion?: string;
-}
-
-export interface QualityComponent {
-  key: string;
-  title: string;
-  value: number;
-  num?: number;
-  den?: number;
-  weight: number;
-  applicable: boolean;
-  misses?: string[];
-}
-
-export interface QualityDimension {
-  key: string;
-  title: string;
-  value: number;
-  weight: number;
-  applicable: boolean;
-  components: QualityComponent[];
-}
-
-/** Метрика качества Q (ADR-039): 0..100, вердикт pass|warn|fail|blocked|insufficient. */
-export interface QualityReport {
-  version: string;
-  q: number;
-  verdict: string;
-  dimensions: QualityDimension[];
-  violations?: string[];
-}
-
-export interface ConsistencyReport {
-  score: number;
-  verdict: string;
-  findings: ConsistencyFinding[];
-  quality?: QualityReport | null;
-}
-
-export interface ConsistencyHistoryItem {
-  id: string;
-  score: number;
-  verdict: string;
-  findings: ConsistencyFinding[];
-  createdAt: string;
-  quality?: QualityReport | null;
-}
-
-/** Проверка консистентности артефактов проекта (метрика дрейфа). */
-export async function checkConsistency(projectId?: string): Promise<ConsistencyReport> {
-  return request<ConsistencyReport>("/api/consistency/check", {
-    method: "POST",
-    body: JSON.stringify({ projectId: projectId ?? "" }),
-  });
-}
-
-/** История отчётов консистентности проекта (новые сверху). */
-export async function fetchConsistencyHistory(projectId: string): Promise<ConsistencyHistoryItem[]> {
-  const res = await request<{ reports: ConsistencyHistoryItem[] }>(
-    `/api/consistency/history?projectId=${encodeURIComponent(projectId)}`
-  );
-  return res.reports ?? [];
-}
+export type {
+  ConsistencyFinding, QualityComponent, QualityDimension, QualityReport,
+  ConsistencyReport, ConsistencyHistoryItem,
+} from "./monitoringApi";
+export {
+  fetchMonitoringStatus, fetchRecentJobs, checkConsistency, fetchConsistencyHistory,
+} from "./monitoringApi";
 
 // --- Stability: generation runs & drift (ADR-039, ADR-050) ---
+// Стабильность генераций вынесена в stabilityApi.ts — реэкспорт.
 
-export interface DriftComponent {
-  key: string;
-  title: string;
-  similarity: number;
-  weight: number;
-  applicable: boolean;
-  countA?: number;
-  countB?: number;
-  matched?: number;
-  onlyA?: string[];
-  onlyB?: string[];
-}
+export type {
+  DriftComponent, DriftSection, DriftReport, RunDriftSummary,
+  GenerationRun, RunsDriftResult,
+} from "./stabilityApi";
+export { fetchGenerationRuns, fetchRunsDrift } from "./stabilityApi";
 
-export interface DriftSection {
-  drift: number;
-  applicable: boolean;
-  components: DriftComponent[];
-}
-
-/** Дрейф D между двумя генерациями: 0 — идентичны, verdict excellent|ok|warn|alarm|insufficient. */
-export interface DriftReport {
-  version: string;
-  drift: number;
-  stability: number;
-  verdict: string;
-  sameInputs?: boolean;
-  hoursA: number;
-  hoursB: number;
-  hoursDeltaPct: number;
-  arch: DriftSection;
-  wbs: DriftSection;
-}
-
-export interface RunDriftSummary {
-  prevRunId: string;
-  drift: number;
-  verdict: string;
-  hoursDeltaPct: number;
-  inputsChanged?: string[];
-}
-
-export interface GenerationRun {
-  id: string;
-  kind: string;
-  fresh: boolean;
-  fingerprint: {
-    prdHash: string;
-    promptVersion: string;
-    routes: Record<string, string>;
-    normsHash?: string;
-    pipeline: string;
-  };
-  quality?: QualityReport | null;
-  driftPrev?: RunDriftSummary | null;
-  createdAt: string;
-}
-
-export interface RunsDriftResult {
-  drift: DriftReport;
-  qualityA: QualityReport | null;
-  qualityB: QualityReport | null;
-  inputsChanged?: string[];
-}
-
-/** История генераций проекта (новые сверху, до 100). */
-export async function fetchGenerationRuns(projectId: string): Promise<GenerationRun[]> {
-  const res = await request<{ runs: GenerationRun[] }>(
-    `/api/generation-runs?projectId=${encodeURIComponent(projectId)}`
-  );
-  return res.runs ?? [];
-}
-
-/** Дрейф между двумя прогонами истории (A — старый, B — новый). */
-export async function fetchRunsDrift(runA: string, runB: string): Promise<RunsDriftResult> {
-  return request<RunsDriftResult>("/api/drift", {
-    method: "POST",
-    body: JSON.stringify({ runA, runB }),
-  });
-}
 
 // --- Projects ---
+// Проекты вынесены в projectsApi.ts — реэкспорт для совместимости.
 
-export interface ProjectListItem {
-  id: string;
-  author: string;
-  /** Имя архитектора с формы запуска анализа (author — email). */
-  architect?: string;
-  title: string;
-  requirements: string;
-  created_at: string;
-  updated_at: string;
-  archived: boolean;
-  favorite: boolean;
-  /** Компактный подтверждённый сервером статус артефактов для карточки списка. */
-  summary?: {
-    prdReady: boolean;
-    diagramsReady: number;
-    diagramsTotal: number;
-    wbsReady: boolean;
-    openRisks: number;
-    backgroundJob?: "queued" | "running";
-    backgroundType?: string;
-    mlDelivery?: "unchecked" | "stale" | "estimate" | "approved";
-  };
-}
+export type { ProjectListItem, ProjectFull } from "./projectsApi";
+export {
+  listProjects, setProjectFavorite, setProjectArchived, saveProject,
+  getProject, updateProject, copyProject, deleteProject,
+} from "./projectsApi";
 
-export interface ProjectFull extends ProjectListItem {
-  result: AnalysisData | null;
-}
 
-export async function listProjects(scope: "all" | "mine" | "favorites" | "archived" = "all"): Promise<ProjectListItem[]> {
-  return request<ProjectListItem[]>(`/api/projects?scope=${scope}`);
-}
-
-export async function setProjectFavorite(id: string, value: boolean): Promise<void> {
-  await request(`/api/projects/${id}/favorite`, { method: "PUT", body: JSON.stringify({ value }) });
-}
-
-export async function setProjectArchived(id: string, value: boolean): Promise<void> {
-  await request(`/api/projects/${id}/archive`, { method: "PUT", body: JSON.stringify({ value }) });
-}
-
-export async function saveProject(title: string, requirements: string, result?: AnalysisData | null, architect?: string): Promise<{ id: string }> {
-  return request<{ id: string }>("/api/projects", {
-    method: "POST",
-    body: JSON.stringify({ title, requirements, result, architect }),
-  });
-}
-
-export async function getProject(id: string): Promise<ProjectFull> {
-  return request<ProjectFull>(`/api/projects/${id}`);
-}
-
-export async function updateProject(id: string, title: string, requirements: string, result?: AnalysisData | null): Promise<void> {
-  await request(`/api/projects/${id}`, {
-    method: "PUT",
-    body: JSON.stringify({ title, requirements, result }),
-  });
-}
-
-// Копия проекта на сервере: требования, анализ, схемы и WBS; без связей с Долей
-// и GitLab. Название — «Копия — …», автор — текущий пользователь.
-export async function copyProject(id: string): Promise<{ id: string; title: string }> {
-  return request<{ id: string; title: string }>(`/api/projects/${id}/copy`, { method: "POST" });
-}
-
-export async function deleteProject(id: string): Promise<void> {
-  await request(`/api/projects/${id}`, {
-    method: "DELETE",
-  });
-}
-
-export async function writeFile(path: string, content: string): Promise<void> {
-  await request("/api/tools/write-file", {
-    method: "POST",
-    body: JSON.stringify({ path, content }),
-  });
-}
-
-export async function createDir(path: string): Promise<void> {
-  await request("/api/tools/create-dir", {
-    method: "POST",
-    body: JSON.stringify({ path }),
-  });
-}
-
-export async function renameFile(from: string, to: string): Promise<void> {
-  await request("/api/tools/rename", {
-    method: "POST",
-    body: JSON.stringify({ from, to }),
-  });
-}
-
-export async function deleteFile(path: string): Promise<void> {
-  await request("/api/tools/delete", {
-    method: "POST",
-    body: JSON.stringify({ path }),
-  });
-}
+// Файловые инструменты вынесены в toolsApi.ts — реэкспорт для совместимости.
+export { writeFile, createDir, renameFile, deleteFile } from "./toolsApi";

@@ -3,6 +3,7 @@ package vault
 import (
 	"bytes"
 	"context"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -116,5 +117,75 @@ func TestDisabledVaultIsSafe(t *testing.T) {
 	}
 	if k, _ := v.Resolve(context.Background(), "a@x.com", "groq"); k != "" {
 		t.Fatal("disabled vault must resolve empty")
+	}
+}
+
+func TestTruncate(t *testing.T) {
+	if got := truncate("abcdef", 3); got != "abc" {
+		t.Errorf("truncate(abcdef,3) = %q, want abc", got)
+	}
+	if got := truncate("abc", 10); got != "abc" {
+		t.Errorf("truncate(abc,10) = %q, want abc", got)
+	}
+	if got := truncate("", 5); got != "" {
+		t.Errorf("truncate('',5) = %q, want empty", got)
+	}
+}
+
+// Load без ключа в окружении и без файла — vault выключен, но не паникует.
+func TestLoadWithoutKey(t *testing.T) {
+	t.Setenv("VAULT_MASTER_KEY", "")
+	t.Setenv("VAULT_MASTER_KEY_FILE", "/nonexistent/path/to/key")
+	v := Load(nil)
+	if v == nil {
+		t.Fatal("Load must return a vault even without key")
+	}
+	if v.Enabled() {
+		t.Error("vault without key must be disabled")
+	}
+}
+
+// Load с валидным hex-ключом в окружении — vault включён.
+func TestLoadWithEnvKey(t *testing.T) {
+	t.Setenv("VAULT_MASTER_KEY_FILE", "/nonexistent/path/to/key")
+	t.Setenv("VAULT_MASTER_KEY", strings.Repeat("ab", 32))
+	v := Load(nil)
+	if !v.Enabled() {
+		t.Error("vault with valid hex key must be enabled")
+	}
+}
+
+// Load с невалидным ключом — vault выключен, без паники.
+func TestLoadWithInvalidKey(t *testing.T) {
+	t.Setenv("VAULT_MASTER_KEY_FILE", "/nonexistent/path/to/key")
+	t.Setenv("VAULT_MASTER_KEY", "too-short")
+	v := Load(nil)
+	if v.Enabled() {
+		t.Error("vault with invalid key must be disabled")
+	}
+}
+
+// VerifyRoundTrip: шифрование обратимо, а подмена AAD ломает расшифровку.
+func TestVerifyRoundTrip(t *testing.T) {
+	kek := make([]byte, 32)
+	for i := range kek {
+		kek[i] = byte(i + 1)
+	}
+	ok, err := VerifyRoundTrip(kek, "owner@x.com", "openrouter", "sk-secret-key-12345")
+	if err != nil {
+		t.Fatalf("VerifyRoundTrip: %v", err)
+	}
+	if !ok {
+		t.Error("roundtrip must succeed and tampering must be rejected")
+	}
+}
+
+// isUniqueViolation не паникует на nil и на посторонней ошибке.
+func TestIsUniqueViolation(t *testing.T) {
+	if isUniqueViolation(nil) {
+		t.Error("nil error must not be a unique violation")
+	}
+	if isUniqueViolation(errors.New("some other error")) {
+		t.Error("plain error must not be a unique violation")
 	}
 }

@@ -230,10 +230,10 @@ func TestHermesClientRuns(t *testing.T) {
 	if err != nil || st.Status != "completed" || st.Output != "Готово" {
 		t.Fatalf("get: %+v %v", st, err)
 	}
-	if u := st.Usage; u == nil || u.InputTokens != 1200 || u.OutputTokens != 300 || u.TotalTokens != 1500 || u.CacheReadTokens != 900 || u.empty() {
+	if u := st.Usage; u == nil || u.InputTokens != 1200 || u.OutputTokens != 300 || u.TotalTokens != 1500 || u.CacheReadTokens != 900 || u.Empty() {
 		t.Errorf("usage: %+v", st.Usage)
 	}
-	if !(*HermesUsage)(nil).empty() || !(&HermesUsage{}).empty() {
+	if !(*HermesUsage)(nil).Empty() || !(&HermesUsage{}).Empty() {
 		t.Error("nil/zero usage must be empty")
 	}
 	if err := c.StopRun(ctx, "run_1"); err != nil {

@@ -49,7 +49,7 @@ func (s *jobs[T]) submit(w http.ResponseWriter, r *http.Request) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 	var tooBig *http.MaxBytesError
 	if errors.As(err, &tooBig) {
-		http.Error(w, "request too large", 413)
+		http.Error(w, "request too large", http.StatusRequestEntityTooLarge)
 		return
 	}
 	dec := json.NewDecoder(bytes.NewReader(body))
@@ -61,7 +61,7 @@ func (s *jobs[T]) submit(w http.ResponseWriter, r *http.Request) {
 	id := uuid.NewString()
 	if !s.reserve(id) {
 		w.Header().Set("Retry-After", "30")
-		http.Error(w, "busy", 429)
+		http.Error(w, "busy", http.StatusTooManyRequests)
 		return
 	}
 	go s.run(id, q)

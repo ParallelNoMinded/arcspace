@@ -79,7 +79,6 @@ type (
 	archElem    = c4puml.Elem
 	pumlDiagram = c4puml.Diagram
 	seqDiagram  = c4puml.SeqDiagram
-	erTable     = c4puml.ERTable
 	erDiagram   = c4puml.ERDiagram
 	apiEndpoint = c4puml.APIEndpoint
 	apiSpec     = c4puml.APISpec

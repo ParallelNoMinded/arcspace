@@ -522,7 +522,7 @@ func extractRawArray(raw string, key string) string {
 	// Обрезанный JSON — возвращаем что успели найти
 	if depth > 0 {
 		slog.Warn("extractRawArray: truncated array", "key", key)
-		s := raw[start:len(raw)]
+		s := raw[start:]
 		s = strings.TrimRight(s, " \t\n\r,")
 		return s + "]"
 	}

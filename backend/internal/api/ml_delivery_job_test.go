@@ -18,12 +18,12 @@ type mlFake struct{ calls map[string]int }
 
 func (f *mlFake) Complete(_ context.Context, purpose, _ string, _ bool) (string, error) {
 	f.calls[purpose]++
-	switch {
-	case purpose == "mldelivery.facts":
+	switch purpose {
+	case "mldelivery.facts":
 		return `{"facts":[` +
 			`{"topic":"scope","statement":"Ассистент по ГОСТ","quote":"ассистент по ГОСТ"},` +
 			`{"topic":"data","statement":"Около 100 PDF","quote":"около 100 PDF-файлов"}]}`, nil
-	case purpose == "mldelivery.doc.07":
+	case "mldelivery.doc.07":
 		return "N/A: персональных данных нет", nil
 	default:
 		num := strings.TrimPrefix(purpose, "mldelivery.doc.")

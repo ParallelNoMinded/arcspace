@@ -401,10 +401,8 @@ func (m *Manager) broadcast(jobID string, e JobEvent) {
 func (m *Manager) closeSubscribers(jobID string) {
 	m.mu.Lock()
 	set := m.subs[jobID]
-	if set != nil {
-		for ec := range set {
-			ec.unsubscribe()
-		}
+	for ec := range set {
+		ec.unsubscribe()
 	}
 	m.mu.Unlock()
 }

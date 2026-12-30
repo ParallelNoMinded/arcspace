@@ -4,6 +4,21 @@ stages:
   - build
   - deploy
 
+# Правило 3 (SRE-практики): Draft-MR не гоняют тесты — код ещё не готов.
+# Пайплайн на push в dev/main и на не-Draft MR; на Draft MR — skipped.
+workflow:
+  rules:
+    - if: '$CI_MERGE_REQUEST_DRAFT == "true"'
+      when: never
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "dev"'
+
+# Правило 2 (SRE-практики): новый пуш отменяет незавершённые джобы старого
+# пайплайна — агенты пушат часто, гонять два пайплайна на одну ветку бессмысленно.
+default:
+  interruptible: true
+
 # Docker Hub, proxy.golang.org и registry.npmjs.org с раннеров нестабильны —
 # образы и пакеты тянем через кэширующий прокси mirrors.raftds.com. Зеркало
 # тоже бывает отдаёт 502/обрывы на холодном кэше, поэтому ретраи остаются.
@@ -13,7 +28,8 @@ variables:
   NPM_CONFIG_REGISTRY: https://$MIRROR_HOST/npm/
 
 .go-job:
-  image: $MIRROR_HOST/library/golang:1.25-alpine
+  # Go 1.26: обновлённые по govulncheck x/net 0.64 и otel 1.47 требуют 1.26.
+  image: $MIRROR_HOST/library/golang:1.26-alpine
   variables:
     GOPATH: $CI_PROJECT_DIR/.go
   cache:
@@ -38,6 +54,10 @@ lint-backend:
   stage: lint
   script:
     - go vet ./...
+    # Версия закреплена: v2.12.0 — последняя, собираемая на Go 1.25 (образ CI).
+    # Конфиг — backend/.golangci.yml.
+    - go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.0
+    - golangci-lint run --timeout 5m
 
 lint-frontend:
   stage: lint
@@ -53,6 +73,13 @@ lint-frontend:
   script:
     - npx tsc --noEmit
 
+security-backend:
+  extends: .go-job
+  stage: lint
+  script:
+    - go install golang.org/x/vuln/cmd/govulncheck@latest
+    - govulncheck ./...
+
 # ==============================================================================
 # Test
 # ==============================================================================
@@ -60,7 +87,24 @@ test-backend:
   extends: .go-job
   stage: test
   script:
-    - go test -v -count=1 ./...
+    # Правило 2: остановка на первом падении — агент чинит ошибку, а не ждёт
+    # прогона всех пакетов на заведомо красном дереве.
+    - go test -v -count=1 -failfast ./...
+
+# Покрытие тестов: считается всегда, но не валит пайплайн — цель ≥ 50%
+# пока не достигнута, а падающая джоба блокировала бы любые MR.
+coverage-backend:
+  extends: .go-job
+  stage: test
+  allow_failure: true
+  script:
+    - go test -coverprofile=coverage.out ./...
+    - go tool cover -func=coverage.out | tail -1
+    - |
+      TOTAL=$(go tool cover -func=coverage.out | tail -1 | awk '{print $3}' | tr -d '%')
+      echo "TOTAL_COVERAGE=$TOTAL"
+      awk -v t="$TOTAL" 'BEGIN { if (t+0 < 50) { printf "Покрытие %.1f%% ниже цели 50%%\n", t; exit 0 } printf "Покрытие %.1f%% — цель 50%% достигнута\n", t }'
+  coverage: '/total:\s+\(statements\)\s+(\d+\.\d+)%/'
 
 test-frontend:
   stage: test
@@ -74,7 +118,30 @@ test-frontend:
   before_script:
     - cd frontend && npm ci
   script:
-    - (find src -name '*.test.*' -quit 2>/dev/null | grep -q . && npx vitest run || echo "No tests, skipping vitest")
+    # Правило 2: --bail — остановка на первом падении vitest.
+    - (find src -name '*.test.*' -quit 2>/dev/null | grep -q . && npx vitest run --bail || echo "No tests, skipping vitest")
+
+# E2E-тесты (Playwright). Запускаются на dev и MR; на main — manual (перед деплоем).
+# Браузеры тянутся через зеркало; без них playwright install падает.
+e2e:
+  stage: test
+  image: mcr.microsoft.com/playwright:v1.48.0-jammy
+  retry:
+    max: 2
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
+      - script_failure
+  before_script:
+    - cd frontend && npm ci
+  script:
+    - npx playwright test
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "dev"'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      when: manual
+      allow_failure: true
 
 # ==============================================================================
 # Mirror: образ Hermes в Harbor (с сервера Docker Hub нестабилен). Запускается

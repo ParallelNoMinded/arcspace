@@ -37,6 +37,9 @@ func RetryOnce(ctx context.Context, pool *pgxpool.Pool, fn func(context.Context)
 }
 
 func isConnError(err error) bool {
+	if err == nil {
+		return false
+	}
 	s := err.Error()
 	return strings.Contains(s, "EOF") ||
 		strings.Contains(s, "broken pipe") ||
@@ -121,7 +124,7 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 			_, err := pool.Exec(ictx, sql)
 			cancel()
 			if err == nil {
-				pool.Exec(ctx, `INSERT INTO _migrations (name) VALUES ($1) ON CONFLICT DO NOTHING`, label)
+				_, _ = pool.Exec(ctx, `INSERT INTO _migrations (name) VALUES ($1) ON CONFLICT DO NOTHING`, label)
 				return nil
 			}
 			if isConnError(err) || errors.Is(err, context.DeadlineExceeded) {

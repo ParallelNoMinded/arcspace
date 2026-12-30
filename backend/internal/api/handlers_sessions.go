@@ -60,7 +60,7 @@ func AgentSessionHandler(client *db.AgentClient) http.HandlerFunc {
 				var req struct {
 					Title string `json:"title"`
 				}
-				json.NewDecoder(r.Body).Decode(&req)
+				_ = json.NewDecoder(r.Body).Decode(&req)
 				session, err := client.CreateSession(r.Context(), email, req.Title)
 				if err != nil {
 					slog.Warn("create session", "error", err)
@@ -70,10 +70,7 @@ func AgentSessionHandler(client *db.AgentClient) http.HandlerFunc {
 				w.WriteHeader(http.StatusCreated)
 				json.NewEncoder(w).Encode(session)
 		} else {
-			sessionID := strings.TrimPrefix(path, "/")
-			if strings.HasSuffix(sessionID, "/messages") {
-				sessionID = strings.TrimSuffix(sessionID, "/messages")
-			}
+			sessionID := strings.TrimSuffix(strings.TrimPrefix(path, "/"), "/messages")
 			if _, err := client.GetSession(r.Context(), sessionID, email); err != nil {
 					JSONError(w, "session not found", http.StatusNotFound)
 					return

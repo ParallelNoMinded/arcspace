@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"arcspace/backend/internal/sirin"
 )
 
 // Фейковый SalesWiki (Outline API): документы по убыванию updatedAt, ревизии.
@@ -87,14 +89,14 @@ func TestSirinClient(t *testing.T) {
 	ctx := context.Background()
 
 	// Отсечка: с 09.10 включительно, старые не читаются (2 страницы по 100 не нужны — 6 документов).
-	got, err := c.changedSince(ctx, cfg.Since)
+	got, err := c.ChangedSince(ctx, cfg.Since)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var ids, prd []string
 	for _, d := range got {
 		ids = append(ids, d.ID)
-		if sirinSelect(cfg, d) {
+		if sirin.Select(cfg, d) {
 			prd = append(prd, d.ID)
 		}
 	}
@@ -102,17 +104,17 @@ func TestSirinClient(t *testing.T) {
 		t.Errorf("changed=%v prd=%v", ids, prd)
 	}
 
-	if rev := c.latestRevisionID(ctx, "d1"); rev != "rev-d1" {
+	if rev := c.LatestRevisionID(ctx, "d1"); rev != "rev-d1" {
 		t.Errorf("revision: %q", rev)
 	}
-	src := SirinDocument{DocumentID: "d1", Title: "PRD: Портал заявок", URL: srv.URL + "/doc/d1", Revision: 3,
-		UpdatedAt: time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC)}.source("rev-d1")
+	src := sirinSource(SirinDocument{DocumentID: "d1", Title: "PRD: Портал заявок", URL: srv.URL + "/doc/d1", Revision: 3,
+		UpdatedAt: time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC)}, "rev-d1")
 	if src.System != "sirin" || src.DocumentID != "d1" || src.Revision != 3 || src.RevisionID != "rev-d1" || src.Title != "PRD: Портал заявок" {
 		t.Errorf("source: %+v", src)
 	}
 
 	cfg.Token = "wrong"
-	if _, err := newOutlineClient(cfg).changedSince(ctx, cfg.Since); err == nil || !strings.Contains(err.Error(), "401") {
+	if _, err := newOutlineClient(cfg).ChangedSince(ctx, cfg.Since); err == nil || !strings.Contains(err.Error(), "401") {
 		t.Errorf("bad token: %v", err)
 	}
 }
@@ -124,8 +126,8 @@ func TestSirinTitleAndFilter(t *testing.T) {
 		"ALEAN PRD (on prem) v1.2":   "ALEAN PRD (on prem) v1.2",
 		"PRD":                        "PRD",
 	} {
-		if got := sirinTitle(in); got != want {
-			t.Errorf("sirinTitle(%q) = %q, want %q", in, got, want)
+		if got := sirin.Title(in); got != want {
+			t.Errorf("sirin.Title(%q) = %q, want %q", in, got, want)
 		}
 	}
 	re := regexp.MustCompile(`(?i)\bPRD\b`)

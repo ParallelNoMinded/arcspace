@@ -1,0 +1,47 @@
+# Конфигурация golangci-lint для бэкенда ArcSpace.
+#
+# Набор линтеров — стандартный (errcheck, govet, ineffassign, staticcheck,
+# unused). Исключения ниже снимают шум от идиоматичных для Go паттернов,
+# оставляя реальные дефекты: непроверенные ошибки там, где их можно вернуть,
+# неиспользуемый код и подозрительные конструкции.
+
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  default: standard
+  exclusions:
+    generated: lax
+    rules:
+      # Запись ответа клиенту: ошибку вернуть некуда, падение процесса
+      # из-за неё бессмысленно.
+      - linters: [errcheck]
+        text: "Error return value of .*(Encode|Fprintf|Write)\\(?.* is not checked"
+      # Закрытие ресурсов в defer и откат транзакции: ошибка не влияет на
+      # результат операции.
+      - linters: [errcheck]
+        text: "Error return value of .*(Close|Rollback|RemoveAll|Remove|Unsetenv|Shutdown|Kill|Wait)\\(?.* is not checked"
+      # Загрузка .env и обход дерева при старте: отсутствие файла не фатально.
+      - linters: [errcheck]
+        text: "Error return value of .*(Load|WalkDir|Acquire)\\(?.* is not checked"
+      # Тесты: подготовка фикстур не обязана проверять каждую ошибку.
+      - linters: [errcheck]
+        path: _test\.go
+      # QF1012: WriteString(fmt.Sprintf(...)) — осознанный стиль сборки
+      # PlantUML/Markdown в буфер, менять по всему коду не будем.
+      - linters: [staticcheck]
+        text: "QF1012:"
+      # ST1005: сообщения об ошибках на русском начинаются с заглавной
+      # («Hermes недоступен») — правило написано для английского текста.
+      - linters: [staticcheck]
+        text: "ST1005:"
+      # QF1001: De Morgan — вкусовое преобразование условия.
+      - linters: [staticcheck]
+        text: "QF1001:"
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

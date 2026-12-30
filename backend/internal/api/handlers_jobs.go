@@ -292,10 +292,7 @@ func JobStreamHandler(h *JobHandlers) http.HandlerFunc {
 					return
 				}
 				if jobs.IsTerminal(job.Status) {
-					latest := h.replayEvents(w, flusher, r, id)
-					if latest > lastSeq {
-						lastSeq = latest
-					}
+					h.replayEvents(w, flusher, r, id)
 					h.writeTerminal(w, flusher, job)
 					return
 				}

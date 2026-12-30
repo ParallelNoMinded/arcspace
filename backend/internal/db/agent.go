@@ -58,10 +58,12 @@ func scanSession(row interface{ Scan(...any) error }) (*AgentSession, error) {
 		&skills, &mcp, &claude, &projects, &s.CreatedAt, &s.UpdatedAt); err != nil {
 		return nil, err
 	}
-	json.Unmarshal(skills, &s.SkillNames)
-	json.Unmarshal(mcp, &s.MCPNames)
-	json.Unmarshal(claude, &s.ClaudeMdPaths)
-	json.Unmarshal(projects, &s.ProjectIDs)
+	// JSONB-колонки: битый или пустой JSON даёт пустой список — это допустимо,
+	// сессия остаётся работоспособной.
+	_ = json.Unmarshal(skills, &s.SkillNames)
+	_ = json.Unmarshal(mcp, &s.MCPNames)
+	_ = json.Unmarshal(claude, &s.ClaudeMdPaths)
+	_ = json.Unmarshal(projects, &s.ProjectIDs)
 	return &s, nil
 }
 

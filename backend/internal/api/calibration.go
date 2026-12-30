@@ -276,7 +276,7 @@ func loadCalibrationRun(ctx context.Context, pool *pgxpool.Pool, id string, full
 		run.Comparison = &cmp
 	}
 	var u HermesUsage
-	if json.Unmarshal(usage, &u) == nil && !u.empty() {
+	if json.Unmarshal(usage, &u) == nil && !u.Empty() {
 		run.Usage = &u
 	}
 	return &run, nil
@@ -338,7 +338,7 @@ func (s *JobProcessorSet) hermesCalibrateProcessor(ctx context.Context, job *job
 	}
 	input, instructions := hermesCalibrationPrompt(job.ID, run.ProjectTitle)
 	output, usage, err := runHermes(ctx, cfg, job.ID, "arcspace-calib-", input, instructions, emit)
-	if !usage.empty() {
+	if !usage.Empty() {
 		raw, _ := json.Marshal(usage)
 		if _, uerr := s.Pool.Exec(ctx, `UPDATE calibration_runs SET usage=$1 WHERE id=$2 AND job_id=$3`, string(raw), payload.RunID, job.ID); uerr != nil {
 			slog.Warn("calibration usage save", "run", payload.RunID, "error", uerr)

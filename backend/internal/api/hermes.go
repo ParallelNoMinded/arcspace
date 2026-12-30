@@ -1,18 +1,14 @@
 package api
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log/slog"
-	"net/http"
-	"os"
-	"strconv"
 	"strings"
 	"time"
 
+	"arcspace/backend/internal/hermes"
 	"arcspace/backend/internal/jobs"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -25,137 +21,32 @@ import (
 // сохраняет его. ArcSpace в этом режиме WBS только показывает (правки — в Доле).
 
 // HermesConfig — настройки из окружения.
-type HermesConfig struct {
-	URL      string // HERMES_API_URL, например http://arcspace-hermes:8642
-	APIKey   string // HERMES_API_KEY — API_SERVER_KEY Hermes
-	Model    string // HERMES_MODEL, например anthropic/claude-opus-5.5
-	Provider string // HERMES_PROVIDER; пусто — провайдер из config.yaml Hermes (прокси ArcSpace)
-}
+type HermesConfig = hermes.Config
 
-func HermesConfigFromEnv() HermesConfig {
-	return HermesConfig{
-		URL:      strings.TrimRight(strings.TrimSpace(os.Getenv("HERMES_API_URL")), "/"),
-		APIKey:   strings.TrimSpace(os.Getenv("HERMES_API_KEY")),
-		Model:    strings.TrimSpace(os.Getenv("HERMES_MODEL")),
-		Provider: strings.TrimSpace(os.Getenv("HERMES_PROVIDER")),
-	}
-}
-
-func (c HermesConfig) Enabled() bool { return c.URL != "" && c.APIKey != "" }
+func HermesConfigFromEnv() HermesConfig { return hermes.ConfigFromEnv() }
 
 // WBSReadOnlyFromEnv — WBS только для просмотра (правки — в Доле): только при
 // явном WBS_READONLY=true. Основной флоу WBS — встроенный конвейер с правкой;
 // Hermes — экспериментальная генерация по кнопке (ADR-038).
-func WBSReadOnlyFromEnv() bool {
-	b, err := strconv.ParseBool(strings.TrimSpace(os.Getenv("WBS_READONLY")))
-	return err == nil && b
-}
+func WBSReadOnlyFromEnv() bool { return hermes.WBSReadOnlyFromEnv() }
 
 // HermesJobMaxDuration — лимит задачи wbs_hermes (HERMES_JOB_MAX_DURATION, сек).
-func HermesJobMaxDuration() time.Duration {
-	if v, err := strconv.Atoi(strings.TrimSpace(os.Getenv("HERMES_JOB_MAX_DURATION"))); err == nil && v > 0 {
-		return time.Duration(v) * time.Second
-	}
-	return time.Hour
-}
+func HermesJobMaxDuration() time.Duration { return hermes.JobMaxDuration() }
 
 // ─── Клиент Runs API ─────────────────────────────────────────────────────────
+// Клиент вынесен в internal/hermes (ADR-065, MR-3); здесь — алиасы.
 
-type hermesClient struct {
-	cfg  HermesConfig
-	http *http.Client
-}
-
-func newHermesClient(cfg HermesConfig) *hermesClient {
-	return &hermesClient{cfg: cfg, http: &http.Client{Timeout: 60 * time.Second}}
-}
-
-type hermesRunRequest struct {
-	Input        string `json:"input"`
-	Instructions string `json:"instructions,omitempty"`
-	SessionID    string `json:"session_id,omitempty"`
-	Model        string `json:"model,omitempty"`
-	Provider     string `json:"provider,omitempty"`
-}
-
-type hermesRun struct {
-	RunID  string       `json:"run_id"`
-	Status string       `json:"status"`
-	Output string       `json:"output"`
-	Error  any          `json:"error,omitempty"`
-	Usage  *HermesUsage `json:"usage,omitempty"`
-}
+type hermesClient = hermes.Client
+type hermesRunRequest = hermes.RunRequest
 
 // HermesUsage — токены задачи Hermes (поле usage завершённого run).
-type HermesUsage struct {
-	InputTokens      int64 `json:"input_tokens"`
-	OutputTokens     int64 `json:"output_tokens"`
-	TotalTokens      int64 `json:"total_tokens"`
-	CacheReadTokens  int64 `json:"cache_read_tokens"`
-	CacheWriteTokens int64 `json:"cache_write_tokens"`
-}
+type HermesUsage = hermes.Usage
 
-func (u *HermesUsage) empty() bool {
-	return u == nil || u.TotalTokens+u.InputTokens+u.OutputTokens == 0
-}
-
-func (c *hermesClient) do(ctx context.Context, method, path string, body any, idempotencyKey string, out any) error {
-	var rdr io.Reader
-	if body != nil {
-		b, err := json.Marshal(body)
-		if err != nil {
-			return err
-		}
-		rdr = bytes.NewReader(b)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, c.cfg.URL+path, rdr)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Authorization", "Bearer "+c.cfg.APIKey)
-	req.Header.Set("Content-Type", "application/json")
-	if idempotencyKey != "" {
-		req.Header.Set("Idempotency-Key", idempotencyKey)
-	}
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return fmt.Errorf("hermes %s %s: %w", method, path, err)
-	}
-	defer resp.Body.Close()
-	data, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	if resp.StatusCode >= 300 {
-		return fmt.Errorf("hermes %s %s: HTTP %d: %s", method, path, resp.StatusCode, truncate(strings.TrimSpace(string(data)), 300))
-	}
-	if out != nil {
-		if err := json.Unmarshal(data, out); err != nil {
-			return fmt.Errorf("hermes %s %s: decode: %w", method, path, err)
-		}
-	}
-	return nil
-}
-
-func (c *hermesClient) StartRun(ctx context.Context, r hermesRunRequest, idempotencyKey string) (hermesRun, error) {
-	var run hermesRun
-	err := c.do(ctx, http.MethodPost, "/v1/runs", r, idempotencyKey, &run)
-	if err == nil && run.RunID == "" {
-		err = fmt.Errorf("hermes: пустой run_id")
-	}
-	return run, err
-}
-
-func (c *hermesClient) GetRun(ctx context.Context, id string) (hermesRun, error) {
-	var run hermesRun
-	err := c.do(ctx, http.MethodGet, "/v1/runs/"+id, nil, "", &run)
-	return run, err
-}
-
-func (c *hermesClient) StopRun(ctx context.Context, id string) error {
-	return c.do(ctx, http.MethodPost, "/v1/runs/"+id+"/stop", map[string]any{}, "", nil)
-}
+func newHermesClient(cfg HermesConfig) *hermesClient { return hermes.NewClient(cfg) }
 
 // ─── Задача очереди wbs_hermes ───────────────────────────────────────────────
 
-const hermesWBSSkill = "arcspace-wbs-estimation"
+const hermesWBSSkill = hermes.WBSSkill
 
 // hermesWBSPrompt — задание агенту. Порядок работы и правила оценки — в навыке
 // arcspace-wbs-estimation (deploy/hermes/skills), здесь только привязка к job.
@@ -293,7 +184,7 @@ func runHermes(ctx context.Context, cfg HermesConfig, jobID, sessionPrefix, inpu
 // saveWBSUsage дописывает токены задачи в сведения о генерации WBS, если WBS
 // сдал этот job.
 func (s *JobProcessorSet) saveWBSUsage(ctx context.Context, jobID, projectID string, usage *HermesUsage) {
-	if usage.empty() {
+	if usage.Empty() {
 		return
 	}
 	raw, _ := json.Marshal(usage)
