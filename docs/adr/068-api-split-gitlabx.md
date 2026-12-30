@@ -1,4 +1,4 @@
-# ADR-065: Разделение `internal/api` — вынос GitLab-клиента в `internal/gitlabx`
+# ADR-068: Разделение `internal/api` — вынос GitLab-клиента в `internal/gitlabx`
 
 **Статус:** Принят
 **Дата:** 30.12.2026
