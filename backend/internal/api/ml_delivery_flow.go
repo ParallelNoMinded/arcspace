@@ -132,7 +132,7 @@ func (h *ProjectHandler) handleMLDelivery(w http.ResponseWriter, r *http.Request
 			JSONError(w, "Rocket Chat не настроен, обратитесь к администратору ArcSpace", http.StatusServiceUnavailable)
 			return
 		}
-		th, err := newRocketChatClient(cfg).thread(ctx, ref)
+		th, err := newRocketChatClient(cfg).Thread(ctx, ref)
 		if err != nil {
 			slog.Error("ml-delivery: rocket chat thread", "project", projectID, "error", err)
 			JSONError(w, "Не удалось загрузить тред из Rocket Chat. Проверьте ссылку и доступ к треду", http.StatusBadGateway)
