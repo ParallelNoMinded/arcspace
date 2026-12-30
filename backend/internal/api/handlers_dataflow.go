@@ -16,11 +16,12 @@ import (
 // DataflowResp — потоки данных проекта через границы доверия и трассировки
 // сценариев. Обе части детерминированы: считаются из модели, не от LLM.
 type DataflowResp struct {
-	ProjectID string                  `json:"projectId"`
-	Puml      string                  `json:"puml"`
+	ProjectID string                   `json:"projectId"`
+	Puml      string                   `json:"puml"`
+	Mermaid   string                   `json:"mermaid"`
 	Zones     []archmodel.DataflowZone `json:"zones"`
 	Flows     []archmodel.DataflowFlow `json:"flows"`
-	Traces    []archmodel.Trace       `json:"traces"`
+	Traces    []archmodel.Trace        `json:"traces"`
 	// HasModel — false, если модель ещё не построена: тогда пусто, а не ошибка.
 	HasModel bool `json:"hasModel"`
 }
@@ -47,6 +48,7 @@ func (h *ProjectHandler) handleDataflow(w http.ResponseWriter, r *http.Request, 
 		df := m.BuildDataflow()
 		resp.HasModel = true
 		resp.Puml = m.RenderDataflow()
+		resp.Mermaid = m.RenderDataflowMermaid()
 		resp.Zones, resp.Flows = df.Zones, df.Flows
 		resp.Traces = m.TraceAll()
 	}

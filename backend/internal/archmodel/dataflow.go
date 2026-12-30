@@ -173,6 +173,50 @@ func (m *Model) RenderDataflow() string {
 	return b.String()
 }
 
+// RenderDataflowMermaid — тот же dataflow в Mermaid: один граф, два вывода.
+// Зоны доверия — subgraph, потоки — стрелки; пересечение границы — пунктир.
+func (m *Model) RenderDataflowMermaid() string {
+	df := m.BuildDataflow()
+	var b strings.Builder
+	b.WriteString("flowchart TD\n")
+
+	for _, z := range df.Zones {
+		b.WriteString(fmt.Sprintf("  subgraph zone_%s[%s]\n", z.ID, mermaidText(z.Title)))
+		for _, id := range z.Nodes {
+			b.WriteString(fmt.Sprintf("    %s[%s]\n", id, mermaidText(m.nodeName(id))))
+		}
+		b.WriteString("  end\n")
+	}
+
+	for _, f := range df.Flows {
+		label := f.Label
+		if f.Protocol != "" {
+			label = strings.TrimSpace(label + " [" + f.Protocol + "]")
+		}
+		arrow := "-->"
+		if f.Crosses {
+			arrow = "-.->" // пунктир — пересечение границы доверия
+		}
+		if label != "" {
+			b.WriteString(fmt.Sprintf("  %s %s|%s| %s\n", f.From, arrow, mermaidText(label), f.To))
+		} else {
+			b.WriteString(fmt.Sprintf("  %s %s %s\n", f.From, arrow, f.To))
+		}
+	}
+	return b.String()
+}
+
+// mermaidText — безопасный текст для Mermaid: кавычки и переводы строк ломают
+// разметку узла или подписи.
+func mermaidText(s string) string {
+	s = CleanText(s)
+	s = strings.ReplaceAll(s, "\"", "'")
+	s = strings.ReplaceAll(s, "|", "/")
+	s = strings.ReplaceAll(s, "[", "(")
+	s = strings.ReplaceAll(s, "]", ")")
+	return s
+}
+
 // nodeName — имя участника модели по id (актор, внешняя система, контейнер).
 func (m *Model) nodeName(id string) string {
 	id = canon(id)

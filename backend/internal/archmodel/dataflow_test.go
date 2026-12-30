@@ -68,6 +68,53 @@ func TestBuildDataflowCrossesBoundary(t *testing.T) {
 	}
 }
 
+func TestRenderDataflowMermaid(t *testing.T) {
+	m := traceModel()
+	code := m.RenderDataflowMermaid()
+	for _, want := range []string{
+		"flowchart TD",
+		"subgraph zone_public", "subgraph zone_edge", "subgraph zone_private", "subgraph zone_data",
+		"user[Пользователь]", "db[База данных]",
+		"user -.->|", // пунктир — пересечение границы
+		"HTTPS/REST",
+		"end",
+	} {
+		if !strings.Contains(code, want) {
+			t.Errorf("mermaid dataflow lacks %q:\n%s", want, code)
+		}
+	}
+}
+
+// Один граф — два вывода: Mermaid и PlantUML содержат одни и те же потоки.
+func TestDataflowTwoOutputsSameGraph(t *testing.T) {
+	m := traceModel()
+	puml, mmd := m.RenderDataflow(), m.RenderDataflowMermaid()
+	for _, f := range m.BuildDataflow().Flows {
+		if !strings.Contains(puml, f.From) || !strings.Contains(puml, f.To) {
+			t.Errorf("puml lacks flow %s→%s", f.From, f.To)
+		}
+		if !strings.Contains(mmd, f.From) || !strings.Contains(mmd, f.To) {
+			t.Errorf("mermaid lacks flow %s→%s", f.From, f.To)
+		}
+	}
+}
+
+// Детерминизм Mermaid-рендера.
+func TestRenderDataflowMermaidDeterministic(t *testing.T) {
+	m1 := traceModel()
+	m2 := traceModel()
+	m2.Relations = []Rel{
+		{From: "cache", To: "db", Label: "Проксирует"},
+		{From: "ui", To: "cache", Label: "Читает"},
+		{From: "api", To: "db", Label: "SQL"},
+		{From: "ui", To: "api", Label: "HTTPS/REST"},
+		{From: "user", To: "ui", Label: "Открывает"},
+	}
+	if a, b := m1.RenderDataflowMermaid(), m2.RenderDataflowMermaid(); a != b {
+		t.Errorf("mermaid render differs:\n--- m1 ---\n%s\n--- m2 ---\n%s", a, b)
+	}
+}
+
 func TestRenderDataflow(t *testing.T) {
 	m := traceModel()
 	code := m.RenderDataflow()

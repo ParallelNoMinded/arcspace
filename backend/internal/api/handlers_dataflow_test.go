@@ -42,6 +42,7 @@ func TestDataflowRespFromModel(t *testing.T) {
 		ProjectID: "p1",
 		HasModel:  true,
 		Puml:      m.RenderDataflow(),
+		Mermaid:   m.RenderDataflowMermaid(),
 		Zones:     df.Zones,
 		Flows:     df.Flows,
 		Traces:    m.TraceAll(),
@@ -59,6 +60,9 @@ func TestDataflowRespFromModel(t *testing.T) {
 	}
 	if !strings.Contains(got["puml"].(string), "zone_data") {
 		t.Errorf("puml lacks zone_data:\n%s", got["puml"])
+	}
+	if !strings.Contains(got["mermaid"].(string), "flowchart TD") {
+		t.Errorf("mermaid lacks flowchart TD:\n%s", got["mermaid"])
 	}
 	if len(got["zones"].([]any)) != 4 {
 		t.Errorf("zones = %d, want 4", len(got["zones"].([]any)))
