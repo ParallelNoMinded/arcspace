@@ -2,21 +2,6 @@ package api
 
 import "fmt"
 
-type PromptType string
-
-const (
-	PTC1Context    PromptType = "c1"
-	PTC2Containers PromptType = "c2"
-	PTC3Components PromptType = "c3"
-	PTDeploy       PromptType = "deploy"
-	PTSequence     PromptType = "sequence"
-	PTER           PromptType = "er"
-	PTAPIMap       PromptType = "api"
-	PTWbsStories    PromptType = "wbsstories"
-	PTTasks         PromptType = "tasks"
-	PTOther        PromptType = "other"
-)
-
 type PromptInput struct {
 	Type         PromptType
 	Requirements string
@@ -41,18 +26,6 @@ func BuildPrompt(t PromptType, requirements, context string) string {
 
 func baseRequirementsBlock(s string) string {
 	return fmt.Sprintf(`User requirements: "%s"`, s)
-}
-
-func baseJSONInstruction(fields ...string) string {
-	out := "Return ONLY valid JSON without markdown fences or explanations:\n{"
-	for i, f := range fields {
-		if i > 0 {
-			out += ","
-		}
-		out += "\n  " + f
-	}
-	out += "\n}"
-	return out
 }
 
 // WBS Extract: phases, epics, stories from PRD document
