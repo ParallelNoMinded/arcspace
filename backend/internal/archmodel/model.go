@@ -34,6 +34,9 @@ type Container struct {
 	Tech        string `json:"tech"`
 	Kind        string `json:"kind"` // service|ui|db|queue|cache
 	Description string `json:"description,omitempty"`
+	// Platform — площадка размещения контейнера (Cloud.ru, Yandex Cloud,
+	// on-prem). Пусто — площадка из паспорта PRD (одна на всю систему).
+	Platform string `json:"platform,omitempty"`
 }
 
 type Rel struct {

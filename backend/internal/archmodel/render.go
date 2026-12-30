@@ -451,8 +451,21 @@ func renderDeploy(m *Model) (string, string) {
 				spec += ", сайзинг не задан в PRD"
 			}
 			b.WriteString(fmt.Sprintf("%s    Deployment_Node(%s, %s, %s) {\n", ind, id, q(name), q(spec)))
-			for _, c := range cs {
-				b.WriteString(fmt.Sprintf("%s        Container(%s, %s, %s)\n", ind, c.ID, q(c.Name), q(c.Tech)))
+			// Группировка по площадкам: контейнеры с разными Platform
+			// раскладываются по своим узлам, остальные — в общий.
+			for _, g := range groupByPlatform(cs) {
+				if g.ID == "" {
+					for _, c := range g.Containers {
+						b.WriteString(fmt.Sprintf("%s        Container(%s, %s, %s)\n", ind, c.ID, q(c.Name), q(c.Tech)))
+					}
+					continue
+				}
+				b.WriteString(fmt.Sprintf("%s        Deployment_Node(%s_%s, %s, %s) {\n",
+					ind, id, g.ID, q(g.Name), q(g.Note)))
+				for _, c := range g.Containers {
+					b.WriteString(fmt.Sprintf("%s            Container(%s, %s, %s)\n", ind, c.ID, q(c.Name), q(c.Tech)))
+				}
+				b.WriteString(ind + "        }\n")
 			}
 			b.WriteString(ind + "    }\n")
 		}

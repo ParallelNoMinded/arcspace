@@ -7,6 +7,9 @@ import (
 	"arcspace/backend/internal/platforms"
 )
 
+// defaultAmortMonths — срок амортизации своего оборудования по умолчанию: 3 года.
+const defaultAmortMonths = 36
+
 // VmOffer — тарифное предложение на виртуальную машину с GPU.
 // Используется для расчёта сметы в ₽/мес и ₽ за 1000 запросов.
 type VmOffer struct {
@@ -19,6 +22,13 @@ type VmOffer struct {
 	VCPUCount   int       `json:"vcpu"`        // количество vCPU
 	RAMGB       int       `json:"ramGb"`       // объём RAM (GB)
 	PricePerHour float64  `json:"pricePerHour"` // цена за час в ₽
+	// OwnHardware — свои мощности (on-prem): аренды нет, есть амортизация
+	// стоимости ВМ/стойки. Для облачных тарифов не используется.
+	OwnHardware bool `json:"ownHardware,omitempty"`
+	// HardwareCost — стоимость ВМ/стойки в ₽ (для on-prem).
+	HardwareCost float64 `json:"hardwareCost,omitempty"`
+	// AmortMonths — срок амортизации в месяцах (для on-prem), по умолчанию 36.
+	AmortMonths int `json:"amortMonths,omitempty"`
 	Currency    string    `json:"currency"`    // RUB, USD
 	ValidFrom   time.Time `json:"validFrom"`   // дата начала действия тарифа
 	ValidTo     time.Time `json:"validTo"`     // дата окончания действия тарифа
@@ -59,6 +69,16 @@ func EstimateSizing(result SizingResult, offer VmOffer, reqsPerMonth int64) Esti
 
 	// Цена в месяц
 	pricePerMonth := pricePerHour * hoursPerMonth
+
+	// Свои мощности (on-prem): аренды нет — считаем амортизацию ВМ/стойки
+	// без НДС облаков. Стоимость на один GPU × количество GPU.
+	if offer.OwnHardware && offer.HardwareCost > 0 {
+		months := offer.AmortMonths
+		if months <= 0 {
+			months = defaultAmortMonths
+		}
+		pricePerMonth = offer.HardwareCost * float64(totalGPUs) / float64(months)
+	}
 
 	// Цена за 1000 запросов
 	var pricePer1000Reqs float64
@@ -129,6 +149,10 @@ func DefaultOffers() []VmOffer {
 			VCPUCount:    16,
 			RAMGB:        128,
 			PricePerHour: 0.0, // свои ВМ без НДС облаков
+			// Свои мощности: аренды нет, считаем амортизацию ВМ с GPU.
+			OwnHardware:  true,
+			HardwareCost: 1200000.0, // ₽ за ВМ с A100 (пример)
+			AmortMonths:  defaultAmortMonths,
 			Currency:     "RUB",
 			ValidFrom:    now.Add(-30 * 24 * time.Hour),
 			ValidTo:      now.Add(365 * 24 * time.Hour),
