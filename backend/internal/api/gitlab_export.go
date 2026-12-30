@@ -81,7 +81,7 @@ func ExportToGitLab(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, 
 
 	var resp AnalysisResponse
 	if len(resultJSON) > 0 {
-		json.Unmarshal(resultJSON, &resp)
+		_ = json.Unmarshal(resultJSON, &resp)
 	}
 
 	displayName := reqBody.DisplayName
@@ -126,7 +126,7 @@ func ExportToGitLab(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, 
 	resp.GitLabProjectID = strconv.Itoa(proj.ID)
 	resp.GitLabProjectURL = proj.WebURL
 	if updatedJSON, err := json.Marshal(resp); err == nil {
-		pool.Exec(ctx,
+		_, _ = pool.Exec(ctx,
 			`UPDATE saved_projects SET result=$1, updated_at=NOW() WHERE id=$2`,
 			string(updatedJSON), projectID)
 	}

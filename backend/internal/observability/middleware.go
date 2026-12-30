@@ -32,7 +32,7 @@ func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter 
 // WrapHTTP оборачивает mux: трейсы (otelhttp, только при включённом OTLP),
 // HTTP-метрики, X-Request-Id и access-лог. Работает и в no-op режиме.
 func (rt *Runtime) WrapHTTP(next http.Handler) http.Handler {
-	var base http.Handler = next
+	base := next
 	if rt.otlpOn {
 		base = otelhttp.NewHandler(next, "arcspace", otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string {
 			return routeLabel(r) + " " + r.Method

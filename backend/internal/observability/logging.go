@@ -3,7 +3,6 @@ package observability
 import (
 	"context"
 	"log/slog"
-	"os"
 
 	"go.opentelemetry.io/contrib/bridges/otelslog"
 	"go.opentelemetry.io/otel/log"
@@ -59,11 +58,4 @@ func (m *multiplexHandler) WithGroup(name string) slog.Handler {
 		next[i] = h.WithGroup(name)
 	}
 	return &multiplexHandler{handlers: next}
-}
-
-// stderrWriter пишет в os.Stderr (аналог setupLogger из main.go).
-type stderrWriter struct{}
-
-func (stderrWriter) Write(p []byte) (int, error) {
-	return os.Stderr.Write(p)
 }

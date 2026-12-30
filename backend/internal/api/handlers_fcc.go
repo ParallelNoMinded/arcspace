@@ -187,7 +187,7 @@ func initMCPServers(saveDir string) {
 		userMCPServersPath = filepath.Join(saveDir, userMCPServersFile)
 		data, err := os.ReadFile(userMCPServersPath)
 		if err == nil {
-			json.Unmarshal(data, &userMCPServers)
+			_ = json.Unmarshal(data, &userMCPServers)
 		}
 	})
 }

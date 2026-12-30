@@ -14,7 +14,7 @@ type VmOffer struct {
 	GPUModel    string    `json:"gpuModel"`    // A100, H100, L40S и т.п.
 	GPUCount    int       `json:"gpuCount"`    // количество GPU
 	GPUVRAMGB   int       `json:"gpuVramGb"`   // объём VRAM на GPU (GB)
-	vCPU        int       `json:"vcpu"`        // количество vCPU
+	VCPUCount   int       `json:"vcpu"`        // количество vCPU
 	RAMGB       int       `json:"ramGb"`       // объём RAM (GB)
 	PricePerHour float64  `json:"pricePerHour"` // цена за час в ₽
 	Currency    string    `json:"currency"`    // RUB, USD
@@ -90,7 +90,7 @@ func DefaultOffers() []VmOffer {
 			GPUModel:     "A100",
 			GPUCount:     2,
 			GPUVRAMGB:    80,
-			vCPU:         16,
+			VCPUCount:    16,
 			RAMGB:        128,
 			PricePerHour: 450.0, // ₽/час (пример)
 			Currency:     "RUB",
@@ -105,7 +105,7 @@ func DefaultOffers() []VmOffer {
 			GPUModel:     "A100",
 			GPUCount:     1,
 			GPUVRAMGB:    80,
-			vCPU:         8,
+			VCPUCount:    8,
 			RAMGB:        64,
 			PricePerHour: 250.0, // ₽/час (пример)
 			Currency:     "RUB",
@@ -120,7 +120,7 @@ func DefaultOffers() []VmOffer {
 			GPUModel:     "A100",
 			GPUCount:     2,
 			GPUVRAMGB:    80,
-			vCPU:         16,
+			VCPUCount:    16,
 			RAMGB:        128,
 			PricePerHour: 0.0, // свои ВМ без НДС облаков
 			Currency:     "RUB",

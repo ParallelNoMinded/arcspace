@@ -122,7 +122,7 @@ func GetWBSFlat(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, proj
 
 	var resp AnalysisResponse
 	if len(resultJSON) > 0 {
-		json.Unmarshal(resultJSON, &resp)
+		_ = json.Unmarshal(resultJSON, &resp)
 	}
 
 	payload := WBSFlatPayload{
@@ -234,7 +234,7 @@ func SyncWBSFromAnalysis(w http.ResponseWriter, r *http.Request, pool *pgxpool.P
 
 	var resp AnalysisResponse
 	if len(resultJSON) > 0 {
-		json.Unmarshal(resultJSON, &resp)
+		_ = json.Unmarshal(resultJSON, &resp)
 	}
 
 	if resp.WBSPhases == nil {
@@ -295,7 +295,7 @@ func PushWBSToEstimator(w http.ResponseWriter, r *http.Request, pool *pgxpool.Po
 
 	var resp AnalysisResponse
 	if len(resultJSON) > 0 {
-		json.Unmarshal(resultJSON, &resp)
+		_ = json.Unmarshal(resultJSON, &resp)
 	}
 
 	if resp.EstimatorProjectID != "" {
@@ -304,7 +304,7 @@ func PushWBSToEstimator(w http.ResponseWriter, r *http.Request, pool *pgxpool.Po
 	}
 
 	var reqBody PushEstimatorReq
-	json.NewDecoder(r.Body).Decode(&reqBody)
+	_ = json.NewDecoder(r.Body).Decode(&reqBody)
 
 	client := &http.Client{Timeout: 30 * time.Second}
 	mapping := &EstimatorMapping{
@@ -378,7 +378,7 @@ func PushWBSToEstimator(w http.ResponseWriter, r *http.Request, pool *pgxpool.Po
 	resp.EstimatorMapping = mapping
 	updatedJSON, err := json.Marshal(resp)
 	if err == nil {
-		pool.Exec(ctx,
+		_, _ = pool.Exec(ctx,
 			`UPDATE saved_projects SET result=$1, updated_at=NOW() WHERE id=$2`,
 			string(updatedJSON), projectID)
 	}
@@ -909,7 +909,7 @@ func generateTasksCore(ctx context.Context, pool *pgxpool.Pool, projectID string
 
 	var resp AnalysisResponse
 	if len(resultJSON) > 0 {
-		json.Unmarshal(resultJSON, &resp)
+		_ = json.Unmarshal(resultJSON, &resp)
 	}
 
 	stories := resp.WBSStories
@@ -1149,7 +1149,7 @@ func generateTrackTasks(ctx context.Context, queue *ai.RequestQueue, router *ai.
 			if len(parsed) == 0 {
 				slog.Warn("task group returned empty, retrying with truncated context", "track", track, "epic", g.epicNames, "resp_preview", truncate(resp.Content, 500))
 				var truncated []taskStory
-				json.Unmarshal([]byte(g.storiesJSON), &truncated)
+				_ = json.Unmarshal([]byte(g.storiesJSON), &truncated)
 				for i := range truncated {
 					runes := []rune(truncated[i].Description)
 					if len(runes) > 100 {

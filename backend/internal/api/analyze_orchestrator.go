@@ -38,11 +38,6 @@ func (p *phaseResult) appendThought(msg string) {
 	p.mu.Unlock()
 }
 
-type pipelineEvent struct {
-	Event string
-	Data  interface{}
-}
-
 // summaryThreshold — PRD длиннее порога сжимается пересказом модели перед
 // схемами. По умолчанию выключено: пересказ теряет факты PRD (облако, среды,
 // ограничения), и схемы дрейфуют от паспорта, который цитирует полный текст.
@@ -301,7 +296,7 @@ func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router,
 		var parsedMap map[string]json.RawMessage
 		if err := json.Unmarshal([]byte(cleaned), &parsedMap); err == nil {
 			if bddRaw, ok := parsedMap["bddScenario"]; ok {
-				json.Unmarshal(bddRaw, &bdd)
+				_ = json.Unmarshal(bddRaw, &bdd)
 			}
 		}
 

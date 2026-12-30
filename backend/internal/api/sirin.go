@@ -375,7 +375,7 @@ func SirinHandler(pool *pgxpool.Pool) http.HandlerFunc {
 				JSONError(w, "синхронизация уже идёт", http.StatusConflict)
 				return
 			}
-			defer conn.Exec(context.Background(), `SELECT pg_advisory_unlock($1)`, sirinLockKey)
+			defer func() { _, _ = conn.Exec(context.Background(), `SELECT pg_advisory_unlock($1)`, sirinLockKey) }()
 			res, err := syncSirin(ctx, pool, newOutlineClient(cfg), since)
 			if err != nil {
 				slog.Warn("sirin sync", "error", err)

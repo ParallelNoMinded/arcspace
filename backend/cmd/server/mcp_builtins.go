@@ -27,8 +27,6 @@ type listDirArgs struct {
 	Path string `json:"path"`
 }
 
-type listProjectsArgs struct{}
-
 type getProjectArgs struct {
 	ID string `json:"id"`
 }

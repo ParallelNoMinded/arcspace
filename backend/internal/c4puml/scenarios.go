@@ -99,9 +99,10 @@ func GenerateSequencePlantUML(scenario SequenceScenario) string {
 	// Сообщения
 	for _, msg := range scenario.Messages {
 		arrow := "->"
-		if msg.Type == "async" {
+		switch msg.Type {
+		case "async":
 			arrow = "->>"
-		} else if msg.Type == "return" {
+		case "return":
 			arrow = "<--"
 		}
 
