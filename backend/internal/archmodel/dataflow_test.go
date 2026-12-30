@@ -68,6 +68,51 @@ func TestBuildDataflowCrossesBoundary(t *testing.T) {
 	}
 }
 
+func TestDataflowAltText(t *testing.T) {
+	m := traceModel()
+	alt := m.DataflowAltText()
+	for _, want := range []string{
+		"Схема потоков данных",
+		"Зон доверия: 4",
+		"Публичная зона (1)",
+		"Потоков: 5",
+		"через границы доверия",
+		"Пользователь → Веб-интерфейс",
+	} {
+		if !strings.Contains(alt, want) {
+			t.Errorf("alt-text lacks %q:\n%s", want, alt)
+		}
+	}
+}
+
+// Alt-text без модели — осмысленное сообщение, а не пустая строка.
+func TestDataflowAltTextEmptyModel(t *testing.T) {
+	m := &Model{System: Node{ID: "system", Name: "Система"}}
+	alt := m.DataflowAltText()
+	if alt == "" {
+		t.Error("alt-text must not be empty")
+	}
+	if !strings.Contains(alt, "участники не заданы") {
+		t.Errorf("alt-text = %q, want mention of empty model", alt)
+	}
+}
+
+// Alt-text детерминирован.
+func TestDataflowAltTextDeterministic(t *testing.T) {
+	m1 := traceModel()
+	m2 := traceModel()
+	m2.Relations = []Rel{
+		{From: "cache", To: "db", Label: "Проксирует"},
+		{From: "ui", To: "cache", Label: "Читает"},
+		{From: "api", To: "db", Label: "SQL"},
+		{From: "ui", To: "api", Label: "HTTPS/REST"},
+		{From: "user", To: "ui", Label: "Открывает"},
+	}
+	if a, b := m1.DataflowAltText(), m2.DataflowAltText(); a != b {
+		t.Errorf("alt-text differs:\n%s\n%s", a, b)
+	}
+}
+
 func TestRenderDataflowMermaid(t *testing.T) {
 	m := traceModel()
 	code := m.RenderDataflowMermaid()

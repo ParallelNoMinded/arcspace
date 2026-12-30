@@ -173,6 +173,49 @@ func (m *Model) RenderDataflow() string {
 	return b.String()
 }
 
+// DataflowAltText — словесное описание dataflow для доступности (alt-text):
+// что за схема, какие зоны доверия и какие потоки пересекают их границы.
+func (m *Model) DataflowAltText() string {
+	df := m.BuildDataflow()
+	if len(df.Zones) == 0 {
+		return "Схема потоков данных: участники не заданы."
+	}
+	var b strings.Builder
+	b.WriteString("Схема потоков данных — " + CleanText(m.System.Name) + ". ")
+	b.WriteString(fmt.Sprintf("Зон доверия: %d", len(df.Zones)))
+	parts := make([]string, 0, len(df.Zones))
+	for _, z := range df.Zones {
+		parts = append(parts, fmt.Sprintf("%s (%d)", z.Title, len(z.Nodes)))
+	}
+	b.WriteString(": " + strings.Join(parts, ", ") + ". ")
+
+	cross := 0
+	for _, f := range df.Flows {
+		if f.Crosses {
+			cross++
+		}
+	}
+	b.WriteString(fmt.Sprintf("Потоков: %d, из них через границы доверия: %d.", len(df.Flows), cross))
+	if cross > 0 {
+		var list []string
+		for _, f := range df.Flows {
+			if !f.Crosses {
+				continue
+			}
+			list = append(list, m.nodeName(f.From)+" → "+m.nodeName(f.To))
+			if len(list) == 5 {
+				break
+			}
+		}
+		b.WriteString(" Пересекают границы: " + strings.Join(list, "; "))
+		if cross > len(list) {
+			b.WriteString(fmt.Sprintf(" и ещё %d", cross-len(list)))
+		}
+		b.WriteString(".")
+	}
+	return b.String()
+}
+
 // RenderDataflowMermaid — тот же dataflow в Mermaid: один граф, два вывода.
 // Зоны доверия — subgraph, потоки — стрелки; пересечение границы — пунктир.
 func (m *Model) RenderDataflowMermaid() string {

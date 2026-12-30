@@ -19,6 +19,7 @@ type DataflowResp struct {
 	ProjectID string                   `json:"projectId"`
 	Puml      string                   `json:"puml"`
 	Mermaid   string                   `json:"mermaid"`
+	AltText   string                   `json:"altText"`
 	Zones     []archmodel.DataflowZone `json:"zones"`
 	Flows     []archmodel.DataflowFlow `json:"flows"`
 	Traces    []archmodel.Trace        `json:"traces"`
@@ -49,6 +50,7 @@ func (h *ProjectHandler) handleDataflow(w http.ResponseWriter, r *http.Request, 
 		resp.HasModel = true
 		resp.Puml = m.RenderDataflow()
 		resp.Mermaid = m.RenderDataflowMermaid()
+		resp.AltText = m.DataflowAltText()
 		resp.Zones, resp.Flows = df.Zones, df.Flows
 		resp.Traces = m.TraceAll()
 	}
