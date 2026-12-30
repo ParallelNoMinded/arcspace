@@ -20,6 +20,7 @@ import { useNorms } from "./hooks/useNorms";
 import { useAnalyze } from "./hooks/useAnalyze";
 import { useDerivedData } from "./hooks/useDerivedData";
 import { useProjectNames } from "./hooks/useProjectNames";
+import { useSectionNavigation } from "./hooks/useSectionNavigation";
 import { useTheme } from "./context/ThemeContext";
 import { UIProvider } from "./context/DashboardContext";
 import { DiagramProvider } from "./context/DiagramContext";
@@ -989,29 +990,9 @@ setActiveC4Tab("c1");
   // «Назад» — на предыдущую страницу; при прямом заходе — на старт.
   const goBack = useGoBack();
 
-  // Разделы рабочей области не меняют URL: «Назад» внутри неё возвращает в
-  // предыдущий открытый раздел, а из первого — на предыдущую страницу.
-  const sectionStackRef = useRef<SectionTab[]>([]);
-  const activeSectionRef = useRef(activeSection);
-  activeSectionRef.current = activeSection;
-  const openSection = useCallback((next: SectionTab) => {
-    if (next !== activeSectionRef.current) sectionStackRef.current.push(activeSectionRef.current);
-    setActiveSection(next);
-  }, []);
-  const sectionBack = useCallback(() => {
-    const prev = sectionStackRef.current.pop();
-    if (prev) setActiveSection(prev);
-    else goBack();
-  }, [goBack]);
-
-  // Переход из меню лендинга в дашборд: секция + опционально таб/подвкладка.
-  const handleLandingNavigate = useCallback((section: SectionTab, opts?: { dashboardTab?: "schema" | "wbs" | "risks"; c4Tab?: C4Tab }) => {
-    sectionStackRef.current = [];
-    setActiveSection(section);
-    if (opts?.dashboardTab) setDashboardTab(opts.dashboardTab);
-    if (opts?.c4Tab) setActiveC4Tab(opts.c4Tab);
-    navigate("/workspace");
-  }, [navigate]);
+  const { openSection, sectionBack, handleLandingNavigate } = useSectionNavigation({
+    activeSection, setActiveSection, setDashboardTab, setActiveC4Tab, navigate, goBack,
+  });
 
   const dashboard = (
     <DiagramProvider
