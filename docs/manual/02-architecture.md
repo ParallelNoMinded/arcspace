@@ -13,7 +13,7 @@ flowchart TB
         Services["services/*<br/>api.ts, wbsFlatApi.ts"]
     end
 
-    subgraph Backend ["Бэкенд (Go 1.25, stdlib net/http)"]
+    subgraph Backend ["Бэкенд (Go 1.26, stdlib net/http)"]
         Routes["cmd/server/routes.go<br/>http.ServeMux + middleware"]
         Handlers["internal/api/*<br/>хендлеры"]
         Pipeline["analyze_orchestrator.go<br/>runPipeline"]
@@ -22,6 +22,8 @@ flowchart TB
         DB["internal/db/*<br/>pgxpool клиент, миграции"]
         Services2["internal/gpucalc/*<br/>internal/friction/*<br/>internal/plantuml/*"]
         Auth["internal/auth/*<br/>RBAC по email"]
+        Domain["internal/archmodel/*<br/>internal/wbsapi/*<br/>internal/mldelivery/*<br/>internal/platforms/*"]
+        Integrations["internal/gitlabx/*<br/>internal/sirin/*<br/>internal/hermes/*"]
     end
 
     subgraph Storage ["Хранилище"]
@@ -52,6 +54,8 @@ flowchart TB
     Handlers --> MCP
     Handlers --> Services2
     Handlers --> DB
+    Handlers --> Domain
+    Handlers --> Integrations
 
     AI --> AI_API
     MCP --> FS

@@ -145,6 +145,28 @@ data: {full AnalysisResponse JSON}
 
 ---
 
+## 4.1.5. Структура пакетов бэкенда
+
+`internal/api` — HTTP-адаптеры и задачи. Предметная логика — в отдельных пакетах
+(ADR-068):
+
+| Пакет | Назначение |
+|---|---|
+| `internal/archmodel` | Модель архитектуры: C1–C4, Deploy, ER, sequence, dataflow, HTML-вьюер |
+| `internal/gpucalc` | Сайзинг LLM: физика, тарифы, смета, режимы A/B/C, резерв N+1 |
+| `internal/platforms` | Справочник площадок: Cloud.ru, Yandex Cloud, on-prem |
+| `internal/gitlabx` | Клиент GitLab REST API v4 |
+| `internal/sirin` | Интеграция с Сирин (SalesWiki/Outline) |
+| `internal/hermes` | Агент Hermes: конфиг, клиент Runs API, кеш промпта |
+| `internal/wbsapi` | Типы WBS, роли, нормализация ответов модели, треки задач |
+| `internal/mldelivery` | ML Delivery Pipeline |
+| `internal/jobs` | Очередь задач генерации |
+| `internal/ai` | Роутер AI-провайдеров и fallback |
+| `internal/vault` | Хранилище ключей провайдеров |
+| `internal/observability` | OpenTelemetry, логи, метрики |
+
+---
+
 ## 4.2. AI Pipeline (подробно)
 
 ### 4.2.1. runPipeline()

@@ -1,12 +1,11 @@
 package api
 
 import (
-	"encoding/json"
 	"fmt"
 	"log/slog"
-	"math"
-	"strconv"
 	"strings"
+
+	"arcspace/backend/internal/wbsapi"
 )
 
 // Нормализация WBS из ответов реальных моделей. Модели часто отдают id и
@@ -15,135 +14,9 @@ import (
 // WBSPhase/WBSEpic/WBSStory в таких случаях отбрасывал весь массив, а эпики
 // без существующей фазы не попадали в дерево редактора — WBS выглядела пустой.
 
-// wbsIDFields — поля-ссылки, которые приводятся к строке.
-var wbsIDFields = []string{"id", "phaseId", "epicId", "storyId", "normId"}
+// coerceWBSJSON и flex* вынесены в internal/wbsapi (ADR-068, MR-4); здесь — обёртки.
 
-// wbsTextFields — текстовые поля: модели присылают их списком строк
-// (["критерий 1", "критерий 2"]), а в структурах это строка.
-var wbsTextFields = []string{"name", "description", "acceptanceCriteria", "constraints", "businessValue", "assumptions", "roleName", "complexityLabel"}
-
-// wbsFloatFields — числовые поля задач, которые модели присылают строкой.
-var wbsFloatFields = []string{"estimatedHours", "riskMultiplier", "dailyHours", "customRate"}
-
-// coerceWBSJSON приводит в массивах phases/epics/stories/tasks ответа модели
-// поля-ссылки к строкам, orderIndex к целому, числовые поля задач к числу,
-// а текстовые поля-списки склеивает в строку. Если ответ не
-// разбирается как JSON-объект, возвращается без изменений (дальше сработают
-// фолбэки parseArrayResponse).
-func coerceWBSJSON(raw string) string {
-	cleaned := cleanAIJSON(raw)
-	var obj map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(cleaned), &obj); err != nil {
-		return raw
-	}
-	changed := false
-	for _, key := range []string{"phases", "epics", "stories", "tasks"} {
-		arrRaw, ok := obj[key]
-		if !ok {
-			continue
-		}
-		var items []map[string]any
-		if err := json.Unmarshal(arrRaw, &items); err != nil {
-			continue
-		}
-		for _, it := range items {
-			for _, f := range wbsIDFields {
-				if v, ok := it[f]; ok {
-					it[f] = flexString(v)
-				}
-			}
-			if v, ok := it["orderIndex"]; ok {
-				it["orderIndex"] = flexInt(v)
-			}
-			for _, f := range wbsTextFields {
-				if v, ok := it[f]; ok {
-					it[f] = flexTextJoin(v)
-				}
-			}
-			for _, f := range wbsFloatFields {
-				if v, ok := it[f]; ok && v != nil {
-					it[f] = flexFloat(v)
-				}
-			}
-		}
-		b, err := json.Marshal(items)
-		if err != nil {
-			continue
-		}
-		obj[key] = b
-		changed = true
-	}
-	if !changed {
-		return raw
-	}
-	out, err := json.Marshal(obj)
-	if err != nil {
-		return raw
-	}
-	return string(out)
-}
-
-func flexString(v any) string {
-	switch x := v.(type) {
-	case nil:
-		return ""
-	case string:
-		return strings.TrimSpace(x)
-	case float64:
-		if x == math.Trunc(x) {
-			return strconv.FormatInt(int64(x), 10)
-		}
-		return strconv.FormatFloat(x, 'f', -1, 64)
-	default:
-		return strings.TrimSpace(fmt.Sprint(x))
-	}
-}
-
-func flexTextJoin(v any) string {
-	if arr, ok := v.([]any); ok {
-		parts := make([]string, 0, len(arr))
-		for _, x := range arr {
-			if t := flexString(x); t != "" {
-				parts = append(parts, t)
-			}
-		}
-		return strings.Join(parts, "\n")
-	}
-	return flexString(v)
-}
-
-func flexFloat(v any) float64 {
-	switch x := v.(type) {
-	case float64:
-		return x
-	case string:
-		t := strings.TrimSpace(strings.ReplaceAll(x, ",", "."))
-		// "8h", "8 ч" — берём числовой префикс.
-		end := 0
-		for end < len(t) && (t[end] >= '0' && t[end] <= '9' || t[end] == '.') {
-			end++
-		}
-		if f, err := strconv.ParseFloat(t[:end], 64); err == nil {
-			return f
-		}
-	}
-	return 0
-}
-
-func flexInt(v any) int {
-	switch x := v.(type) {
-	case float64:
-		return int(x)
-	case string:
-		if n, err := strconv.Atoi(strings.TrimSpace(x)); err == nil {
-			return n
-		}
-		if f, err := strconv.ParseFloat(strings.TrimSpace(x), 64); err == nil {
-			return int(f)
-		}
-	}
-	return 0
-}
+func coerceWBSJSON(raw string) string { return wbsapi.CoerceWBSJSON(raw) }
 
 // parseWBSStructure разбирает фазы/эпики/истории из ответа модели (с приведением
 // типов) и чинит иерархию через validateWBSStructure.
