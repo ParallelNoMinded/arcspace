@@ -15,24 +15,7 @@ import (
 // Код приводит декомпозицию к итоговым часам задачи (норматив × коэффициент),
 // чтобы цифры в обосновании не расходились с оценкой.
 
-// EstimateItem — одна работа в декомпозиции полной оценки.
-type EstimateItem struct {
-	Work  string  `json:"work"`
-	Hours float64 `json:"hours"`
-}
-
-// EstimateDetails — подробное обоснование оценки задачи.
-type EstimateDetails struct {
-	Breakdown   []EstimateItem `json:"breakdown,omitempty"`
-	Drivers     []string       `json:"drivers,omitempty"`
-	Assumptions string         `json:"assumptions,omitempty"`
-	AIRationale string         `json:"aiRationale,omitempty"`
-	// Confidence — "high" | "medium" | "low".
-	Confidence string `json:"confidence,omitempty"`
-	// BreakdownAdjusted — разбивка модели не сходилась с итоговыми часами и была
-	// пропорционально приведена к ним (часы задачи считает норматив, не модель).
-	BreakdownAdjusted bool `json:"breakdownAdjusted,omitempty"`
-}
+// EstimateItem и EstimateDetails — алиасы на internal/wbsapi (ADR-068, MR-4).
 
 var listSplitRe = regexp.MustCompile(`[\n;]+`)
 
