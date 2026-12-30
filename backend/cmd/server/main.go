@@ -1,4 +1,4 @@
-﻿// Build: 2026-09-01 - force rebuild to fix prod image cache issue
+// Build: 2026-09-01 - force rebuild to fix prod image cache issue
 package main
 
 import (

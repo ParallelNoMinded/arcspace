@@ -28,7 +28,8 @@ variables:
   NPM_CONFIG_REGISTRY: https://$MIRROR_HOST/npm/
 
 .go-job:
-  image: $MIRROR_HOST/library/golang:1.25-alpine
+  # Go 1.26: обновлённые по govulncheck x/net 0.64 и otel 1.47 требуют 1.26.
+  image: $MIRROR_HOST/library/golang:1.26-alpine
   variables:
     GOPATH: $CI_PROJECT_DIR/.go
   cache:
@@ -89,6 +90,21 @@ test-backend:
     # Правило 2: остановка на первом падении — агент чинит ошибку, а не ждёт
     # прогона всех пакетов на заведомо красном дереве.
     - go test -v -count=1 -failfast ./...
+
+# Покрытие тестов: считается всегда, но не валит пайплайн — цель ≥ 50%
+# пока не достигнута, а падающая джоба блокировала бы любые MR.
+coverage-backend:
+  extends: .go-job
+  stage: test
+  allow_failure: true
+  script:
+    - go test -coverprofile=coverage.out ./...
+    - go tool cover -func=coverage.out | tail -1
+    - |
+      TOTAL=$(go tool cover -func=coverage.out | tail -1 | awk '{print $3}' | tr -d '%')
+      echo "TOTAL_COVERAGE=$TOTAL"
+      awk -v t="$TOTAL" 'BEGIN { if (t+0 < 50) { printf "Покрытие %.1f%% ниже цели 50%%\n", t; exit 0 } printf "Покрытие %.1f%% — цель 50%% достигнута\n", t }'
+  coverage: '/total:\s+\(statements\)\s+(\d+\.\d+)%/'
 
 test-frontend:
   stage: test
