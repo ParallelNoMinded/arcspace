@@ -97,6 +97,26 @@ func (h *ProjectHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.handleExportHTML(w, r, projectID)
 		return
 	}
+	if len(parts) == 2 && parts[1] == "spec.md" {
+		h.handleSpec(w, r, projectID)
+		return
+	}
+	if len(parts) == 2 && parts[1] == "agent-guides" {
+		h.handleAgentGuides(w, r, projectID)
+		return
+	}
+	if len(parts) == 3 && parts[1] == "lld" {
+		h.handleLLD(w, r, projectID, parts[2])
+		return
+	}
+	if len(parts) == 3 && parts[1] == "mermaid" {
+		h.handleTabMermaid(w, r, projectID, parts[2])
+		return
+	}
+	if len(parts) == 3 && parts[1] == "alttext" {
+		h.handleTabAltText(w, r, projectID, parts[2])
+		return
+	}
 	if len(parts) == 2 && parts[1] == "code-model" {
 		h.handleCodeModel(w, r, projectID)
 		return
