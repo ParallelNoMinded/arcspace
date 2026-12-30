@@ -1,17 +1,13 @@
 package api
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"math"
 	"net/http"
-	"net/url"
 	"os"
 	"sort"
 	"strconv"
@@ -19,6 +15,7 @@ import (
 	"time"
 	"unicode"
 
+	"arcspace/backend/internal/gitlabx"
 	"arcspace/backend/internal/plantuml"
 
 	"github.com/jackc/pgx/v5"
@@ -94,11 +91,11 @@ func ExportToGitLab(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, 
 	}
 	projectName := slug + "-architecture"
 
-	client := &http.Client{Timeout: 60 * time.Second}
+	gl := gitlabx.NewClient(gitlabURL, gitlabToken, &http.Client{Timeout: 60 * time.Second})
 
 	namespaceID := 0
 	if strings.TrimSpace(reqBody.Namespace) != "" {
-		ns, err := gitlabResolveNamespace(ctx, client, gitlabURL, gitlabToken, strings.TrimSpace(reqBody.Namespace))
+		ns, err := gl.ResolveNamespace(ctx, strings.TrimSpace(reqBody.Namespace))
 		if err != nil {
 			slog.Error("resolve gitlab namespace", "error", err, "namespace", reqBody.Namespace)
 			JSONError(w, "gitlab error (namespace): "+err.Error(), http.StatusBadGateway)
@@ -107,7 +104,7 @@ func ExportToGitLab(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, 
 		namespaceID = ns
 	}
 
-	proj, err := gitlabCreateProject(ctx, client, gitlabURL, gitlabToken, projectName, slug, namespaceID)
+	proj, err := gl.CreateProject(ctx, projectName, slug, namespaceID)
 	if err != nil {
 		slog.Error("create gitlab project", "error", err)
 		JSONError(w, "gitlab error (create project): "+err.Error(), http.StatusBadGateway)
@@ -116,7 +113,11 @@ func ExportToGitLab(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, 
 
 	files, warnings := buildArchitectureFiles(&resp, requirements, slug, displayName, ctx)
 
-	filesCount, err := gitlabCommitFiles(ctx, client, gitlabURL, gitlabToken, proj.ID, displayName, files)
+	glFiles := make([]gitlabx.File, 0, len(files))
+	for _, f := range files {
+		glFiles = append(glFiles, gitlabx.File{Path: f.Path, Content: f.Content, Binary: f.Binary})
+	}
+	filesCount, err := gl.CommitFiles(ctx, proj.ID, displayName, glFiles)
 	if err != nil {
 		slog.Error("gitlab commit", "error", err)
 		JSONError(w, "gitlab error (commit): "+err.Error(), http.StatusBadGateway)
@@ -538,163 +539,6 @@ func slugify(s string) string {
 
 // --- GitLab API v4 ---
 
-func gitlabDo(ctx context.Context, client *http.Client, method, gitlabURL, token, path string, body any) ([]byte, error) {
-	base := strings.TrimRight(gitlabURL, "/")
-	var rdr io.Reader
-	if body != nil {
-		b, err := json.Marshal(body)
-		if err != nil {
-			return nil, err
-		}
-		rdr = bytes.NewReader(b)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, base+"/api/v4"+path, rdr)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("PRIVATE-TOKEN", token)
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	b, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode >= 400 {
-		return nil, &gitlabHTTPError{Method: method, Path: path, StatusCode: resp.StatusCode, Body: truncateStr(string(b), 300)}
-	}
-	return b, nil
-}
-
-// gitlabHTTPError сохраняет статус ответа: создание разрешено только когда
-// поиск вернул точный 404, а не при ошибке прав, лимита или сети.
-type gitlabHTTPError struct {
-	Method     string
-	Path       string
-	StatusCode int
-	Body       string
-}
-
-func (e *gitlabHTTPError) Error() string {
-	return fmt.Sprintf("%s %s: HTTP %d: %s", e.Method, e.Path, e.StatusCode, e.Body)
-}
-
-func gitlabNotFound(err error) bool {
-	var httpErr *gitlabHTTPError
-	return errors.As(err, &httpErr) && httpErr.StatusCode == http.StatusNotFound
-}
-
-func truncateStr(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n] + "…"
-}
-
-type gitlabNamespace struct {
-	ID       int    `json:"id"`
-	Path     string `json:"path"`
-	FullPath string `json:"full_path"`
-	Kind     string `json:"kind"`
-}
-
-func gitlabResolveNamespace(ctx context.Context, client *http.Client, gitlabURL, token, name string) (int, error) {
-	b, err := gitlabDo(ctx, client, http.MethodGet, gitlabURL, token,
-		"/namespaces?search="+url.QueryEscape(name), nil)
-	if err != nil {
-		return 0, err
-	}
-	var list []gitlabNamespace
-	if err := json.Unmarshal(b, &list); err != nil {
-		return 0, fmt.Errorf("unexpected namespaces response: %w", err)
-	}
-	for _, ns := range list {
-		if ns.FullPath == name || ns.Path == name {
-			return ns.ID, nil
-		}
-	}
-	if len(list) > 0 {
-		return list[0].ID, nil
-	}
-	return 0, fmt.Errorf("namespace %q not found", name)
-}
-
-type gitlabNewProject struct {
-	Name          string `json:"name"`
-	Path          string `json:"path"`
-	NamespaceID   int    `json:"namespace_id,omitempty"`
-	Visibility    string `json:"visibility"`
-	DefaultBranch string `json:"default_branch"`
-}
-
-type gitlabProjectInfo struct {
-	ID     int    `json:"id"`
-	WebURL string `json:"web_url"`
-}
-
-func gitlabCreateProject(ctx context.Context, client *http.Client, gitlabURL, token, name, path string, namespaceID int) (*gitlabProjectInfo, error) {
-	b, err := gitlabDo(ctx, client, http.MethodPost, gitlabURL, token, "/projects", gitlabNewProject{
-		Name:          name,
-		Path:          path,
-		NamespaceID:   namespaceID,
-		Visibility:    "internal",
-		DefaultBranch: "main",
-	})
-	if err != nil {
-		return nil, err
-	}
-	var p gitlabProjectInfo
-	if err := json.Unmarshal(b, &p); err != nil {
-		return nil, fmt.Errorf("unexpected create response: %w", err)
-	}
-	if p.ID == 0 {
-		return nil, fmt.Errorf("unexpected create response: %s", truncateStr(string(b), 200))
-	}
-	return &p, nil
-}
-
-type gitlabCommitAction struct {
-	Action   string `json:"action"`
-	FilePath string `json:"file_path"`
-	Content  string `json:"content"`
-	Encoding string `json:"encoding,omitempty"`
-}
-
-type gitlabCommitReq struct {
-	Branch        string               `json:"branch"`
-	CommitMessage string               `json:"commit_message"`
-	Actions       []gitlabCommitAction `json:"actions"`
-}
-
-func gitlabCommitFiles(ctx context.Context, client *http.Client, gitlabURL, token string, projectID int, commitMsg string, files []gitlabFile) (int, error) {
-	if len(files) == 0 {
-		return 0, fmt.Errorf("no files to commit")
-	}
-	actions := make([]gitlabCommitAction, 0, len(files))
-	for _, f := range files {
-		a := gitlabCommitAction{Action: "create", FilePath: f.Path, Content: f.Content}
-		if f.Binary {
-			a.Encoding = "base64"
-		}
-		actions = append(actions, a)
-	}
-	_, err := gitlabDo(ctx, client, http.MethodPost, gitlabURL, token,
-		fmt.Sprintf("/projects/%d/repository/commits", projectID),
-		gitlabCommitReq{
-			Branch:        "main",
-			CommitMessage: "Architecture export from ArcSpace: " + commitMsg,
-			Actions:       actions,
-		})
-	if err != nil {
-		return 0, err
-	}
-	return len(actions), nil
-}
 
 // architectureCITemplate — копия шаблона architecture/.gitlab-ci.yml (рендер схем, отчёт, Pages).
 const architectureCITemplate = `stages:
