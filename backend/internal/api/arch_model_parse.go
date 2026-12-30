@@ -7,21 +7,22 @@ import (
 )
 
 func parseArchModel(raw string) (*ArchModel, error) {
-	var m ArchModel
-	if err := json.Unmarshal([]byte(cleanAIJSON(raw)), &m); err != nil {
-		var wrap struct {
-			Model ArchModel `json:"archModel"`
-		}
-		if err2 := json.Unmarshal([]byte(cleanAIJSON(raw)), &wrap); err2 != nil {
-			return nil, fmt.Errorf("разбор ArchModel: %w", err)
-		}
-		m = wrap.Model
+	var response struct {
+		ArchModel
+		Wrapped *ArchModel `json:"archModel"`
+	}
+	if err := json.Unmarshal([]byte(cleanAIJSON(raw)), &response); err != nil {
+		return nil, fmt.Errorf("разбор ArchModel: %w", err)
+	}
+	m := &response.ArchModel
+	if response.Wrapped != nil && m.System.Name == "" && len(m.Containers) == 0 {
+		m = response.Wrapped
 	}
 	m.Normalize()
 	if err := m.Valid(); err != nil {
 		return nil, err
 	}
-	return &m, nil
+	return m, nil
 }
 
 // absorbSpecEdits — операции, добавленные архитектором в контракт вручную,

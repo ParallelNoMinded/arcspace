@@ -174,6 +174,10 @@ func ParseDSTasks(raw string) ([]DSTask, error) {
 // выше, не добавляется, а попадает в Skipped. Задача без описания отбрасывается: DS получает
 // задачи с полным описанием.
 func BuildProposal(proposed []DSTask, existing, others []ExistingTask, stories []StoryRef) Proposal {
+	return buildProposal(proposed, existing, others, stories, existingDuplicates(existing, others))
+}
+
+func buildProposal(proposed []DSTask, existing, others []ExistingTask, stories []StoryRef, dupOf map[string]string) Proposal {
 	p := Proposal{Changes: []Change{}, CreatedAt: time.Now().UTC()}
 	storySet := map[string]bool{}
 	for _, s := range stories {
@@ -184,7 +188,6 @@ func BuildProposal(proposed []DSTask, existing, others []ExistingTask, stories [
 		byID[e.ID] = e
 	}
 	matched := map[string]bool{}
-	dupOf := existingDuplicates(existing, others)
 	for i, t := range proposed {
 		t.Name, t.MLRef, t.Role = strings.TrimSpace(t.Name), strings.TrimSpace(t.MLRef), strings.TrimSpace(t.Role)
 		t.MLRef = normalizeMLRef(t.MLRef)
@@ -323,6 +326,16 @@ func validRole(r string) bool {
 
 // ProposeTasks запрашивает у модели DS-задачи по документам и строит предложение.
 func ProposeTasks(ctx context.Context, llm LLM, docs []Doc, stories []StoryRef, existing, others []ExistingTask, notes string) (Proposal, error) {
+	return proposeTasks(ctx, llm, docs, stories, existing, others, notes, existingDuplicates(existing, others))
+}
+
+// EstimateFixedTasks сохраняет состав работ внешней WBS. У разных ID могут быть похожие названия.
+func EstimateFixedTasks(ctx context.Context, llm LLM, docs []Doc, stories []StoryRef, existing []ExistingTask) (Proposal, error) {
+	const notes = "Режим Radar. Оцени ровно по одному разу каждую существующую задачу ML-инженера, сохрани её id, название, роль и storyId. Нулевые часы означают отсутствие оценки. Укажи целое число часов и обоснование для каждой задачи. Не добавляй и не удаляй задачи."
+	return proposeTasks(ctx, llm, docs, stories, existing, nil, notes, nil)
+}
+
+func proposeTasks(ctx context.Context, llm LLM, docs []Doc, stories []StoryRef, existing, others []ExistingTask, notes string, dupOf map[string]string) (Proposal, error) {
 	raw, err := llm.Complete(ctx, "mldelivery.tasks", tasksPrompt(docs, stories, existing, others, notes), false)
 	if err != nil {
 		return Proposal{}, fmt.Errorf("mldelivery: DS-задачи: %w", err)
@@ -336,7 +349,7 @@ func ProposeTasks(ctx context.Context, llm LLM, docs []Doc, stories []StoryRef, 
 			return Proposal{}, err
 		}
 	}
-	return BuildProposal(tasks, existing, others, stories), nil
+	return buildProposal(tasks, existing, others, stories, dupOf), nil
 }
 
 var (

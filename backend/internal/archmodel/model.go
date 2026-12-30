@@ -67,6 +67,29 @@ type Field struct {
 	Default string   `json:"default,omitempty"`
 }
 
+// UnmarshalJSON сохраняет числовые и логические SQL DEFAULT как текст.
+// json.RawMessage позволяет не округлять большие целые через float64.
+func (f *Field) UnmarshalJSON(data []byte) error {
+	type plain Field
+	wire := struct {
+		*plain
+		Default json.RawMessage `json:"default"`
+	}{plain: (*plain)(f)}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	if len(wire.Default) == 0 {
+		return nil
+	}
+	switch wire.Default[0] {
+	case 't', 'f', '-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
+		f.Default = string(wire.Default)
+		return nil
+	default:
+		return json.Unmarshal(wire.Default, &f.Default)
+	}
+}
+
 type Table struct {
 	ID     string  `json:"id"`
 	Name   string  `json:"name"`

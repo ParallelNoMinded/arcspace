@@ -129,7 +129,8 @@ func WithSessionID(ctx context.Context, sid string) context.Context {
 	return context.WithValue(ctx, sessionIDCtxKey{}, sid)
 }
 
-func sessionIDFromContext(ctx context.Context) string {
+// SessionIDFromContext возвращает идентификатор сессии для корреляции запроса с заданием.
+func SessionIDFromContext(ctx context.Context) string {
 	if sid, ok := ctx.Value(sessionIDCtxKey{}).(string); ok {
 		return sid
 	}
@@ -151,7 +152,7 @@ func (t *providerTransport) RoundTrip(req *http.Request) (*http.Response, error)
 		clone.Header.Set("User-Agent", "claude-cli/2.1.158 (external, sdk-cli)")
 		clone.Header.Set("Originator", "claude-cli")
 	}
-	if sid := sessionIDFromContext(req.Context()); sid != "" {
+	if sid := SessionIDFromContext(req.Context()); sid != "" {
 		clone.Header.Set(SessionHeader, sid)
 	}
 	base := t.base
@@ -401,7 +402,7 @@ func (p *OpenAICompatibleProvider) Complete(ctx context.Context, req CompletionR
 		}
 		return nil, fmt.Errorf("openai-compatible provider not configured")
 	}
-	if p.requiresSessionID() && sessionIDFromContext(ctx) == "" {
+	if p.requiresSessionID() && SessionIDFromContext(ctx) == "" {
 		return nil, fmt.Errorf("openai-compatible provider %q: x-opencode-session required", p.name)
 	}
 
@@ -1099,7 +1100,7 @@ func (p *OpenAICompatibleProvider) CompleteStream(ctx context.Context, req Compl
 		}
 		return nil, fmt.Errorf("openai-compatible provider not configured")
 	}
-	if p.requiresSessionID() && sessionIDFromContext(ctx) == "" {
+	if p.requiresSessionID() && SessionIDFromContext(ctx) == "" {
 		return nil, fmt.Errorf("openai-compatible provider %q: x-opencode-session required", p.name)
 	}
 

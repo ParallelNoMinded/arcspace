@@ -123,12 +123,11 @@ export const useAnalyze = () => {
     };
   }, []);
 
-  // diagram === undefined (или пустая диаграмма без контента) — удаляет ключ:
-  // вкладка снова считается «несгенерированной» и генерируется on-demand.
+  // undefined удаляет вкладку из состояния. Пустой исходник может быть ручной правкой.
   const setDiagram = useCallback((tab: C4Tab, diagram?: C4Diagram) => {
     setDiagrams(prev => {
       const next = { ...prev };
-      if (diagram && (diagram.pumlCode || diagram.openapiSpec || diagram.summary)) {
+      if (diagram) {
         next[tab] = diagram;
       } else {
         delete next[tab];

@@ -61,7 +61,7 @@ func fakeOutlineWriter(t *testing.T) (*httptest.Server, map[string]map[string]an
 				w.WriteHeader(http.StatusNotFound)
 				return
 			}
-			if d["deletedAt"] != nil { // документ в корзине
+			if d["deletedAt"] != nil || d["readonly"] != nil { // документ в корзине или у токена нет прав
 				w.WriteHeader(http.StatusForbidden)
 				return
 			}

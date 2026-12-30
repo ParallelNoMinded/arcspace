@@ -67,7 +67,11 @@ All architectural decisions for ArcSpace are recorded as ADR files in this direc
 | [061](061-ml-delivery-pipeline.md) | ML Delivery Pipeline в проекте ArcSpace | Proposed | 2026-11-09 |
 | [062](062-ml-delivery-review-quality.md) | Проверка и метрики ML Delivery | Proposed | 2026-11-18 |
 | [063](063-mai-ship-pilot.md) | Пилот MAI Ship в режиме observe | Proposed | 2026-12-02 |
-| [064](064-gpu-calc-tariffs.md) | Тарифы, сметы и режимы обработки в GPU-калькуляторе | Accepted | 2026-08-08 |
+| [064](064-diagram-service.md) | Генерация схем для внешних сервисов | Proposed | 2026-12-15 |
+| [065](065-diagrams-https.md) | HTTPS-доступ к сервису диаграмм | Proposed | 2026-12-16 |
+| [066](066-radar.md) | Оценка DS-задач через Radar | Proposed | 2026-12-23 |
+| [067](067-gpu-calc-tariffs.md) | Тарифы, сметы и режимы обработки в GPU-калькуляторе | Accepted | 2026-08-08 |
+| [068](068-api-split-gitlabx.md) | Разделение `internal/api` — вынос GitLab-клиента в `internal/gitlabx` | Accepted | 2026-12-30 |
 
 ## Нумерация
 

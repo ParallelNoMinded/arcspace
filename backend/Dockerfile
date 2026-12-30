@@ -25,7 +25,8 @@ COPY backend/ ./
 COPY skills/ ./skills/
 COPY template/ /template/
 COPY --from=frontend-builder /app/dist/ ./cmd/server/dist/
-RUN CGO_ENABLED=0 go build -o /app/arcspace ./cmd/server
+RUN CGO_ENABLED=0 go build -o /app/arcspace ./cmd/server && \
+    CGO_ENABLED=0 go build -o /app/arcspace-diagrams ./cmd/diagrams
 
 # ===== Stage 3: Runtime =====
 FROM ${DOCKERHUB_REGISTRY}/library/alpine:3.20
@@ -40,6 +41,7 @@ RUN sed -i "s#https\?://dl-cdn.alpinelinux.org/alpine#${APK_MIRROR}#" /etc/apk/r
     adduser -u 1001 -S appuser -G appgroup
 
 COPY --from=backend-builder /app/arcspace /usr/local/bin/arcspace
+COPY --from=backend-builder /app/arcspace-diagrams /usr/local/bin/arcspace-diagrams
 COPY --from=backend-builder /app/skills /skills
 COPY --from=backend-builder /template /template
 COPY scripts/plantuml/plantuml-1.2026.6.jar /usr/local/lib/plantuml.jar

@@ -57,6 +57,21 @@ type ProviderStore struct {
 	Providers []AIProvider
 }
 
+// ProvidersFromEnv возвращает встроенных провайдеров для автономного
+// процесса. Сохранённые в ArcSpace настройки и Vault здесь не участвуют.
+func ProvidersFromEnv() *ProviderStore {
+	store := &ProviderStore{}
+	store.mergeBuiltIn()
+	for i := range store.Providers {
+		p := &store.Providers[i]
+		p.APIKey = strings.TrimSpace(p.APIKey)
+		p.Model = strings.TrimSpace(p.Model)
+		p.Model2 = strings.TrimSpace(p.Model2)
+		p.Enabled = p.APIKey != "" && p.Model != ""
+	}
+	return store
+}
+
 func LoadProviders(skillsDir string) *ProviderStore {
 	store := &ProviderStore{
 		path:      filepath.Join(skillsDir, "providers.json"),

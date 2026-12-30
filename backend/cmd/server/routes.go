@@ -5,6 +5,7 @@ import (
 	"embed"
 	"io/fs"
 	"net/http"
+	"os"
 	"path"
 	"strings"
 
@@ -264,6 +265,13 @@ func registerRoutes(
 			return hermesUpstream(ctx, router.TaskRouting(), providers, vlt)
 		}
 		mux.Handle(api.HermesLLMPrefix+"/", (&api.HermesLLMProxy{Token: api.MCPTokenFromEnv(), Upstream: hermesLLM}).Handler())
+		diagramsLLM := &api.HermesLLMProxy{
+			Token: strings.TrimSpace(os.Getenv("DIAGRAMS_LLM_TOKEN")),
+			Upstream: func(ctx context.Context) api.HermesUpstream {
+				return diagramUpstream(ctx, router.TaskRouting(), providers, vlt)
+			},
+		}
+		diagramsLLM.RegisterDiagrams(mux)
 		// Модель группы «Hermes» (администрирование) — в задачах Hermes и в сведениях о WBS.
 		api.SetHermesModelResolver(func(ctx context.Context) string { return hermesLLM(ctx).Model })
 		// Калибровка Hermes по экспертным оценкам «Доли» (ADR-031) и руководство

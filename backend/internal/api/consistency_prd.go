@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"arcspace/backend/internal/passport"
+
+	"go.yaml.in/yaml/v3"
 )
 
 var (
@@ -23,8 +25,19 @@ var (
 func prdConformanceFindings(in CheckInput) []ConsistencyFinding {
 	var out []ConsistencyFinding
 	deploy := in.Diagrams["deploy"]
-	if strings.TrimSpace(in.PRD) == "" || strings.TrimSpace(deploy) == "" {
+	if strings.TrimSpace(in.PRD) == "" {
 		return nil
+	}
+	// Привязка к PRD исключает автоисправление API по упоминанию стороннего сервиса.
+	if endpointsDisjoint(in.PRD, in.Spec) {
+		out = append(out, ConsistencyFinding{
+			Category: "api", Severity: string(SevMajor), Location: "PRD: операции OpenAPI",
+			Message:    "Ни одна указанная в PRD пара HTTP-метод и путь не найдена в OpenAPI",
+			Suggestion: "Сверьте операции сервиса с PRD и отделите вызовы внешних систем.",
+		})
+	}
+	if strings.TrimSpace(deploy) == "" {
+		return out
 	}
 	p := passport.DetectPlatform(in.PRD)
 	cite := func(field string) string {
@@ -63,6 +76,9 @@ func prdConformanceFindings(in CheckInput) []ConsistencyFinding {
 			Location:   "deploy: песочница",
 			Suggestion: "Вынесите исполнение кода в отдельный пул узлов без доступа в сеть.",
 		})
+	}
+	if p.Sandbox {
+		out = append(out, sandboxStorageFindings(parseC4(deploy))...)
 	}
 	// Semantic Deploy checks use stable node aliases, not translated text. The
 	// same capability registry supplies the renderer and the linter contract.
@@ -172,4 +188,64 @@ func specStoryRefs(spec string) (map[string]bool, bool) {
 		}
 	}
 	return refs, len(ms) > 0
+}
+
+// В PRD могут упоминаться сторонние API. Отмечаем только полное отсутствие
+// совпадений, не требуя добавлять в контракт каждый встреченный URL.
+func endpointsDisjoint(prd, spec string) bool {
+	if spec == "" {
+		return false
+	}
+	mentioned := httpVerbRe.FindAllStringSubmatch(prd, -1)
+	if len(mentioned) == 0 {
+		return false
+	}
+	var doc struct {
+		Paths map[string]map[string]yaml.Node
+	}
+	if yaml.Unmarshal([]byte(spec), &doc) != nil {
+		return false
+	}
+	known := make(map[apiEndpoint]bool)
+	for path, methods := range doc.Paths {
+		if _, ref := methods["$ref"]; ref {
+			return false
+		}
+		for method := range methods {
+			switch method {
+			case "get", "post", "put", "patch", "delete":
+				known[apiEndpoint{Method: strings.ToUpper(method), Path: normEndpointPath(path)}] = true
+			}
+		}
+	}
+	for _, m := range mentioned {
+		if known[apiEndpoint{Method: m[1], Path: normEndpointPath(m[2])}] {
+			return false
+		}
+	}
+	return len(known) > 0
+}
+
+// Для пула без сети прямой доступ к отдельному хранилищу противоречит
+// изоляции. Связи с оркестратором и локальными компонентами не затрагиваем.
+func sandboxStorageFindings(d pumlDiagram) []ConsistencyFinding {
+	isolated, storage := map[string]bool{}, map[string]bool{}
+	for _, e := range d.Elems {
+		if e.Parent == "dn_sandbox_pool" {
+			isolated[e.ID] = true
+		} else if e.DB || e.Queue {
+			storage[e.ID] = true
+		}
+	}
+	var out []ConsistencyFinding
+	for _, rel := range d.Rels {
+		if isolated[rel[0]] && storage[rel[1]] {
+			out = append(out, ConsistencyFinding{
+				Category: "security", Severity: string(SevBlocker), Location: "deploy: " + rel[0] + " → " + rel[1],
+				Message:    "Исполнитель из пула без сети напрямую обращается к внешнему хранилищу или очереди",
+				Suggestion: "Перенесите доступ к данным в сервис вне изолированного пула.",
+			})
+		}
+	}
+	return out
 }

@@ -1,6 +1,6 @@
 package api
 
-// ML Delivery Pipeline проекта (docs/estimation-automation, ADR-061): флаг DS-части,
+// ML Delivery Pipeline проекта (ADR-061): флаг DS-части,
 // ссылка на тред Opportunity в Rocket Chat и его загрузка. Состояние лежит в
 // saved_projects.result.mlDelivery, текст треда — в таблице ml_delivery_sources.
 //

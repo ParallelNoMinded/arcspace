@@ -154,3 +154,78 @@ func TestCheckConsistency_RollupMultipartJDBC(t *testing.T) {
 		t.Error("missing estimate/major frontend-hours finding")
 	}
 }
+
+func TestPRDSandboxStorage(t *testing.T) {
+	const deploy = `Deployment_Node(dn_sandbox_pool, "Изолированный пул", "Без доступа в сеть") {
+ Container(runner, "Исполнитель", "gVisor")
+}
+ContainerDb(db, "Данные", "PostgreSQL")
+Container(api, "API", "Go")
+`
+	for _, tc := range []struct {
+		rel     string
+		blocked bool
+	}{
+		{"Rel_D(runner, db, \"Запись\", \"SQL\")", true},
+		{"Rel_D(api, db, \"Запись\", \"SQL\")", false},
+		{"Rel_D(api, runner, \"Запуск\", \"\")", false},
+	} {
+		in := CheckInput{PRD: "Код студента выполняется в изолированной среде без доступа в сеть.", Diagrams: map[string]string{"deploy": deploy + tc.rel}}
+		rep := CheckConsistency(in)
+		if (rep.Verdict == "fail") != tc.blocked {
+			t.Errorf("%s: %+v", tc.rel, rep.Findings)
+		}
+	}
+}
+
+func TestPRDOperations(t *testing.T) {
+	const spec = "openapi: 3.0.3\npaths:\n  /items/{itemId}:\n    get:\n      summary: Read\n  /jobs/{id}:cancel:\n    post: {summary: Cancel}\n"
+	for _, tc := range []struct {
+		prd      string
+		mismatch bool
+	}{
+		{"Получить GET /api/v1/items/{id}.", false},
+		{"GET /other, GET /items/{id}", false},
+		{"POST /items/{id}", true},
+		{"GET /orders", true},
+		{"POST /jobs/{id}:cancel", false},
+		{"Каталог", false},
+	} {
+		findings := prdConformanceFindings(CheckInput{PRD: tc.prd, Spec: spec})
+		if (len(findings) > 0) != tc.mismatch {
+			t.Errorf("%s: %+v", tc.prd, findings)
+		}
+	}
+}
+
+func TestPRDPartnerAPIDoesNotTriggerRepair(t *testing.T) {
+	findings := prdConformanceFindings(CheckInput{PRD: "Вызвать у партнёра POST /notify", Spec: "paths:\n  /items:\n    get: {}"})
+	tabs, _, _, _ := consistencyFeedback(nil, ConsistencyReport{Findings: findings})
+	if len(findings) != 1 || len(tabs) != 0 {
+		t.Fatalf("findings=%v repair=%v", findings, tabs)
+	}
+}
+
+func TestCheckConsistency_C1ExternalSystems(t *testing.T) {
+	const c1 = `System_Ext(crm, "CRM")`
+	const c2 = `Container(api, "API", "Go")`
+	const deploy = `Deployment_Node(runtime, "Runtime", "VM")`
+	for _, tc := range []struct {
+		name, c2, deploy string
+		missing          bool
+	}{
+		{"C1 only", "", "", false},
+		{"empty lower levels", " ", "\n", false},
+		{"missing in C2", c2, "", true},
+		{"missing in Deploy", "", deploy, true},
+		{"present in C2", consC2, deploy, false},
+		{"present in Deploy", c2, deploy + "\n" + c1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rep := CheckConsistency(CheckInput{Diagrams: map[string]string{"c1": c1, "c2": tc.c2, "deploy": tc.deploy}})
+			if hasFinding(rep, "structure", "major", "c1: crm") != tc.missing {
+				t.Errorf("findings: %+v", rep.Findings)
+			}
+		})
+	}
+}

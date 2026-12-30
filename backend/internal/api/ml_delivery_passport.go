@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"arcspace/backend/internal/mldelivery"
@@ -13,11 +14,17 @@ import (
 
 func approvedMLContext(ctx context.Context, pool *pgxpool.Pool, projectID string) string {
 	st, err := loadMLDelivery(ctx, pool, projectID)
-	if err != nil || !st.HasDS || st.Stale || st.DocsStatus != mldelivery.StatusApproved || st.Approval == nil || st.Approval.Version != st.DocsVersion {
+	if err != nil {
+		// Без лога сбой незаметно отключал бы опору генерации на утверждённые документы.
+		slog.Warn("ml-delivery: state not loaded, approved documents skipped in generation context", "project", projectID, "error", err)
+		return ""
+	}
+	if !st.HasDS || st.Stale || st.DocsStatus != mldelivery.StatusApproved || st.Approval == nil || st.Approval.Version != st.DocsVersion {
 		return ""
 	}
 	docs, err := loadMLDocs(ctx, pool, projectID)
 	if err != nil {
+		slog.Warn("ml-delivery: approved documents not loaded, skipped in generation context", "project", projectID, "error", err)
 		return ""
 	}
 	return "## Утверждённые документы ML Delivery Pipeline\nСоблюдай решения и ограничения документов. Нерешённые TBD не считай утверждёнными фактами.\n" + mldelivery.DocsContext(docs)

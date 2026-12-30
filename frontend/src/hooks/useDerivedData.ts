@@ -35,8 +35,9 @@ export function useDerivedData({
   activeC4Tab, diagrams, pumlCode, allNorms, matchedTasks, selectedNormId,
 }: UseDerivedDataParams): UseDerivedDataResult {
   const currentPumlCode = useMemo(() => {
-    if (activeC4Tab === "c1") return diagrams.c1?.pumlCode || pumlCode;
-    if (activeC4Tab === "c2") return diagrams.c2?.pumlCode || pumlCode;
+    if (activeC4Tab === "c1" || activeC4Tab === "c2") {
+      return diagrams[activeC4Tab]?.pumlCode ?? pumlCode;
+    }
     const d = diagrams[activeC4Tab];
     if (!d) return "";
     if (activeC4Tab === "api" && d.openapiSpec) return d.openapiSpec;
