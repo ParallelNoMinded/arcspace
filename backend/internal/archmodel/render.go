@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"arcspace/backend/internal/c4puml"
+	"arcspace/backend/internal/platforms"
 )
 
 // Tabs — схемы, которые рисуются из модели.
@@ -363,12 +364,18 @@ func renderDeploy(m *Model) (string, string) {
 			app = append(app, c)
 		}
 	}
-	cloud, cloudType := p.Provider, "Облачный провайдер"
-	if cloud == "" {
-		cloud, cloudType = "Размещение не задано в PRD", "Требует решения"
+	// Платформа — из единого справочника (platforms): вендоры ArchFlow
+	// (AWS, Azure, GCP) в продукт не входят и становятся явным пробелом.
+	plat := platforms.ResolveOrUnknown(p.Provider)
+	cloud, cloudType := plat.Name, "Облачный провайдер"
+	if plat.ID == platforms.KindUnknown {
+		cloud, cloudType = platforms.Unknown.Name, "Требует решения"
 	}
 	if p.Region != "" {
 		cloudType = "Регион " + p.Region
+	}
+	if plat.ID != platforms.KindUnknown {
+		cloudType += ", " + plat.CostNote()
 	}
 
 	var b strings.Builder

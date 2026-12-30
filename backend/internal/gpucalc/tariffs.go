@@ -3,6 +3,8 @@ package gpucalc
 import (
 	"fmt"
 	"time"
+
+	"arcspace/backend/internal/platforms"
 )
 
 // VmOffer — тарифное предложение на виртуальную машину с GPU.
@@ -79,13 +81,17 @@ func EstimateSizing(result SizingResult, offer VmOffer, reqsPerMonth int64) Esti
 }
 
 // DefaultOffers возвращает набор тарифных предложений по умолчанию.
-// В реальном приложении тарифы должны загружаться из БД с датой действия.
+// Провайдеры берутся из единого справочника platforms (Cloud.ru, Yandex Cloud,
+// on-prem): вендоры ArchFlow в продукт не входят.
 func DefaultOffers() []VmOffer {
 	now := time.Now()
+	cloudru, _ := platforms.ByID(platforms.KindCloudRu)
+	yandex, _ := platforms.ByID(platforms.KindYandex)
+	onprem, _ := platforms.ByID(platforms.KindOnPrem)
 	return []VmOffer{
 		{
 			ID:           "cloudru-ci2-a100",
-			Provider:     "Cloud.ru",
+			Provider:     cloudru.Name,
 			Platform:     "CI2",
 			GPUModel:     "A100",
 			GPUCount:     2,
@@ -100,7 +106,7 @@ func DefaultOffers() []VmOffer {
 		},
 		{
 			ID:           "yandexcloud-y1-a100",
-			Provider:     "Yandex Cloud",
+			Provider:     yandex.Name,
 			Platform:     "Y1",
 			GPUModel:     "A100",
 			GPUCount:     1,
@@ -115,7 +121,7 @@ func DefaultOffers() []VmOffer {
 		},
 		{
 			ID:           "onprem-a100",
-			Provider:     "on-prem",
+			Provider:     onprem.Name,
 			Platform:     "own",
 			GPUModel:     "A100",
 			GPUCount:     2,
