@@ -10,7 +10,7 @@ import { RiskPanel } from "../components/RiskPanel";
 import { NormRiskPanel } from "../components/NormRiskPanel";
 import { RegenerateModal } from "../components/RegenerateModal";
 import { EditableProjectTitle } from "../components/EditableProjectTitle";
-import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, Wrench, Link as LinkIcon, RefreshCw, Activity, Gauge, ShieldCheck, GraduationCap, ListTree, AlertTriangle, Users, SlidersHorizontal, MessageSquarePlus, BookOpen, Sparkles, Waves, Package, Bell } from "lucide-react";
+import { Layers, Cpu, Calculator, PanelRightClose, PanelRightOpen, FolderOpen, Settings as SettingsIcon, Bot, FileText, Wrench, Link as LinkIcon, RefreshCw, Activity, Gauge, ShieldCheck, GraduationCap, ListTree, AlertTriangle, Users, SlidersHorizontal, MessageSquarePlus, BookOpen, Sparkles, Waves, Package, Bell, Download } from "lucide-react";
 import { useUIState, useUIActions } from "../context/DashboardContext";
 import { useDiagramState, useDiagramActions } from "../context/DiagramContext";
 import { useNormsState, useNormsActions } from "../context/NormsContext";
@@ -238,6 +238,18 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                 title: s.projectId ? pkg.title : "Откройте проект, чтобы скачать пакет",
                 onClick: () => { if (s.projectId && s.projectId !== "saving...") setPackageOpen(pkg); },
               })),
+              {
+                id: "arch-export-html",
+                label: "Скачать HTML-вьюер",
+                icon: <Download className="w-3.5 h-3.5 text-emerald-400" />,
+                title: s.projectId && s.projectId !== "saving..."
+                  ? "Одна страница со всеми схемами, сводками и проверкой раскладки"
+                  : "Откройте проект, чтобы скачать вьюер",
+                onClick: () => {
+                  if (!s.projectId || s.projectId === "saving...") return;
+                  window.location.href = `/api/projects/${s.projectId}/export.html`;
+                },
+              },
             ]}
           />
           <NavDropdown
