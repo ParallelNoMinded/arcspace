@@ -250,6 +250,42 @@ export function DashboardPage({ projectName }: DashboardPageProps) {
                   window.location.href = `/api/projects/${s.projectId}/export.html`;
                 },
               },
+              {
+                id: "arch-export-spec",
+                label: "Скачать spec.md",
+                icon: <Download className="w-3.5 h-3.5 text-emerald-400" />,
+                title: s.projectId && s.projectId !== "saving..."
+                  ? "Markdown-спецификация архитектуры из модели: контейнеры, связи, данные, API, сценарии"
+                  : "Откройте проект, чтобы скачать спецификацию",
+                onClick: () => {
+                  if (!s.projectId || s.projectId === "saving...") return;
+                  window.location.href = `/api/projects/${s.projectId}/spec.md`;
+                },
+              },
+              {
+                id: "arch-export-claude",
+                label: "Скачать CLAUDE.md",
+                icon: <Download className="w-3.5 h-3.5 text-emerald-400" />,
+                title: s.projectId && s.projectId !== "saving..."
+                  ? "Правила для кодинг-агента: стек, сервисы, взаимодействие, ограничения"
+                  : "Откройте проект, чтобы скачать файл",
+                onClick: () => {
+                  if (!s.projectId || s.projectId === "saving...") return;
+                  window.location.href = `/api/projects/${s.projectId}/agent-guides?format=claude`;
+                },
+              },
+              {
+                id: "arch-export-agents",
+                label: "Скачать AGENTS.md",
+                icon: <Download className="w-3.5 h-3.5 text-emerald-400" />,
+                title: s.projectId && s.projectId !== "saving..."
+                  ? "Правила для кодинг-агента (AGENTS.md)"
+                  : "Откройте проект, чтобы скачать файл",
+                onClick: () => {
+                  if (!s.projectId || s.projectId === "saving...") return;
+                  window.location.href = `/api/projects/${s.projectId}/agent-guides?format=agents`;
+                },
+              },
             ]}
           />
           <NavDropdown
