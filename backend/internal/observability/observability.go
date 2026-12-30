@@ -15,7 +15,6 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
-	"go.opentelemetry.io/otel/log/global"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/sdk/log"
 	"go.opentelemetry.io/otel/sdk/resource"
@@ -126,7 +125,7 @@ func Init(ctx context.Context, cfg Config) (*Runtime, error) {
 			log.WithResource(res),
 			log.WithProcessor(log.NewBatchProcessor(logExp)),
 		)
-		global.SetLoggerProvider(lp)
+		otel.SetLoggerProvider(lp)
 		rt.shutdown = append(rt.shutdown, lp.Shutdown)
 		// Мультиплекс: существующий stdout-хендлер (настройки main.go сохраняются)
 		// + OTLP-мост. Все slog-вызовы кодовой базы автоматически летят в Loki.
