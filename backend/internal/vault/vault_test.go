@@ -132,6 +132,39 @@ func TestTruncate(t *testing.T) {
 	}
 }
 
+// Load без ключа в окружении и без файла — vault выключен, но не паникует.
+func TestLoadWithoutKey(t *testing.T) {
+	t.Setenv("VAULT_MASTER_KEY", "")
+	t.Setenv("VAULT_MASTER_KEY_FILE", "/nonexistent/path/to/key")
+	v := Load(nil)
+	if v == nil {
+		t.Fatal("Load must return a vault even without key")
+	}
+	if v.Enabled() {
+		t.Error("vault without key must be disabled")
+	}
+}
+
+// Load с валидным hex-ключом в окружении — vault включён.
+func TestLoadWithEnvKey(t *testing.T) {
+	t.Setenv("VAULT_MASTER_KEY_FILE", "/nonexistent/path/to/key")
+	t.Setenv("VAULT_MASTER_KEY", strings.Repeat("ab", 32))
+	v := Load(nil)
+	if !v.Enabled() {
+		t.Error("vault with valid hex key must be enabled")
+	}
+}
+
+// Load с невалидным ключом — vault выключен, без паники.
+func TestLoadWithInvalidKey(t *testing.T) {
+	t.Setenv("VAULT_MASTER_KEY_FILE", "/nonexistent/path/to/key")
+	t.Setenv("VAULT_MASTER_KEY", "too-short")
+	v := Load(nil)
+	if v.Enabled() {
+		t.Error("vault with invalid key must be disabled")
+	}
+}
+
 // VerifyRoundTrip: шифрование обратимо, а подмена AAD ломает расшифровку.
 func TestVerifyRoundTrip(t *testing.T) {
 	kek := make([]byte, 32)
