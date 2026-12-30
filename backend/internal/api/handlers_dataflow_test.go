@@ -91,3 +91,25 @@ func TestHandleDataflowMethodNotAllowed(t *testing.T) {
 		t.Errorf("status = %d, want 405", w.Code)
 	}
 }
+
+// HTML-экспорт: не-GET отклоняется.
+func TestHandleExportHTMLMethodNotAllowed(t *testing.T) {
+	h := &ProjectHandler{}
+	r := httptest.NewRequest(http.MethodPost, "/api/projects/p1/export.html", nil)
+	w := httptest.NewRecorder()
+	h.handleExportHTML(w, r, "p1")
+	if w.Code != http.StatusMethodNotAllowed {
+		t.Errorf("status = %d, want 405", w.Code)
+	}
+}
+
+// HTML-вьюер из модели содержит все схемы и валидацию раскладки.
+func TestHTMLExportFromModel(t *testing.T) {
+	m := dataflowModel()
+	page := archmodel.BuildHTMLExport(m).RenderHTML()
+	for _, want := range []string{"<!DOCTYPE html>", "@startuml", "Раскладка проверена"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("html export lacks %q", want)
+		}
+	}
+}

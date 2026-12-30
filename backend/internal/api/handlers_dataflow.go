@@ -27,6 +27,33 @@ type DataflowResp struct {
 	HasModel bool `json:"hasModel"`
 }
 
+// handleExportHTML — GET /api/projects/{id}/export.html: standalone HTML-вьюер
+// схем проекта (одна страница, без внешних ресурсов).
+func (h *ProjectHandler) handleExportHTML(w http.ResponseWriter, r *http.Request, projectID string) {
+	if r.Method != http.MethodGet {
+		JSONError(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	m, err := loadProjectArchModel(r.Context(), h.Pool, projectID)
+	if err != nil {
+		if errors.Is(err, errProjectNotFound) {
+			JSONError(w, "project not found", http.StatusNotFound)
+			return
+		}
+		slog.Warn("export html: load model", "project", projectID, "error", err)
+		JSONError(w, "failed to load project", http.StatusInternalServerError)
+		return
+	}
+	if m == nil {
+		JSONError(w, "модель архитектуры не построена", http.StatusNotFound)
+		return
+	}
+	page := archmodel.BuildHTMLExport(m).RenderHTML()
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="architecture-`+projectID+`.html"`)
+	_, _ = w.Write([]byte(page))
+}
+
 // handleDataflow — GET /api/projects/{id}/dataflow: dataflow и трассировки
 // сценариев, посчитанные из модели архитектуры проекта.
 func (h *ProjectHandler) handleDataflow(w http.ResponseWriter, r *http.Request, projectID string) {
