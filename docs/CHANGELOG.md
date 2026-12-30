@@ -27,7 +27,7 @@
 - **Standalone HTML-вьюер схем** (`GET /api/projects/{id}/export.html`) с
   валидацией раскладки (баланс блоков, дубли ID, висячие связи) и кнопкой
   «Скачать HTML-вьюер» в меню «Архитектура».
-- **Разделение `internal/api` (ADR-068):** вынесены `internal/gitlabx` (клиент GitLab API v4), `internal/sirin` (Outline/SalesWiki), `internal/hermes` (конфиг, клиент Runs API, кеш промпта).
+- **Разделение `internal/api` (ADR-068):** вынесены `internal/gitlabx` (клиент GitLab API v4), `internal/sirin` (Outline/SalesWiki), `internal/hermes` (конфиг, клиент Runs API, кеш промпта), `internal/wbsapi` (типы WBS, роли, нормализация ответов модели, треки задач, точечная перегенерация).
 - **ML Delivery: проверка и метрики DS (ADR-061, ADR-062).** После генерации документов запускается проверка согласованности с цитатами; TBD можно преобразовать в пробелы паспорта с альтернативами и влиянием на часы. Добавлены In Review, контекст утверждённых документов для WBS/Hermes, метрики правок и длительности review, снимок статуса ML Delivery в калибровке CSV «Доли».
 
 ### Fixed

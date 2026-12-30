@@ -4,10 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
-	"strconv"
 	"strings"
 
-	"arcspace/backend/internal/mldelivery"
+	"arcspace/backend/internal/wbsapi"
 )
 
 // Треки задач WBS (ADR-029): у полной разработки и у AI-разработки (вайбкодинг)
@@ -16,185 +15,42 @@ import (
 // Track — полная разработка (в том числе все задачи до появления треков; у них
 // AI-оценка в AIHours и используется, пока AI-трек не сгенерирован).
 
+// Треки задач вынесены в internal/wbsapi (ADR-068, MR-4); здесь — алиасы и
+// обёртки для совместимости вызовов из internal/api.
+
 const (
-	TrackFull = "full"
-	TrackAI   = "ai"
-	TrackBoth = "both"
+	TrackFull = wbsapi.TrackFull
+	TrackAI   = wbsapi.TrackAI
+	TrackBoth = wbsapi.TrackBoth
 )
 
-// normalizeTrack приводит запрос генерации к full | ai | both (пусто — full,
-// как раньше генерировалась полная разработка).
-func normalizeTrack(s string) string {
-	switch strings.ToLower(strings.TrimSpace(s)) {
-	case TrackAI:
-		return TrackAI
-	case TrackBoth:
-		return TrackBoth
-	default:
-		return TrackFull
-	}
-}
+func normalizeTrack(s string) string { return wbsapi.NormalizeTrack(s) }
 
-func isAITask(t WBSTask) bool { return t.Track == TrackAI }
+func isAITask(t WBSTask) bool { return wbsapi.IsAITask(t) }
 
-// taskTrack — трек задачи (full | ai).
-func taskTrack(t WBSTask) string {
-	if isAITask(t) {
-		return TrackAI
-	}
-	return TrackFull
-}
+func taskTrack(t WBSTask) string { return wbsapi.TaskTrack(t) }
 
-func hasAITrack(tasks []WBSTask) bool {
-	for _, t := range tasks {
-		if isAITask(t) {
-			return true
-		}
-	}
-	return false
-}
+func hasAITrack(tasks []WBSTask) bool { return wbsapi.HasAITrack(tasks) }
 
-// tasksOfTrack — задачи одного трека.
-func tasksOfTrack(tasks []WBSTask, track string) []WBSTask {
-	out := make([]WBSTask, 0, len(tasks))
-	for _, t := range tasks {
-		if taskTrack(t) == track {
-			out = append(out, t)
-		}
-	}
-	return out
-}
+func tasksOfTrack(tasks []WBSTask, track string) []WBSTask { return wbsapi.TasksOfTrack(tasks, track) }
 
-// taskIDPrefix — префикс id задач трека: id уникальны в проекте для обоих треков.
-func taskIDPrefix(track string) string {
-	if track == TrackAI {
-		return "AIT"
-	}
-	return "TSK"
-}
+func taskIDPrefix(track string) string { return wbsapi.TaskIDPrefix(track) }
 
-// replaceTrackTasks заменяет задачи указанных треков новыми, задачи остальных
-// треков сохраняет. Возвращает итоговый список и id удалённых задач.
 func replaceTrackTasks(existing []WBSTask, generated map[string][]WBSTask) ([]WBSTask, map[string]bool) {
-	removed := make(map[string]bool)
-	out := make([]WBSTask, 0, len(existing))
-	for _, t := range existing {
-		if _, replaced := generated[taskTrack(t)]; replaced && !isProtectedTask(t) {
-			removed[t.ID] = true
-			continue
-		}
-		out = append(out, t)
-	}
-	return appendGenerated(out, generated), removed
+	return wbsapi.ReplaceTrackTasks(existing, generated)
 }
 
-// taskContentHash — хеш полей, которые правит человек; Генерация кладёт его в GenHash.
-// Роль не входит: редактор сам дописывает roleId, и любое сохранение выглядело бы правкой.
-func taskContentHash(t WBSTask) string {
-	return mldelivery.TaskHash(t.StoryID, t.Name, t.Description, t.EstimatedHours, "", t.AcceptanceCriteria)
-}
+func taskContentHash(t WBSTask) string { return wbsapi.TaskContentHash(t) }
 
-// isProtectedTask — DS-задача из документов ML Delivery, задача из «Плана работ» или задача, которую
-// правили после генерации (у задач, созданных до появления GenHash, правки не видны: такие заменяются как раньше).
-func isProtectedTask(t WBSTask) bool {
-	return t.MLRef != "" || strings.HasPrefix(t.ID, planTaskPrefix) || (t.GenHash != "" && t.GenHash != taskContentHash(t))
-}
+func isProtectedTask(t WBSTask) bool { return wbsapi.IsProtectedTask(t) }
 
-func taskNumber(id string) int {
-	if i := strings.LastIndex(id, "-"); i >= 0 {
-		if n, err := strconv.Atoi(id[i+1:]); err == nil {
-			return n
-		}
-	}
-	return 0
-}
-
-// appendGenerated добавляет новые задачи треков к сохранённым: дубли сохранённых (та же история,
-// почти те же слова названия) отбрасываются, а при наличии сохранённых задач трека id новых идут
-// после максимального, чтобы не совпасть с ними.
-func appendGenerated(out []WBSTask, generated map[string][]WBSTask) []WBSTask {
-	tracks := make([]string, 0, len(generated))
-	for tr := range generated {
-		tracks = append(tracks, tr)
-	}
-	sort.Strings(tracks) // full, затем ai — стабильный порядок
-	for _, tr := range tracks {
-		var kept []WBSTask
-		maxNum := 0
-		for _, t := range out {
-			if taskTrack(t) == tr {
-				kept = append(kept, t)
-				if n := taskNumber(t.ID); n > maxNum {
-					maxNum = n
-				}
-			}
-		}
-		next := maxNum + 1
-		for _, t := range generated[tr] {
-			if duplicatesKept(t, kept) {
-				continue
-			}
-			if len(kept) > 0 {
-				t.ID = fmt.Sprintf("%s-%04d", taskIDPrefix(tr), next)
-				next++
-			}
-			out = append(out, t)
-		}
-	}
-	return out
-}
-
-func duplicatesKept(t WBSTask, kept []WBSTask) bool {
-	for _, k := range kept {
-		if k.StoryID == t.StoryID && mldelivery.SimilarTitles(k.Name, t.Name) {
-			return true
-		}
-	}
-	return false
-}
-
-// dropRisksOfTasks убирает риски уровня задачи, привязанные к удалённым
-// задачам: новые задачи получают те же id, и старый риск иначе «прилип» бы
-// к чужой задаче.
 func dropRisksOfTasks(risks []WBSRisk, removed map[string]bool) []WBSRisk {
-	if len(removed) == 0 {
-		return risks
-	}
-	out := risks[:0:0]
-	for _, r := range risks {
-		if r.TaskID != "" && removed[r.TaskID] {
-			continue
-		}
-		out = append(out, r)
-	}
-	return out
+	return wbsapi.DropRisksOfTasks(risks, removed)
 }
 
-// tasksForTotals — задачи, по которым считаются итоги отчётов (GitLab, проверка
-// консистентности): полная разработка.
-func tasksForTotals(tasks []WBSTask) []WBSTask {
-	return tasksOfTrack(tasks, TrackFull)
-}
+func tasksForTotals(tasks []WBSTask) []WBSTask { return wbsapi.TasksForTotals(tasks) }
 
-// withoutAITasksJSON — то же для сырого JSON wbsTasks (проверка консистентности).
-func withoutAITasksJSON(raw json.RawMessage) json.RawMessage {
-	var tasks []map[string]any
-	if err := json.Unmarshal(raw, &tasks); err != nil {
-		return raw
-	}
-	out := tasks[:0]
-	for _, t := range tasks {
-		if tr, _ := t["track"].(string); tr == TrackAI {
-			continue
-		}
-		out = append(out, t)
-	}
-	b, err := json.Marshal(out)
-	if err != nil {
-		return raw
-	}
-	return b
-}
+func withoutAITasksJSON(raw json.RawMessage) json.RawMessage { return wbsapi.WithoutAITasksJSON(raw) }
 
 // ─── AI-трек: промпт и оценки ────────────────────────────────────────────────
 

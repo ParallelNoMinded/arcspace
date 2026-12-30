@@ -14,15 +14,15 @@ func scopeFixture() ([]WBSEpic, []WBSStory, []WBSTask) {
 
 func TestTaskScopeStoryIDs(t *testing.T) {
 	epics, stories, tasks := scopeFixture()
-	got, err := TaskScope{Epics: []string{"E2"}, Tasks: []string{"TSK-0003"}, Stories: []string{"S1"}}.storyIDs(epics, stories, tasks)
+	got, err := TaskScope{Epics: []string{"E2"}, Tasks: []string{"TSK-0003"}, Stories: []string{"S1"}}.StoryIDs(epics, stories, tasks)
 	if err != nil || len(got) != 3 || !got["S1"] || !got["S2"] || !got["S3"] {
 		t.Fatalf("%v %v", got, err)
 	}
-	if got, _ := (TaskScope{Epics: []string{"E1"}}).storyIDs(epics, stories, tasks); len(got) != 2 || got["S3"] {
+	if got, _ := (TaskScope{Epics: []string{"E1"}}).StoryIDs(epics, stories, tasks); len(got) != 2 || got["S3"] {
 		t.Errorf("epic E1 must select only its stories: %v", got)
 	}
 	for _, bad := range []TaskScope{{Epics: []string{"E9"}}, {Stories: []string{"S9"}}, {Tasks: []string{"TSK-9"}}} {
-		if _, err := bad.storyIDs(epics, stories, tasks); err == nil {
+		if _, err := bad.StoryIDs(epics, stories, tasks); err == nil {
 			t.Errorf("%+v must fail", bad)
 		}
 	}

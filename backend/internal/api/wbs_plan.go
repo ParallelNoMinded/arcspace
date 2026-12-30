@@ -10,6 +10,7 @@ package api
 //   POST /api/projects/{id}/wbs-plan/apply      — добавить недостающие работы в WBS
 
 import (
+	"arcspace/backend/internal/wbsapi"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -227,7 +228,7 @@ func applyWBSPlan(ctx context.Context, pool *pgxpool.Pool, projectID string, ids
 
 // Префиксы id задач и историй, добавленных из «Плана работ»: перегенерация задач их не трогает.
 const (
-	planTaskPrefix  = "T-PLAT-"
+	planTaskPrefix  = wbsapi.PlanTaskPrefix
 	planStoryPrefix = "ST-PLAT-"
 )
 

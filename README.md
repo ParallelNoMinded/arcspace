@@ -41,7 +41,24 @@
                                                          └──▶ Hermes, Сирин, Estimator, GitLab
 ```
 
-**Бэкенд** (`/backend`) — Go 1.25. Предметные модули — отдельные пакеты за своими интерфейсами, `internal/api` — адаптеры HTTP и задач.
+**Бэкенд** (`/backend`) — Go 1.26. Предметные модули — отдельные пакеты за своими интерфейсами, `internal/api` — адаптеры HTTP и задач.
+
+Предметные пакеты (вынесены из `internal/api`, ADR-068):
+
+| Пакет | Назначение |
+|---|---|
+| `internal/archmodel` | Единая модель архитектуры: C1–C4, Deploy, ER, sequence, dataflow, HTML-вьюер |
+| `internal/gpucalc` | Сайзинг LLM: физика инференса, тарифы, смета, режимы A/B/C, резерв N+1 |
+| `internal/platforms` | Справочник площадок: Cloud.ru, Yandex Cloud, on-prem |
+| `internal/gitlabx` | Клиент GitLab REST API v4 (экспорт архитектуры) |
+| `internal/sirin` | Интеграция с Сирин (SalesWiki/Outline): PRD-документы |
+| `internal/hermes` | Агент Hermes: конфиг, клиент Runs API, кеш промпта Claude |
+| `internal/wbsapi` | Доменные типы и функции WBS: фазы, эпики, истории, задачи, роли, треки |
+| `internal/mldelivery` | ML Delivery Pipeline: документы, проверка, метрики |
+| `internal/jobs` | Очередь задач генерации |
+| `internal/ai` | Роутер AI-провайдеров и fallback |
+| `internal/vault` | Хранилище ключей провайдеров |
+| `internal/observability` | OpenTelemetry, логи, метрики |
 
 **Фронтенд** (`/frontend`) — React 19, TypeScript 5.8, Vite 6, Tailwind CSS 4; крупные экраны — модули `src/features/*`, грузятся отдельными чанками.
 
@@ -50,7 +67,7 @@
 ## 🚀 Быстрый старт
 
 ### Требования
-- Go 1.25+, Node.js 22+, Java 17+ (PlantUML), PostgreSQL 16+
+- Go 1.26+, Node.js 22+, Java 17+ (PlantUML), PostgreSQL 16+
 - API-ключ хотя бы одного AI-провайдера
 
 ### Docker Compose

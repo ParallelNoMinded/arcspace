@@ -917,7 +917,7 @@ func generateTasksCore(ctx context.Context, pool *pgxpool.Pool, projectID string
 	var scopedStories map[string]bool
 	if !scope.Empty() {
 		var err error
-		if scopedStories, err = scope.storyIDs(epics, stories, resp.WBSTasks); err != nil {
+		if scopedStories, err = scope.StoryIDs(epics, stories, resp.WBSTasks); err != nil {
 			return nil, err
 		}
 		if len(scopedStories) == 0 {

@@ -1,4 +1,4 @@
-# ADR-068: Разделение `internal/api` — вынос GitLab-клиента в `internal/gitlabx`
+# ADR-068: Разделение `internal/api` — предметные пакеты
 
 **Статус:** Принят
 **Дата:** 30.12.2026
@@ -20,6 +20,8 @@ GAP-анализ (раздел 4.1, Приложение К) фиксирует:
 
 ## Решение
 
+### MR-1: `internal/gitlabx` — клиент GitLab REST API v4
+
 Создан пакет `backend/internal/gitlabx` — клиент GitLab REST API v4:
 
 - `Client` — HTTP-клиент с базовым URL и токеном;
@@ -35,6 +37,46 @@ GAP-анализ (раздел 4.1, Приложение К) фиксирует:
 
 `api/gitlab_export.go` остаётся HTTP-адаптером: разбирает запрос, читает проект
 из БД, собирает файлы (README, ADR, отчёт, схемы) и вызывает `gitlabx`.
+
+### MR-2: `internal/sirin` — интеграция с Сирин (SalesWiki/Outline)
+
+Создан пакет `backend/internal/sirin`:
+
+- `Config` + `ConfigFromEnv` — URL, токен, дата отсечки, фильтр названий;
+- `Client` — Outline API: `Call`, `DocumentInfo`, `CreateChildDocument`,
+  `UpdateDocument`, `MoveDocument`, `DeleteDocument`, `CollectionIDByName`,
+  `RootDocByTitle`, `ChangedSince`, `LatestRevisionID`;
+- `Sync`, `ListDocuments`, `UserSince`, `ParseSince`, `Select`, `Title`,
+  `LockKey`, `MLWikiMarker`.
+
+`api/sirin.go` стал тонким HTTP-адаптером; `api/outline_write.go` — алиасы типов.
+
+### MR-3: `internal/hermes` — агент Hermes
+
+Создан пакет `backend/internal/hermes`:
+
+- `Config` + `ConfigFromEnv`, `WBSReadOnlyFromEnv`, `JobMaxDuration`;
+- `Client` — Runs API: `StartRun`, `GetRun`, `StopRun`;
+- `PromptCacheApplies`, `RequestModel`, `WithPromptCache`, `WithModel`, `KeyHint`;
+- `WBSPrompt`, `WBSSkill`.
+
+HTTP-прокси, рантайм пользователя и задачи очереди остались в `api` (зависят от БД).
+
+### MR-4: `internal/wbsapi` — доменные типы и функции WBS
+
+Создан пакет `backend/internal/wbsapi`:
+
+- `types.go` — `Phase`, `Epic`, `Risk`, `Story`, `Task`, `EstimateItem`,
+  `EstimateDetails` (в `api` — алиасы типов);
+- `roles.go` — справочник ролей и эвристика (`CanonicalRoleNames`,
+  `NormalizeTaskRole`, `GuessTaskRole`, `EnsureTaskRoles`, `TaskEstimatorRoleID`);
+- `normalize.go` — снятие обёрток ответа модели и приведение типов полей
+  (`CleanAIJSON`, `CoerceWBSJSON`, `FlexString`, `FlexTextJoin`, `FlexFloat`, `FlexInt`);
+- `scope.go` — точечная перегенерация (`TaskScope`, `StoryIDs`, `ReplaceScopedTasks`);
+- `tracks.go` — треки задач (`NormalizeTrack`, `TaskTrack`, `ReplaceTrackTasks`,
+  `AppendGenerated`, `IsProtectedTask`, `DropRisksOfTasks`, `WithoutAITasksJSON`).
+
+В `api` остались обёртки для совместимости вызовов; 65 файлов используют алиасы типов.
 
 ## Альтернативы
 

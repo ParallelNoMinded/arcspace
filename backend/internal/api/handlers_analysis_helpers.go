@@ -13,26 +13,12 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"arcspace/backend/internal/observability"
+	"arcspace/backend/internal/wbsapi"
 )
 
-func cleanAIJSON(raw string) string {
-	s := strings.TrimSpace(raw)
-	// Strip <thinking>...</thinking> wrapper some AI models add
-	if start := strings.Index(s, "<thinking>"); start != -1 {
-		if end := strings.Index(s, "</thinking>"); end != -1 {
-			s = strings.TrimSpace(s[end+len("</thinking>"):])
-		}
-	}
-	// Strip ```json / ```puml / ```plantuml / ``` code fences
-	s = strings.TrimPrefix(s, "```json")
-	s = strings.TrimPrefix(s, "```puml")
-	s = strings.TrimPrefix(s, "```plantuml")
-	s = strings.TrimPrefix(s, "```text")
-	s = strings.TrimPrefix(s, "```yaml")
-	s = strings.TrimPrefix(s, "```")
-	s = strings.TrimSuffix(s, "```")
-	return strings.TrimSpace(s)
-}
+
+// cleanAIJSON — снятие обёрток ответа модели (вынесено в wbsapi).
+func cleanAIJSON(raw string) string { return wbsapi.CleanAIJSON(raw) }
 
 func parseC4Response(ctx context.Context, raw string) *C4Diagram {
 	cleaned := cleanAIJSON(raw)
