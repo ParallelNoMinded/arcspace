@@ -1,65 +1,22 @@
 package api
 
-import (
-	"math"
-	"strings"
+import "arcspace/backend/internal/tokens"
 
-	"github.com/pkoukk/tiktoken-go"
-)
+// Подсчёт токенов вынесен в internal/tokens (ADR-068, B1 MR-9);
+// здесь — алиасы и обёртки для совместимости вызовов из internal/api.
 
 const (
-	MaxContextTokens  = 100000
-	MaxResponseTokens = 24000
-	MinResponseTokens = 8000
-	// MaxAPIMapTokens — для генерации OpenAPI-спеки: YAML-контент объёмнее
-	// PlantUML и часто не умещается в стандартный лимит 24K токенов.
-	MaxAPIMapTokens = 24000
-
+	MaxContextTokens  = tokens.MaxContextTokens
+	MaxResponseTokens = tokens.MaxResponseTokens
+	MinResponseTokens = tokens.MinResponseTokens
+	MaxAPIMapTokens   = tokens.MaxAPIMapTokens
 )
 
-var tke *tiktoken.Tiktoken
-
-func init() {
-	var err error
-	tke, err = tiktoken.GetEncoding("cl100k_base")
-	if err != nil {
-		tke = nil
-	}
-}
+// TokenPlan — план лимита ответа и числа частей.
+type TokenPlan = tokens.TokenPlan
 
 // CountTokens считает токены через tiktoken (cl100k_base), fallback — char/4.
-func CountTokens(text string) int {
-	if tke != nil {
-		return len(tke.Encode(text, nil, nil))
-	}
-	return len(strings.Fields(text)) + len(text)/4
-}
+func CountTokens(text string) int { return tokens.CountTokens(text) }
 
-// CalculateMaxTokens возвращает max_tokens для ответа AI.
-// Если промпт слишком большой — возвращает части для чанкинга.
-type TokenPlan struct {
-	MaxTokens int
-	Chunks    int
-}
-
-func PlanTokens(prompt string) TokenPlan {
-	promptTokens := CountTokens(prompt)
-	available := MaxContextTokens - promptTokens
-	if available > MaxResponseTokens {
-		available = MaxResponseTokens
-	}
-	if available >= MinResponseTokens {
-		return TokenPlan{MaxTokens: available, Chunks: 1}
-	}
-	// Нужен чанкинг: разбиваем промпт на части
-	chunks := int(math.Ceil(float64(MinResponseTokens) / float64(available)))
-	if chunks < 2 {
-		chunks = 2
-	}
-	if chunks > 4 {
-		chunks = 4
-	}
-	return TokenPlan{MaxTokens: MinResponseTokens, Chunks: chunks}
-}
-
-
+// PlanTokens возвращает max_tokens для ответа AI.
+func PlanTokens(prompt string) TokenPlan { return tokens.PlanTokens(prompt) }
