@@ -536,7 +536,7 @@ func (m *ArcspaceMCP) submitCalibrationReport(ctx context.Context, _ *mcp.CallTo
 	}
 	var invalid []string
 	err = withGuideLock(ctx, m.Pool, func(tx pgx.Tx, guide *GuideVersion) error {
-		if invalid = validateProposals(guide.guide, in.Proposals); len(invalid) > 0 {
+		if invalid = validateProposals(guide.Guide, in.Proposals); len(invalid) > 0 {
 			return errSameVersion
 		}
 		tag, err := tx.Exec(ctx,
