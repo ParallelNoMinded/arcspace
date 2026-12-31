@@ -171,7 +171,7 @@ func (m *ArcspaceMCP) getWBSTask(ctx context.Context, _ *mcp.CallToolRequest, in
 		slog.Error("hermes estimation guide", "job", job.ID, "error", err)
 		return nil, wbsTaskInfo{}, fmt.Errorf("руководство по оценке недоступно, повтори позже")
 	}
-	info.GuideVersion, info.EstimationGuide = guide.Version, renderGuideMarkdown(guide.Version, guide.guide)
+	info.GuideVersion, info.EstimationGuide = guide.Version, renderGuideMarkdown(guide.Version, guide.Guide)
 	if arch := archContextFrom(consistencyInputFromResult(result)); !arch.empty() {
 		info.Architecture = &arch
 	}
