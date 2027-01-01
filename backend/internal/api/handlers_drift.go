@@ -113,8 +113,11 @@ type generationRun struct {
 const generationRunCols = `id, kind, fresh, fingerprint, COALESCE(quality, 'null'::jsonb), COALESCE(drift_prev, 'null'::jsonb), created_at::text`
 
 func (run *generationRun) decode(fp, q, d []byte) {
+	// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 	_ = json.Unmarshal(fp, &run.Fingerprint)
+	// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 	_ = json.Unmarshal(q, &run.Quality)
+	// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 	_ = json.Unmarshal(d, &run.DriftPrev)
 }
 

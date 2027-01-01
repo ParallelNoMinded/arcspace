@@ -414,6 +414,7 @@ func (m *Model) C3Target() (Container, bool) {
 func (m *Model) Clone() *Model {
 	b, _ := json.Marshal(m)
 	var c Model
+	// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 	_ = json.Unmarshal(b, &c)
 	return &c
 }

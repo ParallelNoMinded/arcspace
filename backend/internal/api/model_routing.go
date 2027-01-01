@@ -226,6 +226,7 @@ func listProviderModels(ctx context.Context, rr ai.ResolvedRoute) ([]string, err
 // сохранения; пусто — сохранённое).
 func testRoute(ctx context.Context, w http.ResponseWriter, r *http.Request, routing *ai.TaskRouting, group ai.TaskGroup) {
 	var route ai.TaskRoute
+	// осознанно игнорируем: тело запроса необязательное — при ошибке остаются значения по умолчанию.
 	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&route)
 	var rr ai.ResolvedRoute
 	var err error

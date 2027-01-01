@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -223,7 +224,9 @@ func (h *ProjectHandler) syncDocs(w http.ResponseWriter, projectID string, ctx c
 		}
 		mrURL = mr.WebURL
 	}
-	_, _ = h.Pool.Exec(ctx, `UPDATE project_docs_integrations SET last_source_digest=$2,last_gitlab_commit=$3,last_mr_url=$4,last_synced_at=NOW(),last_error='',updated_at=NOW() WHERE project_id=$1`, projectID, digest, commit.ID, mrURL)
+	if _, err := h.Pool.Exec(ctx, `UPDATE project_docs_integrations SET last_source_digest=$2,last_gitlab_commit=$3,last_mr_url=$4,last_synced_at=NOW(),last_error='',updated_at=NOW() WHERE project_id=$1`, projectID, digest, commit.ID, mrURL); err != nil {
+		slog.Warn("project docs: save sync state", "project", projectID, "error", err)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": map[bool]string{true: "initialized", false: "merge_request_created"}[initial], "branch": branch, "mergeRequestUrl": mrURL, "filesCount": len(files), "sourceDigest": digest})
 }
 
@@ -233,7 +236,9 @@ func getDocsIntegration(ctx context.Context, pool *pgxpool.Pool, projectID strin
 	return i, err
 }
 func (h *ProjectHandler) recordDocsError(ctx context.Context, projectID string, err error) {
-	_, _ = h.Pool.Exec(ctx, `UPDATE project_docs_integrations SET last_error=$2,updated_at=NOW() WHERE project_id=$1`, projectID, err.Error())
+	if _, e := h.Pool.Exec(ctx, `UPDATE project_docs_integrations SET last_error=$2,updated_at=NOW() WHERE project_id=$1`, projectID, err.Error()); e != nil {
+		slog.Warn("project docs: record error", "project", projectID, "error", e)
+	}
 }
 func projectTitle(ctx context.Context, pool *pgxpool.Pool, id string) (string, error) {
 	var t string
@@ -248,6 +253,7 @@ func docsSourceFiles(ctx context.Context, pool *pgxpool.Pool, projectID string) 
 		return nil, "", fmt.Errorf("project not found")
 	}
 	var analysis AnalysisResponse
+	// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 	_ = json.Unmarshal(result, &analysis)
 	files := []gitlabFile{}
 	manifest := fmt.Sprintf("{\n  \"schema\": 1,\n  \"source\": \"arcspace\",\n  \"projectId\": %q,\n  \"managedPaths\": [\"docs/arcspace/\", \"diagrams/\"]\n}\n", projectID)

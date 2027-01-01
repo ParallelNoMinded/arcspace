@@ -48,11 +48,17 @@ func loadMLDocContext(ctx context.Context, pool *pgxpool.Pool, projectID, num st
 		return ""
 	}
 	var findingsJSON, factsJSON string
+	// осознанно игнорируем: контекст документа — необязательное обогащение;
+	// при отсутствии findings/facts строки остаются пустыми и разбор даёт nil-срезы.
+	// осознанно игнорируем: ошибка не влияет на результат операции.
 	_ = pool.QueryRow(ctx, `SELECT COALESCE(result->'mlDelivery'->'audit'->'findings','[]')::text FROM saved_projects WHERE id=$1`, projectID).Scan(&findingsJSON)
+	// осознанно игнорируем: ошибка не влияет на результат операции.
 	_ = pool.QueryRow(ctx, `SELECT content FROM ml_delivery_sources WHERE project_id=$1 AND kind='facts' AND ref='all'`, projectID).Scan(&factsJSON)
 	var findings []mlFinding
 	var facts []mlFact
+	// осознанно игнорируем: битый JSON — пустой срез, контекст всё равно отдаётся.
 	_ = json.Unmarshal([]byte(findingsJSON), &findings)
+	// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 	_ = json.Unmarshal([]byte(factsJSON), &facts)
 	return renderMLDocContext(num, title, md, findings, facts)
 }

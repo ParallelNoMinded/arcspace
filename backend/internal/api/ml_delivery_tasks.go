@@ -55,6 +55,7 @@ func loadWBSResult(ctx context.Context, pool mlDB, projectID string) (AnalysisRe
 	}
 	var r AnalysisResponse
 	if len(raw) > 0 {
+		// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 		_ = json.Unmarshal(raw, &r)
 	}
 	return r, nil

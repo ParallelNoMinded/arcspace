@@ -30,6 +30,7 @@ func RequestModel(body []byte) string {
 	var m struct {
 		Model string `json:"model"`
 	}
+	// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 	_ = json.Unmarshal(body, &m)
 	return m.Model
 }
@@ -75,6 +76,7 @@ func WithPromptCache(body []byte) []byte {
 
 func roleOf(m map[string]json.RawMessage) string {
 	var r string
+	// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 	_ = json.Unmarshal(m["role"], &r)
 	return r
 }
@@ -118,6 +120,7 @@ func WithModel(body []byte, model string) []byte {
 	if _, ok := m["model"]; !ok {
 		return body
 	}
+	// осознанно игнорируем: маршалинг простой структуры не может упасть.
 	m["model"], _ = json.Marshal(model)
 	out, err := json.Marshal(m)
 	if err != nil {

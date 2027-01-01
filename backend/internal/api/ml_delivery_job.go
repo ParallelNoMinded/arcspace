@@ -150,7 +150,9 @@ func loadMLDocs(ctx context.Context, pool mlDB, projectID string) ([]mldelivery.
 		if err := rows.Scan(&d.Num, &d.Title, &d.NA, &d.NAReason, &d.Markdown, &tbd, &warn, &d.GeneratedAt); err != nil {
 			return nil, err
 		}
+		// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 		_ = json.Unmarshal(tbd, &d.TBD)
+		// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 		_ = json.Unmarshal(warn, &d.Warnings)
 		out = append(out, d)
 	}

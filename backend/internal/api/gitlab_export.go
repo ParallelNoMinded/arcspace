@@ -78,6 +78,7 @@ func ExportToGitLab(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, 
 
 	var resp AnalysisResponse
 	if len(resultJSON) > 0 {
+		// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 		_ = json.Unmarshal(resultJSON, &resp)
 	}
 
@@ -127,9 +128,11 @@ func ExportToGitLab(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, 
 	resp.GitLabProjectID = strconv.Itoa(proj.ID)
 	resp.GitLabProjectURL = proj.WebURL
 	if updatedJSON, err := json.Marshal(resp); err == nil {
-		_, _ = pool.Exec(ctx,
+		if _, uerr := pool.Exec(ctx,
 			`UPDATE saved_projects SET result=$1, updated_at=NOW() WHERE id=$2`,
-			string(updatedJSON), projectID)
+			string(updatedJSON), projectID); uerr != nil {
+			slog.Warn("gitlab export: save project link", "project", projectID, "error", uerr)
+		}
 	}
 
 	w.Header().Set("Content-Type", "application/json")

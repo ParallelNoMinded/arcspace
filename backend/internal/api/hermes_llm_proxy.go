@@ -60,6 +60,7 @@ func withModel(body []byte, model string) []byte {
 	if _, ok := m["model"]; !ok {
 		return body
 	}
+	// осознанно игнорируем: маршалинг простой структуры не может упасть.
 	m["model"], _ = json.Marshal(model)
 	out, err := json.Marshal(m)
 	if err != nil {

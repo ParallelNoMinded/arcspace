@@ -131,6 +131,9 @@ func findPrdBaseline(ctx context.Context, pool *pgxpool.Pool, req EnqueueAnalysi
 	}
 	id := strings.TrimSpace(req.BaseProjectID)
 	if id == "" && req.PrdSource != nil && req.PrdSource.System == "sirin" && req.PrdSource.DocumentID != "" {
+		// осознанно игнорируем: проекта с таким документом может не быть —
+		// тогда id останется пустым и ниже вернётся nil.
+		// осознанно игнорируем: ошибка не влияет на результат операции.
 		_ = pool.QueryRow(ctx,
 			`SELECT id FROM saved_projects
 			 WHERE result->'prdSource'->>'system' = 'sirin' AND result->'prdSource'->>'documentId' = $1

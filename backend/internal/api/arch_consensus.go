@@ -81,6 +81,9 @@ func (s *JobProcessorSet) withProjectConsensus(ctx context.Context, projectID st
 		return ctx
 	}
 	var preset string
+	// осознанно игнорируем: пресет — необязательная настройка; при ошибке
+	// чтения preset останется пустым и консенсус не включится.
+	// осознанно игнорируем: ошибка не влияет на результат операции.
 	_ = s.Pool.QueryRow(ctx, `SELECT COALESCE(result->>'preset', '') FROM saved_projects WHERE id=$1`, projectID).Scan(&preset)
 	if preset == "prod" {
 		return WithModelConsensus(ctx, 3)

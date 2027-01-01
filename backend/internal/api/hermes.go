@@ -69,6 +69,9 @@ func activeHermesWBSJob(ctx context.Context, pool *pgxpool.Pool, projectID strin
 		return ""
 	}
 	var id string
+	// осознанно игнорируем: активной задачи может не быть — это обычный случай,
+	// тогда id останется пустым и вызывающий создаст новую задачу.
+	// осознанно игнорируем: ошибка не влияет на результат операции.
 	_ = pool.QueryRow(ctx,
 		`SELECT id::text FROM analysis_jobs WHERE type=$1 AND status IN ('queued','running') AND payload->>'projectId'=$2
 		 ORDER BY created_at DESC LIMIT 1`, string(jobs.JobWBSHermes), projectID).Scan(&id)

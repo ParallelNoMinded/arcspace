@@ -167,6 +167,7 @@ func (h *ProjectHandler) handlePassport(w http.ResponseWriter, r *http.Request, 
 
 	case len(rest) == 1 && rest[0] == "extract" && r.Method == http.MethodPost:
 		var body passportJobReq
+		// осознанно игнорируем: тело запроса необязательное — при ошибке остаются значения по умолчанию.
 		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&body)
 		body.ProjectID = projectID
 		payload, _ := json.Marshal(body)
@@ -183,6 +184,7 @@ func (h *ProjectHandler) handlePassport(w http.ResponseWriter, r *http.Request, 
 			Status string `json:"status"`
 			Value  string `json:"value"`
 		}
+		// осознанно игнорируем: тело запроса необязательное — при ошибке остаются значения по умолчанию.
 		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body)
 		h.mutatePassport(ctx, w, projectID, func(p *passport.Passport) error { return p.SetFact(rest[1], body.Status, body.Value) })
 
@@ -191,6 +193,7 @@ func (h *ProjectHandler) handlePassport(w http.ResponseWriter, r *http.Request, 
 			Alternative string `json:"alternative"`
 			Rationale   string `json:"rationale"`
 		}
+		// осознанно игнорируем: тело запроса необязательное — при ошибке остаются значения по умолчанию.
 		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&body)
 		h.mutatePassport(ctx, w, projectID, func(p *passport.Passport) error {
 			_, err := p.Decide(rest[1], body.Alternative, body.Rationale, user, time.Now())

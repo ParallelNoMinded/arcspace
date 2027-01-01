@@ -243,6 +243,7 @@ func (h *CalibrationHandler) list(w http.ResponseWriter, r *http.Request) {
 		var m CalibMetrics
 		if json.Unmarshal(metrics, &m) == nil {
 			run.Comparison = &CalibComparison{Track: run.Track, Metrics: m}
+			// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 			_ = json.Unmarshal(ml, &run.Comparison.MLDelivery)
 		}
 		out = append(out, run)
@@ -269,6 +270,7 @@ func loadCalibrationRun(ctx context.Context, pool *pgxpool.Pool, id string, full
 		return nil, err
 	}
 	if full {
+		// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 		_ = json.Unmarshal(expert, &run.Expert)
 	}
 	var cmp CalibComparison
@@ -324,8 +326,10 @@ func (s *JobProcessorSet) hermesCalibrateProcessor(ctx context.Context, job *job
 	fail := func(err error) ([]byte, string, error) {
 		bg, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		_, _ = s.Pool.Exec(bg, `UPDATE calibration_runs SET status=$1, error=$2, updated_at=NOW() WHERE id=$3 AND job_id=$4`,
-			calibStatusFailed, truncate(err.Error(), 1000), payload.RunID, job.ID)
+		if _, uerr := s.Pool.Exec(bg, `UPDATE calibration_runs SET status=$1, error=$2, updated_at=NOW() WHERE id=$3 AND job_id=$4`,
+			calibStatusFailed, truncate(err.Error(), 1000), payload.RunID, job.ID); uerr != nil {
+			slog.Error("calibration: mark run failed", "run", payload.RunID, "error", uerr)
+		}
 		return nil, "", err
 	}
 	cfg, _, err := runtimeTarget(ctx, s.Pool, job.Author)
@@ -371,6 +375,7 @@ func (m *ArcspaceMCP) calibrationJob(ctx context.Context, jobID string) (*jobs.J
 	var payload struct {
 		RunID string `json:"runId"`
 	}
+	// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 	_ = json.Unmarshal(job.Payload, &payload)
 	run, err := loadCalibrationRun(ctx, m.Pool, payload.RunID, true)
 	if err != nil {
@@ -419,6 +424,9 @@ func (m *ArcspaceMCP) getCalibrationTask(ctx context.Context, _ *mcp.CallToolReq
 		return nil, calibTaskInfo{}, err
 	}
 	var prdChars int
+	// осознанно игнорируем: размер PRD — информационное поле отчёта;
+	// при ошибке останется 0.
+	// осознанно игнорируем: ошибка не влияет на результат операции.
 	_ = m.Pool.QueryRow(ctx, `SELECT char_length(COALESCE(requirements, '')) FROM saved_projects WHERE id=$1`, run.ProjectID).Scan(&prdChars)
 	resp, err := loadProjectResult(ctx, m.Pool, run.ProjectID)
 	if err != nil {
@@ -557,6 +565,8 @@ func (m *ArcspaceMCP) submitCalibrationReport(ctx context.Context, _ *mcp.CallTo
 		slog.Error("calibration report save", "run", run.ID, "error", err)
 		return nil, okResult{}, fmt.Errorf("не удалось сохранить отчёт")
 	}
-	_ = m.Jobs.Publish(ctx, job.ID, "progress", map[string]any{"message": fmt.Sprintf("Отчёт принят: предложений %d — ждут решения в ArcSpace", len(in.Proposals)), "source": "arcspace"})
+	if err := m.Jobs.Publish(ctx, job.ID, "progress", map[string]any{"message": fmt.Sprintf("Отчёт принят: предложений %d — ждут решения в ArcSpace", len(in.Proposals)), "source": "arcspace"}); err != nil {
+		slog.Warn("calibration: publish progress", "job", job.ID, "error", err)
+	}
 	return nil, okResult{OK: true}, nil
 }

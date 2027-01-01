@@ -175,6 +175,7 @@ func consistencyInputFromResult(resultJSON []byte) CheckInput {
 		return ""
 	}
 	var full map[string]json.RawMessage
+	// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 	_ = json.Unmarshal(resultJSON, &full)
 	for tab, key := range resultDiagramKeys {
 		if s := strField(full, key); s != "" {
@@ -198,6 +199,7 @@ func consistencyInputFromResult(resultJSON []byte) CheckInput {
 			case "wbsTasks":
 				// Итоги и сверка — по полной разработке (у AI-трека свои задачи).
 				in.WBS.Tasks = withoutAITasksJSON(raw)
+				// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 				_ = json.Unmarshal(raw, &in.TaskDetails)
 			}
 		}

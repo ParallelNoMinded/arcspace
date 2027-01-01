@@ -24,6 +24,7 @@ func mlSchemes(resultJSON []byte) string {
 	var legacy struct {
 		PumlCode string `json:"pumlCode"`
 	}
+	// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 	_ = json.Unmarshal(resultJSON, &legacy)
 	if in.Diagrams["c1"] == "" && in.Diagrams["c2"] == "" {
 		in.Diagrams["c4"] = legacy.PumlCode

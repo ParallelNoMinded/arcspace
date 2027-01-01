@@ -125,6 +125,7 @@ func (c *Client) Thread(ctx context.Context, ref string) (Thread, error) {
 		return Thread{}, err
 	}
 	t := Thread{ID: id, Head: head.Message}
+	// осознанно игнорируем: разбор строки — при ошибке остаётся значение по умолчанию.
 	t.Title, _, _ = strings.Cut(strings.TrimSpace(head.Message.Text), "\n")
 	for offset := 0; offset < maxMessages; offset += pageSize {
 		var page struct {

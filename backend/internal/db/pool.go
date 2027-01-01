@@ -124,7 +124,9 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 			_, err := pool.Exec(ictx, sql)
 			cancel()
 			if err == nil {
-				_, _ = pool.Exec(ctx, `INSERT INTO _migrations (name) VALUES ($1) ON CONFLICT DO NOTHING`, label)
+				if _, merr := pool.Exec(ctx, `INSERT INTO _migrations (name) VALUES ($1) ON CONFLICT DO NOTHING`, label); merr != nil {
+					slog.Warn("migration: mark applied", "name", label, "error", merr)
+				}
 				return nil
 			}
 			if isConnError(err) || errors.Is(err, context.DeadlineExceeded) {

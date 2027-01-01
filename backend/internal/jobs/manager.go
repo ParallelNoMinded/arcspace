@@ -25,6 +25,7 @@ func jobProjectID(job *Job) string {
 	var p struct {
 		ProjectID string `json:"projectId"`
 	}
+	// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 	_ = json.Unmarshal(job.Payload, &p)
 	return p.ProjectID
 }
@@ -237,7 +238,9 @@ func (m *Manager) workerLoop(ctx context.Context, id int) {
 func (m *Manager) runJob(ctx context.Context, job *Job) {
 	proc, ok := m.processors[job.Type]
 	if !ok {
-		_ = m.store.Finish(ctx, job.ID, StatusFailed, nil, "no processor for job type: "+string(job.Type), "")
+		if err := m.store.Finish(ctx, job.ID, StatusFailed, nil, "no processor for job type: "+string(job.Type), ""); err != nil {
+			slog.Error("job finish failed: no processor", "job", job.ID, "type", job.Type, "error", err)
+		}
 		m.broadcast(job.ID, JobEvent{Name: "failed", Data: marshal(map[string]interface{}{"error": "no processor for job type: " + string(job.Type)})})
 		m.closeSubscribers(job.ID)
 		return
@@ -262,7 +265,9 @@ func (m *Manager) runJob(ctx context.Context, job *Job) {
 		)
 		ctx = observability.WithLogger(newCtx, logger)
 		if traceID := span.SpanContext().TraceID().String(); traceID != "" && traceID != "00000000000000000000000000000000" {
-			_ = m.store.SetTraceID(ctx, job.ID, traceID)
+			if err := m.store.SetTraceID(ctx, job.ID, traceID); err != nil {
+				logger.WarnContext(ctx, "set trace id failed", "error", err)
+			}
 		}
 		defer span.End()
 	}
@@ -347,10 +352,14 @@ func (m *Manager) runJob(ctx context.Context, job *Job) {
 			m2.Metrics.JobsFinished.WithLabelValues(string(job.Type), string(finalStatus)).Inc()
 		}
 		if wasCanceled {
-			_ = m.store.Finish(ctx, job.ID, StatusCanceled, nil, "canceled by user", "")
+			if err := m.store.Finish(ctx, job.ID, StatusCanceled, nil, "canceled by user", ""); err != nil {
+				logger.WarnContext(ctx, "job finish failed: canceled", "error", err)
+			}
 			m.broadcast(job.ID, JobEvent{Name: "canceled", Data: marshal(map[string]interface{}{"error": "canceled"})})
 		} else {
-			_ = m.store.Finish(ctx, job.ID, StatusFailed, nil, err.Error(), "")
+			if err := m.store.Finish(ctx, job.ID, StatusFailed, nil, err.Error(), ""); err != nil {
+				logger.WarnContext(ctx, "job finish failed: failed", "error", err)
+			}
 			m.broadcast(job.ID, JobEvent{Name: "failed", Data: marshal(map[string]interface{}{"error": err.Error()})})
 		}
 		m.closeSubscribers(job.ID)
@@ -358,7 +367,9 @@ func (m *Manager) runJob(ctx context.Context, job *Job) {
 	}
 
 	if wasCanceled {
-		_ = m.store.Finish(ctx, job.ID, StatusCanceled, nil, "canceled by user", "")
+		if err := m.store.Finish(ctx, job.ID, StatusCanceled, nil, "canceled by user", ""); err != nil {
+			logger.WarnContext(ctx, "job finish failed: canceled", "error", err)
+		}
 		m.broadcast(job.ID, JobEvent{Name: "canceled", Data: marshal(map[string]interface{}{"error": "canceled"})})
 		m.closeSubscribers(job.ID)
 		return

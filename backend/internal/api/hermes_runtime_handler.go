@@ -59,6 +59,7 @@ func HermesRuntimeHandler(pool *pgxpool.Pool) http.HandlerFunc {
 			Model string `json:"model"`
 		}
 		if r.Body != nil && r.ContentLength != 0 {
+			// осознанно игнорируем: тело запроса необязательное — при ошибке остаются значения по умолчанию.
 			_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&body)
 		}
 		connect := func(kind, model string, cred string, credData []byte) {

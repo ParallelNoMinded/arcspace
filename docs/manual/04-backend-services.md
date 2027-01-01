@@ -145,7 +145,7 @@ data: {full AnalysisResponse JSON}
 
 ---
 
-## 4.1.5. Структура пакетов бэкенда
+## 4.1.11. Структура пакетов бэкенда
 
 `internal/api` — HTTP-адаптеры и задачи. Предметная логика — в отдельных пакетах
 (ADR-068):
@@ -159,11 +159,35 @@ data: {full AnalysisResponse JSON}
 | `internal/sirin` | Интеграция с Сирин (SalesWiki/Outline) |
 | `internal/hermes` | Агент Hermes: конфиг, клиент Runs API, кеш промпта |
 | `internal/wbsapi` | Типы WBS, роли, нормализация ответов модели, треки задач |
+| `internal/rocketchat` | Клиент Rocket Chat: тред Opportunity |
+| `internal/prompts` | Промпты C4, PlantUML-справочник, разбор ошибок PlantUML |
+| `internal/estguide` | Руководство по оценке: правила, версии, предложения калибровки |
+| `internal/dolya` | Генерация WBS по образцу Доли |
+| `internal/tokens` | Подсчёт токенов и план лимита ответа |
+| `internal/pumlprep` | Подготовка PlantUML к рендеру |
+| `internal/pumltext` | Чистка и разбор текста PlantUML |
+| `internal/aijson` | Устойчивый разбор JSON моделей и адаптеры полей |
+| `internal/monitoring` | Проверка компонентов наблюдаемости |
+| `internal/catalog` | Каталог типовых компонентов (12 типов) |
 | `internal/mldelivery` | ML Delivery Pipeline |
 | `internal/jobs` | Очередь задач генерации |
 | `internal/ai` | Роутер AI-провайдеров и fallback |
 | `internal/vault` | Хранилище ключей провайдеров |
 | `internal/observability` | OpenTelemetry, логи, метрики |
+
+### 4.1.12. Обработка ошибок
+
+Правило: **ошибка или логируется, или алертится, или игнорируется осознанно с комментарием**.
+
+- Критичные ошибки (очередь задач, записи в БД, внешние API, файловые права) —
+  логируются через `slog.Warn`/`slog.Error` или возвращаются клиенту.
+- Осознанное игнорирование — только с комментарием
+  `// осознанно игнорируем: <почему>` прямо над строкой.
+- `golangci-lint run` (errcheck включён) — 0 issues; исключения в
+  `backend/.golangci.yml` снимают шум от идиоматичных паттернов (запись ответа
+  клиенту, `Close`/`Rollback` в defer, загрузка `.env`, тесты).
+- Все 94 места `_ = err` в `backend/internal/**` разобраны (A3): критичные
+  логируются, остальные помечены комментарием.
 
 ---
 

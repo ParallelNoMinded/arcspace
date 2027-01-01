@@ -97,6 +97,7 @@ func (h *ProjectHandler) handleGraph(w http.ResponseWriter, r *http.Request, pro
 		var body struct {
 			Reason string `json:"reason"`
 		}
+		// осознанно игнорируем: тело запроса необязательное — при ошибке остаются значения по умолчанию.
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		g, err := loadProjectGraph(ctx, h.Pool, projectID)
 		if err != nil {
@@ -114,6 +115,7 @@ func (h *ProjectHandler) handleGraph(w http.ResponseWriter, r *http.Request, pro
 		var body struct {
 			Rev int `json:"rev"`
 		}
+		// осознанно игнорируем: тело запроса необязательное — при ошибке остаются значения по умолчанию.
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		if body.Rev == 0 {
 			latest, err := store.Get(ctx, projectID, 0)

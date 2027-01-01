@@ -257,7 +257,11 @@ func JobStreamHandler(h *JobHandlers) http.HandlerFunc {
 		lastSeq := h.replayEvents(w, flusher, r, id)
 
 		// Уже завершён? Пишем финальное событие и уходим.
-		job, _ = h.mgr.Get(r.Context(), id)
+		if fresh, gerr := h.mgr.Get(r.Context(), id); gerr == nil {
+			job = fresh
+		} else {
+			slog.Warn("job stream: refresh job", "id", id, "error", gerr)
+		}
 		if jobs.IsTerminal(job.Status) {
 			h.writeTerminal(w, flusher, job)
 			return
@@ -287,7 +291,12 @@ func JobStreamHandler(h *JobHandlers) http.HandlerFunc {
 					lastSeq = e.Seq
 				}
 			case <-ticker.C:
-				job, _ = h.mgr.Get(ctx, id)
+				fresh, gerr := h.mgr.Get(ctx, id)
+				if gerr != nil {
+					slog.Warn("job stream: poll job", "id", id, "error", gerr)
+					continue
+				}
+				job = fresh
 				if job == nil {
 					return
 				}

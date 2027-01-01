@@ -145,11 +145,15 @@ type qualityWBS struct {
 
 func qualityWBSFrom(in CheckInput) qualityWBS {
 	var w qualityWBS
+	// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 	_ = json.Unmarshal(in.WBS.Phases, &w.Phases)
+	// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 	_ = json.Unmarshal(in.WBS.Epics, &w.Epics)
+	// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 	_ = json.Unmarshal(in.WBS.Stories, &w.Stories)
 	all := in.TaskDetails
 	if len(all) == 0 {
+		// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 		_ = json.Unmarshal(in.WBS.Tasks, &all)
 	}
 	var full, ai []WBSTask

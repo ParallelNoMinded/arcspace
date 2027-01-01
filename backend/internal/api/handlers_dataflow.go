@@ -51,6 +51,7 @@ func (h *ProjectHandler) handleExportHTML(w http.ResponseWriter, r *http.Request
 	page := archmodel.BuildHTMLExport(m).RenderHTML()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="architecture-`+projectID+`.html"`)
+	// осознанно игнорируем: запись ответа клиенту — ошибку вернуть некуда.
 	_, _ = w.Write([]byte(page))
 }
 
