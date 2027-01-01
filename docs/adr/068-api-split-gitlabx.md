@@ -78,6 +78,75 @@ HTTP-прокси, рантайм пользователя и задачи оч�
 
 В `api` остались обёртки для совместимости вызовов; 65 файлов используют алиасы типов.
 
+### MR-5: `internal/rocketchat` — клиент Rocket Chat
+
+Создан пакет `backend/internal/rocketchat`:
+
+- `Config` + `ConfigFromEnv` — `ROCKETCHAT_BASE_URL`, `ROCKETCHAT_API_KEY`, `ROCKETCHAT_USER_ID`;
+- `Client` + `NewClient` — HTTP-клиент с таймаутом 30 с;
+- `ParseThreadRef` — id треда из ссылки на сообщение (`?msg=<id>`) или самого id;
+- `Thread` — загрузка треда целиком: голова (`chat.getMessage`) и ответы (`chat.getThreadMessages`, постранично до 5000, сортировка по времени);
+- `Thread.Text()` — тред одним текстом с `[id]` для ссылок на цитаты.
+
+В `api` — алиасы `RocketChatConfig`, `rcThread` и обёртки; тестовые хелперы `fakeRocketChat` и `rcTestTmid` остались в `api` (их используют тесты ML Delivery).
+
+### MR-6: `internal/prompts` — промпты C4
+
+Создан пакет `backend/internal/prompts`:
+
+- `PromptType` и 10 констант (`PTC1Context`…`PTOther`) — перенесены из `prompt_types.go`;
+- `C4PlantUMLGuide` — справочник PlantUML C4-синтаксиса;
+- `C4PromptForType`, `C4BestPractices`, `C4FewShot`, `BuildBestPracticesBlock`, `C4GeneralRules`;
+- `C1Instructions`…`ApiInstructions`, `C1Example`…`ApiMapExample`;
+- `ParsePlantUMLErrorLine`, `ErrorContextLines`, `TruncateCode`, `BuildRepairPrompt`, `BuildRepairSpecPrompt`, `PumlEntityNames`, `EntityLossRatio`;
+- `RegistryHeader`, `BaseJSONInstruction` — перенесены из `arch_context.go` и `prompt_types.go`.
+
+### MR-7: `internal/estguide` — руководство по оценке
+
+Создан пакет `backend/internal/estguide`:
+
+- `GuideRule`, `EstimationGuide`, `GuideVersion`, `GuideProposalArg`, `CalibrationProposal`;
+- `SeedGuide`, `NewID`, `Rule`, `NormConfidence`, `ValidSection`, `ValidateProposals`, `ApplyProposal`, `PluralProjects`, `RenderGuideMarkdown`, `ErrRuleGone`.
+
+В `api` осталась только работа с БД (хранение версий, транзакции, HTTP-хендлеры). Поле `GuideVersion.guide` стало экспортированным `Guide`.
+
+### MR-8: `internal/dolya` — генерация WBS по образцу Доли
+
+Создан пакет `backend/internal/dolya`:
+
+- `SystemPrompt` (SYSTEM_PROMPT из Доли дословно), `MaxChars` (60 000), `UserPrompt`;
+- `FlexText`, `Story`, `Epic`, `Phase`, `Scope`;
+- `ParseScope` (без массива `phases` — ошибка, `mode != extracted` → `generated`);
+- `FlattenScope` — раскладка вложенной структуры в плоскую WBS (`PHASE-001`, `EPIC-001`, `US-001`, `orderIndex` по индексу внутри родителя).
+
+### MR-9: `internal/tokens` — подсчёт токенов
+
+Создан пакет `backend/internal/tokens`: константы `MaxContextTokens`, `MaxResponseTokens`, `MinResponseTokens`, `MaxAPIMapTokens`; `CountTokens` (tiktoken `cl100k_base`, fallback `len(strings.Fields) + len/4`); `TokenPlan`, `PlanTokens` (чанкинг 2–4 части, если промпт съел контекст).
+
+### MR-10: `internal/pumlprep` — подготовка PlantUML к рендеру
+
+Создан пакет `backend/internal/pumlprep`: `Prepare(code)` — обёртка в `@startuml`/`@enduml`, `skinparam linetype ortho`, снятие `LAYOUT_TOP_DOWN()` для sequence, hidden-связи и нормализация направлений `Rel` для Deploy, сокращение подписей (`port 6379` → `:6379`).
+
+### MR-11: `internal/monitoring` — проверка компонентов наблюдаемости
+
+Создан пакет `backend/internal/monitoring`: `ComponentStatus`, `StateOK`/`StateNotConfigured`/`StateUnreachable`, `URLComponent` (с поддержкой `_INTERNAL_URL`), `CheckObservability` (Grafana, Tempo, Phoenix, OTLP-коллектор, встроенный мониторинг), `probeHTTP`, `probeTCP`.
+
+### MR-12: `internal/aijson` — устойчивый разбор JSON моделей
+
+Создан пакет `backend/internal/aijson`: `ParseArrayResponse[T]`, `ParseArrayRaw[T]`, `LooseParseArray[T]`, `TryBareArray[T]`, `ExtractRawArray`, `GetKeys`, `Truncate`.
+
+### MR-13: `internal/pumltext` — чистка и разбор текста PlantUML
+
+Создан пакет `backend/internal/pumltext`: `LooksLikeOpenAPIYAML`, `CleanPumlCode`, `StripPumlWrapping`, `EnsurePumlWrapping`, `C4Fields`, `ParseC4Lenient`, `ExtractJSONStringLenient`.
+
+### MR-14: `archmodel/consensus.go` — консенсус прогонов модели
+
+В `internal/archmodel` добавлен `ConsensusModel(models []*Model) (*Model, []string)` — модель большинства из K прогонов LLM (кворум `len/2+1`), нестабильные элементы в `unstable`; `clusterize`, `labelOfCluster`. В `api` осталась настройка числа прогонов (`WithModelConsensus`, `modelConsensusRuns`).
+
+### MR-15: `internal/aijson/flex.go` — адаптеры полей ответа модели
+
+В `internal/aijson` добавлены `Text`, `Number`, `StringList`, `EstimateItem`, `NormalizeConfidence` — модель присылает строку, число или массив вместо ожидаемого типа. В `api` — алиасы `aiText`, `aiNumber`, `aiStringList`, `aiEstimateItem` и обёртка `normalizeConfidence`.
+
 ## Альтернативы
 
 ### Альтернатива 1: оставить всё в `internal/api`
@@ -109,15 +178,19 @@ HTTP-прокси, рантайм пользователя и задачи оч�
 - Начало разделения `internal/api` по плану Приложения К.
 
 ### Отрицательные
-- `api` пока уменьшился незначительно (клиентская часть — ~160 строк из 804).
+- `api` уменьшился меньше, чем ожидалось: после MR-1…MR-15 файлов стало 114 (было 110), строк — 25 570 (было 28 607, −10.6 %). Файлов стало больше, потому что каждый вынос добавлял файл-обёртку с алиасами. Цель B1 «< 60 файлов» не достигнута.
 - Часть функций (`gitlabDo` и др.) стала методами `gitlabx.Client` — вызовы в
   `gitlab_export.go` пришлось поправить.
+- Неиспользуемые обёртки удаляются по замечанию линтера (`unused`): за сессию удалено 20 обёрток в `prompts_c4.go`, 5 в `handlers_analysis_helpers.go`, `urlComponent`, `compNameKey`, `extractJSONStringLenient`.
 
 ### Нейтральные
 - Покрытие `gitlabx` — новые тесты на клиент (без сети, через `httptest.Server`).
 - Golden-тесты и smoke-тесты `api` не менялись и остались зелёными.
+- Общее покрытие бэкенда — 52.9 % (цель ≥ 50 % из A2 достигнута).
+- Новые пакеты: `rocketchat` 93.3 %, `prompts` 95.9 %, `estguide` 95.4 %, `dolya` 97.8 %, `tokens` 84.2 %, `pumlprep` 98.7 %, `monitoring` 91.3 %, `aijson` 92.0 %, `pumltext` 95.1 %, `archmodel` 80.4 %.
 
 ## Ссылки
 - GAP-анализ: `docs/GAP-ANALYSIS.md`, раздел 4.1, Приложение К (MR-1)
 - Бэклог: `docs/BACKLOG-DETAILED.md`, задача B1
 - Реализация: `backend/internal/gitlabx/`, `backend/internal/api/gitlab_export.go`
+- Пакеты MR-5…MR-15: `backend/internal/rocketchat/`, `prompts/`, `estguide/`, `dolya/`, `tokens/`, `pumlprep/`, `monitoring/`, `aijson/`, `pumltext/`, `archmodel/consensus.go`
