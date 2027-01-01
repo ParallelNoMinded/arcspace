@@ -1,0 +1,234 @@
+package archmodel
+
+import "sort"
+
+// Консенсус прогонов модели архитектуры (ADR-040): модель большинства из
+// нескольких прогонов LLM. Вынесено из internal/api (ADR-068, B1 MR-14).
+
+type elemCluster struct {
+	votes int
+	keys  map[string]bool // id и ключи названий всех вариантов
+	rep   string          // id представителя (из первого прогона, где элемент есть)
+}
+
+// clusterize группирует элементы прогонов по id или названию. ids[i] —
+// элементы прогона i как (id, название). Возвращает кластеры и отображение
+// (прогон, id) → id представителя.
+func clusterize(ids [][][2]string) ([]*elemCluster, []map[string]string) {
+	var cs []*elemCluster
+	maps := make([]map[string]string, len(ids))
+	for run, elems := range ids {
+		maps[run] = map[string]string{}
+		seen := map[*elemCluster]bool{}
+		for _, e := range elems {
+			id, nk := e[0], CompNameKey(e[1])
+			var c *elemCluster
+			for _, x := range cs {
+				if x.keys[id] || (nk != "" && x.keys["n:"+nk]) {
+					c = x
+					break
+				}
+			}
+			if c == nil {
+				c = &elemCluster{keys: map[string]bool{}, rep: id}
+				cs = append(cs, c)
+			}
+			c.keys[id] = true
+			if nk != "" {
+				c.keys["n:"+nk] = true
+			}
+			if !seen[c] {
+				c.votes++
+				seen[c] = true
+			}
+			maps[run][id] = c.rep
+		}
+	}
+	return cs, maps
+}
+
+// ConsensusModel — модель большинства из прогонов. unstable — названия
+// элементов, которые построило меньшинство прогонов.
+func ConsensusModel(models []*Model) (*Model, []string) {
+	if len(models) == 0 {
+		return nil, nil
+	}
+	if len(models) == 1 {
+		return models[0], nil
+	}
+	quorum := len(models)/2 + 1
+	collect := func(get func(m *Model) [][2]string) ([]*elemCluster, []map[string]string) {
+		var all [][][2]string
+		for _, m := range models {
+			all = append(all, get(m))
+		}
+		return clusterize(all)
+	}
+	nodes := func(ns []Node) [][2]string {
+		var out [][2]string
+		for _, n := range ns {
+			out = append(out, [2]string{n.ID, n.Name})
+		}
+		return out
+	}
+	actorC, actorM := collect(func(m *Model) [][2]string { return nodes(m.Actors) })
+	extC, extM := collect(func(m *Model) [][2]string { return nodes(m.Externals) })
+	contC, contM := collect(func(m *Model) [][2]string {
+		var out [][2]string
+		for _, c := range m.Containers {
+			out = append(out, [2]string{c.ID, c.Name})
+		}
+		return out
+	})
+	tblC, tblM := collect(func(m *Model) [][2]string {
+		var out [][2]string
+		for _, t := range m.Tables {
+			out = append(out, [2]string{t.ID, t.Name})
+		}
+		return out
+	})
+
+	kept := map[string]bool{}
+	var unstable []string
+	keep := func(cs []*elemCluster) {
+		for _, c := range cs {
+			if c.votes >= quorum {
+				kept[c.rep] = true
+			}
+		}
+	}
+	keep(actorC)
+	keep(extC)
+	keep(contC)
+	keep(tblC)
+
+	// Представитель элемента — первый прогон, где он есть; модель-основа —
+	// прогон с наибольшим числом устойчивых элементов.
+	idMaps := make([]map[string]string, len(models))
+	for i := range models {
+		idMaps[i] = map[string]string{}
+		for _, mm := range []map[string]string{actorM[i], extM[i], contM[i], tblM[i]} {
+			for k, v := range mm {
+				idMaps[i][k] = v
+			}
+		}
+	}
+	best, bestScore := 0, -1
+	for i, m := range models {
+		score := 0
+		for _, c := range m.Containers {
+			if kept[idMaps[i][c.ID]] {
+				score++
+			}
+		}
+		if score > bestScore {
+			best, bestScore = i, score
+		}
+	}
+	out := models[best].Clone()
+	out.Actors, out.Externals, out.Containers, out.Tables = nil, nil, nil, nil
+	added := map[string]bool{}
+	order := []int{best}
+	for j := range models {
+		if j != best {
+			order = append(order, j)
+		}
+	}
+	for _, j := range order {
+		m := models[j]
+		for _, a := range m.Actors {
+			if rep := idMaps[j][a.ID]; kept[rep] && !added[rep] {
+				a.ID, added[rep] = rep, true
+				out.Actors = append(out.Actors, a)
+			}
+		}
+		for _, e := range m.Externals {
+			if rep := idMaps[j][e.ID]; kept[rep] && !added[rep] {
+				e.ID, added[rep] = rep, true
+				out.Externals = append(out.Externals, e)
+			}
+		}
+		for _, c := range m.Containers {
+			if rep := idMaps[j][c.ID]; kept[rep] && !added[rep] {
+				c.ID, added[rep] = rep, true
+				out.Containers = append(out.Containers, c)
+			}
+		}
+		for _, t := range m.Tables {
+			if rep := idMaps[j][t.ID]; kept[rep] && !added[rep] {
+				t.ID, added[rep] = rep, true
+				out.Tables = append(out.Tables, t)
+			}
+		}
+	}
+	// Связи — по большинству, с id представителей.
+	relVotes := map[string]int{}
+	relFirst := map[string]Rel{}
+	for j, m := range models {
+		seen := map[string]bool{}
+		for _, r := range m.Relations {
+			from, to := idMaps[j][r.From], idMaps[j][r.To]
+			if !kept[from] || !kept[to] {
+				continue
+			}
+			k := from + "->" + to
+			if seen[k] {
+				continue
+			}
+			seen[k] = true
+			relVotes[k]++
+			if _, ok := relFirst[k]; !ok || j == best {
+				r.From, r.To = from, to
+				relFirst[k] = r
+			}
+		}
+	}
+	out.Relations = nil
+	keys := make([]string, 0, len(relVotes))
+	for k := range relVotes {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		if relVotes[k] >= quorum {
+			out.Relations = append(out.Relations, relFirst[k])
+		}
+	}
+	for _, group := range [][]*elemCluster{contC, extC, tblC, actorC} {
+		for _, c := range group {
+			if c.votes < quorum {
+				unstable = append(unstable, labelOfCluster(models, idMaps, c.rep))
+			}
+		}
+	}
+	out.Components, out.ComponentRelations = nil, nil
+	out.Unstable = unstable
+	out.Normalize()
+	return out, unstable
+}
+
+func labelOfCluster(models []*Model, idMaps []map[string]string, rep string) string {
+	for j, m := range models {
+		for _, c := range m.Containers {
+			if idMaps[j][c.ID] == rep {
+				return "контейнер «" + c.Name + "»"
+			}
+		}
+		for _, t := range m.Tables {
+			if idMaps[j][t.ID] == rep {
+				return "таблица «" + t.Name + "»"
+			}
+		}
+		for _, e := range m.Externals {
+			if idMaps[j][e.ID] == rep {
+				return "внешняя система «" + e.Name + "»"
+			}
+		}
+		for _, a := range m.Actors {
+			if idMaps[j][a.ID] == rep {
+				return "актор «" + a.Name + "»"
+			}
+		}
+	}
+	return rep
+}

@@ -48,7 +48,6 @@ var (
 	absorbDiagramEdits  = archmodel.AbsorbDiagramEdits
 	dropContainerClones = archmodel.DropContainerClones
 	dropComponentsOf    = archmodel.DropComponentsOf
-	compNameKey         = archmodel.CompNameKey
 	cleanText           = archmodel.CleanText
 	inferContainerKind  = archmodel.InferContainerKind
 )
