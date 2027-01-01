@@ -115,6 +115,7 @@ func (h *ProjectHandler) handleMLDelivery(w http.ResponseWriter, r *http.Request
 		var body struct {
 			Ref string `json:"ref"`
 		}
+		// осознанно игнорируем: тело запроса необязательное — при ошибке остаются значения по умолчанию.
 		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body)
 		ref := strings.TrimSpace(body.Ref)
 		if ref == "" {
@@ -154,8 +155,12 @@ func (h *ProjectHandler) handleMLDelivery(w http.ResponseWriter, r *http.Request
 
 	case rest == "facts" && r.Method == http.MethodPost:
 		var n int
-		_ = h.Pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM ml_delivery_sources WHERE project_id=$1 AND kind='rocketchat')
-			+ (SELECT CASE WHEN length(trim(COALESCE(requirements,''))) > 0 THEN 1 ELSE 0 END FROM saved_projects WHERE id=$1)`, projectID).Scan(&n)
+		if err := h.Pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM ml_delivery_sources WHERE project_id=$1 AND kind='rocketchat')
+			+ (SELECT CASE WHEN length(trim(COALESCE(requirements,''))) > 0 THEN 1 ELSE 0 END FROM saved_projects WHERE id=$1)`, projectID).Scan(&n); err != nil {
+			slog.Error("ml-delivery: count sources", "project", projectID, "error", err)
+			JSONError(w, "не удалось проверить источники", http.StatusInternalServerError)
+			return
+		}
 		if n == 0 {
 			JSONError(w, "нет источников: у проекта нет PRD и не загружен тред", http.StatusBadRequest)
 			return
@@ -168,6 +173,7 @@ func (h *ProjectHandler) handleMLDelivery(w http.ResponseWriter, r *http.Request
 			Provider string   `json:"provider"`
 			Model    string   `json:"model"`
 		}
+		// осознанно игнорируем: тело запроса необязательное — при ошибке остаются значения по умолчанию.
 		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body)
 		for _, n := range body.Docs {
 			if _, ok := mldelivery.DocTypeByNum(n); !ok {
@@ -232,6 +238,7 @@ func (h *ProjectHandler) handleMLDelivery(w http.ResponseWriter, r *http.Request
 			Provider string `json:"provider"`
 			Model    string `json:"model"`
 		}
+		// осознанно игнорируем: тело запроса необязательное — при ошибке остаются значения по умолчанию.
 		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body)
 		if st.DocsVersion == 0 {
 			JSONError(w, "сначала создайте документы", http.StatusBadRequest)
@@ -333,6 +340,7 @@ func (h *ProjectHandler) handleMLDelivery(w http.ResponseWriter, r *http.Request
 		var body struct {
 			ParentURL string `json:"parentUrl"`
 		}
+		// осознанно игнорируем: тело запроса необязательное — при ошибке остаются значения по умолчанию.
 		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body)
 		wiki := SirinConfigFromEnv()
 		if !wiki.Enabled() {

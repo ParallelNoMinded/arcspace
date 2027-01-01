@@ -145,6 +145,7 @@ func crossArtifactFindings(in CheckInput) []ConsistencyFinding {
 	// x-stories (до ADR о покрытии) не проверяются.
 	if strings.TrimSpace(in.Spec) != "" {
 		var stories []WBSStory
+		// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 		_ = json.Unmarshal(in.WBS.Stories, &stories)
 		covered, any := specStoryRefs(in.Spec)
 		if any && len(stories) > 0 {

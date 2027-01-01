@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -60,9 +61,13 @@ func scanSession(row interface{ Scan(...any) error }) (*AgentSession, error) {
 	}
 	// JSONB-колонки: битый или пустой JSON даёт пустой список — это допустимо,
 	// сессия остаётся работоспособной.
+	// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 	_ = json.Unmarshal(skills, &s.SkillNames)
+	// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 	_ = json.Unmarshal(mcp, &s.MCPNames)
+	// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 	_ = json.Unmarshal(claude, &s.ClaudeMdPaths)
+	// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 	_ = json.Unmarshal(projects, &s.ProjectIDs)
 	return &s, nil
 }
@@ -186,8 +191,10 @@ func (c *AgentClient) AddMessage(ctx context.Context, m AgentMessage) (*AgentMes
 	}
 
 	// Update session's updated_at
-	_, _ = c.pool.Exec(ctx,
-		`UPDATE agent_sessions SET updated_at = now() WHERE id = $1`, m.SessionID)
+	if _, err := c.pool.Exec(ctx,
+		`UPDATE agent_sessions SET updated_at = now() WHERE id = $1`, m.SessionID); err != nil {
+		slog.Warn("agent: update session updated_at", "session", m.SessionID, "error", err)
+	}
 
 	return &created, nil
 }

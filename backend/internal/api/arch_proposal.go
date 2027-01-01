@@ -148,7 +148,9 @@ func (s *JobProcessorSet) acceptProposal(ctx context.Context, projectID, user st
 	if err := saveModelPatch(withProvenance(ctx, pv), s, projectID, stored.Rev, merged, tabs); err != nil {
 		return nil, 0, err
 	}
-	_ = saveProjectResultKeys(ctx, s.Pool, projectID, map[string]any{"modelProposal": nil})
+	if err := saveProjectResultKeys(ctx, s.Pool, projectID, map[string]any{"modelProposal": nil}); err != nil {
+		slog.Warn("arch proposal: clear proposal", "project", projectID, "error", err)
+	}
 	return tabs, len(accepted), nil
 }
 
@@ -183,6 +185,7 @@ func (h *ProjectHandler) handleModelProposal(w http.ResponseWriter, r *http.Requ
 		var body struct {
 			Changes []string `json:"changes"`
 		}
+		// осознанно игнорируем: тело запроса необязательное — при ошибке остаются значения по умолчанию.
 		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body)
 		tabs, n, err := s.acceptProposal(ctx, projectID, auth.ContextEmail(r.Context()), body.Changes)
 		switch {

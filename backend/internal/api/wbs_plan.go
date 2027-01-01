@@ -123,10 +123,12 @@ func loadWBSPlan(ctx context.Context, pool *pgxpool.Pool, projectID string) (wbs
 		return wbsPlanResponse{}, AnalysisResponse{}, err
 	}
 	var resp AnalysisResponse
+	// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 	_ = json.Unmarshal(resultJSON, &resp)
 	var extra struct {
 		Reference []wbsplan.Task `json:"wbsReference"`
 	}
+	// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 	_ = json.Unmarshal(resultJSON, &extra)
 	out := wbsPlanResponse{Plan: wbsplan.Build(g, planNorms(ctx)), Reference: len(extra.Reference)}
 	if len(extra.Reference) > 0 {
@@ -176,6 +178,7 @@ func (h *ProjectHandler) handleWBSPlan(w http.ResponseWriter, r *http.Request, p
 		var body struct {
 			Items []string `json:"items"`
 		}
+		// осознанно игнорируем: тело запроса необязательное — при ошибке остаются значения по умолчанию.
 		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body)
 		added, err := applyWBSPlan(ctx, h.Pool, projectID, body.Items)
 		if err != nil {

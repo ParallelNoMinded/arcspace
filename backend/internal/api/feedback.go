@@ -271,6 +271,7 @@ func feedbackScreenshot(w http.ResponseWriter, r *http.Request, pool *pgxpool.Po
 	w.Header().Set("Content-Type", typ)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "private, max-age=3600")
+	// осознанно игнорируем: запись ответа клиенту — ошибку вернуть некуда.
 	_, _ = w.Write(data)
 }
 

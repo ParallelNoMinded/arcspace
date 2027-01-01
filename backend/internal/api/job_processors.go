@@ -491,6 +491,7 @@ func (s *JobProcessorSet) projectArtifacts(ctx context.Context, projectID string
 	}
 	in := consistencyInputFromResult(resultJSON)
 	var stories []WBSStory
+	// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 	_ = json.Unmarshal(in.WBS.Stories, &stories)
 	return in, stories, true
 }

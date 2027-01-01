@@ -296,6 +296,7 @@ func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router,
 		var parsedMap map[string]json.RawMessage
 		if err := json.Unmarshal([]byte(cleaned), &parsedMap); err == nil {
 			if bddRaw, ok := parsedMap["bddScenario"]; ok {
+				// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 				_ = json.Unmarshal(bddRaw, &bdd)
 			}
 		}

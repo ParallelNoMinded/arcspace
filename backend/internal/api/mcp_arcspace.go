@@ -103,6 +103,7 @@ func (m *ArcspaceMCP) activeJob(ctx context.Context, jobID string, types ...jobs
 	var payload struct {
 		ProjectID string `json:"projectId"`
 	}
+	// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 	_ = json.Unmarshal(job.Payload, &payload)
 	if payload.ProjectID == "" {
 		return nil, "", fmt.Errorf("у задания нет проекта")
@@ -547,11 +548,13 @@ func (m *ArcspaceMCP) submitWBS(ctx context.Context, _ *mcp.CallToolRequest, in 
 	m.drafts.Delete(job.ID)
 	slog.Info("hermes submit_wbs accepted", "job", job.ID, "project", projectID,
 		"full_tasks", summary.FullTasks, "ai_tasks", summary.AITasks, "pending", summary.PendingTasks)
-	_ = m.Jobs.Publish(ctx, job.ID, "progress", map[string]any{
+	if err := m.Jobs.Publish(ctx, job.ID, "progress", map[string]any{
 		"message": fmt.Sprintf("WBS принята: %d историй, задач — полная %d (%.1f ч), AI %d (%.1f ч), без норматива %d",
 			summary.Stories, summary.FullTasks, summary.FullHours, summary.AITasks, summary.AIHours, summary.PendingTasks),
 		"source": "arcspace",
-	})
+	}); err != nil {
+		slog.Warn("hermes submit_wbs: publish progress", "job", job.ID, "error", err)
+	}
 	return nil, summary, nil
 }
 

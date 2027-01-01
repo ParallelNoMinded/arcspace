@@ -152,6 +152,7 @@ func (s *JobProcessorSet) withGenerationRun(kind jobs.JobType, p jobs.Processor)
 			Type      string `json:"type"`
 			Fresh     bool   `json:"fresh"`
 		}
+		// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 		_ = json.Unmarshal(job.Payload, &meta)
 		pid := projectID
 		if pid == "" {
@@ -187,6 +188,7 @@ func (s *JobProcessorSet) recordGenerationRun(ctx context.Context, router *ai.Ro
 		return
 	}
 	var full map[string]json.RawMessage
+	// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 	_ = json.Unmarshal(resultJSON, &full)
 	snap := map[string]json.RawMessage{}
 	for _, k := range runArtifactKeys {
@@ -214,7 +216,9 @@ func (s *JobProcessorSet) recordGenerationRun(ctx context.Context, router *ai.Ro
 		projectID, kind).Scan(&prevID, &prevArtifacts, &prevFP); err == nil {
 		d := ComputeDrift(consistencyInputFromResult(prevArtifacts), in)
 		var pf GenerationFingerprint
+		// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 		_ = json.Unmarshal(prevFP, &pf)
+		// осознанно игнорируем: маршалинг простой структуры не может упасть.
 		driftJSON, _ = json.Marshal(RunDriftSummary{PrevRunID: prevID, Drift: d.Drift, Verdict: d.Verdict,
 			HoursDeltaPct: d.HoursDeltaPct, InputsChanged: pf.diff(fp)})
 	}

@@ -122,6 +122,7 @@ func GetWBSFlat(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, proj
 
 	var resp AnalysisResponse
 	if len(resultJSON) > 0 {
+		// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 		_ = json.Unmarshal(resultJSON, &resp)
 	}
 
@@ -234,6 +235,7 @@ func SyncWBSFromAnalysis(w http.ResponseWriter, r *http.Request, pool *pgxpool.P
 
 	var resp AnalysisResponse
 	if len(resultJSON) > 0 {
+		// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 		_ = json.Unmarshal(resultJSON, &resp)
 	}
 
@@ -295,6 +297,7 @@ func PushWBSToEstimator(w http.ResponseWriter, r *http.Request, pool *pgxpool.Po
 
 	var resp AnalysisResponse
 	if len(resultJSON) > 0 {
+		// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 		_ = json.Unmarshal(resultJSON, &resp)
 	}
 
@@ -304,6 +307,7 @@ func PushWBSToEstimator(w http.ResponseWriter, r *http.Request, pool *pgxpool.Po
 	}
 
 	var reqBody PushEstimatorReq
+	// осознанно игнорируем: тело запроса необязательное — при ошибке остаются значения по умолчанию.
 	_ = json.NewDecoder(r.Body).Decode(&reqBody)
 
 	client := &http.Client{Timeout: 30 * time.Second}
@@ -378,9 +382,11 @@ func PushWBSToEstimator(w http.ResponseWriter, r *http.Request, pool *pgxpool.Po
 	resp.EstimatorMapping = mapping
 	updatedJSON, err := json.Marshal(resp)
 	if err == nil {
-		_, _ = pool.Exec(ctx,
+		if _, uerr := pool.Exec(ctx,
 			`UPDATE saved_projects SET result=$1, updated_at=NOW() WHERE id=$2`,
-			string(updatedJSON), projectID)
+			string(updatedJSON), projectID); uerr != nil {
+			slog.Warn("wbs push: save estimator link", "project", projectID, "error", uerr)
+		}
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -873,6 +879,7 @@ func GenerateTasks(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, p
 		Track string    `json:"track"`
 		Scope TaskScope `json:"scope"`
 	}
+	// осознанно игнорируем: тело запроса необязательное — при ошибке остаются значения по умолчанию.
 	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body)
 	out, err := generateTasksCore(ctx, pool, projectID, queue, router, body.Track, body.Scope)
 	if err != nil {
@@ -909,6 +916,7 @@ func generateTasksCore(ctx context.Context, pool *pgxpool.Pool, projectID string
 
 	var resp AnalysisResponse
 	if len(resultJSON) > 0 {
+		// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 		_ = json.Unmarshal(resultJSON, &resp)
 	}
 
@@ -976,6 +984,7 @@ func generateTasksCore(ctx context.Context, pool *pgxpool.Pool, projectID string
 			}
 			names += epic.Name
 			remaining = append(remaining, storiesByEpic[epic.ID]...)
+			// осознанно игнорируем: индекс j не нужен — порядок задаёт сам срез batch.
 			_ = j
 		}
 		if len(remaining) > 0 {
@@ -1149,6 +1158,7 @@ func generateTrackTasks(ctx context.Context, queue *ai.RequestQueue, router *ai.
 			if len(parsed) == 0 {
 				slog.Warn("task group returned empty, retrying with truncated context", "track", track, "epic", g.epicNames, "resp_preview", truncate(resp.Content, 500))
 				var truncated []taskStory
+				// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 				_ = json.Unmarshal([]byte(g.storiesJSON), &truncated)
 				for i := range truncated {
 					runes := []rune(truncated[i].Description)

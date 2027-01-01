@@ -179,6 +179,14 @@ cd frontend && npx tsc --noEmit && npx vitest run src/features
 
 Тесты с БД — при `TEST_DATABASE_URL`.
 
+Линтер и ошибки:
+
+```bash
+cd backend && golangci-lint run --timeout 5m   # errcheck, govet, staticcheck, unused — 0 issues
+```
+
+Правило: ошибка или логируется, или алертится, или игнорируется осознанно с комментарием `// осознанно игнорируем: <почему>`. Подробнее — `AGENTS.md`, раздел «Ошибки под контролем».
+
 ---
 
 ## 🚢 Деплой
@@ -200,8 +208,9 @@ GitLab CI: сборка образа из `main` → Harbor (`harbor.raftds.com/
 
 ## 🤝 Участие в разработке
 
-- Ветка от `main`, коммиты с префиксом задачи (`[NO JIRA] …`), MR в `main`.
-- Go: `gofmt`, `go vet`. TypeScript: strict, без `any`.
+- Ветка `dev` — рабочая, `main` — продакшен (MR `dev` → `main`), коммиты с префиксом задачи (`[NO JIRA] …`).
+- Go: `gofmt`, `go vet`, `golangci-lint run` — 0 issues. TypeScript: strict, без `any`.
+- Ошибки не глотаем: логируем, алертим или помечаем комментарием `// осознанно игнорируем: <почему>`.
 - Код, комментарии в коде на английском или русском по месту, подписи в интерфейсе и схемах — по-русски.
 
 ---

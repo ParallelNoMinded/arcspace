@@ -26,6 +26,7 @@ func (h *ProjectHandler) handleSpec(w http.ResponseWriter, r *http.Request, proj
 	md := archmodel.SpecMarkdown(m)
 	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="spec-`+projectID+`.md"`)
+	// осознанно игнорируем: запись ответа клиенту — ошибку вернуть некуда.
 	_, _ = w.Write([]byte(md))
 }
 
@@ -45,17 +46,21 @@ func (h *ProjectHandler) handleAgentGuides(w http.ResponseWriter, r *http.Reques
 	case "claude":
 		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
 		w.Header().Set("Content-Disposition", `attachment; filename="CLAUDE.md"`)
+		// осознанно игнорируем: запись ответа клиенту — ошибку вернуть некуда.
 		_, _ = w.Write([]byte(guides.ClaudeMD))
 	case "agents":
 		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
 		w.Header().Set("Content-Disposition", `attachment; filename="AGENTS.md"`)
+		// осознанно игнорируем: запись ответа клиенту — ошибку вернуть некуда.
 		_, _ = w.Write([]byte(guides.AgentsMD))
 	case "cursor":
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Header().Set("Content-Disposition", `attachment; filename=".cursorrules"`)
+		// осознанно игнорируем: запись ответа клиенту — ошибку вернуть некуда.
 		_, _ = w.Write([]byte(guides.CursorRules))
 	default:
 		w.Header().Set("Content-Type", "application/json")
+		// осознанно игнорируем: запись ответа клиенту — ошибку вернуть некуда.
 		_ = json.NewEncoder(w).Encode(guides)
 	}
 }
@@ -76,6 +81,7 @@ func (h *ProjectHandler) handleLLD(w http.ResponseWriter, r *http.Request, proje
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
+	// осознанно игнорируем: запись ответа клиенту — ошибку вернуть некуда.
 	_ = json.NewEncoder(w).Encode(lld)
 }
 
@@ -95,6 +101,7 @@ func (h *ProjectHandler) handleTabMermaid(w http.ResponseWriter, r *http.Request
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	// осознанно игнорируем: запись ответа клиенту — ошибку вернуть некуда.
 	_, _ = w.Write([]byte(code))
 }
 
@@ -114,6 +121,7 @@ func (h *ProjectHandler) handleTabAltText(w http.ResponseWriter, r *http.Request
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	// осознанно игнорируем: запись ответа клиенту — ошибку вернуть некуда.
 	_, _ = w.Write([]byte(text))
 }
 

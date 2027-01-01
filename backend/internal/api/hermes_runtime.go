@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -193,8 +194,12 @@ func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
 	if err := os.WriteFile(tmp, data, mode); err != nil {
 		return err
 	}
-	_ = os.Chmod(tmp, mode)
-	_ = os.Chown(tmp, hermesUID, hermesUID)
+	if err := os.Chmod(tmp, mode); err != nil {
+		slog.Warn("hermes: chmod temp file", "path", tmp, "error", err)
+	}
+	if err := os.Chown(tmp, hermesUID, hermesUID); err != nil {
+		slog.Warn("hermes: chown temp file", "path", tmp, "error", err)
+	}
 	return os.Rename(tmp, path)
 }
 
@@ -217,7 +222,9 @@ func ensureProfile(dataDir, profile, kind, model string) (string, error) {
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return "", err
 	}
-	_ = os.Chown(root, hermesUID, hermesUID)
+	if err := os.Chown(root, hermesUID, hermesUID); err != nil {
+		slog.Warn("hermes: chown profiles root", "path", root, "error", err)
+	}
 	stage, err := os.MkdirTemp(root, "."+profile+".staging-")
 	if err != nil {
 		return "", err
@@ -237,8 +244,12 @@ func ensureProfile(dataDir, profile, kind, model string) (string, error) {
 	if err := os.WriteFile(filepath.Join(stage, ".no-bundled-skills"), nil, 0o644); err != nil {
 		return "", err
 	}
-	_ = filepath.Walk(stage, func(p string, _ os.FileInfo, _ error) error { return os.Chown(p, hermesUID, hermesUID) })
-	_ = os.Chmod(stage, 0o755)
+	if err := filepath.Walk(stage, func(p string, _ os.FileInfo, _ error) error { return os.Chown(p, hermesUID, hermesUID) }); err != nil {
+		slog.Warn("hermes: chown profile stage", "path", stage, "error", err)
+	}
+	if err := os.Chmod(stage, 0o755); err != nil {
+		slog.Warn("hermes: chmod profile stage", "path", stage, "error", err)
+	}
 	if err := os.Rename(stage, dir); err != nil {
 		return "", err
 	}
@@ -253,6 +264,7 @@ const (
 func removeProfileCredentials(dataDir, profile string) {
 	dir := filepath.Join(dataDir, "profiles", profile)
 	for _, f := range []string{claudeCredFile, codexCredFile} {
+		// осознанно игнорируем: файла может не быть — это обычный случай.
 		_ = os.Remove(filepath.Join(dir, f))
 	}
 }
@@ -288,6 +300,9 @@ var (
 
 func randomURLSafe(n int) string {
 	b := make([]byte, n)
+	// осознанно игнорируем: с Go 1.24 crypto/rand.Read не возвращает ошибку
+	// и всегда заполняет буфер целиком (паника — только при отказе ОС).
+	// осознанно игнорируем: ошибка не влияет на результат операции.
 	_, _ = rand.Read(b)
 	return base64.RawURLEncoding.EncodeToString(b)
 }
@@ -398,6 +413,9 @@ func startCodexLogin(ctx context.Context, email string) (pendingCodex, error) {
 	case float64:
 		interval = int(v)
 	case string:
+		// осознанно игнорируем: при нечисловой строке interval останется 5 —
+		// безопасное значение по умолчанию.
+		// осознанно игнорируем: ошибка не влияет на результат операции.
 		_, _ = fmt.Sscan(v, &interval)
 	}
 	if interval < 3 {

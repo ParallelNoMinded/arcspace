@@ -59,6 +59,9 @@ func observeProjectDrift(ctx context.Context, pool *pgxpool.Pool, projectID stri
 	updateDriftMetric(projectID, counts)
 
 	title := projectID
+	// осознанно игнорируем: название — только для текста алерта;
+	// при ошибке останется id проекта.
+	// осознанно игнорируем: ошибка не влияет на результат операции.
 	_ = pool.QueryRow(ctx, `SELECT COALESCE(NULLIF(title, ''), id::text) FROM saved_projects WHERE id=$1`, projectID).Scan(&title)
 	link := "project:" + projectID + ":control"
 	var sigs []alerting.Signal

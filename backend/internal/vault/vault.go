@@ -241,6 +241,9 @@ func (v *Vault) Set(ctx context.Context, actor, owner, provider, apiKey, model s
 	l4 := last4(apiKey)
 
 	var prevLast4 string
+	// осознанно игнорируем: отсутствие записи — обычный случай для нового ключа,
+	// prevLast4 остаётся пустым и действие будет "set".
+	// осознанно игнорируем: ошибка не влияет на результат операции.
 	_ = v.pool.QueryRow(ctx,
 		`SELECT COALESCE(last4,'') FROM vault_secrets WHERE owner_email=$1 AND provider=$2 AND model=$3`,
 		owner, provider, model).Scan(&prevLast4)

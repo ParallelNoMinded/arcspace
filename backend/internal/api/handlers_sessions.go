@@ -60,6 +60,7 @@ func AgentSessionHandler(client *db.AgentClient) http.HandlerFunc {
 				var req struct {
 					Title string `json:"title"`
 				}
+				// осознанно игнорируем: тело запроса необязательное — при ошибке остаются значения по умолчанию.
 				_ = json.NewDecoder(r.Body).Decode(&req)
 				session, err := client.CreateSession(r.Context(), email, req.Title)
 				if err != nil {

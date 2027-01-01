@@ -254,6 +254,7 @@ func (h *ProjectHandler) enqueueGenerateTasks(w http.ResponseWriter, r *http.Req
 		Provider string `json:"provider,omitempty"`
 		Model    string `json:"model,omitempty"`
 	}
+	// осознанно игнорируем: тело запроса необязательное — при ошибке остаются значения по умолчанию.
 	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body)
 	payload, _ := json.Marshal(map[string]any{"projectId": projectID, "track": normalizeTrack(body.Track), "fresh": body.Fresh, "scope": body.Scope,
 		"provider": strings.TrimSpace(body.Provider), "model": strings.TrimSpace(body.Model)})

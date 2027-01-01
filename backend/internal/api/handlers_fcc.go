@@ -187,6 +187,7 @@ func initMCPServers(saveDir string) {
 		userMCPServersPath = filepath.Join(saveDir, userMCPServersFile)
 		data, err := os.ReadFile(userMCPServersPath)
 		if err == nil {
+			// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 			_ = json.Unmarshal(data, &userMCPServers)
 		}
 	})

@@ -69,6 +69,7 @@ func wikiDocRef(ref string) string {
 	ref = strings.TrimSpace(ref)
 	if u, err := url.Parse(ref); err == nil && strings.Contains(u.Path, "/doc/") {
 		seg := u.Path[strings.LastIndex(u.Path, "/doc/")+5:]
+		// осознанно игнорируем: разбор строки — при ошибке остаётся значение по умолчанию.
 		seg, _, _ = strings.Cut(seg, "/")
 		return seg[strings.LastIndex(seg, "-")+1:]
 	}

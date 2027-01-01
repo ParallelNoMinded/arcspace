@@ -418,10 +418,12 @@ func loadProjectGraph(ctx context.Context, pool *pgxpool.Pool, projectID string)
 		return archgraph.Graph{}, err
 	}
 	var resp AnalysisResponse
+	// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 	_ = json.Unmarshal(resultJSON, &resp)
 	var extra struct {
 		Passport *passport.Passport `json:"passport"`
 	}
+	// осознанно игнорируем: битый JSON — пустое значение, дальше работает фолбэк.
 	_ = json.Unmarshal(resultJSON, &extra)
 	return buildProjectGraph(prd, resp, extra.Passport), nil
 }

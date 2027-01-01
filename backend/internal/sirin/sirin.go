@@ -54,6 +54,7 @@ func ConfigFromEnv() Config {
 	if t, err := time.Parse("2006-01-02", since); err == nil {
 		cfg.Since = t.UTC()
 	} else {
+		// осознанно игнорируем: разбор строки — при ошибке остаётся значение по умолчанию.
 		cfg.Since, _ = time.Parse("2006-01-02", defaultSince)
 	}
 	filter := strings.TrimSpace(os.Getenv("SIRIN_TITLE_FILTER"))

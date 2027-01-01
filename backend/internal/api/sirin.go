@@ -73,6 +73,9 @@ func SirinHandler(pool *pgxpool.Pool) http.HandlerFunc {
 		switch {
 		case path == "" && r.Method == http.MethodGet:
 			var last *time.Time
+			// осознанно игнорируем: таблица может быть пуста — тогда last останется nil,
+			// и статус покажет «ещё не синхронизировалось».
+			// осознанно игнорируем: ошибка не влияет на результат операции.
 			_ = pool.QueryRow(ctx, `SELECT max(synced_at) FROM sirin_documents`).Scan(&last)
 			writeSirinStatus(w, cfg, userSince, last)
 		case path == "since" && r.Method == http.MethodPut:
@@ -124,7 +127,13 @@ func SirinHandler(pool *pgxpool.Pool) http.HandlerFunc {
 				JSONError(w, "синхронизация уже идёт", http.StatusConflict)
 				return
 			}
-			defer func() { _, _ = conn.Exec(context.Background(), `SELECT pg_advisory_unlock($1)`, sirin.LockKey) }()
+			defer func() {
+				// осознанно игнорируем: снятие advisory-блокировки в defer —
+				// ошибка не влияет на результат синхронизации, а блокировка снимется
+				// при закрытии соединения.
+				// осознанно игнорируем: ошибка не влияет на результат операции.
+				_, _ = conn.Exec(context.Background(), `SELECT pg_advisory_unlock($1)`, sirin.LockKey)
+			}()
 			res, err := sirin.Sync(ctx, pool, cfg, since)
 			if err != nil {
 				slog.Warn("sirin sync", "error", err)

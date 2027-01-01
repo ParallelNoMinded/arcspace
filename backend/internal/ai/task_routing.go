@@ -227,8 +227,12 @@ func (t *TaskRouting) ResolveRoute(ctx context.Context, route TaskRoute) (Resolv
 	case t.vault == nil || !t.vault.Enabled():
 		return rr, errors.New("хранилище ключей недоступно")
 	case route.Owner == vault.GlobalOwner:
+		// осознанно игнорируем ошибку: ключа может не быть — тогда пробуем общий
+		// ключ провайдера, а если и его нет, ниже вернётся ошибка «ключ не найден».
+		// осознанно игнорируем: ошибка не влияет на результат операции.
 		rr.Key, _ = t.vault.ResolveModel(ctx, vault.GlobalOwner, route.Provider, route.KeyModel)
 		if rr.Key == "" {
+			// осознанно игнорируем: ошибка не влияет на результат операции.
 			rr.Key, _ = t.vault.Resolve(ctx, vault.GlobalOwner, route.Provider)
 		}
 		rr.KeySource = "глобальный ключ: " + route.Provider
