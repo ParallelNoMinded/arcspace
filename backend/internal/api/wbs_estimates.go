@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"arcspace/backend/internal/aijson"
 	"arcspace/backend/internal/db"
 )
 
@@ -36,58 +37,10 @@ const (
 	maxFreeNormScale = 4.0
 )
 
-// aiText — текстовое поле ответа модели: строка, число или список строк.
-type aiText string
+// aiText, aiNumber — адаптеры полей ответа модели (вынесены в aijson, B1 MR-15).
+type aiText = aijson.Text
 
-func (f *aiText) UnmarshalJSON(b []byte) error {
-	var s string
-	if err := json.Unmarshal(b, &s); err == nil {
-		*f = aiText(strings.TrimSpace(s))
-		return nil
-	}
-	var arr []any
-	if err := json.Unmarshal(b, &arr); err == nil {
-		parts := make([]string, 0, len(arr))
-		for _, v := range arr {
-			if v == nil {
-				continue
-			}
-			if t := strings.TrimSpace(fmt.Sprint(v)); t != "" {
-				parts = append(parts, t)
-			}
-		}
-		*f = aiText(strings.Join(parts, "\n"))
-		return nil
-	}
-	var v any
-	if err := json.Unmarshal(b, &v); err == nil && v != nil {
-		*f = aiText(strings.TrimSpace(fmt.Sprint(v)))
-	}
-	return nil
-}
-
-// aiNumber — число из ответа модели: число или строка («1.5», «1,5», «x1.5»).
-type aiNumber float64
-
-func (n *aiNumber) UnmarshalJSON(b []byte) error {
-	var f float64
-	if err := json.Unmarshal(b, &f); err == nil {
-		*n = aiNumber(f)
-		return nil
-	}
-	var s string
-	if err := json.Unmarshal(b, &s); err == nil {
-		t := strings.TrimSpace(strings.ReplaceAll(strings.TrimLeft(strings.ToLower(s), "x×* "), ",", "."))
-		end := 0
-		for end < len(t) && (t[end] >= '0' && t[end] <= '9' || t[end] == '.') {
-			end++
-		}
-		if v, err := strconv.ParseFloat(t[:end], 64); err == nil {
-			*n = aiNumber(v)
-		}
-	}
-	return nil
-}
+type aiNumber = aijson.Number
 
 // normIndex — каталог нормативов по id.
 type normIndex map[string]db.NormTask

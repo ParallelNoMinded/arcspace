@@ -1,11 +1,11 @@
 package api
 
 import (
-	"encoding/json"
 	"math"
-	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"arcspace/backend/internal/aijson"
 )
 
 // Структурированное обоснование оценки задачи (ADR-027, «качество обоснования»).
@@ -17,88 +17,13 @@ import (
 
 // EstimateItem и EstimateDetails — алиасы на internal/wbsapi (ADR-068, MR-4).
 
-var listSplitRe = regexp.MustCompile(`[\n;]+`)
+// aiStringList, aiEstimateItem, normalizeConfidence — адаптеры ответа модели
+// (вынесены в aijson, B1 MR-15).
+type aiStringList = aijson.StringList
 
-// aiStringList — список строк из ответа модели: массив или одна строка
-// (разбивается по переносам строк и «;»).
-type aiStringList []string
+type aiEstimateItem = aijson.EstimateItem
 
-func (l *aiStringList) UnmarshalJSON(b []byte) error {
-	var arr []aiText
-	if err := json.Unmarshal(b, &arr); err == nil {
-		out := make([]string, 0, len(arr))
-		for _, v := range arr {
-			if s := strings.TrimSpace(string(v)); s != "" {
-				out = append(out, s)
-			}
-		}
-		*l = out
-		return nil
-	}
-	var s aiText
-	if err := json.Unmarshal(b, &s); err == nil {
-		var out []string
-		for _, part := range listSplitRe.Split(string(s), -1) {
-			if p := strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(part), "-•*")); p != "" {
-				out = append(out, p)
-			}
-		}
-		*l = out
-	}
-	return nil
-}
-
-// aiEstimateItem — элемент декомпозиции из ответа модели: {work|item|name|title, hours}.
-type aiEstimateItem struct {
-	Work  string
-	Hours float64
-}
-
-func (it *aiEstimateItem) UnmarshalJSON(b []byte) error {
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(b, &raw); err != nil {
-		var s aiText
-		if json.Unmarshal(b, &s) == nil {
-			it.Work = string(s)
-		}
-		return nil
-	}
-	for _, k := range []string{"work", "item", "name", "title", "task", "description"} {
-		if v, ok := raw[k]; ok {
-			var s aiText
-			if json.Unmarshal(v, &s) == nil && s != "" {
-				it.Work = string(s)
-				break
-			}
-		}
-	}
-	for _, k := range []string{"hours", "h", "estimatedHours", "time"} {
-		if v, ok := raw[k]; ok {
-			var n aiNumber
-			if json.Unmarshal(v, &n) == nil {
-				it.Hours = float64(n)
-				break
-			}
-		}
-	}
-	return nil
-}
-
-// normalizeConfidence приводит уверенность к high|medium|low ("" — не указана).
-func normalizeConfidence(s string) string {
-	t := strings.ToLower(strings.TrimSpace(s))
-	switch {
-	case t == "":
-		return ""
-	case strings.HasPrefix(t, "high"), strings.HasPrefix(t, "выс"):
-		return "high"
-	case strings.HasPrefix(t, "med"), strings.HasPrefix(t, "сред"):
-		return "medium"
-	case strings.HasPrefix(t, "low"), strings.HasPrefix(t, "низ"):
-		return "low"
-	}
-	return ""
-}
+func normalizeConfidence(s string) string { return aijson.NormalizeConfidence(s) }
 
 // estimateDetails собирает подробное обоснование из ответа модели (nil — пусто).
 func (t AIGeneratedTask) estimateDetails() *EstimateDetails {
