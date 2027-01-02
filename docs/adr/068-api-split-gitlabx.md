@@ -216,6 +216,19 @@ HTTP-прокси, рантайм пользователя и задачи оч�
 
 В `api` — обёртка `graphStats` (в `quality_metric.go`); неиспользуемый алиас `unionFind` удалён по замечанию линтера.
 
+### MR-22: `internal/consistency` — скоринг и разбор WBS-элементов
+
+Создан пакет `backend/internal/consistency`:
+
+- `Severity` + `SevBlocker`, `SevMajor`, `SevMinor`; `Finding`, `Report`;
+- `Weights` — веса категорий (structure 30, api 25, data 20, stack 15, estimate 10);
+- `Bucket` — security схлопывается в structure;
+- `ScoreReport` — скор 0..100 и вердикт pass/fail (порог 85 без блокеров; штраф категории ограничен её весом);
+- `SeverityRank`, `SortFindings` — стабильный порядок находок;
+- `WBSItem`, `GetStr`, `GetFloat`, `ParseWBSItems` — разбор WBS-элементов из JSON (часы −1, если поля нет).
+
+В `api` — алиасы типов и обёртки `ScoreReport`, `parseWBSItems`, `sortFindings`; `ConsistencyReport` остался в `api` (с полем `Quality`). Удалены 5 неиспользуемых обёрток по замечанию линтера.
+
 ## Альтернативы
 
 ### Альтернатива 1: оставить всё в `internal/api`
@@ -247,7 +260,7 @@ HTTP-прокси, рантайм пользователя и задачи оч�
 - Начало разделения `internal/api` по плану Приложения К.
 
 ### Отрицательные
-- `api` уменьшился меньше, чем ожидалось: после MR-1…MR-21 файлов стало 114 (было 110), строк — 25 192 (было 28 607, −12.0 %). Файлов стало больше, потому что каждый вынос добавлял файл-обёртку с алиасами. Цель B1 «< 60 файлов» не достигнута.
+- `api` уменьшился меньше, чем ожидалось: после MR-1…MR-22 файлов стало 114 (было 110), строк — 25 066 (было 28 607, −12.4 %). Файлов стало больше, потому что каждый вынос добавлял файл-обёртку с алиасами. Цель B1 «< 60 файлов» не достигнута.
 - Часть функций (`gitlabDo` и др.) стала методами `gitlabx.Client` — вызовы в
   `gitlab_export.go` пришлось поправить.
 - Неиспользуемые обёртки удаляются по замечанию линтера (`unused`): за сессию удалено 20 обёрток в `prompts_c4.go`, 5 в `handlers_analysis_helpers.go`, `urlComponent`, `compNameKey`, `extractJSONStringLenient`.
@@ -256,10 +269,10 @@ HTTP-прокси, рантайм пользователя и задачи оч�
 - Покрытие `gitlabx` — новые тесты на клиент (без сети, через `httptest.Server`).
 - Golden-тесты и smoke-тесты `api` не менялись и остались зелёными.
 - Общее покрытие бэкенда — 52.9 % (цель ≥ 50 % из A2 достигнута).
-- Новые пакеты: `rocketchat` 93.3 %, `prompts` 95.9 %, `estguide` 95.4 %, `dolya` 97.8 %, `tokens` 84.2 %, `pumlprep` 98.7 %, `monitoring` 91.3 %, `aijson` 92.0 %, `pumltext` 95.1 %, `archmodel` 80.4 %, `wbsapi` 97.6 %, `c4puml` 88.2 %, `textsim` 95.9 %, `graphstat` 97.2 %.
+- Новые пакеты: `rocketchat` 93.3 %, `prompts` 95.9 %, `estguide` 95.4 %, `dolya` 97.8 %, `tokens` 84.2 %, `pumlprep` 98.7 %, `monitoring` 91.3 %, `aijson` 92.0 %, `pumltext` 95.1 %, `archmodel` 80.4 %, `wbsapi` 97.6 %, `c4puml` 88.2 %, `textsim` 95.9 %, `graphstat` 97.2 %, `consistency` 96.8 %.
 
 ## Ссылки
 - GAP-анализ: `docs/GAP-ANALYSIS.md`, раздел 4.1, Приложение К (MR-1)
 - Бэклог: `docs/BACKLOG-DETAILED.md`, задача B1
 - Реализация: `backend/internal/gitlabx/`, `backend/internal/api/gitlab_export.go`
-- Пакеты MR-5…MR-21: `backend/internal/rocketchat/`, `prompts/`, `estguide/`, `dolya/`, `tokens/`, `pumlprep/`, `monitoring/`, `aijson/`, `pumltext/`, `archmodel/consensus.go`, `wbsapi/estimates.go`, `c4puml/facts.go`, `c4puml/registry.go`, `textsim/`, `graphstat/`
+- Пакеты MR-5…MR-22: `backend/internal/rocketchat/`, `prompts/`, `estguide/`, `dolya/`, `tokens/`, `pumlprep/`, `monitoring/`, `aijson/`, `pumltext/`, `archmodel/consensus.go`, `wbsapi/estimates.go`, `c4puml/facts.go`, `c4puml/registry.go`, `textsim/`, `graphstat/`, `consistency/`
