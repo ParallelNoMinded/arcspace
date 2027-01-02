@@ -7,6 +7,7 @@ package api
 // содержимому: канонический id/название + основы слов + совпадение родителя.
 
 import (
+	"arcspace/backend/internal/textsim"
 	"arcspace/backend/internal/c4puml"
 	"math"
 	"sort"
@@ -55,105 +56,15 @@ type DriftReport struct {
 	WBS           DriftSection `json:"wbs"`
 }
 
-// driftItem — сопоставляемый элемент: ключ (точное совпадение), название
-// (нечёткое), родитель (бонус за совпавших родителей).
-type driftItem struct {
-	Key    string
-	Label  string
-	Parent string
-	ID     string
-}
+// driftItem, matchItems, itemName — сопоставление элементов (вынесено в
+// textsim, B1 MR-20).
+type driftItem = textsim.Item
 
-const (
-	driftParentBonus = 0.1
-	simExactKey      = 2.0
-	simExactLabel    = 1.5
-)
-
-// matchItems — детерминированное жадное сопоставление a↔b. parentMap —
-// сопоставление родителей (id в A → id в B). exactOnly — только по ключу.
-// Возвращает индекс в b для каждого a (−1 — нет пары).
 func matchItems(a, b []driftItem, threshold float64, exactOnly bool, parentMap map[string]string) []int {
-	type cand struct {
-		i, j int
-		sim  float64
-	}
-	var cs []cand
-	if exactOnly {
-		byKey := map[string][]int{}
-		for j := range b {
-			byKey[b[j].Key] = append(byKey[b[j].Key], j)
-		}
-		for i := range a {
-			if a[i].Key == "" {
-				continue
-			}
-			for _, j := range byKey[a[i].Key] {
-				cs = append(cs, cand{i, j, simExactKey})
-			}
-		}
-	} else {
-		stemsB := make([]map[string]bool, len(b))
-		labelB := make([]string, len(b))
-		for j := range b {
-			stemsB[j] = calibStems(b[j].Label)
-			labelB[j] = canonID(b[j].Label)
-		}
-		for i := range a {
-			stemsA := calibStems(a[i].Label)
-			la := canonID(a[i].Label)
-			pa, hasParent := "", false
-			if a[i].Parent != "" && parentMap != nil {
-				pa, hasParent = parentMap[a[i].Parent]
-			}
-			for j := range b {
-				var sim float64
-				switch {
-				case a[i].Key != "" && a[i].Key == b[j].Key:
-					sim = simExactKey
-				case la != "" && la == labelB[j]:
-					sim = simExactLabel
-				default:
-					sim = similarity(stemsA, stemsB[j])
-				}
-				if hasParent && pa == b[j].Parent {
-					sim += driftParentBonus
-				}
-				if sim >= threshold {
-					cs = append(cs, cand{i, j, sim})
-				}
-			}
-		}
-	}
-	sort.SliceStable(cs, func(x, y int) bool {
-		if cs[x].sim != cs[y].sim {
-			return cs[x].sim > cs[y].sim
-		}
-		if cs[x].i != cs[y].i {
-			return cs[x].i < cs[y].i
-		}
-		return cs[x].j < cs[y].j
-	})
-	res := make([]int, len(a))
-	for i := range res {
-		res[i] = -1
-	}
-	usedB := make([]bool, len(b))
-	for _, c := range cs {
-		if res[c.i] < 0 && !usedB[c.j] {
-			res[c.i] = c.j
-			usedB[c.j] = true
-		}
-	}
-	return res
+	return textsim.MatchItems(a, b, threshold, exactOnly, parentMap)
 }
 
-func itemName(it driftItem) string {
-	if it.Label != "" {
-		return it.Label
-	}
-	return it.Key
-}
+func itemName(it driftItem) string { return textsim.ItemName(it) }
 
 // jaccardComponent — сходство множеств через сопоставление.
 func jaccardComponent(key, title string, w float64, a, b []driftItem, match []int) DriftComponent {
