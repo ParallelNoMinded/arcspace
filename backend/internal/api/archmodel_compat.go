@@ -77,10 +77,7 @@ func viewDiagram(v *archmodel.View) *C4Diagram {
 type (
 	archElem    = c4puml.Elem
 	pumlDiagram = c4puml.Diagram
-	seqDiagram  = c4puml.SeqDiagram
-	erDiagram   = c4puml.ERDiagram
 	apiEndpoint = c4puml.APIEndpoint
-	apiSpec     = c4puml.APISpec
 )
 
 const (

@@ -299,7 +299,7 @@ func qualityKArch(f archFacts) QualityDimension {
 		}
 	}
 
-	present := f.presentCount()
+	present := f.PresentCount()
 	completeness := ratio(present, 7)
 	cs = append(cs, QualityComponent{Key: "completeness", Title: "Полнота набора схем (из 7)",
 		Value: round3(completeness), Num: present, Den: 7, Applicable: present > 0})
