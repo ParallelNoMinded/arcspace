@@ -3,17 +3,14 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"log/slog"
-	"math"
 	"sort"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 
 	"arcspace/backend/internal/aijson"
 	"arcspace/backend/internal/db"
+	"arcspace/backend/internal/wbsapi"
 )
 
 // Оценка задач WBS по нормированию.
@@ -26,46 +23,10 @@ import (
 // норматива помечается риском (normRisk = "pending"): она остаётся в WBS, но не
 // входит в итоги, пока риск не подтвердят во вкладке «Риски».
 
-const (
-	// NormRiskPending — работа без норматива, решение по риску ещё не принято.
-	NormRiskPending = "pending"
-	// NormRiskConfirmed — риск подтверждён: задача считается обычной.
-	NormRiskConfirmed = "confirmed"
-
-	// Допустимый диапазон коэффициента для норматива без своих коэффициентов.
-	minFreeNormScale = 0.25
-	maxFreeNormScale = 4.0
-)
-
 // aiText, aiNumber — адаптеры полей ответа модели (вынесены в aijson, B1 MR-15).
 type aiText = aijson.Text
 
 type aiNumber = aijson.Number
-
-// normIndex — каталог нормативов по id.
-type normIndex map[string]db.NormTask
-
-func newNormIndex(tasks []db.NormTask) normIndex {
-	idx := make(normIndex, len(tasks))
-	for _, t := range tasks {
-		if t.ID != "" {
-			idx[t.ID] = t
-		}
-	}
-	return idx
-}
-
-// titles — id → название (для resolveNorm).
-func (idx normIndex) titles() map[string]string {
-	if len(idx) == 0 {
-		return nil
-	}
-	m := make(map[string]string, len(idx))
-	for id, t := range idx {
-		m[id] = t.Title
-	}
-	return m
-}
 
 // ─── Каталог для генерации (кэш) ─────────────────────────────────────────────
 
@@ -146,88 +107,30 @@ func buildNormsCatalogContext(idx normIndex) string {
 	return string(b)
 }
 
-// ─── Расчёт оценок ───────────────────────────────────────────────────────────
+// ─── Расчёт оценок (вынесено в wbsapi, B1 MR-16) ─────────────────────────────
 
-func roundHours(h float64) float64 {
-	return math.Round(h*10) / 10
-}
+const (
+	NormRiskPending   = wbsapi.NormRiskPending
+	NormRiskConfirmed = wbsapi.NormRiskConfirmed
+)
 
-// snapNormScale — коэффициент масштабирования, который реально применяется:
-// у норматива есть коэффициенты → ближайший из них (или 1); нет → в диапазоне
-// [0.25, 4] с шагом 0.05. Пустой/некорректный коэффициент модели = 1.
+// normIndex — каталог нормативов по id.
+type normIndex = wbsapi.NormIndex
+
+func newNormIndex(tasks []db.NormTask) normIndex { return wbsapi.NewNormIndex(tasks) }
+
+func roundHours(h float64) float64 { return wbsapi.RoundHours(h) }
+
 func snapNormScale(requested float64, norm db.NormTask) float64 {
-	if requested <= 0 || math.IsNaN(requested) || math.IsInf(requested, 0) {
-		requested = 1
-	}
-	if len(norm.ScalingCoefficients) > 0 {
-		best, bestDiff := 1.0, math.Abs(requested-1)
-		for _, c := range norm.ScalingCoefficients {
-			if c.Multiplier <= 0 {
-				continue
-			}
-			if d := math.Abs(requested - c.Multiplier); d < bestDiff {
-				best, bestDiff = c.Multiplier, d
-			}
-		}
-		return best
-	}
-	s := math.Min(math.Max(requested, minFreeNormScale), maxFreeNormScale)
-	return math.Round(s*20) / 20
+	return wbsapi.SnapNormScale(requested, norm)
 }
 
-// applyNormEstimates проставляет задачам две оценки и статус по нормированию.
-// Идемпотентна: повторный вызов даёт тот же результат.
-//   - норматив найден (и с часами > 0): estimatedHours = baseHours × k,
-//     aiHours = vibecodingHours × k, normRisk очищается (кроме подтверждённого);
-//   - норматива нет: оценка модели остаётся полной, aiHours = полная ×
-//     коэффициент вайбкодинга, normRisk = "pending" (если ещё не подтверждён).
 func applyNormEstimates(tasks []WBSTask, idx normIndex) []WBSTask {
-	for i := range tasks {
-		t := &tasks[i]
-		norm, ok := idx[t.NormID]
-		if ok && norm.BaseHours > 0 {
-			k := snapNormScale(t.NormScale, norm)
-			vibe := norm.VibecodingHours
-			if vibe <= 0 {
-				vibe = norm.BaseHours * VibecodingCoefficient
-			}
-			t.NormScale = k
-			t.NormTitle = norm.Title
-			t.EstimatedHours = roundHours(norm.BaseHours * k)
-			t.AIHours = roundHours(vibe * k)
-			if t.NormRisk == NormRiskPending {
-				t.NormRisk = ""
-			}
-			if strings.TrimSpace(t.EstimateRationale) == "" {
-				t.EstimateRationale = fmt.Sprintf("Оценка по нормативу «%s» (%s) с коэффициентом %s.", norm.Title, norm.ID, formatScale(k))
-			}
-			fitBreakdown(t.EstimateDetails, t.EstimatedHours)
-			continue
-		}
-		// Норматива нет (или ИИ указал несуществующий id).
-		t.NormID, t.NormTitle, t.NormScale = "", "", 0
-		if t.EstimatedHours <= 0 {
-			t.EstimatedHours = 1
-		}
-		t.EstimatedHours = roundHours(t.EstimatedHours)
-		t.AIHours = roundHours(t.EstimatedHours * VibecodingCoefficient)
-		if t.NormRisk != NormRiskConfirmed {
-			t.NormRisk = NormRiskPending
-		}
-		if strings.TrimSpace(t.EstimateRationale) == "" {
-			t.EstimateRationale = "Подходящего норматива в каталоге нет — экспертная оценка ИИ, требует подтверждения во вкладке «Риски»."
-		}
-		fitBreakdown(t.EstimateDetails, t.EstimatedHours)
-	}
-	return tasks
+	return wbsapi.ApplyNormEstimates(tasks, idx)
 }
 
-func formatScale(k float64) string {
-	return strconv.FormatFloat(k, 'f', -1, 64)
-}
+func formatScale(k float64) string { return wbsapi.FormatScale(k) }
 
-// countableTask — задача входит в итоги (часы/стоимость, экспорт, push в Долю):
-// работа без норматива не учитывается, пока риск не подтверждён.
-func countableTask(t WBSTask) bool {
-	return t.NormRisk != NormRiskPending
-}
+func countableTask(t WBSTask) bool { return wbsapi.CountableTask(t) }
+
+func fitBreakdown(d *EstimateDetails, total float64) { wbsapi.FitBreakdown(d, total) }

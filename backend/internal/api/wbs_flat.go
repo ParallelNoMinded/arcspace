@@ -1119,7 +1119,7 @@ func generateTrackTasks(ctx context.Context, queue *ai.RequestQueue, router *ai.
 		normsContext = buildNormsCatalogContextAI(normIdx)
 		purpose = "wbs.tasks.ai"
 	}
-	normTitles := normIdx.titles()
+	normTitles := normIdx.Titles()
 
 	// Результаты групп — по слотам в порядке групп, а не в порядке завершения
 	// горутин: иначе id задач (T-0001…) менялись бы от прогона к прогону.
@@ -1297,7 +1297,7 @@ func ensureTasksPerStory(ctx context.Context, queue *ai.RequestQueue, router *ai
 // ensureTasksPerStoryTrack добивает истории, где у трека меньше minTasks задач:
 // повторный запрос к модели, затем задачи-заглушки (уходят в риски).
 func ensureTasksPerStoryTrack(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, stories []WBSStory, tasks []WBSTask, minTasks int, normIdx normIndex, track string) []WBSTask {
-	normTitles := normIdx.titles()
+	normTitles := normIdx.Titles()
 	prefix := taskIDPrefix(track)
 	trackField := ""
 	if track == TrackAI {

@@ -50,10 +50,10 @@ func TestBuildNormsCatalogContext(t *testing.T) {
 	if len(entries[1].Scales) != 1 || entries[1].Scales[0].K != 1.5 {
 		t.Errorf("scaling coefficients missing: %+v", entries[1])
 	}
-	if idx.titles()["DEV-02"] != "Разработка API" {
-		t.Errorf("titles map wrong: %v", idx.titles())
+	if idx.Titles()["DEV-02"] != "Разработка API" {
+		t.Errorf("titles map wrong: %v", idx.Titles())
 	}
-	if buildNormsCatalogContext(nil) != "" || newNormIndex(nil).titles() != nil {
+	if buildNormsCatalogContext(nil) != "" || newNormIndex(nil).Titles() != nil {
 		t.Error("empty catalog should produce empty context")
 	}
 }
