@@ -202,21 +202,27 @@ data: {full AnalysisResponse JSON}
 
 ```
 1. Параллельно запускаются 3 горутины:
-   ┌─ Горутина 1: C1 → C2 (последовательно)
-   │   C1: BuildPrompt(C1, requirements) → AI → парсинг → C1Diagram
-   │   C2: BuildPrompt(C2, requirements, C1.summary) → AI → парсинг → C2Diagram + PumlCode
+   ┌─ Горутина 1: Модель архитектуры (ArchModel)
+   │   Ждёт истории WBS (канал storiesReady), затем
+   │   buildArchModelPrompt(PRD, реестр, истории) → AI → ArchModel
+   │   → C1, C2, Deploy, ER рисуются из модели кодом
    │
-   ├─ Горутина 2: WBS Extraction
-   │   BuildPrompt(WBS_EXTRACT, requirements) → AI → парсинг → WBSPhases, WBSEpics
+   ├─ Горутина 2: WBS из PRD (как в Доле)
+   │   analyzePrdLikeDolya(PRD) → AI → phases, epics, stories
+   │   → по завершении закрывает storiesReady
    │
    └─ Горутина 3: Other (слайды, риски, BDD)
-       BuildPrompt(OTHER, requirements, C1.summary) → AI → парсинг → Slides, Risks, BDD
+       BuildPrompt(OTHER, requirements) → AI → Slides, Risks, BDD
 
 2. runPostProcessing():
    └─ enrichPumlCode(): DB lookup → находит NormTask по ID в PUML → MatchedTasks
 
 3. Возврат AnalysisResponse
 ```
+
+Модель архитектуры видит истории WBS уже при анализе: промпт получает блок
+«Истории WBS проекта» (id и названия, до 40 штук). При перегенерации и «с нуля»
+истории читаются из проекта (`projectStories`).
 
 ### 4.2.2. AI Router
 

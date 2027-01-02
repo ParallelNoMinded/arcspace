@@ -46,7 +46,8 @@ func consensusModel(models []*ArchModel) (*ArchModel, []string) {
 }
 
 // generateArchModelConsensus — модель по PRD с консенсусом прогонов.
-func generateArchModelConsensus(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, requirements, registry string, providerName ...string) (*ArchModel, error) {
+// stories — истории WBS проекта (модель видит их уже при анализе).
+func generateArchModelConsensus(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, requirements, registry string, stories []WBSStory, providerName ...string) (*ArchModel, error) {
 	runs := modelConsensusRuns(ctx)
 	var models []*ArchModel
 	var lastErr error
@@ -55,7 +56,7 @@ func generateArchModelConsensus(ctx context.Context, queue *ai.RequestQueue, rou
 		if i > 0 {
 			rctx = WithFreshGeneration(ctx) // независимый прогон, не из кэша
 		}
-		m, err := generateArchModel(rctx, queue, router, requirements, registry, providerName...)
+		m, err := generateArchModel(rctx, queue, router, requirements, registry, stories, providerName...)
 		if err != nil {
 			lastErr = err
 			continue

@@ -42,13 +42,16 @@ const archModelRules = `Правила модели:
 - Облако, регион и среды в модель не пиши: их берёт из PRD код.
 - Опирайся на PRD. Обязательно заполни system.name и опиши хотя бы один контейнер системы. Назначь каждому контейнеру уникальный id. Остальные массивы могут быть пустыми.`
 
-func buildArchModelPrompt(requirements, registry string) string {
+func buildArchModelPrompt(requirements, registry string, stories []WBSStory) string {
 	var b strings.Builder
 	b.WriteString("## Модель архитектуры системы (ArchModel)\n\n")
 	b.WriteString("По требованиям построй ОДНУ модель архитектуры: из неё код нарисует схемы C1, C2, C3, Deploy и ERD.\n\n")
 	b.WriteString("## Requirements (PRD)\n" + requirements + "\n\n")
 	if strings.TrimSpace(registry) != "" {
 		b.WriteString("## Уже существующие схемы проекта\nСохрани id, названия и технологии их элементов, если требования им не противоречат:\n" + registry + "\n\n")
+	}
+	if s := storiesSection(stories); s != "" {
+		b.WriteString("## Истории WBS проекта\nКонтейнеры, таблицы и связи модели должны закрывать эти истории:\n" + s + "\n")
 	}
 	b.WriteString(archModelRules + "\n\n")
 	b.WriteString("Return ONLY valid JSON without markdown fences or explanations, exactly this shape:\n" + archModelSchema + "\n")
@@ -145,8 +148,9 @@ func modelRetryHint(err error) (string, string) {
 }
 
 // generateArchModel — модель по PRD (один повтор при битом ответе).
-func generateArchModel(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, requirements, registry string, providerName ...string) (*ArchModel, error) {
-	prompt := buildArchModelPrompt(requirements, registry)
+// stories — истории WBS проекта (модель видит их уже при анализе).
+func generateArchModel(ctx context.Context, queue *ai.RequestQueue, router *ai.Router, requirements, registry string, stories []WBSStory, providerName ...string) (*ArchModel, error) {
+	prompt := buildArchModelPrompt(requirements, registry, stories)
 	var lastErr error
 	for attempt := 0; attempt < 2; attempt++ {
 		actx := ctx

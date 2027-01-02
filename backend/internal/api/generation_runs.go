@@ -79,7 +79,7 @@ var promptVersionOnce = sync.OnceValue(func() string {
 	}
 	b.WriteString(buildTasksPromptWithNorms("PRD", "STORIES", "NORMS"))
 	b.WriteString(buildAITasksPromptWithNorms("PRD", "STORIES", "NORMS"))
-	b.WriteString(buildArchModelPrompt("PRD", "REG"))
+	b.WriteString(buildArchModelPrompt("PRD", "REG", []WBSStory{{ID: "ST-1", Name: "История"}}))
 	b.WriteString(buildArchModelUpdatePrompt(&ArchModel{}, "FB", "PRD"))
 	b.WriteString(dolyaPrdSystemPrompt + dolyaPrdUserPrompt("PRD"))
 	return sha16(b.String())
