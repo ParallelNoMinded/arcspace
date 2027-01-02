@@ -8,98 +8,24 @@ package api
 import (
 	"fmt"
 	"regexp"
-	"sort"
 	"strings"
+
+	"arcspace/backend/internal/c4puml"
 )
 
-// diagramOrder — порядок генерации: каждая схема опирается на предыдущие.
-var diagramOrder = []string{"c1", "c2", "c3", "deploy", "er", "api", "sequence"}
+// diagramOrder, orderDiagramTypes, registryLine, registrySection — реестр
+// архитектуры (вынесено в c4puml, B1 MR-19).
+var diagramOrder = c4puml.DiagramOrder
 
-// orderDiagramTypes — типы в порядке diagramOrder (неизвестные — в конце, как были).
-func orderDiagramTypes(types []string) []string {
-	rank := map[string]int{}
-	for i, t := range diagramOrder {
-		rank[t] = i
-	}
-	out := append([]string{}, types...)
-	sort.SliceStable(out, func(i, j int) bool {
-		ri, iok := rank[out[i]]
-		rj, jok := rank[out[j]]
-		if !iok || !jok {
-			return iok && !jok
-		}
-		return ri < rj
-	})
-	return out
-}
+func orderDiagramTypes(types []string) []string { return c4puml.OrderDiagramTypes(types) }
 
-func registryLine(e archElem) string {
-	s := "- " + e.ID
-	if e.Label != "" {
-		s += " «" + e.Label + "»"
-	}
-	if e.Tech != "" {
-		s += " [" + e.Tech + "]"
-	}
-	return s
-}
+func registryLine(e archElem) string { return c4puml.RegistryLine(e) }
 
-func registrySection(title string, es []archElem) string {
-	es = uniqElems(es)
-	if len(es) == 0 {
-		return ""
-	}
-	var b strings.Builder
-	b.WriteString("\n" + title + ":\n")
-	for _, e := range es {
-		b.WriteString(registryLine(e) + "\n")
-	}
-	return b.String()
-}
+func registrySection(title string, es []archElem) string { return c4puml.RegistrySection(title, es) }
 
-// c3TargetContainer — контейнер C2 для C3: сервис (не БД и не очередь) с
-// наибольшим числом связей; при равенстве — первый по id.
-func c3TargetContainer(c2 pumlDiagram) (archElem, bool) {
-	deg := map[string]int{}
-	for _, r := range c2.Rels {
-		deg[canonID(r[0])]++
-		deg[canonID(r[1])]++
-	}
-	var best archElem
-	found := false
-	for _, e := range elemsOfKind(c2.Elems, kindContainer) {
-		if e.DB || e.Queue {
-			continue
-		}
-		k := canonID(e.ID)
-		if !found || deg[k] > deg[canonID(best.ID)] || (deg[k] == deg[canonID(best.ID)] && k < canonID(best.ID)) {
-			best, found = e, true
-		}
-	}
-	return best, found
-}
+func c3TargetContainer(c2 pumlDiagram) (archElem, bool) { return c4puml.C3TargetContainer(c2) }
 
-// neighbours — элементы схемы, связанные Rel с id.
-func neighbours(d pumlDiagram, id string) []archElem {
-	k := canonID(id)
-	ids := map[string]bool{}
-	for _, r := range d.Rels {
-		a, b := canonID(r[0]), canonID(r[1])
-		if a == k {
-			ids[b] = true
-		}
-		if b == k {
-			ids[a] = true
-		}
-	}
-	var out []archElem
-	for _, e := range d.Elems {
-		if ids[canonID(e.ID)] && e.Kind != kindBoundary {
-			out = append(out, e)
-		}
-	}
-	return out
-}
+func neighbours(d pumlDiagram, id string) []archElem { return c4puml.Neighbours(d, id) }
 
 var (
 	// supportStoryRe — служебные истории (вход, среды, документация): не
