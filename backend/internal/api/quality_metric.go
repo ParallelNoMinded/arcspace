@@ -10,6 +10,7 @@ package api
 // измерений, веса перенормируются). G_hard = 0 при blocker-находках.
 
 import (
+	"arcspace/backend/internal/graphstat"
 	"arcspace/backend/internal/textsim"
 	"encoding/json"
 	"fmt"
@@ -318,118 +319,13 @@ func qualityKArch(f archFacts) QualityDimension {
 
 // ─── C_graph: связность графа ─────────────────────────────────────────────
 
-type unionFind map[string]string
-
-func (u unionFind) find(x string) string {
-	for u[x] != x {
-		u[x] = u[u[x]]
-		x = u[x]
-	}
-	return x
-}
-
-func (u unionFind) add(x string) {
-	if _, ok := u[x]; !ok {
-		u[x] = x
-	}
-}
-
-func (u unionFind) union(a, b string) {
-	ra, rb := u.find(a), u.find(b)
-	if ra == rb {
-		return
-	}
-	if ra < rb { // детерминированный корень
-		u[rb] = ra
-	} else {
-		u[ra] = rb
-	}
-}
-
-// graphStats — доля наибольшей компоненты связности и доля узлов без связей.
-// Узлы одного элемента разных схем склеиваются по каноническому id/label.
+// graphStats — связность графа (вынесено в graphstat, B1 MR-21).
 func graphStats(nodes []archElem, edges [][2]string) (lcc, orphanFree float64, n int, orphans []string) {
-	ident := unionFind{}
-	labelOwner := map[string]string{}
-	name := map[string]string{}
+	ns := make([]graphstat.Node, 0, len(nodes))
 	for _, e := range nodes {
-		k := canonID(e.ID)
-		if k == "" {
-			continue
-		}
-		ident.add(k)
-		if _, ok := name[k]; !ok {
-			name[k] = elemName(e)
-		}
-		if l := canonID(e.Label); l != "" {
-			if o, ok := labelOwner[l]; ok {
-				ident.union(o, k)
-			} else {
-				labelOwner[l] = k
-			}
-			// label одного элемента = id другого (Sequence ↔ C4)
-			if _, ok := ident[l]; ok {
-				ident.union(l, k)
-			}
-		}
+		ns = append(ns, graphstat.Node{ID: e.ID, Label: e.Label})
 	}
-	for _, k := range sortedKeysStr(ident) {
-		if o, ok := labelOwner[k]; ok {
-			ident.union(o, k)
-		}
-	}
-	conn := unionFind{}
-	deg := map[string]int{}
-	for _, k := range sortedKeysStr(ident) {
-		conn.add(ident.find(k))
-	}
-	for _, e := range edges {
-		a, b := canonID(e[0]), canonID(e[1])
-		if _, ok := ident[a]; !ok {
-			continue
-		}
-		if _, ok := ident[b]; !ok {
-			continue
-		}
-		ra, rb := ident.find(a), ident.find(b)
-		if ra == rb {
-			continue
-		}
-		deg[ra]++
-		deg[rb]++
-		conn.union(ra, rb)
-	}
-	size := map[string]int{}
-	for _, r := range sortedKeysStr(conn) {
-		n++
-		size[conn.find(r)]++
-		if deg[r] == 0 {
-			orphans = append(orphans, name[r])
-		}
-	}
-	if n == 0 {
-		return 0, 0, 0, nil
-	}
-	if n == 1 {
-		return 1, 1, 1, nil
-	}
-	maxSize := 0
-	for _, s := range size {
-		if s > maxSize {
-			maxSize = s
-		}
-	}
-	sort.Strings(orphans)
-	return float64(maxSize) / float64(n), 1 - float64(len(orphans))/float64(n), n, orphans
-}
-
-func sortedKeysStr(m unionFind) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
+	return graphstat.Stats(ns, edges)
 }
 
 func qualityCGraph(f archFacts) QualityDimension {
