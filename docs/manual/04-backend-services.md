@@ -158,7 +158,7 @@ data: {full AnalysisResponse JSON}
 | `internal/gitlabx` | Клиент GitLab REST API v4 |
 | `internal/sirin` | Интеграция с Сирин (SalesWiki/Outline) |
 | `internal/hermes` | Агент Hermes: конфиг, клиент Runs API, кеш промпта |
-| `internal/wbsapi` | Типы WBS, роли, нормализация ответов модели, треки задач |
+| `internal/wbsapi` | Типы WBS, роли, нормализация ответов модели, треки задач, расчёт оценок по нормативам |
 | `internal/rocketchat` | Клиент Rocket Chat: тред Opportunity |
 | `internal/prompts` | Промпты C4, PlantUML-справочник, разбор ошибок PlantUML |
 | `internal/estguide` | Руководство по оценке: правила, версии, предложения калибровки |

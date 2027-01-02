@@ -46,37 +46,6 @@ func (t AIGeneratedTask) estimateDetails() *EstimateDetails {
 	return d
 }
 
-// fitBreakdown приводит сумму декомпозиции к итоговым часам задачи: пропорционально,
-// с шагом 0.5 ч (не меньше 0.5), остаток — на самую крупную работу. Идемпотентна:
-// уже сходящаяся разбивка не меняется.
-func fitBreakdown(d *EstimateDetails, total float64) {
-	if d == nil || len(d.Breakdown) == 0 || total <= 0 {
-		return
-	}
-	sum := 0.0
-	for _, it := range d.Breakdown {
-		sum += it.Hours
-	}
-	if sum <= 0 || math.Abs(sum-total) < 0.05 {
-		return
-	}
-	k := total / sum
-	biggest, acc := 0, 0.0
-	for i := range d.Breakdown {
-		h := math.Max(0.5, math.Round(d.Breakdown[i].Hours*k*2)/2)
-		d.Breakdown[i].Hours = h
-		acc += h
-		if h > d.Breakdown[biggest].Hours {
-			biggest = i
-		}
-	}
-	rest := roundHours(d.Breakdown[biggest].Hours + total - acc)
-	if rest > 0 {
-		d.Breakdown[biggest].Hours = rest
-	}
-	d.BreakdownAdjusted = true
-}
-
 // truncateRunes обрезает строку до n символов (для контекста промпта).
 func truncateRunes(s string, n int) string {
 	if utf8.RuneCountInString(s) <= n {

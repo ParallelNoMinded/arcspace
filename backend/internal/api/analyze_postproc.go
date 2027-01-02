@@ -91,7 +91,7 @@ func generateTasksFromStories(ctx context.Context, queue *ai.RequestQueue, route
 		if riskMul <= 0 {
 			riskMul = 1
 		}
-		normID, normTitle := resolveNorm(t.NormID, idx.titles())
+		normID, normTitle := resolveNorm(t.NormID, idx.Titles())
 		tasks = append(tasks, WBSTask{
 			ID:                 taskID,
 			StoryID:            storyID,
