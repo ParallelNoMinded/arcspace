@@ -166,6 +166,14 @@ func AbsorbDiagramEdits(m *Model, diagrams map[string]string) bool {
 			have[id] = true
 		}
 	}
+	// Sequence: ручные правки сценариев возвращаются в модель.
+	if code := diagrams["sequence"]; strings.TrimSpace(code) != "" {
+		if d := RenderTab(m, "sequence"); d == nil || code != d.PumlCode {
+			if sc := parseSequenceScenarios(m, code); len(sc) > 0 {
+				m.Scenarios = sc
+			}
+		}
+	}
 	m.Normalize()
 	return !m.Equal(before)
 }
