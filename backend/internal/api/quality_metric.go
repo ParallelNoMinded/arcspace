@@ -10,6 +10,7 @@ package api
 // измерений, веса перенормируются). G_hard = 0 при blocker-находках.
 
 import (
+	"arcspace/backend/internal/textsim"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -663,18 +664,7 @@ func prdKeyTerms(prd string) (latin []string, quoted []string) {
 	return sortedKeys(l), sortedKeys(q)
 }
 
-func containment(req, text map[string]bool) float64 {
-	if len(req) == 0 {
-		return 0
-	}
-	n := 0
-	for k := range req {
-		if text[k] {
-			n++
-		}
-	}
-	return float64(n) / float64(len(req))
-}
+func containment(req, text map[string]bool) float64 { return textsim.Containment(req, text) }
 
 func storyText(s WBSStory) string {
 	return s.Name + "\n" + s.Description + "\n" + s.AcceptanceCriteria
