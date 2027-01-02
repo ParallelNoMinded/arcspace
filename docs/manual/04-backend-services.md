@@ -156,6 +156,7 @@ data: {full AnalysisResponse JSON}
 | `internal/c4puml` | Разбор PlantUML/OpenAPI: элементы, связи, артефакты проекта, реестр архитектуры |
 | `internal/textsim` | Сопоставление названий: основы слов, коэффициент Жаккара, жадное сопоставление элементов |
 | `internal/graphstat` | Связность графа архитектуры: компоненты и сироты |
+| `internal/consistency` | Скоринг отчёта консистентности и разбор WBS-элементов |
 | `internal/gpucalc` | Сайзинг LLM: физика, тарифы, смета, режимы A/B/C, резерв N+1 |
 | `internal/platforms` | Справочник площадок: Cloud.ru, Yandex Cloud, on-prem |
 | `internal/gitlabx` | Клиент GitLab REST API v4 |

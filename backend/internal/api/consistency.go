@@ -8,6 +8,7 @@ package api
 // в Мониторинге и авто-repair пайплайном.
 
 import (
+	"arcspace/backend/internal/consistency"
 	"encoding/json"
 	"math"
 	"regexp"
@@ -16,150 +17,40 @@ import (
 	"strings"
 )
 
-type ConsistencySeverity string
+// Типы, веса и скоринг отчёта (вынесено в consistency, B1 MR-22).
+type ConsistencySeverity = consistency.Severity
 
 const (
-	SevBlocker ConsistencySeverity = "blocker"
-	SevMajor   ConsistencySeverity = "major"
-	SevMinor   ConsistencySeverity = "minor"
+	SevBlocker = consistency.SevBlocker
+	SevMajor   = consistency.SevMajor
+	SevMinor   = consistency.SevMinor
 )
 
-type ConsistencyFinding struct {
-	Category   string `json:"category"` // structure|api|data|stack|estimate|security
-	Severity   string `json:"severity"` // blocker|major|minor
-	Message    string `json:"message"`
-	Location   string `json:"location,omitempty"`
-	Suggestion string `json:"suggestion,omitempty"`
-}
+type ConsistencyFinding = consistency.Finding
 
+// ConsistencyReport — отчёт проверки; Quality — мера качества и связности Q
+// (quality_metric.go), score и verdict её не учитывают.
 type ConsistencyReport struct {
 	Score    int                  `json:"score"`
 	Verdict  string               `json:"verdict"` // pass|fail
 	Findings []ConsistencyFinding `json:"findings"`
-	// Quality — мера качества и связности Q (quality_metric.go); score и
-	// verdict выше её не учитывают.
-	Quality *QualityReport `json:"quality,omitempty"`
+	Quality  *QualityReport       `json:"quality,omitempty"`
 }
 
-// Веса категорий метрики дрейфа (сумма 100). Порог приёмки: >=85 без блокеров.
-var consistencyWeights = map[string]int{
-	"structure": 30,
-	"api":       25,
-	"data":      20,
-	"stack":     15,
-	"estimate":  10,
-}
+// maxFindings — предел числа находок в отчёте.
+const maxFindings = 50
 
-// security схлопывается в structure-бакет скора (блокеры всё равно валят вердикт).
-func consistencyBucket(cat string) string {
-	if cat == "security" {
-		return "structure"
-	}
-	return cat
-}
-
-const (
-	penaltyBlocker = 25
-	penaltyMajor   = 5
-	penaltyMinor   = 1
-	maxFindings    = 50
-)
-
-// ScoreReport считает скор 0..100 и вердикт pass/fail.
 func ScoreReport(findings []ConsistencyFinding) ConsistencyReport {
-	pen := map[string]int{}
-	blockers := 0
-	for _, f := range findings {
-		switch ConsistencySeverity(f.Severity) {
-		case SevBlocker:
-			blockers++
-			pen[consistencyBucket(f.Category)] += penaltyBlocker
-		case SevMajor:
-			pen[consistencyBucket(f.Category)] += penaltyMajor
-		default:
-			pen[consistencyBucket(f.Category)] += penaltyMinor
-		}
-	}
-	score := 100
-	for cat, w := range consistencyWeights {
-		if pen[cat] > w {
-			pen[cat] = w
-		}
-		score -= pen[cat]
-	}
-	if score < 0 {
-		score = 0
-	}
-	verdict := "pass"
-	if score < 85 || blockers > 0 {
-		verdict = "fail"
-	}
-	if findings == nil {
-		findings = []ConsistencyFinding{}
-	}
-	return ConsistencyReport{Score: score, Verdict: verdict, Findings: findings}
+	r := consistency.ScoreReport(findings)
+	return ConsistencyReport{Score: r.Score, Verdict: r.Verdict, Findings: r.Findings}
 }
 
-type wbsItem struct {
-	ID       string
-	Name     string
-	ParentID string
-	Hours    float64
-	RoleName string
-}
-
-func getStr(m map[string]any, keys ...string) string {
-	for _, k := range keys {
-		if v, ok := m[k]; ok {
-			if s, ok := v.(string); ok {
-				return s
-			}
-		}
-	}
-	return ""
-}
-
-func getFloat(m map[string]any, keys ...string) (float64, bool) {
-	for _, k := range keys {
-		if v, ok := m[k]; ok {
-			switch n := v.(type) {
-			case float64:
-				return n, true
-			case int:
-				return float64(n), true
-			case string:
-				if f, err := strconv.ParseFloat(strings.TrimSpace(n), 64); err == nil {
-					return f, true
-				}
-			}
-		}
-	}
-	return 0, false
-}
+// wbsItem, parseWBSItems — разбор WBS-элементов (вынесено в consistency,
+// B1 MR-22).
+type wbsItem = consistency.WBSItem
 
 func parseWBSItems(raw json.RawMessage, parentKeys ...string) []wbsItem {
-	var arr []map[string]any
-	if err := json.Unmarshal(raw, &arr); err != nil || arr == nil {
-		return nil
-	}
-	out := make([]wbsItem, 0, len(arr))
-	for _, m := range arr {
-		it := wbsItem{ID: getStr(m, "id"), Name: getStr(m, "name")}
-		for _, k := range parentKeys {
-			if v := getStr(m, k); v != "" {
-				it.ParentID = v
-				break
-			}
-		}
-		if h, ok := getFloat(m, "estimatedHours", "hours"); ok {
-			it.Hours = h
-		} else {
-			it.Hours = -1 // часов нет вообще — отдельная проверка не требуется
-		}
-		it.RoleName = getStr(m, "roleName", "role")
-		out = append(out, it)
-	}
-	return out
+	return consistency.ParseWBSItems(raw, parentKeys...)
 }
 
 var (
@@ -207,25 +98,8 @@ type CheckInput struct {
 	Norms normIndex `json:"-"`
 }
 
-var severityRank = map[string]int{string(SevBlocker): 0, string(SevMajor): 1, string(SevMinor): 2}
-
-// sortFindings — стабильный порядок находок, чтобы обрезка до maxFindings
-// не зависела от порядка обхода map.
-func sortFindings(fs []ConsistencyFinding) {
-	sort.SliceStable(fs, func(i, j int) bool {
-		a, b := fs[i], fs[j]
-		if severityRank[a.Severity] != severityRank[b.Severity] {
-			return severityRank[a.Severity] < severityRank[b.Severity]
-		}
-		if a.Category != b.Category {
-			return a.Category < b.Category
-		}
-		if a.Location != b.Location {
-			return a.Location < b.Location
-		}
-		return a.Message < b.Message
-	})
-}
+// sortFindings — стабильный порядок находок (вынесено в consistency, B1 MR-22).
+func sortFindings(fs []ConsistencyFinding) { consistency.SortFindings(fs) }
 
 // CheckConsistency выполняет все детерминированные проверки и считает скор.
 func CheckConsistency(in CheckInput) ConsistencyReport {
