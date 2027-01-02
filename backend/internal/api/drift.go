@@ -7,6 +7,7 @@ package api
 // содержимому: канонический id/название + основы слов + совпадение родителя.
 
 import (
+	"arcspace/backend/internal/c4puml"
 	"math"
 	"sort"
 	"strings"
@@ -222,19 +223,7 @@ const (
 	driftWeightAttributes = 0.05
 )
 
-func uniqElems(es []archElem) []archElem {
-	seen := map[string]bool{}
-	var out []archElem
-	for _, e := range es {
-		k := canonID(e.ID)
-		if k == "" || seen[k] {
-			continue
-		}
-		seen[k] = true
-		out = append(out, e)
-	}
-	return out
-}
+func uniqElems(es []archElem) []archElem { return c4puml.UniqElems(es) }
 
 func elemItems(es []archElem) []driftItem {
 	out := make([]driftItem, 0, len(es))

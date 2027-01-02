@@ -153,7 +153,7 @@ data: {full AnalysisResponse JSON}
 | Пакет | Назначение |
 |---|---|
 | `internal/archmodel` | Модель архитектуры: C1–C4, Deploy, ER, sequence, dataflow, HTML-вьюер |
-| `internal/c4puml` | Разбор PlantUML/OpenAPI: элементы, связи, артефакты проекта |
+| `internal/c4puml` | Разбор PlantUML/OpenAPI: элементы, связи, артефакты проекта, реестр архитектуры |
 | `internal/textsim` | Сопоставление названий: основы слов, коэффициент Жаккара |
 | `internal/gpucalc` | Сайзинг LLM: физика, тарифы, смета, режимы A/B/C, резерв N+1 |
 | `internal/platforms` | Справочник площадок: Cloud.ru, Yandex Cloud, on-prem |
