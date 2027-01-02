@@ -176,6 +176,18 @@ func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router,
 
 	var wg sync.WaitGroup
 
+	// Истории WBS для модели архитектуры: модель видит их уже при анализе,
+	// а не только при построении API и Sequence. Канал закрывается, когда
+	// WBS-горутина закончила (успешно или нет) — модель ждёт его.
+	storiesReady := make(chan struct{})
+	var storiesMu sync.Mutex
+	var storiesForModel []WBSStory
+	modelStories := func() []WBSStory {
+		storiesMu.Lock()
+		defer storiesMu.Unlock()
+		return storiesForModel
+	}
+
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -190,7 +202,12 @@ func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router,
 			}
 		}
 		if m == nil {
-			m, err = generateArchModelConsensus(ctx, queue, router, req, "", providerName...)
+			// Ждём истории WBS: без них модель не видит состава работ.
+			select {
+			case <-storiesReady:
+			case <-ctx.Done():
+			}
+			m, err = generateArchModelConsensus(ctx, queue, router, req, "", modelStories(), providerName...)
 		}
 		if err == nil {
 			attachPlatform(m, originalReq) // полный PRD: пересказ может потерять облако и среды
@@ -222,6 +239,7 @@ func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router,
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
+		defer close(storiesReady)
 
 		// WBS из PRD — как в Доле: один вызов, промпт Доли, вложенная схема
 		// phases → epics → stories (см. wbs_prd_dolya.go).
@@ -260,6 +278,9 @@ func runPipeline(ctx context.Context, queue *ai.RequestQueue, router *ai.Router,
 		pr.result.WBSEpics = epics
 		pr.result.WBSStories = stories
 		pr.mu.Unlock()
+		storiesMu.Lock()
+		storiesForModel = stories
+		storiesMu.Unlock()
 		if mode == "extracted" {
 			pr.appendThought(fmt.Sprintf("Из PRD извлечено: %d фаз, %d эпиков, %d историй", len(phases), len(epics), len(stories)))
 		} else {

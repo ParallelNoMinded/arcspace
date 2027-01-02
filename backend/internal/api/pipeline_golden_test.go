@@ -207,7 +207,7 @@ func TestPipelineGolden(t *testing.T) {
 			router := newFakeRouter(t, fake.server(t).URL)
 			queue := ai.NewRequestQueue(2, time.Minute)
 			ctx := context.Background()
-			m, err := generateArchModel(ctx, queue, router, prd, "")
+			m, err := generateArchModel(ctx, queue, router, prd, "", nil)
 			if err != nil {
 				t.Fatalf("model: %v", err)
 			}

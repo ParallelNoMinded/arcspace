@@ -135,7 +135,7 @@ func (s *JobProcessorSet) refreshProjectModel(ctx context.Context, router *ai.Ro
 		// прогонами, как анализ проекта.
 		baseline := s.baselineElementIDs(ctx, projectID)
 		gm, err := generateArchModelConsensus(s.withProjectConsensus(ctx, projectID), s.Queue, router,
-			withoutFeedback(requirements), baselineRegistry(stored, baseline))
+			withoutFeedback(requirements), baselineRegistry(stored, baseline), s.projectStories(ctx, projectID))
 		if err != nil {
 			return nil, nil, fmt.Errorf("модель архитектуры с нуля: %w", err)
 		}
@@ -310,7 +310,7 @@ func (s *JobProcessorSet) projectModelTabs(ctx context.Context, router *ai.Route
 		return m, tabs, err
 	}
 	arch, _, _ := s.projectArtifacts(ctx, projectID)
-	m, err = generateArchModelConsensus(s.withProjectConsensus(ctx, projectID), s.Queue, router, withoutFeedback(requirements), existingRegistry(arch))
+	m, err = generateArchModelConsensus(s.withProjectConsensus(ctx, projectID), s.Queue, router, withoutFeedback(requirements), existingRegistry(arch), s.projectStories(ctx, projectID))
 	if err != nil {
 		return nil, nil, fmt.Errorf("модель архитектуры: %w", err)
 	}

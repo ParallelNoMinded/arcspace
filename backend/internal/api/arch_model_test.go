@@ -196,6 +196,27 @@ func TestModelFeedback(t *testing.T) {
 	}
 }
 
+// Модель архитектуры видит истории WBS уже при анализе: они попадают в промпт.
+func TestArchModelPromptIncludesStories(t *testing.T) {
+	stories := []WBSStory{
+		{ID: "ST-1", Name: "Оформление заказа"},
+		{ID: "ST-2", Name: "Отчёт по продажам"},
+	}
+	prompt := buildArchModelPrompt("PRD текст", "", stories)
+	if !strings.Contains(prompt, "Истории WBS проекта") {
+		t.Error("в промпте нет блока историй WBS")
+	}
+	for _, s := range stories {
+		if !strings.Contains(prompt, s.ID+" "+s.Name) {
+			t.Errorf("история %s не попала в промпт", s.ID)
+		}
+	}
+	// Без историй блока нет.
+	if strings.Contains(buildArchModelPrompt("PRD текст", "", nil), "Истории WBS проекта") {
+		t.Error("без историй блок не должен появляться")
+	}
+}
+
 func TestModelResultPatchKeys(t *testing.T) {
 	m := fixtureModel()
 	p := modelResultPatch(m, renderAllModelTabs(m))
@@ -292,7 +313,7 @@ func TestModelRetryCorrectsResponse(t *testing.T) {
 				json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"role": "assistant", "content": reply}}}})
 			}))
 			defer srv.Close()
-			_, err := generateArchModel(context.Background(), ai.NewRequestQueue(1, time.Second), newFakeRouter(t, srv.URL), "Книги", "", "fake")
+			_, err := generateArchModel(context.Background(), ai.NewRequestQueue(1, time.Second), newFakeRouter(t, srv.URL), "Книги", "", nil, "fake")
 			if err != nil || calls.Load() != 2 {
 				t.Fatalf("calls=%d err=%v", calls.Load(), err)
 			}

@@ -55,6 +55,20 @@ func (s *JobProcessorSet) withStories(ctx context.Context, projectID string, n m
 	return n
 }
 
+// projectStories — истории WBS проекта для промпта модели архитектуры:
+// модель видит их уже при анализе, а не только при построении API и Sequence.
+// Проекта или историй нет — nil (промпт без блока историй).
+func (s *JobProcessorSet) projectStories(ctx context.Context, projectID string) []WBSStory {
+	if projectID == "" || s.Pool == nil {
+		return nil
+	}
+	_, stories, ok := s.projectArtifacts(ctx, projectID)
+	if !ok {
+		return nil
+	}
+	return stories
+}
+
 // storiesFingerprint — отпечаток историй WBS (как в artifact_staleness.go).
 func storiesFingerprint(stories []WBSStory) string {
 	keys := make([]string, 0, len(stories))
