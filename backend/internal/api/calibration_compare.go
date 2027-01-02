@@ -10,7 +10,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"unicode"
+
+	"arcspace/backend/internal/textsim"
 )
 
 // Калибровка Hermes (ADR-031): экспертная оценка из «Доли» (CSV-выгрузка
@@ -102,36 +103,10 @@ func parseDolyaCSV(r io.Reader) ([]ExpertTask, string, error) {
 
 // ─── Сопоставление ──────────────────────────────────────────────────────────
 
-// calibStems — основы слов для сравнения названий (4 буквы, без стоп-слов).
-func calibStems(s string) map[string]bool {
-	out := map[string]bool{}
-	for _, w := range strings.FieldsFunc(lowerNoYo(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
-		if len([]rune(w)) < 2 || calibStop[w] {
-			continue
-		}
-		if r := []rune(w); len(r) > 4 {
-			w = string(r[:4])
-		}
-		out[w] = true
-	}
-	return out
-}
+// calibStems, similarity — сопоставление названий (вынесено в textsim, B1 MR-18).
+func calibStems(s string) map[string]bool { return textsim.Stems(s) }
 
-var calibStop = map[string]bool{"для": true, "или": true, "и": true, "в": true, "на": true, "по": true, "с": true, "к": true, "из": true, "от": true, "до": true, "the": true, "and": true, "for": true}
-
-// similarity — коэффициент Жаккара основ слов.
-func similarity(a, b map[string]bool) float64 {
-	if len(a) == 0 || len(b) == 0 {
-		return 0
-	}
-	inter := 0
-	for w := range a {
-		if b[w] {
-			inter++
-		}
-	}
-	return float64(inter) / float64(len(a)+len(b)-inter)
-}
+func similarity(a, b map[string]bool) float64 { return textsim.Similarity(a, b) }
 
 const (
 	storyMatchThreshold = 0.5
